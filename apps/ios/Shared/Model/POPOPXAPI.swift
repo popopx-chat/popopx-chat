@@ -3174,10 +3174,15 @@ func processReceivedMsg(_ res: ChatEvent) async {
             if cInfo.chatType == .direct,
                let rawText = cItem.content.msgContent?.text,
                rawText.hasPrefix(PopopxMeshBridgeDeliveryAck.wirePrefix) {
-                // The far end's end-to-end receipt for a bridge-uplifted send: the bridge node relays
-                // it back over Bluetooth (handled by the router's mesh event stream) or, when the
-                // public network is back, it lands here like any other SMP row. Either way the
-                // original sender's bubble moves from single to double tick and the row is internal.
+                // The far end's end-to-end receipt for a bridge-uplifted send. A relay that holds the
+                // sender island's reverse beacon registration internalizes this row and hands the
+                // receipt back over Bluetooth; when this device was the original sender the same row
+                // lands here and the bubble moves from single to double tick. Either way it is internal.
+                let relayed = await PopopxMeshReverseHost.shared.handleBridgeDeliveryAck(
+                    text: rawText,
+                    contactId: cInfo.apiId,
+                    itemId: cItem.id
+                )
                 var ackedId = ""
                 var advanced = false
                 if let ack = PopopxMeshBridgeDeliveryAck.decode(rawText) {
@@ -3185,12 +3190,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     let router = await MainActor.run { PopopxMeshRuntime.shared.router }
                     advanced = await router.recordRemoteDeliveryReceipt(messageId: ack.ackedMessageId)
                 }
-                let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
-                    contactId: cInfo.apiId,
-                    itemId: cItem.id
-                )
                 PopopxMeshLog.bridge.notice(
-                    "PPXBRG1_ACK: remote receipt item=\(cItem.id, privacy: .public) acked_msg_uuid=\(ackedId.prefix(8), privacy: .public) advanced=\(advanced ? 1 : 0, privacy: .public) cleaned=\(cleaned ? 1 : 0, privacy: .public)"
+                    "PPXBRG1_ACK: remote receipt item=\(cItem.id, privacy: .public) acked_msg_uuid=\(ackedId.prefix(8), privacy: .public) advanced=\(advanced ? 1 : 0, privacy: .public) cleaned=\(relayed.cleaned ? 1 : 0, privacy: .public)"
                 )
                 continue
             }
@@ -4881,6 +4882,17 @@ enum PopopxMeshBridgeProductionDelivery {
             relayReference: "smp-\(contactId)-\(item.id)",
             acceptedAt: .now
         )
+        if let islandKey = PopopxMeshBridgeCrypto.senderPublicKeyHex(in: envelope.ciphertext) {
+            let noted = await PopopxMeshReverseHost.shared.noteForwardedBridgeUplift(
+                messageId: messageId,
+                islandMeshPublicKeyHex: islandKey
+            )
+            if noted {
+                PopopxMeshLog.bridge.notice(
+                    "PPXBRG1: uplift mapped msg=\(messageId.prefix(8), privacy: .public) island=\(islandKey.prefix(8), privacy: .public)"
+                )
+            }
+        }
         guard let chat = await MainActor.run(body: { ChatModel.shared.getContactChat(contactId) }) else {
             PopopxMeshLog.bridge.notice(
                 "PopopxMeshAppBridgeDeliverer delivered msg=\(messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) relay_ref=\(receipt.relayReference, privacy: .public)"
@@ -5525,6 +5537,12 @@ actor PopopxMeshReverseHost {
             },
             forward: { plan in
                 await PopopxMeshReverseHost.forwardToIsland(plan)
+            },
+            forwardBridgeAck: { plan in
+                await PopopxMeshReverseHost.forwardBridgeAckToIsland(plan)
+            },
+            identityProvider: {
+                await PopopxMeshReverseHost.mountedIdentity()
             }
         )
         let receiver = PopopxMeshReverseIslandReceiver(
@@ -5703,6 +5721,46 @@ actor PopopxMeshReverseHost {
         return result
     }
 
+    @discardableResult
+    func noteForwardedBridgeUplift(messageId: String, islandMeshPublicKeyHex: String) async -> Bool {
+        await bridgeNode.noteForwardedBridgeUplift(
+            messageId: messageId,
+            islandMeshPublicKeyHex: islandMeshPublicKeyHex
+        )
+    }
+
+    func handleBridgeDeliveryAck(
+        text: String,
+        contactId: Int64,
+        itemId: Int64
+    ) async -> (result: Result<PopopxMeshBridgeAckForwardPlan, PopopxMeshReverseError>, cleaned: Bool) {
+        let row = PopopxMeshReverseSMPRow(contactId: contactId, itemId: itemId)
+        let result = await bridgeNode.processInboundBridgeAck(text: text, smpRow: row)
+        switch result {
+        case let .success(plan):
+            PopopxMeshLog.bridge.notice(
+                "🛰 bridge_ack_forwarded beacon=\(plan.beaconId.prefix(8), privacy: .public) acked_message_id=\(plan.ackedMessageId.prefix(8), privacy: .public) island=\(plan.islandMeshPublicKeyHex.prefix(8), privacy: .public) hop_ttl=\(plan.hopTTL, privacy: .public)"
+            )
+            return (result, true)
+        case let .failure(error):
+            let cleaned: Bool
+            if error == .cleanupFailed {
+                cleaned = false
+            } else if error == .deliveryFailed {
+                cleaned = true
+            } else {
+                cleaned = await PopopxMeshReverseHost.cleanupInternalRow(row, mode: .cidmInternal)
+                PopopxMeshLog.bridge.notice(
+                    "PPXBRG1_ACK: cleanup after rejected forward item=\(itemId, privacy: .public) cleaned=\(cleaned ? 1 : 0, privacy: .public)"
+                )
+            }
+            PopopxMeshLog.bridge.notice(
+                "PPXBRG1_ACK: relay forward skipped item=\(itemId, privacy: .public) reason=\(error.code, privacy: .public)"
+            )
+            return (result, cleaned)
+        }
+    }
+
     private func handleEvent(_ event: PopopxMeshEvent) async {
         guard case let .inbound(inbound) = event,
               let senderHex = inbound.senderMeshPublicKey?.popopxHex
@@ -5785,7 +5843,9 @@ actor PopopxMeshReverseHost {
         switch result {
         case let .success(.delivered(message)):
             await sendIslandAck(messageId: message.messageId, to: senderMeshPublicKeyHex)
-            await advanceOptimisticDelivery(forReply: message)
+            if !message.text.hasPrefix(PopopxMeshBridgeDeliveryAck.wirePrefix) {
+                await advanceOptimisticDelivery(forReply: message)
+            }
             PopopxMeshLog.bridge.notice(
                 "PPXREV1: island delivered msg_uuid=\(message.messageId.prefix(8), privacy: .public) beacon=\(message.beaconId.prefix(8), privacy: .public) local_item=\(message.localItemId, privacy: .public) text_bytes=\(message.text.utf8.count, privacy: .public)"
             )
@@ -5897,6 +5957,16 @@ actor PopopxMeshReverseHost {
         )
     }
 
+    private static func forwardBridgeAckToIsland(
+        _ plan: PopopxMeshBridgeAckForwardPlan
+    ) async -> Bool {
+        let backend = await mountedBackend()
+        return await backend.sendReverseCarrier(
+            text: plan.carrierText,
+            to: plan.islandMeshPublicKeyHex
+        )
+    }
+
     private static func cleanupInternalRow(
         _ row: PopopxMeshReverseSMPRow,
         mode: PopopxMeshReverseCleanupMode
@@ -5926,6 +5996,16 @@ actor PopopxMeshReverseHost {
     }
 
     private static func persistAndRender(_ message: PopopxMeshReverseReceivedMessage) async -> Bool {
+        if message.text.hasPrefix(PopopxMeshBridgeDeliveryAck.wirePrefix) {
+            // A receipt that came back inside a reverse carrier: advance the sender's ledger through
+            // the router's own receipt path and never store or render the frame as a chat message.
+            let router = await MainActor.run { PopopxMeshRuntime.shared.router }
+            let advanced = await router.recordBridgeDeliveryReceipt(text: message.text)
+            PopopxMeshLog.bridge.notice(
+                "PPXBRG1_ACK: island reverse receipt msg_uuid=\(message.messageId.prefix(8), privacy: .public) beacon=\(message.beaconId.prefix(8), privacy: .public) advanced=\(advanced ? 1 : 0, privacy: .public)"
+            )
+            return true
+        }
         let senderHex = message.senderMeshPublicKeyHex
         let contactId = await IdentityMappingStore.shared.resolveContactId(
             forMeshPublicKeyHex: senderHex

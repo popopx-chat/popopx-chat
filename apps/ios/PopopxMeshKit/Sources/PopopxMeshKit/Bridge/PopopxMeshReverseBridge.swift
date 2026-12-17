@@ -1021,6 +1021,26 @@ public actor PopopxMeshReverseBeaconTable {
         try? validateActiveBeacon(beaconId: beaconId, now: now).get()
     }
 
+    /// Newest live registration owned by one island mesh key. The reverse-bridge receipt path knows
+    /// only which island produced an uplift, so it resolves the active beacon id from the island key.
+    public func activeBeacon(
+        forIslandMeshPublicKeyHex raw: String,
+        now: Date? = nil
+    ) -> PopopxMeshRegisteredReverseBeacon? {
+        guard let islandKey = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(raw) else { return nil }
+        let nowMs = Self.nowMs(now, provider: nowProvider)
+        prune(nowMs: nowMs)
+        guard let beaconId = lruOrder.last(where: { records[$0]?.islandMeshPublicKeyHex == islandKey }),
+              let record = records[beaconId],
+              trustedProvider(record.islandMeshPublicKeyHex)
+        else { return nil }
+        var updated = record
+        updated.lastUsedAtMs = nowMs
+        records[beaconId] = updated
+        touch(beaconId: beaconId)
+        return snapshot(updated)
+    }
+
     @discardableResult
     public func removeExpired(now: Date? = nil) -> Int {
         let nowMs = Self.nowMs(now, provider: nowProvider)
@@ -1131,6 +1151,31 @@ public struct PopopxMeshReverseForwardPlan: Hashable, Sendable {
         self.packetId = packetId
         self.islandMeshPublicKeyHex = islandMeshPublicKeyHex
         self.islandPublicKey = islandPublicKey
+        self.carrierText = carrierText
+        self.hopTTL = hopTTL
+        self.expiresAtMs = expiresAtMs
+    }
+}
+
+public struct PopopxMeshBridgeAckForwardPlan: Hashable, Sendable {
+    public let beaconId: String
+    public let ackedMessageId: String
+    public let islandMeshPublicKeyHex: String
+    public let carrierText: String
+    public let hopTTL: Int
+    public let expiresAtMs: Int64
+
+    public init(
+        beaconId: String,
+        ackedMessageId: String,
+        islandMeshPublicKeyHex: String,
+        carrierText: String,
+        hopTTL: Int = PopopxMeshReverseLimits.reverseHopTTL,
+        expiresAtMs: Int64
+    ) {
+        self.beaconId = beaconId
+        self.ackedMessageId = ackedMessageId
+        self.islandMeshPublicKeyHex = islandMeshPublicKeyHex
         self.carrierText = carrierText
         self.hopTTL = hopTTL
         self.expiresAtMs = expiresAtMs
@@ -1933,24 +1978,34 @@ public struct PopopxMeshReverseSMPRow: Hashable, Sendable {
 public actor PopopxMeshReverseBridgeNode {
     public typealias Cleanup = @Sendable (PopopxMeshReverseSMPRow, PopopxMeshReverseCleanupMode) async -> Bool
     public typealias Forward = @Sendable (PopopxMeshReverseForwardPlan) async -> Bool
+    public typealias ForwardBridgeAck = @Sendable (PopopxMeshBridgeAckForwardPlan) async -> Bool
+    public typealias IdentityProvider = @Sendable () async -> PopopxMeshIdentity?
 
     private let service: PopopxMeshReverseBridgeService
     private let tracker: PopopxMeshReverseDeliveryTracker
     private let cleanup: Cleanup
     private let forward: Forward
+    private let forwardBridgeAck: ForwardBridgeAck
+    private let identityProvider: IdentityProvider
     private let nowProvider: @Sendable () -> Date
+    private var forwardedUplifts: [String: String] = [:]
+    private var forwardedUpliftOrder: [String] = []
 
     public init(
         service: PopopxMeshReverseBridgeService,
         tracker: PopopxMeshReverseDeliveryTracker,
         cleanup: @escaping Cleanup,
         forward: @escaping Forward,
+        forwardBridgeAck: @escaping ForwardBridgeAck = { _ in false },
+        identityProvider: @escaping IdentityProvider = { nil },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.service = service
         self.tracker = tracker
         self.cleanup = cleanup
         self.forward = forward
+        self.forwardBridgeAck = forwardBridgeAck
+        self.identityProvider = identityProvider
         self.nowProvider = now
     }
 
@@ -1979,6 +2034,95 @@ public actor PopopxMeshReverseBridgeNode {
         islandMeshPublicKeyHex: String?
     ) async -> PopopxMeshReversePendingForward? {
         await tracker.takeForward(messageId: messageId, islandMeshPublicKeyHex: islandMeshPublicKeyHex)
+    }
+
+    /// Remembers which island sent a bridge uplift this node handed to SMP, so the far end's
+    /// `PPXBRG1_ACK:` can later be routed back to that island over Bluetooth. Only islands with a
+    /// live `PPXREV1_REG` registration are remembered; the map is bounded like the delivery tracker.
+    @discardableResult
+    public func noteForwardedBridgeUplift(
+        messageId: String,
+        islandMeshPublicKeyHex: String,
+        now: Date? = nil
+    ) async -> Bool {
+        guard let trimmedId = PopopxMeshReverseCodec.validMessageId(messageId),
+              let islandKey = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(islandMeshPublicKeyHex)
+        else { return false }
+        let nowDate = now ?? nowProvider()
+        guard await service.table.activeBeacon(forIslandMeshPublicKeyHex: islandKey, now: nowDate) != nil
+        else { return false }
+        if forwardedUplifts[trimmedId] == nil {
+            forwardedUpliftOrder.append(trimmedId)
+        }
+        forwardedUplifts[trimmedId] = islandKey
+        while forwardedUpliftOrder.count > PopopxMeshReverseLimits.maxTrackedDeliveries {
+            let dropped = forwardedUpliftOrder.removeFirst()
+            forwardedUplifts.removeValue(forKey: dropped)
+        }
+        return true
+    }
+
+    /// Handles the far end's end-to-end receipt for a bridge-uplifted message on the relay side:
+    /// internalize the SMP carrier row first, then wrap the canonical `PPXBRG1_ACK:` frame in a fresh
+    /// reverse carrier sealed to the registered island so the existing BLE downlink can deliver it.
+    public func processInboundBridgeAck(
+        text: String,
+        smpRow: PopopxMeshReverseSMPRow,
+        now: Date? = nil
+    ) async -> Result<PopopxMeshBridgeAckForwardPlan, PopopxMeshReverseError> {
+        let ack: PopopxMeshBridgeDeliveryAck
+        switch PopopxMeshBridgeDeliveryAck.parse(text) {
+        case let .success(value): ack = value
+        case let .failure(error): return .failure(error)
+        }
+        guard let ackText = ack.encodedText() else { return .failure(.invalidAck) }
+        guard let islandKey = forwardedUplifts[ack.ackedMessageId] else {
+            return .failure(.unknownBeacon)
+        }
+        let nowDate = now ?? nowProvider()
+        guard let beacon = await service.table.activeBeacon(
+            forIslandMeshPublicKeyHex: islandKey,
+            now: nowDate
+        ) else { return .failure(.unknownBeacon) }
+        let carrierMessageId = "ack-" + UUID().uuidString.lowercased()
+        guard let identity = await identityProvider(),
+              let ciphertext = PopopxMeshReverseCrypto.seal(
+                  messageId: carrierMessageId,
+                  beaconId: beacon.beaconId,
+                  text: ackText,
+                  sender: identity,
+                  islandPublicKey: beacon.islandPublicKey
+              ),
+              let carrier = PopopxMeshReverseCarrier(
+                  beaconId: beacon.beaconId,
+                  messageId: carrierMessageId,
+                  ciphertext: ciphertext
+              ),
+              let carrierText = carrier.encodedText()
+        else { return .failure(.cryptoFailed) }
+        let plan = PopopxMeshBridgeAckForwardPlan(
+            beaconId: beacon.beaconId,
+            ackedMessageId: ack.ackedMessageId,
+            islandMeshPublicKeyHex: beacon.islandMeshPublicKeyHex,
+            carrierText: carrierText,
+            hopTTL: PopopxMeshReverseLimits.reverseHopTTL,
+            expiresAtMs: beacon.expiresAtMs
+        )
+        guard await cleanup(smpRow, .cidmInternal) else {
+            return .failure(.cleanupFailed)
+        }
+        guard await forwardBridgeAck(plan) else {
+            return .failure(.deliveryFailed)
+        }
+        removeForwardedUplift(ack.ackedMessageId)
+        return .success(plan)
+    }
+
+    private func removeForwardedUplift(_ messageId: String) {
+        forwardedUplifts.removeValue(forKey: messageId)
+        if let index = forwardedUpliftOrder.firstIndex(of: messageId) {
+            forwardedUpliftOrder.remove(at: index)
+        }
     }
 }
 

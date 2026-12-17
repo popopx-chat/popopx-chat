@@ -147,6 +147,14 @@ public enum PopopxMeshBridgeCrypto {
         return PopopxMeshBridgeOpened(text: opened, senderPublicKey: senderRaw)
     }
 
+    /// Reads the sealed sender key out of the authenticated header without opening the box. A relay
+    /// bridge node cannot decrypt island traffic, but it can still attribute an uplift to the island
+    /// that sealed it so the end-to-end receipt can be routed back over Bluetooth.
+    public static func senderPublicKeyHex(in ciphertext: Data) -> String? {
+        guard ciphertext.count >= overheadBytes, ciphertext.first == version else { return nil }
+        return ciphertext.subdata(in: 1..<(1 + senderKeyBytes)).popopxHex
+    }
+
     private static func deriveKey(shared: SharedSecret, aad: Data) -> SymmetricKey {
         let material = shared.withUnsafeBytes { Data($0) }
         return HKDF<SHA256>.deriveKey(
