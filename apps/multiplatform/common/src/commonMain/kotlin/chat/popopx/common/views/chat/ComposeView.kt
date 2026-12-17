@@ -42,6 +42,7 @@ import chat.popopx.common.profile.mediaItem
 import chat.popopx.common.media.*
 import chat.popopx.common.invite.PopopxMeshFingerprint
 import chat.popopx.common.mesh.PopopxChatTransport
+import chat.popopx.common.mesh.PopopxBridgeIncomingChats
 import chat.popopx.common.mesh.PopopxDirectMeshChat
 import chat.popopx.common.mesh.PopopxDualPathPolicy
 import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
@@ -836,6 +837,7 @@ fun ComposeView(
             timestampMillis = System.currentTimeMillis(),
           )
           withContext(Dispatchers.Main) {
+            PopopxBridgeIncomingChats.recordItem(contactId, sent)
             chatModel.addSentChatItem(chatsCtx, chat.remoteHostId, cInfo, sent)
           }
           Log.i(
@@ -1896,12 +1898,19 @@ fun ComposeView(
   val ownerRelayState = ownerRelayState(chat, chatModel)
   val subscriberRelayState = subscriberRelayState(chat, chatModel)
 
+  val bridgeIncomingSendable =
+    (chat.chatInfo as? ChatInfo.Direct)?.let { direct ->
+      PopopxBridgeIncomingChats.isBridgeIncoming(direct.contact.contactId) &&
+        runCatching { PopopxReverseMeshRuntime.shared.hasActiveReplyBeacon(direct.contact.contactId) }
+          .getOrDefault(false)
+    } == true
   val userCantSendReason = rememberUpdatedState(
-    if (popopxMeshState.meshBound) null
+    if (popopxMeshState.meshBound || bridgeIncomingSendable) null
     else chat.chatInfo.userCantSendReason((ownerRelayState?.noActiveRelays ?: subscriberRelayState?.noActiveRelays) == true)
   )
   val sendMsgEnabled = rememberUpdatedState(userCantSendReason.value == null)
-  val popopxEffectiveSendMsgEnabled = rememberUpdatedState(chat.chatInfo.sendMsgEnabled || popopxMeshState.meshBound)
+  val popopxEffectiveSendMsgEnabled =
+    rememberUpdatedState(chat.chatInfo.sendMsgEnabled || popopxMeshState.meshBound || bridgeIncomingSendable)
   val nextSendGrpInv = rememberUpdatedState(chat.nextSendGrpInv && !popopxMeshState.meshBound)
   val emojiEnabled = sendMsgEnabled.value && composeState.value.preview !is ComposePreview.VoicePreview
   LaunchedEffect(emojiEnabled) {

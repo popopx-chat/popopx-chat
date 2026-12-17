@@ -1,7 +1,9 @@
 package chat.popopx.common.views.chat
 
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import chat.popopx.common.mesh.PopopxBridgeIncomingChats
 import chat.popopx.common.model.*
+import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.chatModel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +34,24 @@ suspend fun apiLoadMessages(
   openAroundItemId: Long? = null,
   visibleItemIndexesNonReversed: () -> IntRange = { 0 .. 0 }
 ) = coroutineScope {
+  if (chatType == ChatType.Direct && PopopxBridgeIncomingChats.isBridgeIncoming(apiId)) {
+    if (pagination is ChatPagination.Initial) {
+      val chat = withContext(Dispatchers.Main) { chatModel.getContactChat(apiId) }
+      if (chat != null) {
+        val items = PopopxBridgeIncomingChats.items(apiId)
+        Log.i("POPOPX_MESH", "bridge_incoming_chat_loaded contact=$apiId items=${items.size}")
+        processLoadedChat(
+          chatsCtx,
+          chat.copy(chatItems = items),
+          NavigationInfo(),
+          pagination,
+          openAroundItemId,
+          visibleItemIndexesNonReversed,
+        )
+      }
+    }
+    return@coroutineScope
+  }
   val (chat, navInfo) = chatModel.controller.apiGetChat(rhId, chatType, apiId, chatsCtx.groupScopeInfo?.toChatScope(), contentTag ?: chatsCtx.contentTag, pagination, search) ?: return@coroutineScope
   // For .initial allow the chatItems to be empty, as well as for .last that is used for searching
   val allowEmptyItems = pagination is ChatPagination.Initial || pagination is ChatPagination.Last || openAroundItemId != null

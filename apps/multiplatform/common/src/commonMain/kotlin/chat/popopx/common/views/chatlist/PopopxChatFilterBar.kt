@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.mesh.PopopxBridgeIncomingStatus
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.ui.theme.PopopxBrand
@@ -54,6 +55,7 @@ import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.chat.item.ReactionIcon
+import chat.popopx.common.views.chat.rememberPopopxBridgeIncomingStatus
 import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
@@ -366,22 +368,44 @@ private fun PopopxCreateListCapsule(onCreateList: () -> Unit) {
 /** `PopopxChannelBadge` (ChatsListView.swift:1997-2045), reduced to the two states this port can reach. */
 @Composable
 internal fun PopopxChannelRowBadge(chat: Chat) {
-  when (popopxRowChannel(chat)) {
-    PopopxRowChannel.Smp ->
-      Icon(
-        painterResource(MR.images.ic_lock_filled),
-        stringResource(MR.strings.channel_badge_smp),
-        Modifier.size(PopopxSize.iconXs),
-        tint = PopopxBrand,
-      )
-    PopopxRowChannel.Unreachable ->
-      Text(
-        stringResource(MR.strings.channel_badge_unreachable),
-        style = PopopxTypeScale.micro,
-        color = MaterialTheme.colors.secondary,
-        maxLines = 1,
-      )
-    PopopxRowChannel.None -> {}
+  val contactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId
+  val bridgeStatus = rememberPopopxBridgeIncomingStatus(contactId)
+  if (bridgeStatus != null) {
+    when (bridgeStatus) {
+      PopopxBridgeIncomingStatus.RelayReachable ->
+        Text(
+          stringResource(MR.strings.bridge_reply_beacon_reachable),
+          style = PopopxTypeScale.micro,
+          color = PopopxBrand,
+          maxLines = 1,
+        )
+      PopopxBridgeIncomingStatus.BeaconExpired ->
+        Text(
+          stringResource(MR.strings.bridge_reply_beacon_expired),
+          style = PopopxTypeScale.micro,
+          color = MaterialTheme.colors.secondary,
+          maxLines = 1,
+        )
+      PopopxBridgeIncomingStatus.AwaitingBeacon -> {}
+    }
+  } else {
+    when (popopxRowChannel(chat)) {
+      PopopxRowChannel.Smp ->
+        Icon(
+          painterResource(MR.images.ic_lock_filled),
+          stringResource(MR.strings.channel_badge_smp),
+          Modifier.size(PopopxSize.iconXs),
+          tint = PopopxBrand,
+        )
+      PopopxRowChannel.Unreachable ->
+        Text(
+          stringResource(MR.strings.channel_badge_unreachable),
+          style = PopopxTypeScale.micro,
+          color = MaterialTheme.colors.secondary,
+          maxLines = 1,
+        )
+      PopopxRowChannel.None -> {}
+    }
   }
 }
 

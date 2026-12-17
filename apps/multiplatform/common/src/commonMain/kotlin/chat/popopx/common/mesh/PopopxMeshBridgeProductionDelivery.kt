@@ -8,6 +8,7 @@ import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatError
 import chat.popopx.common.model.ChatErrorType
 import chat.popopx.common.model.ChatInfo
+import chat.popopx.common.model.ChatItem
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.ChatPreferences
 import chat.popopx.common.model.ChatSettings
@@ -28,11 +29,19 @@ data class PopopxMeshBridgeContact(
   val contactLink: String?,
 )
 
+enum class PopopxBridgeIncomingStatus {
+  AwaitingBeacon,
+  RelayReachable,
+  BeaconExpired,
+}
+
 /** Process-lifetime synthetic contact ids for original senders without a local direct friend chat. */
 object PopopxBridgeIncomingChats {
   private const val FIRST_SYNTHETIC_CONTACT_ID: Long = 9_000_000_000L
   private val lock = Any()
   private val bySender = LinkedHashMap<String, Long>()
+  private val itemsByContact = LinkedHashMap<Long, MutableList<ChatItem>>()
+  private val replyBeaconExpiryByContact = LinkedHashMap<Long, Long>()
   private var nextId: Long = FIRST_SYNTHETIC_CONTACT_ID
 
   fun contactIdFor(senderMeshPubKeyHex: String): Long {
@@ -41,6 +50,48 @@ object PopopxBridgeIncomingChats {
       bySender[key] ?: (nextId++).also { bySender[key] = it }
     }
   }
+
+  fun isBridgeIncoming(contactId: Long): Boolean =
+    contactId > 0L && synchronized(lock) { isBridgeIncomingLocked(contactId) }
+
+  /** Keeps the in-memory history of a synthetic bridge chat, since the core store has no such contact. */
+  fun recordItem(contactId: Long, item: ChatItem) {
+    if (contactId <= 0L) return
+    synchronized(lock) {
+      val items = itemsByContact.getOrPut(contactId) { ArrayList() }
+      val existing = items.indexOfFirst { it.id == item.id }
+      if (existing >= 0) items[existing] = item else items.add(item)
+    }
+  }
+
+  fun items(contactId: Long): List<ChatItem> =
+    synchronized(lock) { itemsByContact[contactId]?.toList() ?: emptyList() }
+
+  /** Remembers the latest reply-beacon expiry seen for a synthetic chat; stale copies never shorten it. */
+  fun recordReplyBeacon(contactId: Long, expiresAt: Long) {
+    if (contactId <= 0L || expiresAt <= 0L) return
+    synchronized(lock) {
+      val existing = replyBeaconExpiryByContact[contactId]
+      if (existing == null || expiresAt > existing) replyBeaconExpiryByContact[contactId] = expiresAt
+    }
+  }
+
+  fun replyBeaconExpiresAt(contactId: Long): Long? =
+    if (contactId <= 0L) null else synchronized(lock) { replyBeaconExpiryByContact[contactId] }
+
+  /** Returns null for ordinary contacts; synthetic bridge chats distinguish active, expired and absent beacons. */
+  fun status(contactId: Long, now: Long): PopopxBridgeIncomingStatus? {
+    if (contactId <= 0L) return null
+    return synchronized(lock) {
+      if (!isBridgeIncomingLocked(contactId)) return null
+      val expiresAt = replyBeaconExpiryByContact[contactId]
+        ?: return PopopxBridgeIncomingStatus.AwaitingBeacon
+      if (expiresAt > now) PopopxBridgeIncomingStatus.RelayReachable else PopopxBridgeIncomingStatus.BeaconExpired
+    }
+  }
+
+  private fun isBridgeIncomingLocked(contactId: Long): Boolean =
+    contactId > 0L && (bySender.containsValue(contactId) || itemsByContact.containsKey(contactId))
 }
 
 /**

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import chat.popopx.common.eco.PopopxEcoStore
+import chat.popopx.common.mesh.PopopxBridgeIncomingStatus
 import chat.popopx.common.eco.popopxEcoSuppressesItem
 import chat.popopx.common.views.eco.PopopxEcoMenuBar
 import chat.popopx.common.views.eco.renderableEcoMenu
@@ -154,6 +155,7 @@ fun ChatView(
   } else {
     val popopxMeshBinding = rememberPopopxMeshChatBinding(chatInfo, chatModel)
     val popopxMeshState = popopxMeshBinding.stateFor(chatInfo)
+    val popopxBridgeStatus = rememberPopopxBridgeIncomingStatus((chatInfo as? ChatInfo.Direct)?.contact?.contactId)
     val searchText = rememberSaveable { mutableStateOf("") }
     val useLinkPreviews = true
     val composeState = rememberSaveable(saver = ComposeState.saver()) {
@@ -324,13 +326,21 @@ fun ChatView(
                   if (appPlatform.isAndroid && connectInProgressText != null) {
                     ConnectInProgressView(connectInProgressText)
                   }
-                  val connectingText = if (popopxMeshState.suppressConnectPrompt) null else connectingText(chatInfo)
+                  val connectingText = when {
+                    popopxMeshState.suppressConnectPrompt -> null
+                    popopxBridgeStatus == PopopxBridgeIncomingStatus.RelayReachable ->
+                      stringResource(MR.strings.bridge_reply_beacon_reachable)
+                    popopxBridgeStatus == PopopxBridgeIncomingStatus.BeaconExpired ->
+                      stringResource(MR.strings.bridge_reply_beacon_expired)
+                    popopxBridgeStatus == PopopxBridgeIncomingStatus.AwaitingBeacon -> null
+                    else -> connectingText(chatInfo)
+                  }
                   if (connectingText != null) {
                     Text(
                       connectingText,
                       Modifier.padding(top = 4.dp),
                       fontSize = 14.sp,
-                      color = MaterialTheme.colors.secondary
+                      color = if (popopxBridgeStatus == PopopxBridgeIncomingStatus.RelayReachable) PopopxBrand else MaterialTheme.colors.secondary
                     )
                   }
                   // The service account's two-level menu, mounted above the composer it belongs to, and only

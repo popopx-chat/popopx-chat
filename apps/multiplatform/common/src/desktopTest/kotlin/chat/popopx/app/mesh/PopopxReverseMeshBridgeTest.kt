@@ -1,5 +1,7 @@
 package chat.popopx.app.mesh
 
+import chat.popopx.common.mesh.PopopxBridgeIncomingChats
+import chat.popopx.common.mesh.PopopxBridgeIncomingStatus
 import chat.popopx.common.mesh.PopopxCarrierSqlResult
 import chat.popopx.common.mesh.PopopxCarrierSqlExecutor
 import chat.popopx.common.mesh.PopopxDirectMeshChat
@@ -2083,6 +2085,7 @@ class PopopxReverseMeshBridgeTest {
       assertEquals(900L, routed.first, "unknown sender gets a standalone chat, not relay contact 9")
       assertEquals("stranger text", routed.second.meta.itemText)
       assertTrue(runtime.hasActiveReplyBeacon(900L, now))
+      assertEquals(beacon.expiresAt, PopopxBridgeIncomingChats.replyBeaconExpiresAt(900L))
       assertFalse(runtime.hasActiveReplyBeacon(9L, now))
       assertTrue(runtime.deliverReverseReply(900L, "reverse-reply-standalone-1", "standalone reply"))
       val sentPair = assertNotNull(attempts.singleOrNull())
@@ -2092,6 +2095,32 @@ class PopopxReverseMeshBridgeTest {
       responderEngine.shutdown()
       responderScope.cancel()
     }
+  }
+
+  @Test
+  fun bridgeIncomingChatsKeepSyntheticHistory() {
+    val sender = "e7".repeat(32)
+    val otherSender = "e8".repeat(32)
+    val contactId = PopopxBridgeIncomingChats.contactIdFor(" ${sender.uppercase()} ")
+    assertTrue(contactId >= 9_000_000_000L)
+    assertEquals(contactId, PopopxBridgeIncomingChats.contactIdFor(sender))
+    assertTrue(PopopxBridgeIncomingChats.contactIdFor(otherSender) != contactId)
+    assertTrue(PopopxBridgeIncomingChats.isBridgeIncoming(contactId))
+    assertFalse(PopopxBridgeIncomingChats.isBridgeIncoming(12L))
+    assertFalse(PopopxBridgeIncomingChats.isBridgeIncoming(0L))
+    val inbound = PopopxDirectMeshChat.receivedItem("first", "m1", itemId = 501L, timestampMillis = 1L)
+    val sent = PopopxDirectMeshChat.sentItem("reply", "m2", itemId = 502L, timestampMillis = 2L)
+    val edited = PopopxDirectMeshChat.sentItem("reply edited", "m2", itemId = 502L, timestampMillis = 3L)
+    PopopxBridgeIncomingChats.recordItem(-1L, sent)
+    PopopxBridgeIncomingChats.recordItem(contactId, inbound)
+    PopopxBridgeIncomingChats.recordItem(contactId, sent)
+    PopopxBridgeIncomingChats.recordItem(contactId, edited)
+    val items = PopopxBridgeIncomingChats.items(contactId)
+    assertEquals(listOf(501L, 502L), items.map { it.id })
+    assertEquals("first", items[0].meta.itemText)
+    assertEquals("reply edited", items[1].meta.itemText)
+    assertEquals(2, PopopxBridgeIncomingChats.items(contactId).size)
+    assertTrue(PopopxBridgeIncomingChats.items(0L).isEmpty())
   }
 
   @Test
@@ -2130,5 +2159,189 @@ class PopopxReverseMeshBridgeTest {
       PopopxReverseBridgePayload("{not json", null),
       PopopxReverseMeshBridgeCodec.decodeBridgePayload("{not json"),
     )
+  }
+
+  @Test
+  fun bridgeIncomingStatusTracksReplyBeaconExpiry() {
+    val sender = "e9".repeat(32)
+    val contactId = PopopxBridgeIncomingChats.contactIdFor(sender)
+    assertEquals(PopopxBridgeIncomingStatus.AwaitingBeacon, PopopxBridgeIncomingChats.status(contactId, 1_000L))
+    assertNull(PopopxBridgeIncomingChats.status(12L, 1_000L))
+    PopopxBridgeIncomingChats.recordReplyBeacon(contactId, 5_000L)
+    assertEquals(5_000L, PopopxBridgeIncomingChats.replyBeaconExpiresAt(contactId))
+    assertEquals(PopopxBridgeIncomingStatus.RelayReachable, PopopxBridgeIncomingChats.status(contactId, 4_999L))
+    assertEquals(PopopxBridgeIncomingStatus.BeaconExpired, PopopxBridgeIncomingChats.status(contactId, 5_000L))
+    PopopxBridgeIncomingChats.recordReplyBeacon(contactId, 3_000L)
+    assertEquals(5_000L, PopopxBridgeIncomingChats.replyBeaconExpiresAt(contactId))
+    assertEquals(PopopxBridgeIncomingStatus.RelayReachable, PopopxBridgeIncomingChats.status(contactId, 4_999L))
+    PopopxBridgeIncomingChats.recordReplyBeacon(contactId, 9_000L)
+    assertEquals(9_000L, PopopxBridgeIncomingChats.replyBeaconExpiresAt(contactId))
+    assertEquals(PopopxBridgeIncomingStatus.RelayReachable, PopopxBridgeIncomingChats.status(contactId, 5_000L))
+    assertEquals(PopopxBridgeIncomingStatus.BeaconExpired, PopopxBridgeIncomingChats.status(contactId, 9_000L))
+    PopopxBridgeIncomingChats.recordReplyBeacon(0L, 9_000L)
+    assertNull(PopopxBridgeIncomingChats.replyBeaconExpiresAt(0L))
+  }
+
+  @Test
+  fun bridgeCarrierDuplicateDropsBeforeEnsuringStandaloneChat() = runBlocking {
+    val now = 1_800_000_000_000L
+    val responderEngine = newEngine(fixedSecrets("11".repeat(32)), DuplexMeshWire(mtu = 1024), { now })
+    val peerAEngine = newEngine(fixedSecrets("22".repeat(32)), DuplexMeshWire(mtu = 1024), { now })
+    val peerAHex = peerAEngine.localMeshPublicKeyHex
+    val peerAPub = peerAEngine.reverseIslandPublicKey()
+    val beacon = replyBeacon("beacon-duplicate-1", peerAPub, now + 10_000L)
+    val messageId = "bridge-duplicate-early-1"
+    val plaintext = assertNotNull(
+      PopopxReverseMeshBridgeCodec.encodeBridgePayload(
+        PopopxReverseBridgePayload(
+          text = "duplicate text",
+          replyBeacon = beacon,
+          senderMeshPubKey = peerAHex,
+          islandMeshPubKey = peerAHex,
+        )
+      )
+    )
+    val ciphertext = assertNotNull(
+      peerAEngine.bridgeCiphertext(messageId, plaintext, responderEngine.localMeshPublicKeyHex)
+    )
+    val opened = assertNotNull(responderEngine.openBridgeEnvelope(ciphertext, messageId))
+    val payload = assertNotNull(PopopxReverseMeshBridgeCodec.decodeBridgePayload(opened.text))
+    val dedup = PopopxSharedMessageDeduplicator.inMemory()
+    assertTrue(dedup.claim(messageId))
+    var resolveCalls = 0
+    var ensureCalls = 0
+    var deliverCalls = 0
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = { listOf(PopopxMeshBridgeContact(9L, "https://relay.example/c#" + "H".repeat(43))) },
+      directContactIds = { setOf(9L) },
+      resolveBridgeSender = { resolveCalls += 1; null },
+      bridgeSenderNickname = { "peerA" },
+      ensureBridgeIncomingChat = { _, _, _ -> ensureCalls += 1; 901L },
+      deliverInbound = { _, _ -> deliverCalls += 1; true },
+      dedup = dedup,
+      engineProvider = { responderEngine },
+      scope = responderScope,
+    )
+    try {
+      val outcome = assertNotNull(
+        runtime.receiveBridgeMessage(
+          relayContactId = 9L,
+          messageId = messageId,
+          opened = opened,
+          payload = payload,
+          remoteHostId = 42L,
+          now = now,
+        )
+      )
+      assertTrue(outcome.delivered)
+      assertTrue(outcome.duplicate)
+      assertEquals(0L, outcome.targetContactId)
+      assertFalse(outcome.standalone)
+      assertEquals(0, resolveCalls, "duplicate must return before sender resolution")
+      assertEquals(0, ensureCalls, "duplicate must not create a synthetic standalone chat")
+      assertEquals(0, deliverCalls)
+      assertFalse(runtime.hasActiveReplyBeacon(901L, now))
+      assertNull(PopopxBridgeIncomingChats.replyBeaconExpiresAt(901L))
+    } finally {
+      peerAEngine.shutdown()
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
+  fun bridgeCarrierTargetFailureReleasesDedupClaimForRetry() = runBlocking {
+    val now = 1_800_000_000_000L
+    val responderEngine = newEngine(fixedSecrets("33".repeat(32)), DuplexMeshWire(mtu = 1024), { now })
+    val peerAEngine = newEngine(fixedSecrets("44".repeat(32)), DuplexMeshWire(mtu = 1024), { now })
+    val peerAHex = peerAEngine.localMeshPublicKeyHex
+    val messageId = "bridge-retry-claim-1"
+    val plaintext = assertNotNull(
+      PopopxReverseMeshBridgeCodec.encodeBridgePayload(
+        PopopxReverseBridgePayload(
+          text = "retry text",
+          replyBeacon = null,
+          senderMeshPubKey = peerAHex,
+          islandMeshPubKey = peerAHex,
+        )
+      )
+    )
+    val ciphertext = assertNotNull(
+      peerAEngine.bridgeCiphertext(messageId, plaintext, responderEngine.localMeshPublicKeyHex)
+    )
+    val opened = assertNotNull(responderEngine.openBridgeEnvelope(ciphertext, messageId))
+    val payload = assertNotNull(PopopxReverseMeshBridgeCodec.decodeBridgePayload(opened.text))
+    val dedup = PopopxSharedMessageDeduplicator.inMemory()
+    var ensureTarget: Long? = null
+    var ensureCalls = 0
+    val delivered = CopyOnWriteArrayList<Long>()
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = { listOf(PopopxMeshBridgeContact(9L, "https://relay.example/c#" + "J".repeat(43))) },
+      directContactIds = { setOf(9L) },
+      resolveBridgeSender = { null },
+      bridgeSenderNickname = { "peerA" },
+      ensureBridgeIncomingChat = { _, _, _ ->
+        ensureCalls += 1
+        ensureTarget
+      },
+      deliverInbound = { contactId, _ ->
+        delivered += contactId
+        true
+      },
+      dedup = dedup,
+      engineProvider = { responderEngine },
+      scope = responderScope,
+    )
+    try {
+      assertNull(
+        runtime.receiveBridgeMessage(
+          relayContactId = 9L,
+          messageId = messageId,
+          opened = opened,
+          payload = payload,
+          remoteHostId = 42L,
+          now = now,
+        )
+      )
+      assertEquals(1, ensureCalls)
+      assertFalse(dedup.contains(messageId), "failed target resolution must release the dedup claim")
+      assertTrue(delivered.isEmpty())
+      ensureTarget = 902L
+      val retry = assertNotNull(
+        runtime.receiveBridgeMessage(
+          relayContactId = 9L,
+          messageId = messageId,
+          opened = opened,
+          payload = payload,
+          remoteHostId = 42L,
+          now = now,
+        )
+      )
+      assertTrue(retry.delivered)
+      assertFalse(retry.duplicate)
+      assertTrue(retry.standalone)
+      assertEquals(902L, retry.targetContactId)
+      assertEquals(2, ensureCalls)
+      assertEquals(listOf(902L), delivered)
+      assertTrue(dedup.contains(messageId))
+    } finally {
+      peerAEngine.shutdown()
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
   }
 }

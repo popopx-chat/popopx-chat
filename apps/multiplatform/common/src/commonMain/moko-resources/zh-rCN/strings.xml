@@ -5400,4 +5400,6 @@
   <string name="cabin_pending_accepted_toast">已绑定离线联系人</string>
   <string name="cabin_pending_declined_toast">已拒绝配对</string>
   <string name="cabin_pending_handshake_hint">与该邻居的 Noise 握手已完成。接受即绑定联系人，拒绝则在一分钟内拒绝其配对。</string>
+  <string name="bridge_reply_beacon_reachable">蓝牙中继可达</string>
+  <string name="bridge_reply_beacon_expired">信标已过期</string>
 </resources>

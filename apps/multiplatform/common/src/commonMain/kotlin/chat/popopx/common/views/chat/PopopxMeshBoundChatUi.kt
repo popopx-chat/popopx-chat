@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import chat.popopx.common.invite.PopopxMeshFingerprint
+import chat.popopx.common.mesh.PopopxBridgeIncomingChats
+import chat.popopx.common.mesh.PopopxBridgeIncomingStatus
 import chat.popopx.common.mesh.PopopxChatTransport
 import chat.popopx.common.mesh.PopopxDirectMeshChat
 import chat.popopx.common.mesh.PopopxMeshBoundChatPolicy
@@ -79,4 +81,23 @@ fun rememberPopopxMeshChatBinding(chatInfo: ChatInfo?, chatModel: ChatModel): Po
     }
   }
   return PopopxMeshChatBinding(meshEnabled, links, route, peerInRange)
+}
+
+/** Reactive status of a synthetic bridge chat; deliberately returns null for ordinary contacts. */
+@Composable
+fun rememberPopopxBridgeIncomingStatus(contactId: Long?): PopopxBridgeIncomingStatus? {
+  val id = contactId?.takeIf { it > 0L } ?: return null
+  val expiresAt = PopopxBridgeIncomingChats.replyBeaconExpiresAt(id)
+  var status by remember(id) {
+    mutableStateOf(PopopxBridgeIncomingChats.status(id, System.currentTimeMillis()))
+  }
+  LaunchedEffect(id, expiresAt) {
+    val now = System.currentTimeMillis()
+    status = PopopxBridgeIncomingChats.status(id, now)
+    if (expiresAt != null && expiresAt > now) {
+      delay(expiresAt - now)
+      status = PopopxBridgeIncomingChats.status(id, System.currentTimeMillis())
+    }
+  }
+  return status
 }

@@ -283,78 +283,102 @@ class PopopxReverseMeshRuntime(
         )
       }
     }
-    var targetContactId = runCatching { resolveBridgeSender(senderHex) }.getOrNull()?.takeIf { it > 0L }
-    var standalone = false
-    if (targetContactId == null) {
-      val nickname = runCatching { bridgeSenderNickname(senderHex) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-      val label = nickname ?: senderHex.take(8)
-      targetContactId = try {
-        ensureBridgeIncomingChat(senderHex, label, remoteHostId)
+    if (!dedup.claim(id)) {
+      Log.i(
+        "POPOPX_MESH",
+        "dedup_drop channel=bridge message=${id.take(128)} relay=$relayContactId",
+      )
+      return PopopxBridgeInboundOutcome(
+        delivered = true,
+        duplicate = true,
+        targetContactId = 0L,
+        relayContactId = relayContactId,
+        senderMeshPubKeyHex = senderHex,
+        standalone = false,
+      )
+    }
+    var deliveredFlag = false
+    try {
+      var targetContactId = runCatching { resolveBridgeSender(senderHex) }.getOrNull()?.takeIf { it > 0L }
+      var standalone = false
+      if (targetContactId == null) {
+        val nickname = runCatching { bridgeSenderNickname(senderHex) }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        val label = nickname ?: senderHex.take(8)
+        targetContactId = try {
+          ensureBridgeIncomingChat(senderHex, label, remoteHostId)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w("POPOPX_MESH", "bridge_incoming_chat_failed reason=${e::class.simpleName}")
+          null
+        }?.takeIf { it > 0L }
+        standalone = targetContactId != null
+      }
+      val target = targetContactId
+      if (target == null) {
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_carrier_route_failed relay=$relayContactId sender=${senderHex.take(8)} reason=no_target",
+        )
+        return null
+      }
+      val beacon = payload.replyBeacon
+      if (beacon != null) {
+        if (beacon.isUnexpired(now)) {
+          val observed = observeReplyBeacon(target, beacon, now)
+          if (observed && relayContactId > 0L) {
+            recordBridgeRelayContact(beacon.beaconId, relayContactId)
+          }
+          if (observed && standalone) {
+            PopopxBridgeIncomingChats.recordReplyBeacon(target, beacon.expiresAt)
+          }
+        } else {
+          Log.i("POPOPX_MESH", "reverse_beacon_expired chat=$target beacon=${beacon.beaconId}")
+          if (standalone) {
+            PopopxBridgeIncomingChats.recordReplyBeacon(target, beacon.expiresAt)
+          }
+        }
+      }
+      fun outcome(delivered: Boolean, duplicate: Boolean): PopopxBridgeInboundOutcome =
+        PopopxBridgeInboundOutcome(
+          delivered = delivered,
+          duplicate = duplicate,
+          targetContactId = target,
+          relayContactId = relayContactId,
+          senderMeshPubKeyHex = senderHex,
+          standalone = standalone,
+        )
+      Log.i(
+        "POPOPX_MESH",
+        "dedup_claim channel=bridge message=${id.take(128)} contact=$target relay=$relayContactId",
+      )
+      val item = PopopxDirectMeshChat.receivedItem(
+        text = payload.text,
+        messageId = id,
+        timestampMillis = now,
+      )
+      val delivered = try {
+        deliverInbound(target, item)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Throwable) {
-        Log.w("POPOPX_MESH", "bridge_incoming_chat_failed reason=${e::class.simpleName}")
-        null
-      }?.takeIf { it > 0L }
-      standalone = targetContactId != null
-    }
-    val target = targetContactId
-    if (target == null) {
-      Log.w(
-        "POPOPX_MESH",
-        "bridge_carrier_route_failed relay=$relayContactId sender=${senderHex.take(8)} reason=no_target",
-      )
-      return null
-    }
-    val beacon = payload.replyBeacon
-    if (beacon != null) {
-      if (beacon.isUnexpired(now)) {
-        if (observeReplyBeacon(target, beacon, now) && relayContactId > 0L) {
-          recordBridgeRelayContact(beacon.beaconId, relayContactId)
-        }
-      } else {
-        Log.i("POPOPX_MESH", "reverse_beacon_expired chat=$target beacon=${beacon.beaconId}")
+        Log.w("POPOPX_MESH", "bridge_carrier_deliver_error reason=${e::class.simpleName}")
+        false
       }
-    }
-    fun outcome(delivered: Boolean, duplicate: Boolean): PopopxBridgeInboundOutcome =
-      PopopxBridgeInboundOutcome(
-        delivered = delivered,
-        duplicate = duplicate,
-        targetContactId = target,
-        relayContactId = relayContactId,
-        senderMeshPubKeyHex = senderHex,
-        standalone = standalone,
+      if (!delivered) {
+        Log.w("POPOPX_MESH", "bridge_carrier_deliver_failed contact=$target message=${id.take(128)}")
+        return outcome(delivered = false, duplicate = false)
+      }
+      deliveredFlag = true
+      Log.i(
+        "POPOPX_MESH",
+        "bridge_carrier_routed relay=$relayContactId contact=$target sender=${senderHex.take(8)} " +
+          "message=${id.take(128)} standalone=${if (standalone) 1 else 0}",
       )
-    if (!dedup.claim(id)) {
-      Log.i("POPOPX_MESH", "dedup_drop channel=bridge message=${id.take(128)} contact=$target relay=$relayContactId")
-      return outcome(delivered = true, duplicate = true)
+      return outcome(delivered = true, duplicate = false)
+    } finally {
+      if (!deliveredFlag) dedup.release(id)
     }
-    Log.i("POPOPX_MESH", "dedup_claim channel=bridge message=${id.take(128)} contact=$target relay=$relayContactId")
-    val item = PopopxDirectMeshChat.receivedItem(
-      text = payload.text,
-      messageId = id,
-      timestampMillis = now,
-    )
-    val delivered = try {
-      deliverInbound(target, item)
-    } catch (e: CancellationException) {
-      dedup.release(id)
-      throw e
-    } catch (e: Throwable) {
-      Log.w("POPOPX_MESH", "bridge_carrier_deliver_error reason=${e::class.simpleName}")
-      false
-    }
-    if (!delivered) {
-      dedup.release(id)
-      Log.w("POPOPX_MESH", "bridge_carrier_deliver_failed contact=$target message=${id.take(128)}")
-      return outcome(delivered = false, duplicate = false)
-    }
-    Log.i(
-      "POPOPX_MESH",
-      "bridge_carrier_routed relay=$relayContactId contact=$target sender=${senderHex.take(8)} " +
-        "message=${id.take(128)} standalone=${if (standalone) 1 else 0}",
-    )
-    return outcome(delivered = true, duplicate = false)
   }
 
   /** Returns the currently registered beacon of a trusted bridge while this node is offline. */

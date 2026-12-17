@@ -5400,4 +5400,6 @@
   <string name="cabin_pending_accepted_toast">Offline contact bound</string>
   <string name="cabin_pending_declined_toast">Pairing declined</string>
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
+  <string name="bridge_reply_beacon_reachable">블루투스 중계로 연결 가능</string>
+  <string name="bridge_reply_beacon_expired">회신 비콘 만료됨</string>
 </resources>

@@ -556,6 +556,9 @@ class PopopxDirectMeshIngress(
         // A copy already rendered by SMP/bridge means this BLE delivery succeeded idempotently;
         // keep the shared claim so a later duplicate cannot flip the row back to a local id.
         if (duplicate) return@withContext true
+        if (PopopxBridgeIncomingChats.isBridgeIncoming(contactId)) {
+          PopopxBridgeIncomingChats.recordItem(contactId, item)
+        }
         ctx.addChatItem(chat.remoteHostId, chat.chatInfo, item)
         true
       }
