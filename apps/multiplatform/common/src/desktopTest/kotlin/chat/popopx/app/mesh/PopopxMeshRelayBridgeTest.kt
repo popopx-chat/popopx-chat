@@ -16,6 +16,7 @@ import chat.popopx.common.mesh.PopopxMeshEngine
 import chat.popopx.common.mesh.PopopxMeshEnvelope
 import chat.popopx.common.mesh.PopopxMeshEvent
 import chat.popopx.common.mesh.PopopxMeshEventHub
+import chat.popopx.common.mesh.PopopxMeshFragmenter
 import chat.popopx.common.mesh.PopopxMeshHopPolicy
 import chat.popopx.common.mesh.PopopxMeshHopSettings
 import chat.popopx.common.mesh.PopopxMeshIdentity
@@ -761,5 +762,105 @@ class PopopxMeshRelayBridgeTest {
       bridge.handle(bridgeEnvelope(id = "independent-of-dedup"), "src").isSuccess,
     )
     assertEquals(1, dedup.count())
+  }
+
+  @Test
+  fun meshBridgeBroadcastInboundIsHandledWhetherWholeOrFragmented() = runBlocking {
+    val deliverer = RecordingDeliverer()
+    val service = PopopxMeshBridgeService(
+      enabledProvider = { true },
+      onlineProvider = { true },
+      deliverer = deliverer,
+    )
+    val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("in"), meshLink("out")))
+    val (engine, events) = engineWith(transport, bridgeService = service)
+    val sender = PopopxMeshIdentity.generate()
+    try {
+      engine.start()
+      events.drain()
+
+      // Whole 0x42 broadcast from a sender this node has never heard announce: the unknown-sender
+      // mapping must not stop the bridge handoff, and the flood must carry it on exactly once.
+      val whole = bridgeEnvelope(id = "a42-whole", ciphertext = ByteArray(64) { 7 })
+      val wholePayload = assertNotNull(PopopxMeshBridgeCodec.encode(whole))
+      engine.receive(incoming(sender, PopopxMeshMessageType.MESH_BRIDGE, 5, wholePayload), "in")
+      assertEquals("a42-whole", deliverer.delivered.single().messageId)
+      val relayed = transport.packets().filter { it.type == PopopxMeshMessageType.MESH_BRIDGE.wireValue }
+      assertEquals(1, relayed.size)
+      assertEquals(4, relayed.single().ttl)
+      val relayLinks = transport.sent.filter {
+        PopopxMeshPacket.decode(it.first)?.type == PopopxMeshMessageType.MESH_BRIDGE.wireValue
+      }.map { it.second }
+      assertEquals(listOf("out"), relayLinks, "the relay must never echo the broadcast back to its origin")
+      val ack = awaitBridgedAck(events, "a42-whole")
+      assertTrue(ack.ack.accepted)
+
+      // The way iOS sends it when the envelope exceeds one ATT frame: a two-piece broadcast stream at
+      // the iOS budget (usable 509 - 30 = 479). Reassembly must land in the same consumeMeshBridge path.
+      events.drain()
+      transport.sent.clear()
+      val fragmented = bridgeEnvelope(id = "a42-frag", ciphertext = ByteArray(370) { 9 })
+      val payload = assertNotNull(PopopxMeshBridgeCodec.encode(fragmented))
+      val packet = PopopxMeshPacket(
+        version = 1,
+        type = PopopxMeshMessageType.MESH_BRIDGE.wireValue,
+        ttl = 5,
+        timestamp = 1_700_000_000_000L,
+        senderID = sender.peerID.bytes,
+        recipientID = null,
+        payload = payload,
+      )
+      val pieces = assertNotNull(PopopxMeshFragmenter.fragment(packet, 479))
+      assertTrue(pieces.size >= 2, "a 0x42 broadcast of this size must exercise reassembly")
+      for (piece in pieces) engine.receive(piece.encoded(padded = false)!!, "in")
+      assertEquals("a42-frag", deliverer.delivered.last().messageId)
+      assertEquals(2, deliverer.delivered.size)
+      // Replaying a piece of the finished stream must not run the bridge a second time.
+      engine.receive(pieces.first().encoded(padded = false)!!, "in")
+      assertEquals(2, deliverer.delivered.size)
+
+      // A 0x42 frame whose sender is this node's own peer id is our own echo: dropped before consume.
+      val own = PopopxMeshPeerID.fromPublicKey(requireNotNull(engine.localMeshPublicKeyHex.meshHexToBytes()))
+      val selfPacket = PopopxMeshPacket(
+        version = 1,
+        type = PopopxMeshMessageType.MESH_BRIDGE.wireValue,
+        ttl = 5,
+        timestamp = 1_700_000_000_000L,
+        senderID = own.bytes,
+        recipientID = null,
+        payload = payload,
+      )
+      engine.receive(selfPacket.encoded(padded = false)!!, "in")
+      assertEquals(2, deliverer.delivered.size)
+    } finally {
+      engine.stop()
+      engine.shutdown()
+    }
+  }
+
+  @Test
+  fun broadcastFragmentsAgainstTheLargestLinkInsteadOfBeingSuppressedByALowBudgetOne() = runBlocking {
+    val transport = FakeMeshTransport(
+      linkList = mutableListOf(meshLink("narrow", mtu = 23), meshLink("wide", mtu = 512)),
+    )
+    val (engine, events) = engineWith(transport)
+    try {
+      engine.start()
+      events.drain()
+      val body = "p".repeat(600)
+      val messageId = engine.sendBroadcast(body)
+      assertTrue(messageId.isNotEmpty())
+      val sent = transport.packets()
+      assertTrue(sent.isNotEmpty(), "a low-budget link beside a negotiated one must not suppress the broadcast")
+      assertTrue(sent.all { it.type == PopopxMeshMessageType.FRAGMENT.wireValue })
+      assertTrue(sent.size >= 2)
+      assertEquals(sent.size, transport.sent.count { it.second == "wide" })
+      assertTrue(transport.sent.none { it.second == "narrow" })
+      assertTrue(sent.all { it.ttl == PopopxMeshHopPolicy.DEFAULT_HOP_TTL })
+      assertTrue(sent.all { it.encoded(padded = false)!!.size <= 509 })
+    } finally {
+      engine.stop()
+      engine.shutdown()
+    }
   }
 }

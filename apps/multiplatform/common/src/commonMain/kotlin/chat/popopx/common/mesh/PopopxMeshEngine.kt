@@ -697,13 +697,29 @@ class PopopxMeshEngine(
   }
 
   private suspend fun consumeGroupState(packet: PopopxMeshPacket, hopCount: Int, linkID: String): Boolean {
-    val sender = packet.senderPeerID ?: return false
-    val meshHex = meshHexByPeerID[sender.hex] ?: return false
-    val session = peersByHex[meshHex]?.session ?: return false
-    if (packet.recipientPeerID != identityValue.peerID) return true
+    val sender = packet.senderPeerID
+    val meshHex = sender?.let { meshHexByPeerID[it.hex] }
+    val session = meshHex?.let { peersByHex[it]?.session }
+    if (sender == null || meshHex == null || session == null) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_retry reason=group_state_no_session packet=${packet.packetID.meshHex()} " +
+          "sender=${sender?.hex?.take(16) ?: "none"} link=$linkID",
+      )
+      return false
+    }
+    if (packet.recipientPeerID != identityValue.peerID) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=group_state_not_addressed packet=${packet.packetID.meshHex()}")
+      return true
+    }
     val plaintext = try {
       session.decrypt(packet.payload)
     } catch (e: Throwable) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=group_state_decrypt_failed packet=${packet.packetID.meshHex()} " +
+          "error=${e::class.simpleName}",
+      )
       return true
     }
     touch(meshHex, hopCount, linkID)
@@ -712,7 +728,10 @@ class PopopxMeshEngine(
   }
 
   private fun consumeGroupMessage(packet: PopopxMeshPacket, hopCount: Int) {
-    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) return
+    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=group_message_not_addressed packet=${packet.packetID.meshHex()}")
+      return
+    }
     groupCoordinator.receiveMessage(packet.payload, hopCount)
   }
 
@@ -939,6 +958,7 @@ class PopopxMeshEngine(
     if (!runningFlag) {
       val failure = PopopxMeshSendFailure.RadioUnavailable(radioState)
       publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, failure))
+      Log.i("POPOPX_MESH", "packet_send_refused reason=not_running type=${packet.type} message=$messageId")
       return DeliveryOutcome.Refused(failure)
     }
     var writable = transport.links().filter { it.canSend && it.linkID != origin }
@@ -962,12 +982,22 @@ class PopopxMeshEngine(
         if (radioState.isUsable) PopopxMeshSendFailure.NoLinkToPeer
         else PopopxMeshSendFailure.RadioUnavailable(radioState)
       publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, failure))
+      Log.i(
+        "POPOPX_MESH",
+        "packet_send_refused reason=no_writable_link type=${packet.type} message=$messageId " +
+          "origin=${origin ?: "none"} links=${transport.links().size}",
+      )
       return DeliveryOutcome.Refused(failure)
     }
     val encoded = packet.encoded(padded = false)
       ?: run {
         val failure = PopopxMeshSendFailure.Oversized(packet.payload.size, U_SHORT_MAX)
         publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, failure))
+        Log.i(
+          "POPOPX_MESH",
+          "packet_send_refused reason=encode_failed type=${packet.type} message=$messageId " +
+            "bytes=${packet.payload.size}",
+        )
         return DeliveryOutcome.Refused(failure)
       }
     // A payload past the ceiling a receiving node is allowed to hold for one stream is deleted at the far
@@ -977,6 +1007,11 @@ class PopopxMeshEngine(
     if (origin == null && packet.payload.size > config.maxReassembledBytes) {
       val failure = PopopxMeshSendFailure.Oversized(packet.payload.size, config.maxReassembledBytes)
       publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, failure))
+      Log.i(
+        "POPOPX_MESH",
+        "packet_send_refused reason=payload_oversized type=${packet.type} message=$messageId " +
+          "bytes=${packet.payload.size} limit=${config.maxReassembledBytes}",
+      )
       return DeliveryOutcome.Refused(failure)
     }
     val frames = framesOf(packet, encoded, writable)
@@ -984,6 +1019,11 @@ class PopopxMeshEngine(
     for (frame in frames) {
       for (link in writable) {
         if (frame.size > link.usablePayloadBytes) {
+          Log.i(
+            "POPOPX_MESH",
+            "frame_skip reason=oversized type=${packet.type} message=$messageId frame=${frame.size} " +
+              "budget=${link.usablePayloadBytes} link=${link.linkID}",
+          )
           publish(
             PopopxMeshEvent.SendFailed(
               messageId,
@@ -999,6 +1039,11 @@ class PopopxMeshEngine(
     if (!handedOff) {
       val failure = PopopxMeshSendFailure.NoLinkToPeer
       publish(PopopxMeshEvent.SendFailed(messageId, peer?.peerID, failure))
+      Log.i(
+        "POPOPX_MESH",
+        "packet_send_refused reason=no_link_handed_off type=${packet.type} message=$messageId " +
+          "frames=${frames.size} links=${writable.size} origin=${origin ?: "none"}",
+      )
       return DeliveryOutcome.Refused(failure)
     }
     // Remember it as soon as we transmit, so our own flood coming back is dropped, and only after the
@@ -1053,19 +1098,22 @@ class PopopxMeshEngine(
   }
 
   /**
-   * One frame when the smallest link can take it, otherwise a fragment stream. The budget is the link's
-   * payload minus what every fragment packet itself carries: the fixed header plus the sender and
-   * recipient fields, which the fragmenter keeps so a relay still dedups the run.
+   * One frame when the largest link can take it, otherwise a fragment stream. Sized on the largest
+   * usable payload, as iOS does: a low-budget link beside a negotiated one must not suppress
+   * fragmentation for every link — the per-link gate in [deliver] skips only the links that cannot
+   * carry a piece. The budget is the link's payload minus what every fragment packet itself carries:
+   * the fixed header plus the sender and recipient fields, which the fragmenter keeps so a relay
+   * still dedups the run.
    */
   private fun framesOf(
     packet: PopopxMeshPacket,
     encoded: ByteArray,
     links: List<PopopxBLELink>,
   ): List<ByteArray> {
-    val smallest = if (links.isEmpty()) 0 else links.minOf { it.usablePayloadBytes }
-    if (encoded.size <= smallest) return listOf(encoded)
+    val largest = if (links.isEmpty()) 0 else links.maxOf { it.usablePayloadBytes }
+    if (encoded.size <= largest) return listOf(encoded)
     val frameOverhead = PopopxMeshPacket.HEADER_SIZE + PopopxMeshPeerID.BYTE_COUNT * 2
-    val budget = smallest - frameOverhead
+    val budget = largest - frameOverhead
     if (budget <= PopopxMeshFragmentHeader.BYTE_COUNT) return listOf(encoded)
     val fragments = PopopxMeshFragmenter.fragment(packet, budget) ?: return listOf(encoded)
     return fragments.mapNotNull { it.encoded(padded = false) }
@@ -1105,16 +1153,39 @@ class PopopxMeshEngine(
   }
 
   private suspend fun receiveOnThread(data: ByteArray, linkID: String) {
-    if (!runningFlag) return
-    val packet = PopopxMeshPacket.decode(data) ?: return
-    if (packet.senderID.size != PopopxMeshPeerID.BYTE_COUNT) return
-    if (packet.senderPeerID == identityValue.peerID) return
+    if (!runningFlag) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=not_running bytes=${data.size} link=$linkID")
+      return
+    }
+    val packet = PopopxMeshPacket.decode(data)
+    if (packet == null) {
+      val head = if (data.isEmpty()) "none" else (data[0].toInt() and 0xFF).toString()
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=decode_failed bytes=${data.size} head=$head link=$linkID")
+      return
+    }
+    if (packet.senderID.size != PopopxMeshPeerID.BYTE_COUNT) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=bad_sender_id type=${packet.type} bytes=${data.size} link=$linkID")
+      return
+    }
+    if (packet.senderPeerID == identityValue.peerID) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=self_sender type=${packet.type} packet=${packet.packetID.meshHex()} " +
+          "bytes=${data.size} link=$linkID",
+      )
+      return
+    }
     if (packet.ttl <= 0) {
       riskCounters.recordZeroTTLPacket()
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=ttl_zero type=${packet.type} ttl=${packet.ttl} link=$linkID")
       return
     }
     if (packet.ttl > PopopxMeshHopPolicy.maxHopTTL) {
       riskCounters.recordHopTTLOverflowPacket()
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=ttl_overflow type=${packet.type} ttl=${packet.ttl} link=$linkID",
+      )
       return
     }
     // The id is claimed, not remembered: taking it up-front put the packet in the flood window before
@@ -1125,6 +1196,10 @@ class PopopxMeshEngine(
     // forwarded is promoted to the flood memory.
     if (!recentPackets.claim(packet.packetID)) {
       riskCounters.recordDuplicatePacket()
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=duplicate_claim type=${packet.type} packet=${packet.packetID.meshHex()} link=$linkID",
+      )
       return
     }
 
@@ -1136,7 +1211,15 @@ class PopopxMeshEngine(
     }
     var used = false
     val addressedToUs = !packet.isBroadcast && packet.recipientPeerID == identityValue.peerID
-    if (packet.isBroadcast || addressedToUs) used = consume(packet, hopCount, linkID)
+    if (packet.isBroadcast || addressedToUs) {
+      used = consume(packet, hopCount, linkID)
+    } else {
+      // Not ours to open: relay() alone decides whether it goes any further.
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_skip reason=not_addressed type=${packet.type} packet=${packet.packetID.meshHex()} link=$linkID",
+      )
+    }
     val forwarded = relay(packet, linkID)
     if (used || forwarded) recentPackets.confirm(packet.packetID)
   }
@@ -1187,14 +1270,33 @@ class PopopxMeshEngine(
       PopopxMeshMessageType.PAIRING_REQUEST,
       PopopxMeshMessageType.PAIRING_ACK,
       PopopxMeshMessageType.DELIVERY_ACK,
-      -> true
-      null -> true
+      -> {
+        Log.i(
+          "POPOPX_MESH",
+          "mesh_recv_drop reason=unencrypted_control type=${packet.type} packet=${packet.packetID.meshHex()} link=$linkID",
+        )
+        true
+      }
+      null -> {
+        Log.i(
+          "POPOPX_MESH",
+          "mesh_recv_drop reason=unknown_type type=${packet.type} packet=${packet.packetID.meshHex()} link=$linkID",
+        )
+        true
+      }
     }
   }
 
   private suspend fun consumeHandshake(packet: PopopxMeshPacket, hopCount: Int, linkID: String) {
-    if (packet.recipientPeerID != identityValue.peerID) return
-    val sender = packet.senderPeerID ?: return
+    if (packet.recipientPeerID != identityValue.peerID) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=handshake_not_addressed packet=${packet.packetID.meshHex()}")
+      return
+    }
+    val sender = packet.senderPeerID
+    if (sender == null) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=handshake_no_sender packet=${packet.packetID.meshHex()}")
+      return
+    }
     val knownMeshPublicKeyHex = meshHexByPeerID[sender.hex]
     val recordHandshake = knownMeshPublicKeyHex?.let { peersByHex[it]?.handshake }
     // The record is the normal home; the responder map is the fallback for an exchange that started
@@ -1223,7 +1325,14 @@ class PopopxMeshEngine(
     // Only msg1 (a lone 32-byte ephemeral, empty payload) may start an exchange. A msg2 (96 B) or msg3
     // (64 B) left over from an expired exchange would otherwise parse its tail as a plaintext msg1
     // payload and earn a bogus msg2 back; two such replies would ping-pong forever.
-    if (packet.payload.size != PopopxNoiseXXHandshake.PUBLIC_KEY_SIZE) return
+    if (packet.payload.size != PopopxNoiseXXHandshake.PUBLIC_KEY_SIZE) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=handshake_bad_size packet=${packet.packetID.meshHex()} " +
+          "bytes=${packet.payload.size} link=$linkID",
+      )
+      return
+    }
     // msg1, from a peer we have never named — or a fresh exchange from one whose previous session
     // belongs to an incarnation it no longer has. The initiator's public key is not knowable yet,
     // because msg1 carries no identity at all.
@@ -1231,6 +1340,11 @@ class PopopxMeshEngine(
     try {
       responder.consume(packet.payload)
     } catch (e: Throwable) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=handshake_msg1_failed packet=${packet.packetID.meshHex()} " +
+          "error=${e::class.simpleName} link=$linkID",
+      )
       return
     }
     if (knownMeshPublicKeyHex != null) {
@@ -1393,19 +1507,47 @@ class PopopxMeshEngine(
     val meshHex = sender?.let { meshHexByPeerID[it.hex] }
     val session = meshHex?.let { peersByHex[it]?.session }
     if (sender == null || meshHex == null || session == null) {
+      val reason =
+        when {
+          sender == null -> "encrypted_no_sender"
+          meshHex == null -> "encrypted_unknown_sender"
+          else -> "encrypted_no_session"
+        }
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_retry reason=$reason packet=${packet.packetID.meshHex()} " +
+          "sender=${sender?.hex?.take(16) ?: "none"} bytes=${packet.payload.size} link=$linkID",
+      )
       return false
     }
     if (packet.recipientPeerID != identityValue.peerID) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=encrypted_not_addressed packet=${packet.packetID.meshHex()} link=$linkID",
+      )
       return true
     }
     val plaintext = try {
       session.decrypt(packet.payload)
     } catch (e: Throwable) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=encrypted_decrypt_failed packet=${packet.packetID.meshHex()} " +
+          "error=${e::class.simpleName} bytes=${packet.payload.size} link=$linkID",
+      )
       return true
     }
     peersByHex[meshHex]?.session = session
     touch(meshHex, hopCount, linkID)
-    val envelope = PopopxMeshEnvelope.decode(plaintext) ?: return true
+    val envelope = PopopxMeshEnvelope.decode(plaintext)
+    if (envelope == null) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=envelope_decode_failed packet=${packet.packetID.meshHex()} " +
+          "plaintext_bytes=${plaintext.size} link=$linkID",
+      )
+      return true
+    }
     Log.i(
       "POPOPX_MESH",
       "envelope_recv id=${envelope.id} kind=${envelope.kind.wire} hop_ttl=${envelope.hopTTL} hops=$hopCount " +
@@ -1572,20 +1714,50 @@ class PopopxMeshEngine(
   }
 
   private suspend fun consumeBridgedAck(packet: PopopxMeshPacket): Boolean {
-    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) return true
+    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=bridged_ack_not_addressed packet=${packet.packetID.meshHex()}",
+      )
+      return true
+    }
     val text = packet.payload.decodeToString()
-    val frame = PopopxMeshControlFrame.of(text) as? PopopxMeshControlFrame.BridgedAck ?: return true
+    val frame = PopopxMeshControlFrame.of(text) as? PopopxMeshControlFrame.BridgedAck
+    if (frame == null) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=bridged_ack_parse_failed packet=${packet.packetID.meshHex()} bytes=${packet.payload.size}",
+      )
+      return true
+    }
     Log.i("POPOPX_MESH", "bridged_ack_recv message=${frame.messageId}")
     publish(PopopxMeshEvent.BridgedAck(PopopxMeshBridgedAck(messageId = frame.messageId, accepted = true)))
     return true
   }
 
   private suspend fun consumeMeshBridge(packet: PopopxMeshPacket, hopCount: Int, linkID: String): Boolean {
-    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) return true
+    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=bridge_not_addressed packet=${packet.packetID.meshHex()} link=$linkID",
+      )
+      return true
+    }
+    val sender = packet.senderPeerID
+    val senderMeshHex = sender?.let { meshHexByPeerID[it.hex] }
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_recv packet=${packet.packetID.meshHex()} broadcast=${packet.isBroadcast} " +
+        "sender=${sender?.hex?.take(16) ?: "none"} sender_known=${senderMeshHex != null} " +
+        "bytes=${packet.payload.size} link=$linkID",
+    )
     val envelope = PopopxMeshBridgeCodec.decode(packet.payload)
     if (envelope == null) {
       riskCounters.recordBridgeRejected()
-      Log.w("POPOPX_MESH", "bridge_decode_failed packet=${packet.packetID.meshHex()}")
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_decode_failed packet=${packet.packetID.meshHex()} bytes=${packet.payload.size} link=$linkID",
+      )
       return true
     }
     if (!PopopxMeshHopPolicy.isValid(envelope.hopTTL)) {
@@ -1599,8 +1771,6 @@ class PopopxMeshEngine(
       )
       return true
     }
-    val sender = packet.senderPeerID
-    val senderMeshHex = sender?.let { meshHexByPeerID[it.hex] }
     if (senderMeshHex != null) touch(senderMeshHex, hopCount, linkID)
     forwardBridge(envelope, senderMeshHex, sender)
     return true
@@ -1609,7 +1779,14 @@ class PopopxMeshEngine(
   private suspend fun sendBridgedAck(messageId: String, to: PopopxMeshPeerID) {
     if (!runningFlag || messageId.isEmpty() ||
       messageId.encodeToByteArray().size > PopopxMeshControlFrame.MAX_ARGUMENT_LENGTH
-    ) return
+    ) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_send_skip reason=bridged_ack_guard running=$runningFlag message=$messageId " +
+          "bytes=${messageId.encodeToByteArray().size}",
+      )
+      return
+    }
     Log.i("POPOPX_MESH", "bridged_ack_send message=$messageId")
     val frame = PopopxMeshControlFrame.BridgedAck(messageId)
     val packet = packet(
@@ -1653,12 +1830,25 @@ class PopopxMeshEngine(
   }
 
   private suspend fun consumeFragment(packet: PopopxMeshPacket, hopCount: Int, linkID: String): Boolean {
-    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) return true
+    if (!packet.isBroadcast && packet.recipientPeerID != identityValue.peerID) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=fragment_not_addressed packet=${packet.packetID.meshHex()} link=$linkID",
+      )
+      return true
+    }
     val appended = fragments.append(packet, nowMillis())
-    if (appended == null || appended is PopopxMeshAssemblerOutcome.Stored) {
-      // `null` is not a fragment at all, which the type dispatch above already decided, and `Stored`
-      // means the stream gained this piece. Neither is a hole a retransmission could fill: the pieces
-      // still missing are separate packets with separate ids.
+    if (appended == null) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=fragment_malformed packet=${packet.packetID.meshHex()} " +
+          "bytes=${packet.payload.size} link=$linkID",
+      )
+      return true
+    }
+    if (appended is PopopxMeshAssemblerOutcome.Stored) {
+      // Not a hole a retransmission could fill: the pieces still missing are separate packets with
+      // separate ids.
       return true
     }
     if (appended is PopopxMeshAssemblerOutcome.Rejected) {
@@ -1669,9 +1859,21 @@ class PopopxMeshEngine(
           // Both are about when the piece arrived rather than what it holds: the table may have room by
           // the next copy, and a piece that opened a stream past its lifetime starts a clean one.
           // Refusing to look at them again is how a long message disappears.
+          Log.i(
+            "POPOPX_MESH",
+            "mesh_recv_retry reason=fragment_${appended.reason::class.simpleName} " +
+              "packet=${packet.packetID.meshHex()} link=$linkID",
+          )
           false
         }
-        else -> true
+        else -> {
+          Log.i(
+            "POPOPX_MESH",
+            "mesh_recv_drop reason=fragment_rejected detail=${appended.reason::class.simpleName} " +
+              "packet=${packet.packetID.meshHex()} link=$linkID",
+          )
+          true
+        }
       }
     }
     val outcome = appended as PopopxMeshAssemblerOutcome.Complete
@@ -1680,6 +1882,11 @@ class PopopxMeshEngine(
     ) {
       // A stream that reassembles into another fragment, or into a handshake we would feed to the cipher,
       // is a wrapper loop. A node cannot name our handshake messages for us.
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=fragment_wrapper_loop original_type=${outcome.originalType} " +
+          "packet=${packet.packetID.meshHex()} link=$linkID",
+      )
       return true
     }
     // The fragmenter repeats the sender, recipient, timestamp, TTL and signature on every piece, so the
@@ -1694,21 +1901,68 @@ class PopopxMeshEngine(
       payload = outcome.data,
       signature = packet.signature,
     )
-    if (inner.senderPeerID == identityValue.peerID) return true
+    if (inner.senderPeerID == identityValue.peerID) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=fragment_self_sender original_type=${outcome.originalType} " +
+          "bytes=${outcome.data.size} link=$linkID",
+      )
+      return true
+    }
     // The finished packet is a different id from every piece that carried it, and this one is remembered
     // the moment it exists: the stream is complete, so a second copy of any piece can only duplicate a
     // message this node has already run.
-    if (!recentPackets.note(inner.packetID)) return true
+    if (!recentPackets.note(inner.packetID)) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=fragment_duplicate original_type=${outcome.originalType} " +
+          "packet=${inner.packetID.meshHex()} link=$linkID",
+      )
+      return true
+    }
     return consume(inner, hopCount, linkID)
   }
 
   private suspend fun consumeAnnounce(packet: PopopxMeshPacket, hopCount: Int, linkID: String) {
-    val sender = packet.senderPeerID ?: return
-    val fields = decodeAnnounce(packet.payload) ?: return
-    val keyHex = fields[ANNOUNCE_PUBLIC_KEY_FIELD] ?: return
-    if (keyHex.length != PopopxMeshIdentity.KEY_BYTE_COUNT * 2) return
-    val peerPublicKey = keyHex.meshHexToBytes() ?: return
-    if (PopopxMeshPeerID.fromPublicKey(peerPublicKey) != sender) return
+    val sender = packet.senderPeerID
+    if (sender == null) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=announce_no_sender bytes=${packet.payload.size}")
+      return
+    }
+    val fields = decodeAnnounce(packet.payload)
+    if (fields == null) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=announce_decode_failed packet=${packet.packetID.meshHex()} " +
+          "bytes=${packet.payload.size} link=$linkID",
+      )
+      return
+    }
+    val keyHex = fields[ANNOUNCE_PUBLIC_KEY_FIELD]
+    if (keyHex == null) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=announce_no_key packet=${packet.packetID.meshHex()} link=$linkID")
+      return
+    }
+    if (keyHex.length != PopopxMeshIdentity.KEY_BYTE_COUNT * 2) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=announce_bad_key_length packet=${packet.packetID.meshHex()} len=${keyHex.length}",
+      )
+      return
+    }
+    val peerPublicKey = keyHex.meshHexToBytes()
+    if (peerPublicKey == null) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=announce_bad_key_hex packet=${packet.packetID.meshHex()}")
+      return
+    }
+    if (PopopxMeshPeerID.fromPublicKey(peerPublicKey) != sender) {
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_recv_drop reason=announce_peer_id_mismatch packet=${packet.packetID.meshHex()} " +
+          "sender=${sender.hex.take(16)}",
+      )
+      return
+    }
     val meshHex = peerPublicKey.meshHex()
     val record = peersByHex[meshHex] ?: PeerRecord(
       meshPublicKeyHex = meshHex,
@@ -1766,8 +2020,15 @@ class PopopxMeshEngine(
   }
 
   private suspend fun consumeBroadcastMessage(packet: PopopxMeshPacket, hopCount: Int) {
-    val sender = packet.senderPeerID ?: return
-    if (!packet.isBroadcast) return
+    val sender = packet.senderPeerID
+    if (sender == null) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=message_no_sender packet=${packet.packetID.meshHex()}")
+      return
+    }
+    if (!packet.isBroadcast) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=direct_message_unsupported packet=${packet.packetID.meshHex()}")
+      return
+    }
     publish(
       PopopxMeshEvent.Inbound(
         PopopxMeshInbound(
@@ -1785,15 +2046,30 @@ class PopopxMeshEngine(
   }
 
   private suspend fun consumePing(packet: PopopxMeshPacket) {
-    val sender = packet.senderPeerID ?: return
-    if (packet.recipientPeerID != identityValue.peerID) return
+    val sender = packet.senderPeerID
+    if (sender == null) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=ping_no_sender packet=${packet.packetID.meshHex()}")
+      return
+    }
+    if (packet.recipientPeerID != identityValue.peerID) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=ping_not_addressed packet=${packet.packetID.meshHex()}")
+      return
+    }
     val reply = packet(PopopxMeshMessageType.PONG, outboundTTL(broadcast = false), sender.bytes, packet.payload)
     deliverKnownPeer(reply, reply.packetID.meshHex(), sender.hex, null)
   }
 
   private suspend fun consumeLeave(packet: PopopxMeshPacket) {
-    val sender = packet.senderPeerID ?: return
-    val meshHex = meshHexByPeerID[sender.hex] ?: return
+    val sender = packet.senderPeerID
+    if (sender == null) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=leave_no_sender packet=${packet.packetID.meshHex()}")
+      return
+    }
+    val meshHex = meshHexByPeerID[sender.hex]
+    if (meshHex == null) {
+      Log.i("POPOPX_MESH", "mesh_recv_drop reason=leave_unknown_sender sender=${sender.hex.take(16)}")
+      return
+    }
     forget(meshHex)
     publish(PopopxMeshEvent.PeerDisappeared(sender))
   }

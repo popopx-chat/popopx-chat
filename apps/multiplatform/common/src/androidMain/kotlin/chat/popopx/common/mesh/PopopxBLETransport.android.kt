@@ -886,7 +886,16 @@ private class PopopxBLETransportAndroid(
   }
 
   private fun receive(data: ByteArray, linkID: String) {
-    if (!wantsToRun || data.isEmpty() || links.link(linkID) == null) return
+    if (!wantsToRun || data.isEmpty() || links.link(linkID) == null) {
+      val reason =
+        when {
+          !wantsToRun -> "not_running"
+          data.isEmpty() -> "empty"
+          else -> "unknown_link"
+        }
+      Log.i("POPOPX_MESH", "ble_recv_drop reason=$reason link=$linkID bytes=${data.size}")
+      return
+    }
     // The inbound clock is what [retireSilentLinks] measures a black hole against; every frame counts,
     // from either role, or a busy link would read as silent.
     links.recordInbound(linkID, nowMillis())
@@ -1157,10 +1166,21 @@ private class PopopxBLETransportAndroid(
 
       @Suppress("DEPRECATION")
       override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-        val linkID = linkIdOf(gatt) ?: return
-        val value = guarded { characteristic.value } ?: return
+        val linkID = linkIdOf(gatt)
+        if (linkID == null) {
+          Log.i("POPOPX_MESH", "ble_notify_drop reason=no_device_address")
+          return
+        }
+        val value = guarded { characteristic.value }
+        if (value == null) {
+          Log.i("POPOPX_MESH", "ble_notify_drop reason=no_value link=$linkID")
+          return
+        }
         synchronized(lock) {
-          if (clientHandles[linkID] !== gatt) return@synchronized
+          if (clientHandles[linkID] !== gatt) {
+            Log.i("POPOPX_MESH", "ble_notify_drop reason=stale_gatt link=$linkID bytes=${value.size}")
+            return@synchronized
+          }
           receive(value, linkID)
         }
       }
@@ -1172,10 +1192,20 @@ private class PopopxBLETransportAndroid(
         characteristic: BluetoothGattCharacteristic,
         value: ByteArray,
       ) {
-        val linkID = linkIdOf(gatt) ?: return
-        if (value.isEmpty()) return
+        val linkID = linkIdOf(gatt)
+        if (linkID == null) {
+          Log.i("POPOPX_MESH", "ble_notify_drop reason=no_device_address bytes=${value.size}")
+          return
+        }
+        if (value.isEmpty()) {
+          Log.i("POPOPX_MESH", "ble_notify_drop reason=empty link=$linkID")
+          return
+        }
         synchronized(lock) {
-          if (clientHandles[linkID] !== gatt) return@synchronized
+          if (clientHandles[linkID] !== gatt) {
+            Log.i("POPOPX_MESH", "ble_notify_drop reason=stale_gatt link=$linkID bytes=${value.size}")
+            return@synchronized
+          }
           receive(value, linkID)
         }
       }
@@ -1302,17 +1332,42 @@ private class PopopxBLETransportAndroid(
         offset: Int,
         value: ByteArray?,
       ) {
-        val linkID = linkIdOf(device) ?: return
+        val linkID = linkIdOf(device)
+        if (linkID == null) {
+          Log.i(
+            "POPOPX_MESH",
+            "ble_write_req_drop reason=no_device_address bytes=${value?.size ?: 0} prepared=$preparedWrite",
+          )
+          return
+        }
         synchronized(lock) {
           // Answer ATT first: a request left hanging for a few milliseconds is a timeout at the peer,
           // whatever we end up doing with the bytes.
           if (responseNeeded) {
             guarded { runCatching { server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value) } }
           }
-          if (!wantsToRun || characteristic.uuid != characteristicUuid) return@synchronized
+          if (!wantsToRun || characteristic.uuid != characteristicUuid) {
+            Log.i(
+              "POPOPX_MESH",
+              "ble_write_req_drop reason=${if (!wantsToRun) "not_running" else "wrong_characteristic"} " +
+                "link=$linkID bytes=${value?.size ?: 0}",
+            )
+            return@synchronized
+          }
 
           val frame = if (preparedWrite) accumulatePrepared(linkID, offset, value) else value
-          if (frame == null || frame.isEmpty()) return@synchronized
+          if (frame == null) {
+            // A prepared-write chunk is held until the execute request; a final request with no chunks
+            // held is a drop.
+            if (value == null) {
+              Log.i("POPOPX_MESH", "ble_write_req_drop reason=prepared_empty link=$linkID")
+            }
+            return@synchronized
+          }
+          if (frame.isEmpty()) {
+            Log.i("POPOPX_MESH", "ble_write_req_drop reason=empty_frame link=$linkID")
+            return@synchronized
+          }
 
           if (links.link(linkID) == null) {
             // A central can write without ever subscribing. That makes it a live link we must be able to
@@ -1338,7 +1393,13 @@ private class PopopxBLETransportAndroid(
         }
         val linkID = linkIdOf(device) ?: return
         synchronized(lock) {
-          if (!wantsToRun || descriptor.uuid != CLIENT_CHARACTERISTIC_CONFIG) return@synchronized
+          if (!wantsToRun || descriptor.uuid != CLIENT_CHARACTERISTIC_CONFIG) {
+            Log.i(
+              "POPOPX_MESH",
+              "ble_cccd_drop reason=${if (!wantsToRun) "not_running" else "wrong_descriptor"} link=$linkID",
+            )
+            return@synchronized
+          }
           val enabled = value != null && (value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ||
             value.contentEquals(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE))
           if (!enabled) {
