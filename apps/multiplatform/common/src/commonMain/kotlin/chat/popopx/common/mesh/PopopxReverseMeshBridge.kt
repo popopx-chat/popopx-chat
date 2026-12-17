@@ -117,6 +117,8 @@ data class PopopxReverseReplyBeacon(
 data class PopopxReverseBridgePayload(
   val text: String,
   val replyBeacon: PopopxReverseReplyBeacon? = null,
+  val senderMeshPubKey: String? = null,
+  val islandMeshPubKey: String? = null,
 )
 
 data class PopopxReverseCarrier(
@@ -444,12 +446,31 @@ object PopopxReverseMeshBridgeCodec {
   }
 
   fun encodeBridgePayload(payload: PopopxReverseBridgePayload): String? {
-    val beacon = payload.replyBeacon ?: return payload.text
-    val beaconJson = encodeReplyBeacon(beacon) ?: return null
+    val senderKey = payload.senderMeshPubKey?.trim()?.lowercase()
+    if (senderKey != null && !senderKey.isMeshPublicKey()) return null
+    val islandKey = payload.islandMeshPubKey?.trim()?.lowercase()
+    if (islandKey != null && !islandKey.isMeshPublicKey()) return null
+    val beacon = payload.replyBeacon
+    if (beacon == null && senderKey == null && islandKey == null) return payload.text
     val plaintext = buildString {
-      append("{\"reply_beacon\":")
-      append(beaconJson)
-      append(",\"text\":")
+      append('{')
+      if (islandKey != null) {
+        append("\"island_mesh_pub_key\":")
+        append(PopopxMeshEnvelope.jsonString(islandKey))
+        append(',')
+      }
+      if (beacon != null) {
+        val beaconJson = encodeReplyBeacon(beacon) ?: return null
+        append("\"reply_beacon\":")
+        append(beaconJson)
+        append(',')
+      }
+      if (senderKey != null) {
+        append("\"sender_mesh_pub_key\":")
+        append(PopopxMeshEnvelope.jsonString(senderKey))
+        append(',')
+      }
+      append("\"text\":")
       append(PopopxMeshEnvelope.jsonString(payload.text))
       append('}')
     }.encodeToByteArray()
@@ -457,23 +478,37 @@ object PopopxReverseMeshBridgeCodec {
     return plaintext.decodeToString()
   }
 
+  private fun decodeMeshPubKeyField(fields: Map<String, JsonValue>, key: String): String? {
+    if (!fields.containsKey(key)) return null
+    val raw = (fields[key] as? JsonValue.Str)?.text?.trim()?.lowercase() ?: return null
+    return raw.takeIf { it.isMeshPublicKey() }
+  }
+
   /**
-   * Returns null only when the payload is a malformed beacon-bearing JSON document. Plain text that
-   * merely happens to contain a brace is still legacy text.
+   * Returns null only when the payload is a malformed beacon- or identity-bearing JSON document.
+   * Plain text that merely happens to contain a brace is still legacy text.
    */
   fun decodeBridgePayload(plaintext: String): PopopxReverseBridgePayload? {
     val trimmed = plaintext.trimStart()
     if (!trimmed.startsWith("{")) return PopopxReverseBridgePayload(plaintext, null)
     val fields = JsonFlatReader(plaintext, rejectDuplicateKeys = true).readObject()
     if (fields == null) {
-      return if (plaintext.contains("\"reply_beacon\"")) null else PopopxReverseBridgePayload(plaintext, null)
+      val failed = plaintext.contains("\"reply_beacon\"") ||
+        plaintext.contains("\"sender_mesh_pub_key\"") ||
+        plaintext.contains("\"island_mesh_pub_key\"")
+      return if (failed) null else PopopxReverseBridgePayload(plaintext, null)
     }
-    if (!fields.containsKey("reply_beacon")) {
+    val hasBeacon = fields.containsKey("reply_beacon")
+    val hasSender = fields.containsKey("sender_mesh_pub_key")
+    val hasIsland = fields.containsKey("island_mesh_pub_key")
+    if (!hasBeacon && !hasSender && !hasIsland) {
       return PopopxReverseBridgePayload(plaintext, null)
     }
     val text = (fields["text"] as? JsonValue.Str)?.text ?: return null
-    val beacon = decodeReplyBeacon(fields["reply_beacon"]) ?: return null
-    return PopopxReverseBridgePayload(text, beacon)
+    val beacon = if (hasBeacon) decodeReplyBeacon(fields["reply_beacon"]) ?: return null else null
+    val senderKey = if (hasSender) decodeMeshPubKeyField(fields, "sender_mesh_pub_key") ?: return null else null
+    val islandKey = if (hasIsland) decodeMeshPubKeyField(fields, "island_mesh_pub_key") ?: return null else null
+    return PopopxReverseBridgePayload(text, beacon, senderKey, islandKey)
   }
 
   fun encodeCarrier(carrier: PopopxReverseCarrier): String? {

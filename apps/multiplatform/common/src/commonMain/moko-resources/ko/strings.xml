@@ -3368,6 +3368,7 @@
     <string name="cabin_delivery_awaiting_relay">릴레이 대기 중</string>
     <string name="cabin_delivery_handed_to_mesh">메시에 있음 — 아직 블루투스 영수증 없음</string>
     <string name="cabin_delivery_bridged">근처의 인터넷 연결 노드를 통해 전송됨</string>
+    <string name="cabin_delivery_bridge_relayed">블루투스 중계 노드를 통해 전달됨</string>
     <string name="cabin_delivery_reverse_delivered">delivered</string>
     <string name="cabin_settings_card_advanced">메시 다중 홉 및 브리지</string>
     <string name="cabin_settings_advanced_footnote">다중 홉 전달은 작은 텍스트와 신호 프레임만 중계합니다. 미디어와 로컬 전용 프레임은 인터넷으로 전달되지 않습니다.</string>

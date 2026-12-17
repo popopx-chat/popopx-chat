@@ -12,6 +12,19 @@ import java.util.Base64
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.X25519PublicKeyParameters
 
+data class PopopxMeshBridgeOpened(
+  val text: String,
+  val senderPublicKey: ByteArray,
+) {
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is PopopxMeshBridgeOpened) return false
+    return text == other.text && senderPublicKey.contentEquals(other.senderPublicKey)
+  }
+
+  override fun hashCode(): Int = 31 * text.hashCode() + senderPublicKey.contentHashCode()
+}
+
 /**
  * X25519 + HKDF-SHA256 + ChaCha20-Poly1305 as iOS `PopopxMeshBridgeCrypto` writes it:
  * `0x01 || senderPub(32) || nonce(12) || ciphertext || tag(16)`, AAD
@@ -70,7 +83,17 @@ object PopopxMeshBridgeCrypto {
     ciphertext: ByteArray,
     messageId: String,
     recipient: PopopxMeshIdentity,
-  ): String? {
+  ): String? = openEnvelope(ciphertext, messageId, recipient)?.text
+
+  /**
+   * Same open as [open], plus the AEAD-authenticated original sender key from the sealed header.
+   * The bridge node never re-seals, so this key is the island's own mesh identity.
+   */
+  fun openEnvelope(
+    ciphertext: ByteArray,
+    messageId: String,
+    recipient: PopopxMeshIdentity,
+  ): PopopxMeshBridgeOpened? {
     val trimmedId = messageId.trim()
     if (trimmedId.isEmpty()) return null
     val idBytes = trimmedId.encodeToByteArray()
@@ -89,7 +112,8 @@ object PopopxMeshBridgeCrypto {
     val aad = associatedData(idBytes, senderRaw, recipientPublic)
     val key = deriveKey(shared, aad) ?: return null
     val plaintext = chacha20Poly1305Open(key, nonce, sealed, aad) ?: return null
-    return decodeBridgeUtf8Strict(plaintext)
+    val text = decodeBridgeUtf8Strict(plaintext) ?: return null
+    return PopopxMeshBridgeOpened(text = text, senderPublicKey = senderRaw)
   }
 
   /**

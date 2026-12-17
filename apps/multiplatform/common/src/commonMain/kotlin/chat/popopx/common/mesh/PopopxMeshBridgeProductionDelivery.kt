@@ -4,21 +4,44 @@ import chat.popopx.common.model.API
 import chat.popopx.common.model.CC
 import chat.popopx.common.model.CR
 import chat.popopx.common.model.CIDeleteMode
+import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatError
 import chat.popopx.common.model.ChatErrorType
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatModel
+import chat.popopx.common.model.ChatPreferences
+import chat.popopx.common.model.ChatSettings
 import chat.popopx.common.model.ComposedMessage
+import chat.popopx.common.model.Contact
+import chat.popopx.common.model.ContactStatus
+import chat.popopx.common.model.ContactUserPreferences
+import chat.popopx.common.model.LocalProfile
 import chat.popopx.common.model.MsgContent
 import chat.popopx.common.platform.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.Clock
 
 data class PopopxMeshBridgeContact(
   val contactId: Long,
   val contactLink: String?,
 )
+
+/** Process-lifetime synthetic contact ids for original senders without a local direct friend chat. */
+object PopopxBridgeIncomingChats {
+  private const val FIRST_SYNTHETIC_CONTACT_ID: Long = 9_000_000_000L
+  private val lock = Any()
+  private val bySender = LinkedHashMap<String, Long>()
+  private var nextId: Long = FIRST_SYNTHETIC_CONTACT_ID
+
+  fun contactIdFor(senderMeshPubKeyHex: String): Long {
+    val key = senderMeshPubKeyHex.trim().lowercase()
+    return synchronized(lock) {
+      bySender[key] ?: (nextId++).also { bySender[key] = it }
+    }
+  }
+}
 
 /**
  * The production SMP deliverer iOS registers from `PopopxMeshRuntime.bootstrap`: resolves the bridge
@@ -153,9 +176,13 @@ class PopopxMeshBridgeProductionDelivery(
      * Opens a decoded `PPXBRG1:` payload with the mounted mesh identity, falling back to the stored
      * identity without generating a fresh key or starting the radio (needed for cold-start SQL scrub).
      */
-    fun openCarrier(carrier: PopopxMeshBridgeCarrier): String? {
+    fun openCarrier(carrier: PopopxMeshBridgeCarrier): String? =
+      openCarrierEnvelope(carrier)?.text
+
+    /** Same open as [openCarrier], plus the AEAD-authenticated original sender key. */
+    fun openCarrierEnvelope(carrier: PopopxMeshBridgeCarrier): PopopxMeshBridgeOpened? {
       val mounted = runCatching {
-        PopopxMeshKillSwitch.shared.engine()?.openBridgeCiphertext(carrier.ciphertext, carrier.messageId)
+        PopopxMeshKillSwitch.shared.engine()?.openBridgeEnvelope(carrier.ciphertext, carrier.messageId)
       }.getOrNull()
       if (mounted != null) return mounted
       val stored = runCatching {
@@ -166,7 +193,7 @@ class PopopxMeshBridgeProductionDelivery(
       }.getOrNull() ?: return null
       val identity = PopopxMeshIdentity.of(stored) ?: return null
       return runCatching {
-        PopopxMeshBridgeCrypto.open(carrier.ciphertext, carrier.messageId, identity)
+        PopopxMeshBridgeCrypto.openEnvelope(carrier.ciphertext, carrier.messageId, identity)
       }.getOrNull()
     }
 
@@ -214,6 +241,93 @@ class PopopxMeshBridgeProductionDelivery(
         val direct = chat.chatInfo as? ChatInfo.Direct ?: return@mapNotNull null
         direct.contact.contactId.takeIf { it > 0L }
       }.toSet()
+
+    /**
+     * Resolves the original sender's mesh key to an existing direct friend chat. Only explicit
+     * binding/link records count; matching on the relay contact would misfile the message.
+     */
+    fun productionBridgeSenderContact(senderMeshPublicKeyHex: String): Long? {
+      val key = senderMeshPublicKeyHex.trim().lowercase()
+      if (!key.isMeshPublicKey()) return null
+      val publicKey = key.meshHexToBytes() ?: return null
+      if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(publicKey)) return null
+      val live = runCatching { productionDirectContactIds() }.getOrDefault(emptySet())
+      if (live.isEmpty()) return null
+      val boundId = runCatching {
+        PopopxMeshBindingStore(PopopxMeshSecretStore()).get(key)?.contactId
+      }.getOrNull()
+      if (boundId != null && boundId in live && ChatModel.getContactChat(boundId) != null) return boundId
+      val fingerprint = PopopxMeshIdentity.fingerprintHex(publicKey)
+      val links = runCatching {
+        PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forFingerprint(fingerprint)
+      }.getOrDefault(emptyList()).sortedByDescending { it.updatedAtMillis }
+      for (link in links) {
+        if (link.contactId in live && ChatModel.getContactChat(link.contactId) != null) return link.contactId
+      }
+      return null
+    }
+
+    fun productionBridgeSenderNickname(senderMeshPublicKeyHex: String): String? {
+      val key = senderMeshPublicKeyHex.trim().lowercase()
+      if (!key.isMeshPublicKey()) return null
+      return runCatching {
+        PopopxMeshBindingStore(PopopxMeshSecretStore()).get(key)?.nickname?.trim()?.takeIf { it.isNotEmpty() }
+      }.getOrNull()
+    }
+
+    /**
+     * Creates (or reuses) a standalone bridge-incoming chat named after the sender nickname or the
+     * short public key, so the message never lands in the relay node's conversation.
+     */
+    suspend fun ensureBridgeIncomingChat(
+      senderMeshPublicKeyHex: String,
+      displayName: String,
+      remoteHostId: Long?,
+    ): Long? {
+      val key = senderMeshPublicKeyHex.trim().lowercase()
+      if (!key.isMeshPublicKey()) return null
+      return withContext(Dispatchers.Main) {
+        val contactId = PopopxBridgeIncomingChats.contactIdFor(key)
+        if (ChatModel.getContactChat(contactId) != null) return@withContext contactId
+        val name = displayName.trim().take(60).ifEmpty { key.take(8) }
+        val now = Clock.System.now()
+        val contact = Contact(
+          contactId = contactId,
+          localDisplayName = name,
+          profile = LocalProfile(
+            profileId = contactId,
+            displayName = name,
+            fullName = name,
+            shortDescr = null,
+            localAlias = "",
+          ),
+          activeConn = null,
+          contactUsed = true,
+          contactStatus = ContactStatus.Active,
+          chatSettings = ChatSettings.defaults,
+          userPreferences = ChatPreferences.sampleData,
+          mergedPreferences = ContactUserPreferences.sampleData,
+          createdAt = now,
+          updatedAt = now,
+          chatTs = null,
+          preparedContact = null,
+          contactRequestId = null,
+          contactGrpInvSent = false,
+          chatTags = emptyList(),
+          chatItemTTL = null,
+          chatDeleted = false,
+        )
+        ChatModel.chatsContext.addChat(
+          Chat(
+            remoteHostId = remoteHostId,
+            chatInfo = ChatInfo.Direct(contact),
+            chatItems = emptyList(),
+          )
+        )
+        Log.i("POPOPX_MESH", "bridge_incoming_chat_created contact=$contactId sender=${key.take(8)}")
+        contactId
+      }
+    }
 
     suspend fun sendTextToContact(contactId: Long, carrierText: String): List<Long> {
       val chat = ChatModel.getContactChat(contactId) ?: return emptyList()

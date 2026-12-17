@@ -220,11 +220,18 @@ object PopopxDirectMeshChat {
       val bridgePlaintext = if (replyBeacon == null) {
         text
       } else {
-        PopopxReverseMeshBridgeCodec.encodeBridgePayload(PopopxReverseBridgePayload(text, replyBeacon))
-          ?: run {
-            Log.w("POPOPX_MESH", "reverse_reply_beacon_encode_failed id=$messageId")
-            text
-          }
+        val senderKey = engine.localMeshPublicKeyHex
+        PopopxReverseMeshBridgeCodec.encodeBridgePayload(
+          PopopxReverseBridgePayload(
+            text = text,
+            replyBeacon = replyBeacon,
+            senderMeshPubKey = senderKey,
+            islandMeshPubKey = senderKey,
+          ),
+        ) ?: run {
+          Log.w("POPOPX_MESH", "reverse_reply_beacon_encode_failed id=$messageId")
+          text
+        }
       }
       val ciphertext = engine.bridgeCiphertext(messageId, bridgePlaintext, publicKeyHex)
       if (ciphertext != null &&
@@ -383,6 +390,35 @@ object PopopxDirectMeshBridgeAck {
   }
 
   fun isBridged(messageId: String?): Boolean {
+    val id = messageId?.trim().orEmpty()
+    return id.isNotEmpty() && id in ids.value
+  }
+
+  fun clear() {
+    ids.value = emptySet()
+  }
+}
+
+/** Message ids delivered through a standalone bridge-incoming chat, shown as relayed on the bubble. */
+object PopopxBridgeRelaySource {
+  private const val MAX_IDS = 1024
+  private val ids = MutableStateFlow<Set<String>>(emptySet())
+
+  val state: StateFlow<Set<String>> get() = ids
+
+  fun mark(messageId: String) {
+    val id = messageId.trim()
+    if (id.isEmpty()) return
+    ids.update { current ->
+      when {
+        id in current -> current
+        current.size >= MAX_IDS -> (current.drop(1) + id).toSet()
+        else -> current + id
+      }
+    }
+  }
+
+  fun isRelayed(messageId: String?): Boolean {
     val id = messageId?.trim().orEmpty()
     return id.isNotEmpty() && id in ids.value
   }

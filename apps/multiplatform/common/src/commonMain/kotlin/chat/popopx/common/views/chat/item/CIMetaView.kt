@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.mesh.PopopxBridgeRelaySource
 import chat.popopx.common.mesh.PopopxDirectMeshBridgeAck
 import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.model.*
@@ -109,6 +110,7 @@ private fun CIMetaText(
   val showSignature = appPreferences.privacyShowSignature.state.value
   val showEncryption = appPreferences.privacyShowEncryption.state.value
   val bridgedIds = PopopxDirectMeshBridgeAck.state.collectAsState().value
+  val relayedIds = PopopxBridgeRelaySource.state.collectAsState().value
   val reverseDeliveredIds = PopopxReverseMeshRuntime.shared.delivered.collectAsState().value
   val reverseDeliveryId = meta.itemSharedMsgId?.takeIf { it.isNotBlank() } ?: meta.msgUuid
   if (showEdited && meta.itemEdited) {
@@ -170,6 +172,17 @@ private fun CIMetaText(
     Spacer(Modifier.width(4.dp))
     Text(
       stringResource(MR.strings.cabin_delivery_reverse_delivered),
+      color = color,
+      fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = timeStyle
+    )
+  }
+  if (meta.msgUuid != null && meta.msgUuid in relayedIds) {
+    Spacer(Modifier.width(4.dp))
+    Text(
+      stringResource(MR.strings.cabin_delivery_bridge_relayed),
       color = color,
       fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
       maxLines = 1,
@@ -279,6 +292,11 @@ private fun reserveSpaceForMeta(
   )) {
     appendSpace()
     text(generalGetString(MR.strings.cabin_delivery_reverse_delivered))
+    space = whiteSpace
+  }
+  if (PopopxBridgeRelaySource.isRelayed(meta.msgUuid)) {
+    appendSpace()
+    text(generalGetString(MR.strings.cabin_delivery_bridge_relayed))
     space = whiteSpace
   }
   if (showTimestamp) {

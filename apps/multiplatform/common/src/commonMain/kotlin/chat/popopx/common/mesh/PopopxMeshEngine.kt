@@ -237,6 +237,10 @@ class PopopxMeshEngine(
   fun openBridgeCiphertext(ciphertext: ByteArray, messageId: String): String? =
     PopopxMeshBridgeCrypto.open(ciphertext, messageId, identityValue)
 
+  /** Opens a `PPXBRG1:` payload and also returns the sealed header's original sender key. */
+  fun openBridgeEnvelope(ciphertext: ByteArray, messageId: String): PopopxMeshBridgeOpened? =
+    PopopxMeshBridgeCrypto.openEnvelope(ciphertext, messageId, identityValue)
+
   fun reverseIslandPublicKey(): ByteArray = identityValue.publicKey.copyOf()
 
   fun sealReverseCarrier(messageId: String, beaconId: String, text: String, islandPub: ByteArray): ByteArray? =
