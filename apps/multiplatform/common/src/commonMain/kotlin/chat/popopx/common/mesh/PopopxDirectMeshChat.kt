@@ -54,9 +54,10 @@ object PopopxDualPathPolicy {
 
   /**
    * Offline bridge uplink for a mesh-bound direct chat whose target is out of direct BLE range
-   * (`peerOutOfRange`): while offline, not pinned to `localMeshOnly` and with a live reverse bridge
-   * or another mesh neighbour at hand, the envelope still leaves over the mesh as a bridge handoff
-   * carrying `smpBridge` and `reply_beacon` instead of being parked.
+   * (`peerOutOfRange`): while offline, not pinned to `localMeshOnly`, with a live reverse bridge
+   * or another mesh neighbour at hand and the anonymous-bridge privacy switch explicitly enabled,
+   * the envelope still leaves over the mesh as a bridge handoff carrying `smpBridge` and
+   * `reply_beacon` instead of being parked.
    */
   fun offlineBridgeUplink(
     smpOnline: Boolean,
@@ -65,7 +66,9 @@ object PopopxDualPathPolicy {
     activeMeshRoute: Boolean,
     hasActiveReverseBridge: Boolean,
     hasMeshNeighbour: Boolean,
+    allowAnonymousBridge: Boolean,
   ): Boolean {
+    if (!allowAnonymousBridge) return false
     if (!meshBound || smpOnline || localMeshOnly || activeMeshRoute) return false
     return hasActiveReverseBridge || hasMeshNeighbour
   }

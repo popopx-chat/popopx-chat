@@ -177,6 +177,7 @@ class PopopxDualPathTest {
       activeMeshRoute: Boolean = false,
       hasActiveReverseBridge: Boolean = false,
       hasMeshNeighbour: Boolean = false,
+      allowAnonymousBridge: Boolean = true,
     ) = PopopxDualPathPolicy.offlineBridgeUplink(
       smpOnline = smpOnline,
       localMeshOnly = localMeshOnly,
@@ -184,11 +185,16 @@ class PopopxDualPathTest {
       activeMeshRoute = activeMeshRoute,
       hasActiveReverseBridge = hasActiveReverseBridge,
       hasMeshNeighbour = hasMeshNeighbour,
+      allowAnonymousBridge = allowAnonymousBridge,
     )
     assertTrue(uplink(hasActiveReverseBridge = true), "offline + active reverse bridge must uplink out of range")
     assertTrue(uplink(hasMeshNeighbour = true), "offline + BLE neighbour must uplink out of range")
     assertTrue(uplink(hasActiveReverseBridge = true, hasMeshNeighbour = true))
     assertFalse(uplink(), "no bridge and no neighbour leaves nothing to uplink through")
+    assertFalse(
+      uplink(allowAnonymousBridge = false, hasActiveReverseBridge = true, hasMeshNeighbour = true),
+      "anonymous bridge refused by default-off privacy switch must never uplink",
+    )
     assertFalse(uplink(smpOnline = true, hasActiveReverseBridge = true, hasMeshNeighbour = true), "online stays on SMP")
     assertFalse(
       uplink(localMeshOnly = true, hasActiveReverseBridge = true, hasMeshNeighbour = true),

@@ -1423,6 +1423,135 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun reverseCarrierSurvivesPrimaryContactNotReadyWhenReplyBeaconActive() = runBlocking {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val shortLink = "https://relay.example/c#" + "A".repeat(43)
+    val relayAddress = assertNotNull(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(shortLink))
+    val beacon = replyBeacon(
+      beaconId = "beacon-notready-1",
+      islandPub = hexDecode(vector.getValue("island_pub_hex")),
+      expiresAt = now + 10_000L,
+      relayAddress = relayAddress,
+      queueId = shortLink,
+    )
+    val responderEngine = newEngine(
+      fixedSecrets(vector.getValue("sender_priv_hex")),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val attempts = CopyOnWriteArrayList<Pair<Long, String>>()
+    val deleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = {
+        listOf(
+          PopopxMeshBridgeContact(12L, shortLink),
+          PopopxMeshBridgeContact(77L, shortLink),
+        )
+      },
+      sendSmpText = { contactId, text ->
+        attempts += contactId to text
+        // Chat 12 is the reply chat whose primary send just returned contactNotReady.
+        if (contactId == 12L) emptyList() else listOf(501L)
+      },
+      deleteInternal = { contactId, itemIds ->
+        deleted += contactId to itemIds
+        true
+      },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+    )
+
+    try {
+      assertTrue(runtime.observeReplyBeacon(12L, beacon, now))
+      assertTrue(runtime.hasActiveReplyBeacon(12L, now))
+      assertFalse(runtime.hasActiveReplyBeacon(77L, now))
+      assertTrue(runtime.deliverReverseReply(12L, "reverse-reply-notready-1", "fallback reply"))
+      assertEquals(listOf(12L, 77L), attempts.map { it.first }, "reply chat first, then matching candidates")
+      val sentPair = attempts.last()
+      assertEquals(77L, sentPair.first)
+      assertTrue(sentPair.second.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(sentPair.second))
+      assertEquals("reverse-reply-notready-1", carrier.messageId)
+      assertEquals(beacon.beaconId, carrier.beaconId)
+      assertEquals(1, runtime.pendingResponderCount())
+      assertEquals(77L to listOf(501L), deleted.single())
+      assertFalse(runtime.hasActiveReplyBeacon(12L, now + 10_000L), "expired beacon must not count as active")
+    } finally {
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
+  fun reverseCarrierPrefersReplyChatContactOverOtherBeaconMatches() = runBlocking {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val shortLink = "https://relay.example/c#" + "B".repeat(43)
+    val relayAddress = assertNotNull(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(shortLink))
+    val beacon = replyBeacon(
+      beaconId = "beacon-prefer-1",
+      islandPub = hexDecode(vector.getValue("island_pub_hex")),
+      expiresAt = now + 10_000L,
+      relayAddress = relayAddress,
+      queueId = shortLink,
+    )
+    val responderEngine = newEngine(
+      fixedSecrets(vector.getValue("sender_priv_hex")),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val sent = CopyOnWriteArrayList<Pair<Long, String>>()
+    val deleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = {
+        listOf(
+          PopopxMeshBridgeContact(12L, shortLink),
+          PopopxMeshBridgeContact(77L, shortLink),
+        )
+      },
+      sendSmpText = { contactId, text ->
+        sent += contactId to text
+        listOf(601L)
+      },
+      deleteInternal = { contactId, itemIds ->
+        deleted += contactId to itemIds
+        true
+      },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+    )
+
+    try {
+      assertTrue(runtime.observeReplyBeacon(12L, beacon, now))
+      assertTrue(runtime.deliverReverseReply(12L, "reverse-reply-prefer-1", "reply to chat 12"))
+      assertEquals(12L, sent.single().first, "the reply chat contact wins over other link matches")
+      assertTrue(sent.single().second.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      assertEquals(12L to listOf(601L), deleted.single())
+      assertFalse(runtime.deliverReverseReply(99L, "reverse-reply-no-beacon-1", "no beacon here"))
+    } finally {
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
   fun offlineIslandOutOfRangeSendsBridgeEnvelopeWithReplyBeaconThroughNeighbour() = runBlocking {
     val vector = loadVector()
     val islandPrivHex = vector.getValue("island_priv_hex")
@@ -1525,8 +1654,21 @@ class PopopxReverseMeshBridgeTest {
           activeMeshRoute = activeMeshRoute,
           hasActiveReverseBridge = islandRuntime.hasActiveReverseBridge(now),
           hasMeshNeighbour = hasNeighbour,
+          allowAnonymousBridge = true,
         ),
         "an out-of-range island keeps the envelope on the mesh through its neighbour",
+      )
+      assertFalse(
+        PopopxDualPathPolicy.offlineBridgeUplink(
+          smpOnline = false,
+          localMeshOnly = false,
+          meshBound = true,
+          activeMeshRoute = activeMeshRoute,
+          hasActiveReverseBridge = islandRuntime.hasActiveReverseBridge(now),
+          hasMeshNeighbour = hasNeighbour,
+          allowAnonymousBridge = false,
+        ),
+        "anonymous bridge switch off keeps the out-of-range send parked",
       )
 
       val contactLink = "https://relay.example/contact#/?smp=smp%3A%2F%2Fpeer-b%40relay.example%2Fqueue"
@@ -1573,6 +1715,7 @@ class PopopxReverseMeshBridgeTest {
           activeMeshRoute = activeMeshRoute,
           hasActiveReverseBridge = islandRuntime.hasActiveReverseBridge(now),
           hasMeshNeighbour = hasNeighbour,
+          allowAnonymousBridge = true,
         ),
         "a neighbour alone keeps the out-of-range uplink",
       )

@@ -1,12 +1,18 @@
 package chat.popopx.common.mesh
 
+import chat.popopx.common.model.API
+import chat.popopx.common.model.CC
+import chat.popopx.common.model.CR
 import chat.popopx.common.model.CIDeleteMode
+import chat.popopx.common.model.ChatError
+import chat.popopx.common.model.ChatErrorType
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.ComposedMessage
 import chat.popopx.common.model.MsgContent
 import chat.popopx.common.platform.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 data class PopopxMeshBridgeContact(
@@ -124,6 +130,9 @@ class PopopxMeshBridgeProductionDelivery(
   }
 
   companion object {
+    private const val CARRIER_SEND_ATTEMPTS: Int = 6
+    private const val CARRIER_SEND_RETRY_DELAY_MILLIS: Long = 700L
+
     val shared: PopopxMeshBridgeProductionDelivery by lazy {
       PopopxMeshBridgeProductionDelivery(
         enabled = {
@@ -202,8 +211,7 @@ class PopopxMeshBridgeProductionDelivery(
     suspend fun sendTextToContact(contactId: Long, carrierText: String): List<Long> {
       val chat = ChatModel.getContactChat(contactId) ?: return emptyList()
       val cInfo = chat.chatInfo
-      val items = ChatModel.controller.apiSendMessages(
-        rh = chat.remoteHostId,
+      val cmd = CC.ApiSendMessages(
         type = cInfo.chatType,
         id = cInfo.apiId,
         scope = cInfo.groupChatScope(),
@@ -212,8 +220,21 @@ class PopopxMeshBridgeProductionDelivery(
         ttl = null,
         sign = false,
         composedMessages = listOf(ComposedMessage(null, null, MsgContent.MCText(carrierText), mapOf())),
-      ) ?: return emptyList()
-      return items.map { it.chatItem.id }
+      )
+      for (attempt in 1..CARRIER_SEND_ATTEMPTS) {
+        val r = ChatModel.controller.sendCmd(chat.remoteHostId, cmd, log = false)
+        if (r is API.Result && r.res is CR.NewChatItems) return r.res.chatItems.map { it.chatItem.id }
+        val notReady = ((r as? API.Error)?.err as? ChatError.ChatErrorChat)?.errorType is ChatErrorType.ContactNotReady
+        Log.w(
+          "POPOPX_MESH",
+          "carrier_send_failed contact=$contactId attempt=$attempt " +
+            "not_ready=${if (notReady) 1 else 0} response=${r.responseType}",
+        )
+        if (!notReady || attempt == CARRIER_SEND_ATTEMPTS) return emptyList()
+        Log.i("POPOPX_MESH", "carrier_send_retry contact=$contactId attempt=$attempt")
+        delay(CARRIER_SEND_RETRY_DELAY_MILLIS)
+      }
+      return emptyList()
     }
 
     suspend fun deleteInternalItems(contactId: Long, itemIds: List<Long>): Boolean {

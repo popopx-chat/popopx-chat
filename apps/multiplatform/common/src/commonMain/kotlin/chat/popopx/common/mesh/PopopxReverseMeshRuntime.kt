@@ -214,6 +214,9 @@ class PopopxReverseMeshRuntime(
     return accepted
   }
 
+  fun hasActiveReplyBeacon(contactId: Long, now: Long = nowMillis()): Boolean =
+    contactId > 0L && responderBeacons.active(contactId, now) != null
+
   /** Returns the currently registered beacon of a trusted bridge while this node is offline. */
   fun outboundReplyBeacon(now: Long = nowMillis()): PopopxReverseReplyBeacon? {
     if (networkOnline()) return null
@@ -677,42 +680,83 @@ class PopopxReverseMeshRuntime(
     return beacon.isUnexpired(nowMillis())
   }
 
+  /**
+   * Decoupled reply path: used when the primary SMP send failed (e.g. `contactNotReady`) while an
+   * unexpired reply beacon is cached. The carrier goes out through the trusted-bridge queue on its
+   * own, with a fresh message id, so the remote island can still receive and ACK the reply.
+   */
+  suspend fun deliverReverseReply(contactId: Long, messageId: String, text: String): Boolean {
+    if (contactId <= 0L) return false
+    val engine = engineProvider() ?: run {
+      Log.i("POPOPX_MESH", "reverse_reply_skipped reason=engine_unavailable contact=$contactId")
+      return false
+    }
+    return try {
+      sendReverseReply(engine, contactId, messageId, text)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "reverse_reply_failed reason=${e::class.simpleName}")
+      false
+    }
+  }
+
   private suspend fun resolveAndSendReverseCarrier(
     beacon: PopopxReverseReplyBeacon,
     carrierText: String,
     fallbackContactId: Long? = null,
   ): PopopxReverseSmpSendResult? {
-    val contactId = contactIdForBeacon(beacon) ?: fallbackContactId?.takeIf { knownContactId(it) }
-      ?: return null
-    val itemIds = try {
-      sendSmpText(contactId, carrierText)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Throwable) {
-      Log.w("POPOPX_MESH", "reverse_carrier_send_error reason=${e::class.simpleName}")
-      emptyList()
+    val candidates = ArrayList<Long>()
+    fallbackContactId?.takeIf { knownContactId(it) }?.let { if (it !in candidates) candidates += it }
+    for (candidate in contactIdsForBeacon(beacon)) {
+      if (candidate !in candidates) candidates += candidate
     }
-    if (itemIds.isEmpty()) return null
-    return PopopxReverseSmpSendResult(contactId, itemIds)
+    if (candidates.isEmpty()) return null
+    Log.i(
+      "POPOPX_MESH",
+      "reverse_carrier_resolve beacon=${beacon.beaconId} candidates=${candidates.joinToString(",")}",
+    )
+    for (contactId in candidates) {
+      val itemIds = try {
+        sendSmpText(contactId, carrierText)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "reverse_carrier_send_error contact=$contactId reason=${e::class.simpleName}")
+        emptyList()
+      }
+      if (itemIds.isNotEmpty()) return PopopxReverseSmpSendResult(contactId, itemIds)
+      Log.i(
+        "POPOPX_MESH",
+        "reverse_carrier_candidate_unavailable contact=$contactId beacon=${beacon.beaconId}",
+      )
+    }
+    return null
   }
 
-  private fun contactIdForBeacon(beacon: PopopxReverseReplyBeacon): Long? {
+  private fun contactIdsForBeacon(beacon: PopopxReverseReplyBeacon): List<Long> {
     val targetRelay = beacon.relayAddress.trim()
     val targetQueue = beacon.queueId.trim()
-    if (targetRelay.isEmpty() || targetQueue.isEmpty()) return null
+    if (targetRelay.isEmpty() || targetQueue.isEmpty()) return emptyList()
     val list = contacts()
-    list.firstOrNull { it.contactLink?.trim() == targetQueue }?.let { return it.contactId }
+    val matches = ArrayList<Long>()
     for (contact in list) {
+      if (contact.contactLink?.trim() == targetQueue && contact.contactId !in matches) {
+        matches += contact.contactId
+      }
+    }
+    for (contact in list) {
+      if (contact.contactId in matches) continue
       val link = contact.contactLink?.trim().orEmpty()
       if (link.isEmpty()) continue
       val header = PopopxMeshBridgeHeaderBuilder.header(link) ?: continue
       if (header.relayAddress.trim() != targetRelay) continue
       val queue = header.queueID?.trim()
       if (queue == targetQueue || queue == null && isEquivalentContactLink(link, targetQueue)) {
-        return contact.contactId
+        matches += contact.contactId
       }
     }
-    return null
+    return matches
   }
 
   private fun knownContactId(contactId: Long): Boolean =

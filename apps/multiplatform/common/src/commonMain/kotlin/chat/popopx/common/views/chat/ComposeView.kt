@@ -687,6 +687,7 @@ fun ComposeView(
           activeMeshRoute = activeMeshRoute,
           hasActiveReverseBridge = activeReverseBridge,
           hasMeshNeighbour = meshNeighbour,
+          allowAnonymousBridge = PopopxMeshAdvancedSettings().allowAnonymousBridge(),
         )
       val peerInRange = activeMeshRoute || popopxActiveMeshBinding.peerInRange
       val route =
@@ -751,6 +752,100 @@ fun ComposeView(
         }
       }
     }
+    val replyText = when (mc) {
+      is MsgContent.MCText -> mc.text
+      is MsgContent.MCLink -> mc.text
+      else -> null
+    }
+    // With a live reply beacon cached for a direct contact, a failed primary send must not abort the
+    // reverse leg: the responder peer may be reachable only through the trusted bridge queue.
+    val reverseBeaconActive =
+      cInfo is ChatInfo.Direct && file == null && !live && ttl == null && !replyText.isNullOrBlank() &&
+        runCatching {
+          PopopxReverseMeshRuntime.shared.hasActiveReplyBeacon(cInfo.contact.contactId)
+        }.getOrDefault(false)
+    if (reverseBeaconActive && cInfo is ChatInfo.Direct && replyText != null) {
+      if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) {
+        if (file != null) removeFile(file.filePath)
+        return null
+      }
+      val contactId = cInfo.contact.contactId
+      val outcome = chatModel.controller.apiSendMessagesQuiet(
+        rh = chat.remoteHostId,
+        type = cInfo.chatType,
+        id = cInfo.apiId,
+        scope = cInfo.groupChatScope(),
+        sendAsGroup = cInfo.sendAsGroup,
+        live = live,
+        ttl = ttl,
+        sign = sign,
+        composedMessages = listOf(ComposedMessage(file, quoted, mc, mentions)),
+      )
+      when (outcome) {
+        is PopopxSendOutcome.Sent -> {
+          val chatItems = outcome.chatItems
+          chatItems.forEach { aChatItem ->
+            withContext(Dispatchers.Main) {
+              chatModel.addSentChatItem(chatsCtx, chat.remoteHostId, aChatItem.chatInfo, aChatItem.chatItem)
+            }
+          }
+          val sharedMsgId = chatItems.firstOrNull()?.chatItem?.meta?.itemSharedMsgId?.trim()
+          if (!sharedMsgId.isNullOrEmpty()) {
+            try {
+              PopopxReverseMeshRuntime.shared.onNormalReplySent(
+                contactId = contactId,
+                messageId = sharedMsgId,
+                text = replyText,
+              )
+            } catch (e: Throwable) {
+              Log.w("POPOPX_MESH", "reverse_reply_trigger_failed reason=${e::class.simpleName}")
+            }
+          }
+          return chatItems.first().chatItem
+        }
+        is PopopxSendOutcome.Failed -> {
+          if (outcome.membershipRefused) {
+            if (file != null) removeFile(file.filePath)
+            return null
+          }
+          Log.i(
+            "POPOPX_MESH",
+            "reverse_primary_failed contact=$contactId not_ready=${if (outcome.contactNotReady) 1 else 0} " +
+              "response=${outcome.responseType}",
+          )
+          val messageId = PopopxDirectMeshChat.newMessageId()
+          val carrierSent = try {
+            PopopxReverseMeshRuntime.shared.deliverReverseReply(
+              contactId = contactId,
+              messageId = messageId,
+              text = replyText,
+            )
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            Log.w("POPOPX_MESH", "reverse_reply_failed reason=${e::class.simpleName}")
+            false
+          }
+          if (!carrierSent) {
+            if (file != null) removeFile(file.filePath)
+            return null
+          }
+          val sent = PopopxDirectMeshChat.sentItem(
+            text = replyText,
+            messageId = messageId,
+            timestampMillis = System.currentTimeMillis(),
+          )
+          withContext(Dispatchers.Main) {
+            chatModel.addSentChatItem(chatsCtx, chat.remoteHostId, cInfo, sent)
+          }
+          Log.i(
+            "POPOPX_MESH",
+            "reverse_carrier_fallback_sent contact=$contactId message=$messageId primary=${outcome.responseType}",
+          )
+          return sent
+        }
+      }
+    }
     val chatItems = if (chat.chatInfo.chatType == ChatType.Local)
       chatModel.controller.apiCreateChatItems(
         rh = chat.remoteHostId,
@@ -779,11 +874,6 @@ fun ComposeView(
         }
       }
       if (cInfo is ChatInfo.Direct && file == null && !live && ttl == null) {
-        val replyText = when (mc) {
-          is MsgContent.MCText -> mc.text
-          is MsgContent.MCLink -> mc.text
-          else -> null
-        }
         val sharedMsgId = chatItems.first().chatItem.meta.itemSharedMsgId?.trim()
         if (!replyText.isNullOrBlank() && !sharedMsgId.isNullOrEmpty()) {
           try {

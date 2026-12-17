@@ -640,6 +640,16 @@ private fun popopxRemoveNegativeMeshDuplicates(
   }
 }
 
+/** Result of a send that must not raise a modal dialog; the caller decides how to recover. */
+sealed class PopopxSendOutcome {
+  class Sent(val chatItems: List<AChatItem>) : PopopxSendOutcome()
+  class Failed(
+    val contactNotReady: Boolean,
+    val membershipRefused: Boolean,
+    val responseType: String,
+  ) : PopopxSendOutcome()
+}
+
 object ChatController {
   private var chatCtrl: ChatCtrl? = -1
   // Spec: spec/state.md#appPrefs
@@ -1419,6 +1429,18 @@ object ChatController {
     if (!popopxMembershipAllowsSend(type, composedMessages = composedMessages)) return null
     val cmd = CC.ApiSendMessages(type, id, scope, sendAsGroup, live, ttl, sign, composedMessages)
     return processSendMessageCmd(rh, cmd)
+  }
+
+  suspend fun apiSendMessagesQuiet(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, sendAsGroup: Boolean = false, live: Boolean = false, ttl: Int? = null, sign: Boolean = false, composedMessages: List<ComposedMessage>): PopopxSendOutcome {
+    if (!popopxMembershipAllowsSend(type, composedMessages = composedMessages)) {
+      return PopopxSendOutcome.Failed(contactNotReady = false, membershipRefused = true, responseType = "membership")
+    }
+    val cmd = CC.ApiSendMessages(type, id, scope, sendAsGroup, live, ttl, sign, composedMessages)
+    val r = sendCmd(rh, cmd)
+    if (r is API.Result && r.res is CR.NewChatItems) return PopopxSendOutcome.Sent(r.res.chatItems)
+    val notReady = ((r as? API.Error)?.err as? ChatError.ChatErrorChat)?.errorType is ChatErrorType.ContactNotReady
+    Log.w(TAG, "apiSendMessagesQuiet failed contactNotReady=$notReady response=${r.responseType}")
+    return PopopxSendOutcome.Failed(contactNotReady = notReady, membershipRefused = false, responseType = r.responseType)
   }
 
   private suspend fun processSendMessageCmd(rh: Long?, cmd: CC): List<AChatItem>? {
