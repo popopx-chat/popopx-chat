@@ -11,6 +11,7 @@ import chat.popopx.common.mesh.PopopxMeshBindingStore
 import chat.popopx.common.mesh.PopopxMeshBridgeContact
 import chat.popopx.common.mesh.PopopxMeshBridgeCrypto
 import chat.popopx.common.mesh.PopopxMeshBridgeHeaderBuilder
+import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
 import chat.popopx.common.mesh.PopopxMeshBridgeEnvelope
 import chat.popopx.common.mesh.PopopxMeshBridgeOpened
 import chat.popopx.common.mesh.PopopxMeshBridgeService
@@ -58,7 +59,9 @@ import chat.popopx.common.model.ChatType
 import chat.popopx.common.model.Contact
 import chat.popopx.common.model.LocalProfile
 import chat.popopx.common.model.MsgContent
+import chat.popopx.common.model.MsgReceiptStatus
 import chat.popopx.common.model.NavigationInfo
+import chat.popopx.common.model.SndCIStatusProgress
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.views.chat.apiLoadMessages
 import com.russhwolf.settings.PropertiesSettings
@@ -1319,7 +1322,6 @@ class PopopxReverseMeshBridgeTest {
 
       assertEquals(0, bridgeRuntime.pendingBridgeCount())
       assertTrue(bridgeRuntime.handleInboundSmpCarrier(responderContactId, sentPair.second))
-      assertEquals(1, bridgeRuntime.pendingBridgeCount())
       withTimeout(5_000) {
         while (delivered.isEmpty() || bridgeSmpSent.none { it.second.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX) }) delay(10)
       }
@@ -2019,6 +2021,345 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun reverseAckOnRelayChannelUpdatesTargetFriendChatToDelivered() = runBlocking {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val targetContactId = 10L
+    val relayContactId = 12L
+    val replyId = "reverse-reply-delivered-10"
+    val beacon = replyBeacon(
+      beaconId = "beacon-delivered-10",
+      islandPub = hexDecode(vector.getValue("island_pub_hex")),
+      expiresAt = now + 10_000L,
+    )
+    val responderEngine = newEngine(
+      fixedSecrets(vector.getValue("sender_priv_hex")),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val targetContact = Contact.sampleData.copy(
+      contactId = targetContactId,
+      localDisplayName = "peer10",
+      profile = LocalProfile.sampleData.copy(
+        profileId = targetContactId,
+        displayName = "peer10",
+        fullName = "peer10",
+      ),
+    )
+    val targetChat = Chat(
+      remoteHostId = null,
+      chatInfo = ChatInfo.Direct(targetContact),
+      chatItems = emptyList(),
+    )
+    val replyItem = PopopxDirectMeshChat.sentItem(
+      text = "reply from ELE",
+      messageId = "local-reply-uuid-10",
+      itemId = 7010L,
+      timestampMillis = now,
+      status = CIStatus.SndSent(SndCIStatusProgress.Complete),
+    ).let { it.copy(meta = it.meta.copy(itemSharedMsgId = replyId)) }
+    val previousChatId = chatModel.chatId.value
+    val previousChats = chatModel.chatsContext.chats.value.toList()
+    val previousItems = chatModel.chatsContext.chatItems.value.toList()
+    val uiRefreshEvents = CopyOnWriteArrayList<Pair<Long, String>>()
+    val carrierSent = CopyOnWriteArrayList<Pair<String, String>>()
+    val deleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    try {
+      withContext(Dispatchers.Main) {
+        chatModel.chatsContext.chats.value.clear()
+        chatModel.chatsContext.chats.value.add(targetChat.copy(chatItems = listOf(replyItem)))
+        chatModel.chatsContext.chatItems.value.clear()
+        chatModel.chatsContext.chatItems.value.add(replyItem)
+        chatModel.chatId.value = targetChat.chatInfo.id
+      }
+      PopopxBridgeIncomingChats.recordItem(targetContactId, replyItem)
+      val runtime = PopopxReverseMeshRuntime(
+        registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+        islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+        responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+        advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+        nowMillis = { now },
+        networkOnline = { true },
+        contacts = {
+          listOf(PopopxMeshBridgeContact(relayContactId, "https://relay.example/c#" + "D".repeat(43)))
+        },
+        directContactIds = { setOf(targetContactId, relayContactId) },
+        sendReverseCarrier = { beaconArg, carrierText ->
+          carrierSent += beaconArg.beaconId to carrierText
+          PopopxReverseSmpSendResult(relayContactId, listOf(7001L))
+        },
+        deleteInternal = { contactId, itemIds ->
+          deleted += contactId to itemIds
+          true
+        },
+        dedup = PopopxSharedMessageDeduplicator.inMemory(),
+        engineProvider = { responderEngine },
+        scope = responderScope,
+        onAckDelivered = { target, message ->
+          val updated = PopopxMeshBridgeProductionDelivery.applyReverseAckDelivered(target, message)
+          if (updated) uiRefreshEvents += target to message
+          updated
+        },
+      )
+      assertTrue(runtime.observeReplyBeacon(targetContactId, beacon, now))
+      assertTrue(runtime.deliverReverseReply(targetContactId, replyId, "reply from ELE"))
+      val carried = assertNotNull(carrierSent.singleOrNull())
+      assertEquals(beacon.beaconId, carried.first)
+      assertTrue(carried.second.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      assertEquals(1, runtime.pendingResponderCount())
+      assertEquals(relayContactId to listOf(7001L), deleted.single())
+
+      val ackText = assertNotNull(
+        PopopxReverseMeshBridgeCodec.encodeAck(
+          PopopxReverseAck(beaconId = beacon.beaconId, messageId = replyId, delivered = true)
+        )
+      )
+      assertFalse(runtime.handleInboundSmpAck(999L, ackText))
+      assertTrue(runtime.handleInboundSmpAck(relayContactId, ackText))
+      assertTrue(runtime.isAckDelivered(replyId))
+      assertTrue(replyId in runtime.delivered.value)
+      assertEquals(0, runtime.pendingResponderCount())
+      assertEquals(listOf(targetContactId to replyId), uiRefreshEvents)
+
+      val activeItem = assertNotNull(
+        chatModel.chatsContext.chatItems.value.firstOrNull { it.id == replyItem.id }
+      )
+      val activeStatus = assertIs<CIStatus.SndRcvd>(activeItem.meta.itemStatus)
+      assertEquals(MsgReceiptStatus.Ok, activeStatus.msgRcptStatus)
+      assertEquals(SndCIStatusProgress.Complete, activeStatus.sndProgress)
+      val previewItem = assertNotNull(
+        chatModel.chatsContext.chats.value
+          .firstOrNull { it.chatInfo.id == targetChat.chatInfo.id }
+          ?.chatItems
+          ?.firstOrNull { it.id == replyItem.id }
+      )
+      assertIs<CIStatus.SndRcvd>(previewItem.meta.itemStatus)
+      val memoryItem = assertNotNull(
+        PopopxBridgeIncomingChats.items(targetContactId).firstOrNull { it.id == replyItem.id }
+      )
+      assertIs<CIStatus.SndRcvd>(memoryItem.meta.itemStatus)
+      assertFalse(runtime.handleInboundSmpAck(relayContactId, ackText))
+      assertEquals(1, uiRefreshEvents.size)
+    } finally {
+      withContext(Dispatchers.Main) {
+        chatModel.chatsContext.chats.value.clear()
+        chatModel.chatsContext.chats.value.addAll(previousChats)
+        chatModel.chatsContext.chatItems.value.clear()
+        chatModel.chatsContext.chatItems.value.addAll(previousItems)
+        chatModel.chatId.value = previousChatId
+      }
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
+  fun bridgeRetriesReverseCarrierUntilDeliveryAckArrives() = runBlocking {
+    val vector = loadVector()
+    val islandIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(vector.getValue("island_priv_hex"))))
+    val responderIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(vector.getValue("sender_priv_hex"))))
+    val bridgeIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode("b1".repeat(32))))
+    val islandHex = islandIdentity.meshPublicKeyHex
+    val bridgeHex = bridgeIdentity.meshPublicKeyHex
+    val beaconId = "beacon-retry-0001"
+    val relayAddress = "smp://relay.popopx.test"
+    val queueId = "queue-retry"
+    val islandContactId = 7L
+    val responderContactId = 77L
+    var now = 1_799_999_500_000L
+
+    val wireBridge = DuplexMeshWire(mtu = 4096)
+    val wireIsland = DuplexMeshWire(mtu = 4096)
+    wireBridge.peer = wireIsland
+    wireIsland.peer = wireBridge
+    val deliverer = RecordingBridgeDeliverer()
+    val bridgeService = PopopxMeshBridgeService(
+      enabledProvider = { true },
+      onlineProvider = { true },
+      deliverer = deliverer,
+    )
+    val bridgeEngine = newEngine(fixedSecrets("b1".repeat(32)), wireBridge, { now }, bridgeService)
+    val islandEngine = newEngine(fixedSecrets(vector.getValue("island_priv_hex")), wireIsland, { now }, bridgeService)
+    val responderEngine = newEngine(
+      fixedSecrets(vector.getValue("sender_priv_hex")),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    assertEquals(bridgeHex, bridgeEngine.localMeshPublicKeyHex)
+    assertEquals(islandHex, islandEngine.localMeshPublicKeyHex)
+
+    val islandScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val islandAdvanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties()))
+    assertTrue(islandAdvanced.setIsTrustedReverseBridge(bridgeHex, true))
+    var islandNonceCounter = 0
+    val islandBeacons = PopopxReverseIslandBeacons(
+      nowMillis = { now },
+      beaconIdGenerator = { beaconId },
+      nonceGenerator = {
+        islandNonceCounter += 1
+        ByteArray(16) { index -> if (index == 0) islandNonceCounter.toByte() else 0x33 }
+      },
+      ttlSec = 1_800,
+    )
+    val islandDedup = PopopxSharedMessageDeduplicator.inMemory()
+    val islandHeader = PopopxMeshSMPDeliveryHeader(relayAddress, "peer-island", queueId)
+    var islandAcceptDeliveries = false
+    var islandDeliverAttempts = 0
+    val deliveredIds = CopyOnWriteArrayList<String>()
+    val islandRuntime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = islandBeacons,
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = islandAdvanced,
+      nowMillis = { now },
+      networkOnline = { false },
+      trustedBridgeHeader = { meshHex -> if (meshHex == bridgeHex) islandHeader else null },
+      contactForSenderKey = { publicKey ->
+        if (publicKey.contentEquals(responderIdentity.publicKey)) islandContactId else null
+      },
+      sendSmpText = { _, _ -> emptyList() },
+      deleteInternal = { _, _ -> false },
+      deliverInbound = { _, item ->
+        islandDeliverAttempts += 1
+        if (!islandAcceptDeliveries) {
+          false
+        } else {
+          item.meta.msgUuid?.let { deliveredIds += it }
+          true
+        }
+      },
+      dedup = islandDedup,
+      engineProvider = { islandEngine },
+      scope = islandScope,
+    )
+
+    val bridgeAdvanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties()))
+    assertTrue(bridgeAdvanced.setAllowReverseBridgeForPeer(islandHex, true))
+    val bridgeRegistry = PopopxReverseBridgeRegistry(
+      allowPeer = { bridgeAdvanced.allowReverseBridgeForPeer(it) },
+      nowMillis = { now },
+    )
+    val bridgeSmpSent = CopyOnWriteArrayList<Pair<Long, String>>()
+    val bridgeRuntime = PopopxReverseMeshRuntime(
+      registry = bridgeRegistry,
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = bridgeAdvanced,
+      nowMillis = { now },
+      networkOnline = { true },
+      sendSmpText = { contactId, text ->
+        bridgeSmpSent += contactId to text
+        listOf(7_000L + bridgeSmpSent.size)
+      },
+      deleteInternal = { _, _ -> true },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { bridgeEngine },
+      scope = bridgeScope,
+      reverseAckRetryDelayMillis = 150L,
+      reverseAckMaxRetries = 2,
+    )
+
+    val responderSent = CopyOnWriteArrayList<Pair<PopopxReverseReplyBeacon, String>>()
+    val responderRuntime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      deleteInternal = { _, _ -> true },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+      sendReverseCarrier = { beacon, carrierText ->
+        responderSent += beacon to carrierText
+        PopopxReverseSmpSendResult(responderContactId, listOf(501L))
+      },
+    )
+
+    try {
+      bridgeRuntime.attach(bridgeEngine)
+      islandRuntime.attach(islandEngine)
+      bridgeEngine.start("Bridge")
+      islandEngine.start("Island")
+      bridgeEngine.beginHandshake(islandEngine.localMeshPublicKeyHex)
+      withTimeout(5_000) {
+        while (
+          bridgeEngine.meshPublicKeyHexForFingerprint(islandEngine.localMeshFingerprintHex) == null ||
+          islandEngine.meshPublicKeyHexForFingerprint(bridgeEngine.localMeshFingerprintHex) == null
+        ) {
+          delay(10)
+        }
+      }
+      assertEquals(1, islandRuntime.tickIsland())
+      withTimeout(5_000) {
+        while (bridgeRegistry.activeBeacon(beaconId) == null) delay(10)
+      }
+      val beacon = assertNotNull(islandRuntime.outboundReplyBeacon(now))
+      assertEquals(beaconId, beacon.beaconId)
+      assertTrue(responderRuntime.observeReplyBeacon(responderContactId, beacon, now))
+
+      val firstReplyId = "reverse-reply-retry-0001"
+      assertTrue(responderRuntime.deliverReverseReply(responderContactId, firstReplyId, "first reply"))
+      val firstCarrier = assertNotNull(responderSent.lastOrNull()).second
+      assertTrue(bridgeRuntime.handleInboundSmpCarrier(responderContactId, firstCarrier))
+      assertEquals(1, bridgeRuntime.pendingBridgeCount())
+      withTimeout(5_000) {
+        while (islandDeliverAttempts < 1) delay(10)
+      }
+      assertEquals(1, islandDeliverAttempts)
+      assertTrue(deliveredIds.isEmpty())
+      assertTrue(bridgeSmpSent.isEmpty())
+
+      // The island failed the first attempt; the bridge has not seen an ack and re-forwards the carrier.
+      islandAcceptDeliveries = true
+      withTimeout(5_000) {
+        while (bridgeSmpSent.none { it.second.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX) }) delay(10)
+      }
+      assertEquals(2, islandDeliverAttempts)
+      assertEquals(listOf(firstReplyId), deliveredIds.toList())
+      assertEquals(0, bridgeRuntime.pendingBridgeCount())
+      val firstAck = assertNotNull(PopopxReverseMeshBridgeCodec.decodeAck(bridgeSmpSent.single().second))
+      assertEquals(responderContactId, bridgeSmpSent.single().first)
+      assertEquals(beaconId, firstAck.beaconId)
+      assertEquals(firstReplyId, firstAck.messageId)
+      assertTrue(firstAck.delivered)
+      assertEquals(1, responderSent.size)
+      delay(600)
+      assertEquals(2, islandDeliverAttempts)
+      assertEquals(1, bridgeSmpSent.size)
+
+      // A carrier the island never accepts is re-forwarded a bounded number of times, then dropped.
+      islandAcceptDeliveries = false
+      val attemptsBeforeSecond = islandDeliverAttempts
+      val secondReplyId = "reverse-reply-retry-0002"
+      assertTrue(responderRuntime.deliverReverseReply(responderContactId, secondReplyId, "second reply"))
+      val secondCarrier = assertNotNull(responderSent.lastOrNull()).second
+      assertTrue(bridgeRuntime.handleInboundSmpCarrier(responderContactId, secondCarrier))
+      assertEquals(1, bridgeRuntime.pendingBridgeCount())
+      withTimeout(5_000) {
+        while (bridgeRuntime.pendingBridgeCount() != 0) delay(10)
+      }
+      assertEquals(attemptsBeforeSecond + 3, islandDeliverAttempts)
+      assertEquals(1, bridgeSmpSent.size)
+      assertEquals(2, responderSent.size)
+    } finally {
+      runCatching { bridgeEngine.stop() }
+      runCatching { islandEngine.stop() }
+      bridgeEngine.shutdown()
+      islandEngine.shutdown()
+      responderEngine.shutdown()
+      islandScope.cancel()
+      bridgeScope.cancel()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
   fun bridgeCarrierCreatesStandaloneChatForUnknownOriginalSender() = runBlocking {
     val now = 1_800_000_000_000L
     val relayLink = "https://relay.example/c#" + "F".repeat(43)
@@ -2563,7 +2904,7 @@ class PopopxReverseMeshBridgeTest {
         contactId = 21L,
         existingItems = emptyList(),
       )
-      assertEquals(listOf(entry.localItemId), restoredOriginal.map { it.id })
+      assertEquals(listOf(PopopxSyntheticInboxStore.itemIdFor(messageId)), restoredOriginal.map { it.id })
       assertEquals(messageId, restoredOriginal.single().meta.itemSharedMsgId)
       val restoredDuplicate = PopopxSyntheticInboxReconciler.restoreChatItems(
         store = reopened,
@@ -2649,7 +2990,70 @@ class PopopxReverseMeshBridgeTest {
       pruneExisting = false,
     )
     val merged = PopopxSyntheticInboxReconciler.mergeChronological(listOf(memoryItem), restored)
-    assertEquals(listOf(-1L, 501L, -2L), merged.map { it.id })
+    assertEquals(
+      listOf(
+        PopopxSyntheticInboxStore.itemIdFor("shared-old"),
+        501L,
+        PopopxSyntheticInboxStore.itemIdFor("shared-new"),
+      ),
+      merged.map { it.id },
+    )
     assertEquals(2, store.messages().size, "memory-only standalone reload must keep the ledger")
+  }
+
+  @Test
+  fun syntheticInboxRestoresEntriesWithCollidingLegacyLocalItemIds() {
+    val tempDir = Files.createTempDirectory("popopx-synthetic-inbox-collision").toFile()
+    val ledgerFile = File(tempDir, PopopxSyntheticInboxStore.FILE_NAME)
+    try {
+      val contactId = 10L
+      val senderHex = "ab".repeat(32)
+      val olderId = "23b91e2c-5353-4800-885f-a736e88f98fa"
+      val newerId = "28f380c4-ef3c-427f-bb99-06fb43d0decd"
+      val store = PopopxSyntheticInboxStore(fileURL = ledgerFile)
+      assertTrue(
+        store.append(
+          PopopxSyntheticInboxMessage(
+            localItemId = -8_000_000_000L,
+            sharedMsgId = olderId,
+            text = "REVA-BU19-1552",
+            routedContactId = contactId,
+            receivedAtMs = 1_797_495_763_331L,
+            senderMeshPublicKeyHex = senderHex,
+          ),
+        ),
+      )
+      assertTrue(
+        store.append(
+          PopopxSyntheticInboxMessage(
+            localItemId = -8_000_000_000L,
+            sharedMsgId = newerId,
+            text = "RA20-1932",
+            routedContactId = contactId,
+            receivedAtMs = 1_797_506_728_205L,
+            senderMeshPublicKeyHex = senderHex,
+          ),
+        ),
+      )
+      val reopened = PopopxSyntheticInboxStore(fileURL = ledgerFile)
+      assertEquals(2, reopened.messages().size, "distinct shared ids sharing a legacy local_item_id must both persist")
+      val restored = PopopxSyntheticInboxReconciler.restoreChatItems(
+        store = reopened,
+        contactId = contactId,
+        existingItems = emptyList(),
+      )
+      val expectedIds = listOf(
+        PopopxSyntheticInboxStore.itemIdFor(olderId),
+        PopopxSyntheticInboxStore.itemIdFor(newerId),
+      )
+      assertEquals(expectedIds, restored.map { it.id })
+      assertEquals(2, restored.map { it.id }.toSet().size, "restored synthetic rows must not collide on item id")
+      assertEquals(listOf("REVA-BU19-1552", "RA20-1932"), restored.map { it.meta.itemText })
+      val merged = PopopxSyntheticInboxReconciler.mergeChronological(emptyList(), restored)
+      assertEquals(expectedIds, merged.map { it.id })
+      assertTrue(expectedIds.all { it < 0L })
+    } finally {
+      tempDir.deleteRecursively()
+    }
   }
 }

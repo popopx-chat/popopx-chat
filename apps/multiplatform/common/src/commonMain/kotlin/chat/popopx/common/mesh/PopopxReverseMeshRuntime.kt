@@ -132,17 +132,22 @@ class PopopxReverseMeshRuntime(
   private val bridgeSenderNickname: (String) -> String? = { null },
   private val ensureBridgeIncomingChat: suspend (String, String, Long?) -> Long? = { _, _, _ -> null },
   private val syntheticInbox: PopopxSyntheticInboxStore? = null,
+  private val onAckDelivered: suspend (targetContactId: Long, messageId: String) -> Boolean = { _, _ -> false },
+  private val reverseAckRetryDelayMillis: Long = REVERSE_ACK_RETRY_DELAY_MILLIS,
+  private val reverseAckMaxRetries: Int = REVERSE_ACK_MAX_RETRIES,
 ) : PopopxReverseMeshEngineListener {
   private data class PendingBridge(
     val messageId: String,
     val beaconId: String,
     val islandMeshPubHex: String,
     val responderContactId: Long,
+    val carrierText: String,
     val recordedAtMillis: Long,
   )
 
   private data class PendingResponder(
     val contactId: Long,
+    val targetContactId: Long,
     val beaconId: String,
     val messageId: String,
     val itemIds: List<Long>,
@@ -354,7 +359,7 @@ class PopopxReverseMeshRuntime(
         "dedup_claim channel=bridge message=${id.take(128)} contact=$target relay=$relayContactId",
       )
       val entry = PopopxSyntheticInboxMessage(
-        localItemId = PopopxDirectMeshChat.nextLocalItemId(),
+        localItemId = PopopxSyntheticInboxStore.itemIdFor(id),
         sharedMsgId = id,
         text = payload.text,
         routedContactId = target,
@@ -689,6 +694,7 @@ class PopopxReverseMeshRuntime(
         beaconId = carrier.beaconId,
         islandMeshPubHex = outcome.islandMeshPubHex,
         responderContactId = responderContactId,
+        carrierText = rawText,
         recordedAtMillis = now,
       )
       while (pendingBridge.size > PopopxReverseMeshBridgeLimits.MAX_REPLAY_ENTRIES) {
@@ -701,7 +707,54 @@ class PopopxReverseMeshRuntime(
       "reverse_carrier_forwarded contact=$responderContactId island=${outcome.islandMeshPubHex.take(8)} " +
         "message=${carrier.messageId.take(128)} hop_ttl=${PopopxReverseMeshBridgeLimits.MESH_HOP_TTL}",
     )
+    scheduleBridgeAckRetry(key)
     return true
+  }
+
+  /**
+   * Re-forwards a reverse carrier that has not been acknowledged yet. The BLE leg is single-shot and
+   * one-way silent while a peer's GATT database is being rebuilt: the island may authenticate the
+   * carrier while its acknowledgement notification never lands here. The island answers a replayed
+   * carrier with another ack, so a bounded retry is the bridge-side recovery for that loss.
+   */
+  private fun scheduleBridgeAckRetry(key: String) {
+    if (reverseAckRetryDelayMillis <= 0L || reverseAckMaxRetries <= 0) return
+    scope.launch {
+      repeat(reverseAckMaxRetries) { index ->
+        delay(reverseAckRetryDelayMillis)
+        val pending = synchronized(stateLock) { pendingBridge[key] } ?: return@launch
+        val engine = engineProvider()
+        if (engine != null) {
+          try {
+            engine.sendReverseCarrier(pending.carrierText, pending.messageId, pending.islandMeshPubHex)
+            Log.i(
+              "POPOPX_MESH",
+              "reverse_carrier_retry contact=${pending.responderContactId} " +
+                "island=${pending.islandMeshPubHex.take(8)} message=${pending.messageId.take(128)} " +
+                "attempt=${index + 1} sent=true",
+            )
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            Log.w(
+              "POPOPX_MESH",
+              "reverse_carrier_retry contact=${pending.responderContactId} " +
+                "message=${pending.messageId.take(128)} attempt=${index + 1} sent=false " +
+                "reason=${e::class.simpleName}",
+            )
+          }
+        }
+      }
+      delay(reverseAckRetryDelayMillis)
+      val exhausted = synchronized(stateLock) { pendingBridge.remove(key) }
+      if (exhausted != null) {
+        Log.w(
+          "POPOPX_MESH",
+          "reverse_carrier_retry_exhausted contact=${exhausted.responderContactId} " +
+            "message=${exhausted.messageId.take(128)} attempts=$reverseAckMaxRetries",
+        )
+      }
+    }
   }
 
   /** Responder side: marks a pending reverse carrier delivered and cleans its transport rows again. */
@@ -717,11 +770,11 @@ class PopopxReverseMeshRuntime(
       Log.i("POPOPX_MESH", "reverse_ack_unknown message=${ack.messageId.take(128)} contact=$contactId")
       return false
     }
-    if (contactId > 0L && contactId != pending.contactId) {
+    if (contactId > 0L && contactId != pending.contactId && contactId != pending.targetContactId) {
       Log.w(
         "POPOPX_MESH",
         "reverse_ack_rejected reason=contact_mismatch message=${ack.messageId.take(128)} " +
-          "contact=$contactId expected=${pending.contactId}",
+          "contact=$contactId expected_transport=${pending.contactId} expected_target=${pending.targetContactId}",
       )
       return false
     }
@@ -747,10 +800,20 @@ class PopopxReverseMeshRuntime(
         false
       }
     }
+    val targetContactId = pending.targetContactId.takeIf { it > 0L } ?: pending.contactId
+    val statusRefreshed = try {
+      onAckDelivered(targetContactId, deliveredId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "reverse_ack_status_refresh_failed reason=${e::class.simpleName}")
+      false
+    }
     Log.i(
       "POPOPX_MESH",
-      "reverse_ack_received contact=${pending.contactId} message=${ack.messageId.take(128)} " +
-        "beacon=${ack.beaconId} cleaned=$cleaned",
+      "reverse_ack_received target=$targetContactId contact=${pending.contactId} " +
+        "message=${ack.messageId.take(128)} beacon=${ack.beaconId} cleaned=$cleaned " +
+        "status_refreshed=$statusRefreshed",
     )
     return true
   }
@@ -820,6 +883,7 @@ class PopopxReverseMeshRuntime(
     synchronized(stateLock) {
       pendingResponder[key] = PendingResponder(
         contactId = result.contactId,
+        targetContactId = contactId,
         beaconId = beacon.beaconId,
         messageId = id,
         itemIds = result.itemIds.toList(),
@@ -839,7 +903,7 @@ class PopopxReverseMeshRuntime(
     }
     Log.i(
       "POPOPX_MESH",
-      "reverse_carrier_sent contact=${result.contactId} beacon=${beacon.beaconId} " +
+      "reverse_carrier_sent target=$contactId contact=${result.contactId} beacon=${beacon.beaconId} " +
         "message=${id.take(128)} items=${result.itemIds.size} cleaned=$cleaned",
     )
     return true
@@ -981,6 +1045,8 @@ class PopopxReverseMeshRuntime(
   companion object {
     private const val TICK_INTERVAL_MILLIS: Long = 15_000L
     private const val REGISTRATION_RESEND_MILLIS: Long = 60_000L
+    private const val REVERSE_ACK_RETRY_DELAY_MILLIS: Long = 4_000L
+    private const val REVERSE_ACK_MAX_RETRIES: Int = 6
 
     fun effectiveHopCount(peer: PopopxMeshPeer): Int = when {
       peer.hopCount > 0 -> peer.hopCount
@@ -1052,6 +1118,9 @@ class PopopxReverseMeshRuntime(
           PopopxMeshBridgeProductionDelivery.ensureBridgeIncomingChat(senderHex, label, remoteHostId)
         },
         syntheticInbox = PopopxSyntheticInboxStore.shared,
+        onAckDelivered = { targetContactId, messageId ->
+          PopopxMeshBridgeProductionDelivery.applyReverseAckDelivered(targetContactId, messageId)
+        },
       )
     }
   }

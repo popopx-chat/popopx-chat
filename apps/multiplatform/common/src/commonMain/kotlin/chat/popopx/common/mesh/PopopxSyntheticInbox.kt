@@ -39,7 +39,7 @@ data class PopopxSyntheticInboxMessage(
         return ChatItem(
             chatDir = CIDirection.DirectRcv(),
             meta = CIMeta.getSample(
-                id = localItemId,
+                id = PopopxSyntheticInboxStore.itemIdFor(sharedMsgId),
                 ts = ts,
                 text = text,
                 status = status,
@@ -210,6 +210,17 @@ class PopopxSyntheticInboxStore(
             val trimmed = id?.trim() ?: return null
             if (trimmed.isEmpty()) return null
             return trimmed.lowercase()
+        }
+
+        /** Stable negative item id derived from the shared message id; safe across process restarts. */
+        fun itemIdFor(sharedMsgId: String?): Long {
+            val key = normalizeKey(sharedMsgId) ?: (sharedMsgId?.trim() ?: "")
+            var hash = -3750763034362895579L
+            for (ch in key) {
+                hash = hash xor ch.code.toLong()
+                hash *= 0x100000001b3L
+            }
+            return -((hash and 0x3FFF_FFFF_FFFF_FFFFL) + 1L)
         }
 
         fun defaultFileURL(root: File = filesDir): File =

@@ -9,6 +9,7 @@ import chat.popopx.common.model.ChatError
 import chat.popopx.common.model.ChatErrorType
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.ChatPreferences
 import chat.popopx.common.model.ChatSettings
@@ -18,6 +19,8 @@ import chat.popopx.common.model.ContactStatus
 import chat.popopx.common.model.ContactUserPreferences
 import chat.popopx.common.model.LocalProfile
 import chat.popopx.common.model.MsgContent
+import chat.popopx.common.model.MsgReceiptStatus
+import chat.popopx.common.model.SndCIStatusProgress
 import chat.popopx.common.platform.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -67,6 +70,19 @@ object PopopxBridgeIncomingChats {
   fun items(contactId: Long): List<ChatItem> =
     synchronized(lock) { itemsByContact[contactId]?.toList() ?: emptyList() }
 
+  fun updateSentMessageStatus(contactId: Long, messageId: String, status: CIStatus): ChatItem? {
+    val key = PopopxSyntheticInboxStore.normalizeKey(messageId) ?: return null
+    if (contactId <= 0L) return null
+    return synchronized(lock) {
+      val items = itemsByContact[contactId] ?: return null
+      val index = items.indexOfFirst { it.matchesReverseAckMessage(key) }
+      if (index < 0) return null
+      val updated = items[index].withStatus(status)
+      items[index] = updated
+      updated
+    }
+  }
+
   /** Remembers the latest reply-beacon expiry seen for a synthetic chat; stale copies never shorten it. */
   fun recordReplyBeacon(contactId: Long, expiresAt: Long) {
     if (contactId <= 0L || expiresAt <= 0L) return
@@ -92,6 +108,13 @@ object PopopxBridgeIncomingChats {
 
   private fun isBridgeIncomingLocked(contactId: Long): Boolean =
     contactId > 0L && (bySender.containsValue(contactId) || itemsByContact.containsKey(contactId))
+}
+
+private fun ChatItem.matchesReverseAckMessage(normalizedId: String): Boolean {
+  if (!chatDir.sent) return false
+  val shared = PopopxSyntheticInboxStore.normalizeKey(meta.itemSharedMsgId)
+  val uuid = PopopxSyntheticInboxStore.normalizeKey(meta.msgUuid)
+  return shared == normalizedId || uuid == normalizedId
 }
 
 /**
@@ -377,6 +400,51 @@ class PopopxMeshBridgeProductionDelivery(
         )
         Log.i("POPOPX_MESH", "bridge_incoming_chat_created contact=$contactId sender=${key.take(8)}")
         contactId
+      }
+    }
+
+    /**
+     * Confirms a reverse reply in the chat that sent it, even when the ACK arrived on the relay
+     * transport chat. Updates the open ChatModel item in place and any bridge memory copy.
+     */
+    suspend fun applyReverseAckDelivered(targetContactId: Long, messageId: String): Boolean {
+      if (targetContactId <= 0L) return false
+      val key = PopopxSyntheticInboxStore.normalizeKey(messageId) ?: return false
+      val status = CIStatus.SndRcvd(MsgReceiptStatus.Ok, SndCIStatusProgress.Complete)
+      val memoryUpdated = PopopxBridgeIncomingChats.updateSentMessageStatus(targetContactId, key, status) != null
+      return withContext(Dispatchers.Main) {
+        val chat = ChatModel.getContactChat(targetContactId)
+        if (chat == null) {
+          Log.i(
+            "POPOPX_MESH",
+            "reverse_ack_ui_refresh target=$targetContactId message=${messageId.take(128)} " +
+              "memory=$memoryUpdated chat=0",
+          )
+          return@withContext memoryUpdated
+        }
+        val active = if (ChatModel.chatId.value == chat.id) {
+          ChatModel.chatsContext.chatItems.value
+        } else {
+          emptyList()
+        }
+        val item = (active + chat.chatItems).firstOrNull { it.matchesReverseAckMessage(key) }
+        if (item == null) {
+          Log.i(
+            "POPOPX_MESH",
+            "reverse_ack_ui_refresh target=$targetContactId message=${messageId.take(128)} " +
+              "memory=$memoryUpdated item=0",
+          )
+          return@withContext memoryUpdated
+        }
+        val updated = item.withStatus(status)
+        ChatModel.chatsContext.upsertChatItem(chat.remoteHostId, chat.chatInfo, updated)
+        ChatModel.secondaryChatsContext.value?.updateChatItem(chat.chatInfo, updated)
+        Log.i(
+          "POPOPX_MESH",
+          "reverse_ack_ui_refresh target=$targetContactId message=${messageId.take(128)} " +
+            "item=${updated.id} memory=$memoryUpdated status=delivered",
+        )
+        true
       }
     }
 

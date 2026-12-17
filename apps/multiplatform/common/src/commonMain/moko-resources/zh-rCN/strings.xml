@@ -3707,7 +3707,7 @@
   <string name="cabin_delivery_handed_to_mesh">已入网 — 尚无蓝牙回执</string>
   <string name="cabin_delivery_bridged">已通过近场联网节点中继发出</string>
   <string name="cabin_delivery_bridge_relayed">经由蓝牙中继节点转达</string>
-  <string name="cabin_delivery_reverse_delivered">delivered</string>
+  <string name="cabin_delivery_reverse_delivered">接收成功</string>
   <string name="cabin_settings_card_advanced">Mesh 多跳与联网摆渡</string>
   <string name="cabin_settings_advanced_footnote">多跳转发只中继小型文本与信令帧；媒体与仅限本地信封永不发往互联网。</string>
   <string name="cabin_settings_hop_row">默认跳数（Hop TTL）</string>

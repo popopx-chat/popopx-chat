@@ -126,6 +126,12 @@ private class PopopxBLETransportAndroid(
    */
   private val mtuSettleDeadlines = HashMap<String, Runnable>()
   /**
+   * Server-side MTU reported before the central's first write or CCCD opened the link. The stack
+   * delivers it once, right after connecting; without keeping it a later `links.open` starts at the
+   * 23-byte default and skips every frame that would have fit the negotiated budget.
+   */
+  private val pendingServerMtu = HashMap<String, Int>()
+  /**
    * Accepted legacy writes whose `onCharacteristicWrite` has not arrived yet. One frame per link is kept
    * here so a late callback with a non-success status can requeue exactly the frame the stack took.
    */
@@ -338,6 +344,7 @@ private class PopopxBLETransportAndroid(
     connectDeadlines.clear()
     for (deadline in mtuSettleDeadlines.values) handler?.removeCallbacks(deadline)
     mtuSettleDeadlines.clear()
+    pendingServerMtu.clear()
     writeTick?.let { handler?.removeCallbacks(it) }
     writeTick = null
     writeWatchdog.clear()
@@ -740,6 +747,7 @@ private class PopopxBLETransportAndroid(
   private fun closeLink(linkID: String, error: Exception?, keepDiscoveryBackoff: Boolean = false) {
     cancelConnectDeadline(linkID)
     mtuSettleDeadlines.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    pendingServerMtu.remove(linkID)
     cancelDiscoveryTimers(linkID)
     if (!keepDiscoveryBackoff) discoveryPolicy.onLinkClosed(linkID)
     writeWatchdog.forget(linkID)
@@ -1294,13 +1302,21 @@ private class PopopxBLETransportAndroid(
 
   // MARK: - Peripheral-role callbacks
 
+  private fun openPeripheralLink(linkID: String): PopopxBLELink {
+    val opened = links.open(linkID, isCentralRole = false, canSend = false, nowMillis = nowMillis())
+    return pendingServerMtu.remove(linkID)?.let { links.recordMTU(it, linkID) } ?: opened
+  }
+
   private val serverCallback =
     object : BluetoothGattServerCallback() {
       override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
         val linkID = linkIdOf(device) ?: return
         synchronized(lock) {
           if (!wantsToRun) return@synchronized
-          if (newState == BluetoothProfile.STATE_CONNECTED) return@synchronized
+          if (newState == BluetoothProfile.STATE_CONNECTED) {
+            pendingServerMtu.remove(linkID)
+            return@synchronized
+          }
           // A connection without a subscription is not a link iOS would have opened either; only the
           // CCCD write below or an inbound write makes a peer real. This branch is the teardown of one.
           closeLink(linkID, PopopxBLETransportError.LinkNotFound(linkID))
@@ -1309,7 +1325,16 @@ private class PopopxBLETransportAndroid(
 
       override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
         val linkID = linkIdOf(device) ?: return
-        synchronized(lock) { if (wantsToRun) links.recordMTU(mtu, linkID) }
+        synchronized(lock) {
+          if (!wantsToRun) return@synchronized
+          if (links.link(linkID) != null) {
+            links.recordMTU(mtu, linkID)
+          } else {
+            // The central negotiates the MTU right after connecting, before its first write or CCCD
+            // opens the link; hold it for whichever of the two opens the link below.
+            pendingServerMtu[linkID] = mtu
+          }
+        }
       }
 
       override fun onCharacteristicReadRequest(
@@ -1372,8 +1397,7 @@ private class PopopxBLETransportAndroid(
           if (links.link(linkID) == null) {
             // A central can write without ever subscribing. That makes it a live link we must be able to
             // attribute traffic to, but not a writable one: notifications need a subscription.
-            val link = links.open(linkID, isCentralRole = false, canSend = false, nowMillis = nowMillis())
-            delegate?.didOpen(link)
+            delegate?.didOpen(openPeripheralLink(linkID))
           }
           receive(frame, linkID)
         }
@@ -1410,7 +1434,7 @@ private class PopopxBLETransportAndroid(
             return@synchronized
           }
           if (links.link(linkID) == null) {
-            val link = links.open(linkID, isCentralRole = false, canSend = false, nowMillis = nowMillis())
+            val link = openPeripheralLink(linkID)
             subscribers[linkID] = device
             delegate?.didOpen(link)
           }
