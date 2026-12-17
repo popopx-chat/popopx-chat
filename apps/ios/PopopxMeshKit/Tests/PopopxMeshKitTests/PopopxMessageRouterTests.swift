@@ -578,7 +578,8 @@ func makeRouterParts(
     sharedDeduplicator: PopopxSharedMessageDeduplicator? = nil,
     queueURL: URL? = nil,
     recordsURL: URL? = nil,
-    canFlushOutboundQueue: (@Sendable () -> Bool)? = nil
+    canFlushOutboundQueue: (@Sendable () -> Bool)? = nil,
+    optimisticOutbox: PopopxMeshOptimisticOutbox? = nil
 ) async -> (PopopxMessageRouter, RouterParts) {
     let core = FakeSMPCore()
     let outbound = FakeOutbound()
@@ -617,6 +618,7 @@ func makeRouterParts(
         clock: clock,
         queueURL: queueURL,
         recordsURL: recordsURL,
+        optimisticOutbox: optimisticOutbox,
         canFlushOutboundQueue: canFlushOutboundQueue ?? { true }
     )
     let parts = RouterParts(
@@ -1366,6 +1368,158 @@ struct PopopxMessageRouterTests {
         #expect(routed.outcome == .queuedOffline(.meshRefused))
         #expect(await router.pendingMessageCount == 1)
         #expect(await parts.outbound.sent.isEmpty, "refused means the frame never reached the radio")
+    }
+
+    @Test("optimistic outbox: a send no channel took is journaled as queued, once")
+    func queuedOfflineNotesOptimisticEntry() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-router-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outbox = PopopxMeshOptimisticOutbox(
+            fileURL: directory.appendingPathComponent(PopopxMeshOptimisticOutbox.fileName)
+        )
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("de01")
+        try await bindAsContact(store, hex: hex, tempConnId: 860, contactId: 160)
+        let (router, parts) = await makeRouterParts(
+            store: store, online: false, reachable: [], optimisticOutbox: outbox
+        )
+        defer { parts.openLatches() }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+        // what the host's tap-time insert does: the entry exists before the router has a verdict
+        _ = try outbox.append(
+            PopopxMeshOptimisticEntry(
+                messageId: "opt-queue",
+                contactId: 160,
+                text: "sent with no link",
+                localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: nowMs, tail: 1),
+                createdAtMs: nowMs,
+                updatedAtMs: nowMs
+            ),
+            nowMs: nowMs
+        )
+
+        _ = await router.send(
+            PopopxOutboundMessage(messageId: "opt-queue", target: .contactId(160), text: "sent with no link")
+        )
+        let entries = try outbox.entries(contactId: 160, nowMs: nowMs)
+        #expect(entries.map(\.messageId) == ["opt-queue"], "one send, one ledger entry")
+        #expect(entries.first?.phase == .queued)
+        #expect(entries.first?.text == "sent with no link")
+        #expect(outbox.contains(messageId: "opt-queue"))
+
+        _ = await router.send(
+            PopopxOutboundMessage(messageId: "opt-queue", target: .contactId(160), text: "sent with no link")
+        )
+        #expect(try outbox.entries(nowMs: nowMs).count == 1, "a retry of one send is not a second bubble")
+    }
+
+    @Test("optimistic outbox: a mesh send moves its entry to carried, and never back")
+    func meshSendNotesCarriedPhase() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-router-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outbox = PopopxMeshOptimisticOutbox(
+            fileURL: directory.appendingPathComponent(PopopxMeshOptimisticOutbox.fileName)
+        )
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("de02")
+        try await bindAsContact(store, hex: hex, tempConnId: 861, contactId: 161)
+        let (router, parts) = await makeRouterParts(
+            store: store, online: false, reachable: [hex], optimisticOutbox: outbox
+        )
+        defer { parts.openLatches() }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+
+        // The host writes the entry at tap time, before the router has any verdict at all.
+        _ = try outbox.append(
+            PopopxMeshOptimisticEntry(
+                messageId: "opt-carried",
+                contactId: 161,
+                text: "over the radio",
+                localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: nowMs, tail: 7),
+                createdAtMs: nowMs,
+                updatedAtMs: nowMs
+            ),
+            nowMs: nowMs
+        )
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: "opt-carried", target: .contactId(161), text: "over the radio")
+        )
+        #expect(routed.outcome == .meshSent(peerMeshPublicKeyHex: hex))
+        #expect(try outbox.entries(contactId: 161, nowMs: nowMs).first?.phase == .carried)
+        #expect(try outbox.entries(nowMs: nowMs).count == 1, "the verdict updates the row, it does not add one")
+        // A later queue write cannot un-accept a radio that already took the message.
+        #expect(try !outbox.note(.queued, messageId: "opt-carried", nowMs: nowMs))
+        #expect(try outbox.entries(nowMs: nowMs).first?.phase == .carried)
+    }
+
+    @Test("optimistic outbox: an acknowledged SMP send drops the entry, a refusal drops it too")
+    func settledSendsDropTheOptimisticEntry() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-router-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outbox = PopopxMeshOptimisticOutbox(
+            fileURL: directory.appendingPathComponent(PopopxMeshOptimisticOutbox.fileName)
+        )
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("de03")
+        try await bindAsContact(store, hex: hex, tempConnId: 862, contactId: 162)
+        let (router, parts) = await makeRouterParts(
+            store: store, online: true, ackInTime: true, optimisticOutbox: outbox
+        )
+        defer { parts.openLatches() }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+        _ = try outbox.append(
+            PopopxMeshOptimisticEntry(
+                messageId: "opt-ack",
+                contactId: 162,
+                text: "the public network took it",
+                localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: nowMs, tail: 3),
+                createdAtMs: nowMs,
+                updatedAtMs: nowMs
+            ),
+            nowMs: nowMs
+        )
+        #expect(outbox.contains(messageId: "opt-ack"))
+
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: "opt-ack", target: .contactId(162), text: "the public network took it")
+        )
+        #expect(routed.outcome == .smpAcknowledged(contactId: 162))
+        // The ack is recorded by the send's own task, so the ledger drop is an asynchronous edge.
+        try await settled { !outbox.contains(messageId: "opt-ack") }
+        #expect(!outbox.contains(messageId: "opt-ack"), "the database row owns the bubble now")
+        #expect(try outbox.entries(nowMs: nowMs).isEmpty)
+
+        // A send nothing can ever carry is refused, and its bubble must not linger as a promise.
+        let (stranger, strangerParts) = await makeRouterParts(
+            store: try sandbox.makeStore(), online: false, reachable: [], optimisticOutbox: outbox
+        )
+        defer { strangerParts.openLatches() }
+        _ = try outbox.append(
+            PopopxMeshOptimisticEntry(
+                messageId: "opt-refused",
+                contactId: 777,
+                text: "no route at all",
+                localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: nowMs, tail: 4),
+                createdAtMs: nowMs,
+                phase: .carried,
+                updatedAtMs: nowMs
+            ),
+            nowMs: nowMs
+        )
+        let refused = await stranger.send(
+            PopopxOutboundMessage(messageId: "opt-refused", target: .tempConnId(777), text: "no route at all")
+        )
+        #expect(refused.outcome == .refusedUnboundStranger(peerMeshPublicKeyHex: nil))
+        #expect(!outbox.contains(messageId: "opt-refused"))
     }
 
     @Test("flushPendingMessagesOnNetworkRestore re-sends the backlog in order, keeping every id")

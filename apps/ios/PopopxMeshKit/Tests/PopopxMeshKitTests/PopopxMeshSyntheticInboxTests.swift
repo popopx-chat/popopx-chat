@@ -322,6 +322,7 @@ struct PopopxMeshSyntheticInboxTests {
         #expect(outcome.matched)
         #expect(outcome.shouldRemoveSyntheticRows)
         #expect(!outcome.crossContactRetained)
+        #expect(!outcome.suppressDuplicateInbound)
         #expect(outcome.targetContactId == contactId)
 
         let reopenedSynthetic = PopopxMeshSyntheticInboxStore(fileURL: syntheticStore.fileURL)
@@ -389,6 +390,7 @@ struct PopopxMeshSyntheticInboxTests {
         #expect(bridgeOutcome.matched)
         #expect(!bridgeOutcome.shouldRemoveSyntheticRows)
         #expect(bridgeOutcome.crossContactRetained)
+        #expect(bridgeOutcome.suppressDuplicateInbound)
         #expect(bridgeOutcome.targetContactId == targetContactId)
 
         let reverseOutcome = PopopxMeshSyntheticInboxReconciler.mergeMainCopy(
@@ -400,6 +402,7 @@ struct PopopxMeshSyntheticInboxTests {
         #expect(reverseOutcome.matched)
         #expect(!reverseOutcome.shouldRemoveSyntheticRows)
         #expect(reverseOutcome.crossContactRetained)
+        #expect(reverseOutcome.suppressDuplicateInbound)
         #expect(reverseOutcome.targetContactId == targetContactId)
 
         let reopenedSynthetic = PopopxMeshSyntheticInboxStore(fileURL: syntheticStore.fileURL)
@@ -427,5 +430,159 @@ struct PopopxMeshSyntheticInboxTests {
             existingSharedMessageIds: [reverseId, syntheticId]
         )
         #expect(duplicateChat.isEmpty)
+    }
+
+    @Test("undecoded mesh carrier text is filtered by prefix, never shown as a chat bubble")
+    func carrierPrefixesAreFiltered() {
+        // The literals are pinned on purpose: a renamed prefix that stops matching would silently
+        // surface a cipher envelope as a chat message, which is the leak this filter exists to stop.
+        #expect(PopopxMeshBridgeCarrier.wirePrefix == "PPXBRG1:")
+        #expect(PopopxMeshReverseCarrier.wirePrefix == "PPXREV1:")
+        #expect(PopopxMeshReverseBeaconRegistration.wirePrefix == "PPXREV1_REG:")
+        #expect(PopopxMeshReverseAck.wirePrefix == "PPXREV1_ACK:")
+
+        let carriers = [
+            "PPXBRG1: v1=1 nonce=AAAAAAAAAAAAAAAA msg=AAAA",
+            "PPXREV1: beacon=23ebddcf payload=AAAA",
+            "PPXREV1_REG: beacon=23ebddcf hops=0",
+            "PPXREV1_ACK: msg=AAAA",
+            PopopxMeshControlFrame.pairingRequestPrefix + " x",
+            PopopxMeshControlFrame.pairingAckPrefix + " x",
+            PopopxMeshControlFrame.deliveryAckPrefix + " x",
+            PopopxMeshControlFrame.bridgedAckPrefix + " x"
+        ]
+        for carrier in carriers {
+            #expect(PopopxMeshWireText.isCarrierText(carrier), "leaked carrier: \(carrier.prefix(16))")
+            // leading and trailing whitespace must not smuggle a carrier past the filter
+            #expect(PopopxMeshWireText.isCarrierText("  \(carrier)  \n"))
+        }
+
+        // Negative controls: an ordinary reply that merely mentions a prefix, and empty text. Neither
+        // may be suppressed, or the filter would eat the user's messages.
+        #expect(!PopopxMeshWireText.isCarrierText("the bridge prefix is PPXBRG1: by the way"))
+        #expect(!PopopxMeshWireText.isCarrierText("see you at 5"))
+        #expect(!PopopxMeshWireText.isCarrierText(""))
+        #expect(!PopopxMeshWireText.isCarrierText("   "))
+    }
+}
+
+@Suite("PopopxMeshOptimisticOutbox")
+struct PopopxMeshOptimisticOutboxTests {
+
+    private func makeOutbox(
+        name: String,
+        maxCount: Int = PopopxMeshOptimisticOutbox.defaultMaxCount,
+        maxAgeSeconds: TimeInterval = PopopxMeshOptimisticOutbox.defaultMaxAgeSeconds
+    ) throws -> PopopxMeshOptimisticOutbox {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-outbox-\(UUID().uuidString)", isDirectory: true)
+        return PopopxMeshOptimisticOutbox(
+            fileURL: directory.appendingPathComponent(PopopxMeshOptimisticOutbox.fileName),
+            maxCount: maxCount,
+            maxAgeSeconds: maxAgeSeconds
+        )
+    }
+
+    private func entry(_ messageId: String, contactId: Int64 = 20, createdAtMs: Int64) -> PopopxMeshOptimisticEntry {
+        PopopxMeshOptimisticEntry(
+            messageId: messageId,
+            contactId: contactId,
+            text: "text of \(messageId)",
+            localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: createdAtMs, tail: messageId.count),
+            createdAtMs: createdAtMs,
+            updatedAtMs: createdAtMs
+        )
+    }
+
+    @Test("appending one send twice keeps one entry, and the phase only moves forward")
+    func appendIsIdempotentAndPhaseMonotonic() throws {
+        let outbox = try makeOutbox(name: "idempotent")
+        defer { try? FileManager.default.removeItem(at: outbox.fileURL.deletingLastPathComponent()) }
+        let base: Int64 = 1_700_000_000_000
+
+        #expect(try outbox.append(entry("dup-1", createdAtMs: base), nowMs: base))
+        #expect(try !outbox.append(entry("dup-1", createdAtMs: base), nowMs: base), "a retry is the same bubble")
+        #expect(try outbox.entries(nowMs: base).count == 1)
+
+        // the ledger survives a reopen with the same row id, so a reload shows the same bubble
+        let reopened = PopopxMeshOptimisticOutbox(fileURL: outbox.fileURL)
+        #expect(try reopened.entries(nowMs: base).first?.localItemId
+                == outbox.entries(nowMs: base).first?.localItemId)
+
+        #expect(try outbox.note(.queued, messageId: "dup-1", nowMs: base) == false, "a new entry starts queued")
+        #expect(try outbox.note(.carried, messageId: "dup-1", nowMs: base + 1))
+        #expect(try !outbox.note(.queued, messageId: "dup-1", nowMs: base + 2),
+                "a channel that took the message is not un-accepted by a later queue write")
+        #expect(try outbox.entries(nowMs: base + 2).first?.phase == .carried)
+        #expect(try outbox.remove(messageId: "dup-1"))
+        #expect(!outbox.contains(messageId: "dup-1"))
+        #expect(try !outbox.remove(messageId: "dup-1"))
+    }
+
+    @Test("entries expire and the ledger is capped, oldest first")
+    func entriesExpireAndCap() throws {
+        let outbox = try makeOutbox(name: "bounds", maxCount: 3, maxAgeSeconds: 60)
+        defer { try? FileManager.default.removeItem(at: outbox.fileURL.deletingLastPathComponent()) }
+        let base: Int64 = 1_700_000_000_000
+        for i in 0 ..< 5 {
+            #expect(try outbox.append(entry("cap-\(i)", createdAtMs: base + Int64(i)), nowMs: base + Int64(i)))
+        }
+        let kept = try outbox.entries(nowMs: base + 5)
+        #expect(kept.map(\.messageId) == ["cap-2", "cap-3", "cap-4"], "the oldest sends are the ones dropped")
+
+        // An entry older than the horizon has no honest state left to show.
+        let fresh = try makeOutbox(name: "age", maxAgeSeconds: 60)
+        defer { try? FileManager.default.removeItem(at: fresh.fileURL.deletingLastPathComponent()) }
+        _ = try fresh.append(entry("old-1", createdAtMs: base), nowMs: base)
+        #expect(fresh.contains(messageId: "old-1"))
+        #expect(try fresh.entries(nowMs: base + 61_000).isEmpty)
+    }
+
+    @Test("restore shows only the chat's own sends that still have no database row")
+    func pendingRestoreSkipsSettledSends() throws {
+        let outbox = try makeOutbox(name: "restore")
+        defer { try? FileManager.default.removeItem(at: outbox.fileURL.deletingLastPathComponent()) }
+        let base: Int64 = 1_700_000_000_000
+        _ = try outbox.append(entry("late", contactId: 20, createdAtMs: base), nowMs: base)
+        _ = try outbox.append(entry("settled", contactId: 20, createdAtMs: base + 1), nowMs: base + 1)
+        _ = try outbox.append(entry("other-chat", contactId: 21, createdAtMs: base + 2), nowMs: base + 2)
+        // an id the database already has must not be drawn a second time
+        _ = try outbox.append(entry("dup-row", contactId: 20, createdAtMs: base + 3), nowMs: base + 3)
+
+        let pending = PopopxMeshOptimisticOutboxReconciler.pendingRestore(
+            entries: try outbox.entries(nowMs: base + 10),
+            contactId: 20,
+            existingSharedMessageIds: ["SETTLED"]
+        )
+        #expect(pending.map(\.messageId) == ["late", "dup-row"], "oldest first, this chat only")
+        #expect(pending.allSatisfy { $0.localItemId < 0 }, "an optimistic send never takes a database row id")
+        // the key is case- and whitespace-insensitive, exactly like the inbound ledger
+        let withRaw = PopopxMeshOptimisticOutboxReconciler.pendingRestore(
+            entries: try outbox.entries(nowMs: base + 10),
+            contactId: 20,
+            existingSharedMessageIds: ["  settled  "]
+        )
+        #expect(withRaw.map(\.messageId) == ["late", "dup-row"])
+    }
+
+    @Test("optimistic row ids cannot collide with inbound synthetic row ids")
+    func rowIdsStayInTheirOwnBand() {
+        let createdAtMs: Int64 = 1_700_000_000_000
+        let outbound = (0 ..< 1_000).map {
+            PopopxMeshOptimisticEntry.localItemId(createdAtMs: createdAtMs, tail: $0)
+        }
+        let inbound = (0 ..< 1_000).map { createdAtMs * -1_000 - Int64($0) }
+        #expect(Set(outbound).count == 1_000, "one id per tail, no repeats")
+        #expect(outbound.allSatisfy { $0 < 0 })
+        // The inbound band is [-ts*1000-999, -ts*1000]; the outbound band sits directly below it, so a
+        // reply and the send it answers can never be handed the same row id.
+        #expect(Set(outbound).isDisjoint(with: Set(inbound)))
+        #expect(outbound.min()! == createdAtMs * -1_000 - 1_999)
+        #expect(outbound.max()! == createdAtMs * -1_000 - 1_000)
+        // a tail outside the band is folded back in rather than escaping it
+        #expect(PopopxMeshOptimisticEntry.localItemId(createdAtMs: createdAtMs, tail: 1_500)
+                == PopopxMeshOptimisticEntry.localItemId(createdAtMs: createdAtMs, tail: 500))
+        #expect(PopopxMeshOptimisticEntry.localItemId(createdAtMs: createdAtMs, tail: -7)
+                == PopopxMeshOptimisticEntry.localItemId(createdAtMs: createdAtMs, tail: 7))
     }
 }

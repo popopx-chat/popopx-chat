@@ -151,18 +151,31 @@ public struct PopopxMeshSyntheticInboxMergeOutcome: Equatable, Sendable {
     public let shouldRemoveSyntheticRows: Bool
     public let crossContactRetained: Bool
     public let targetContactId: Int64?
+    /// The main-SMP copy arrived in a duplicate contact while the synthetic bubble already lives in
+    /// the friend chat the message was routed to. Rendering the copy as well would show the same
+    /// reply twice, so the caller must drop the inbound row instead of adding it.
+    public let suppressDuplicateInbound: Bool
 
     public init(
         matched: Bool,
         shouldRemoveSyntheticRows: Bool,
         crossContactRetained: Bool,
-        targetContactId: Int64?
+        targetContactId: Int64?,
+        suppressDuplicateInbound: Bool = false
     ) {
         self.matched = matched
         self.shouldRemoveSyntheticRows = shouldRemoveSyntheticRows
         self.crossContactRetained = crossContactRetained
         self.targetContactId = targetContactId
+        self.suppressDuplicateInbound = suppressDuplicateInbound
     }
+
+    static let unmatched = PopopxMeshSyntheticInboxMergeOutcome(
+        matched: false,
+        shouldRemoveSyntheticRows: false,
+        crossContactRetained: false,
+        targetContactId: nil
+    )
 }
 
 public enum PopopxMeshSyntheticInboxReconciler {
@@ -203,8 +216,8 @@ public enum PopopxMeshSyntheticInboxReconciler {
 
     /// Resolves a main-SMP copy against the synthetic ledgers. Same-contact copies promote the
     /// entry (remove it from both ledgers so the main database row takes over); cross-contact
-    /// copies (the same identity stored under a duplicate SimpleX contact) leave the original
-    /// ledger entries and rendered bubble intact.
+    /// copies (the same identity stored under a duplicate contact) leave the original ledger
+    /// entries and rendered bubble intact and suppress the inbound duplicate instead.
     public static func mergeMainCopy(
         messageId: String,
         inboundContactId: Int64,
@@ -212,31 +225,18 @@ public enum PopopxMeshSyntheticInboxReconciler {
         reverseStore: PopopxMeshReverseInboxStore
     ) -> PopopxMeshSyntheticInboxMergeOutcome {
         let key = PopopxMeshSyntheticInboxStore.key(messageId)
-        guard !key.isEmpty else {
-            return PopopxMeshSyntheticInboxMergeOutcome(
-                matched: false,
-                shouldRemoveSyntheticRows: false,
-                crossContactRetained: false,
-                targetContactId: nil
-            )
-        }
+        guard !key.isEmpty else { return .unmatched }
         let syntheticEntry = syntheticStore.message(messageId: messageId)
         let reverseEntry = reverseStore.message(messageId: messageId)
-        guard !(syntheticEntry == nil && reverseEntry == nil) else {
-            return PopopxMeshSyntheticInboxMergeOutcome(
-                matched: false,
-                shouldRemoveSyntheticRows: false,
-                crossContactRetained: false,
-                targetContactId: nil
-            )
-        }
+        guard !(syntheticEntry == nil && reverseEntry == nil) else { return .unmatched }
         let targets = [syntheticEntry?.targetContactId, reverseEntry?.targetContactId].compactMap { $0 }
         if let crossTarget = targets.first(where: { $0 != inboundContactId }) {
             return PopopxMeshSyntheticInboxMergeOutcome(
                 matched: true,
                 shouldRemoveSyntheticRows: false,
                 crossContactRetained: true,
-                targetContactId: crossTarget
+                targetContactId: crossTarget,
+                suppressDuplicateInbound: true
             )
         }
         _ = try? syntheticStore.remove(messageId: messageId)

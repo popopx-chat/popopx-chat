@@ -651,6 +651,10 @@ public actor PopopxMessageRouter {
     /// the store is closed then, and the send used to fail with `withTransaction: database closed`.
     private let canFlushOutboundQueue: @Sendable () -> Bool
 
+    /// The host's optimistic-send ledger, so a send that has no database row yet can still be seen and
+    /// updated by the routing layer. nil keeps the router free of it, which is what the test fakes use.
+    private let optimisticOutbox: PopopxMeshOptimisticOutbox?
+
     /// Ruling 1: the mesh `messageId` → main-database `ChatItem` id pairs, for the messages this router
     /// flushed over SMP. The merged timeline needs them because the two ids name one message, and the
     /// offline row is the only copy that carries the mesh id.
@@ -678,6 +682,7 @@ public actor PopopxMessageRouter {
         clock: PopopxRoutingClock = .wall,
         queueURL: URL? = nil,
         recordsURL: URL? = nil,
+        optimisticOutbox: PopopxMeshOptimisticOutbox? = nil,
         canFlushOutboundQueue: @escaping @Sendable () -> Bool = { true }
     ) {
         self.core = core
@@ -692,6 +697,7 @@ public actor PopopxMessageRouter {
         self.queueURL = queueURL
         self.recordsURL = recordsURL
         self.canFlushOutboundQueue = canFlushOutboundQueue
+        self.optimisticOutbox = optimisticOutbox
     }
 
     // MARK: - Lifecycle
@@ -764,8 +770,18 @@ public actor PopopxMessageRouter {
     /// Scenario A and scenario B in the order the prompt writes them: online means SMP; no SMP local settlement in time
     /// means Bluetooth in parallel; Bluetooth being the only way means the mesh; neither means the
     /// queue — unless there is no public card behind the peer at all, which is the stranger refusal.
+    ///
+    /// The optimistic-send ledger is updated with the verdict the moment routing settles, so a bubble the
+    /// host put on screen at tap time moves from "waiting to send" to "sent over the radio" without ever
+    /// becoming a second row.
     @discardableResult
     public func send(_ message: PopopxOutboundMessage) async -> PopopxRoutedMessage {
+        let routed = await route(message)
+        noteOptimisticOutflow(of: routed)
+        return routed
+    }
+
+    private func route(_ message: PopopxOutboundMessage) async -> PopopxRoutedMessage {
         // Reserved before the first suspension, so a second call with the same id — the peer's retry,
         // or our own re-route racing it — cannot put one message on two more channels.
         guard attempts[message.messageId] == nil else {
@@ -843,6 +859,35 @@ public actor PopopxMessageRouter {
                 text: text
             )
         )
+    }
+
+    // MARK: - Optimistic send ledger
+
+    /// Records what a channel did with a message the host already drew. `carried` means a radio took
+    /// it but no chat database row exists yet, so the local bubble stays until the flush settles it;
+    /// a refusal takes the bubble back out, because nothing will ever send those bytes.
+    private func noteOptimisticOutflow(of routed: PopopxRoutedMessage) {
+        guard let optimisticOutbox else { return }
+        let nowMs = PopopxMeshReverseClock.millis(clock.date())
+        switch routed.outcome {
+        case .queuedOffline:
+            _ = try? optimisticOutbox.note(.queued, messageId: routed.messageId, nowMs: nowMs)
+        case .meshSent, .meshBridgeUplifted, .smpUnacknowledgedMeshParallel, .smpUnacknowledgedNoMesh:
+            _ = try? optimisticOutbox.note(.carried, messageId: routed.messageId, nowMs: nowMs)
+        case .smpAcknowledged:
+            // The host's send already stored the row; the optimistic one is retired with it.
+            _ = try? optimisticOutbox.remove(messageId: routed.messageId)
+        case .refusedUnboundStranger:
+            _ = try? optimisticOutbox.remove(messageId: routed.messageId)
+        case .duplicate, .nothingToReroute:
+            break
+        }
+    }
+
+    /// The database took the message over, so the optimistic row is no longer the only copy of it.
+    private func dropOptimisticEntry(messageId: String) {
+        guard let optimisticOutbox else { return }
+        _ = try? optimisticOutbox.remove(messageId: messageId)
     }
 
     // MARK: - Scenario B in-flight: the delivery-failure callback
@@ -2230,6 +2275,7 @@ public actor PopopxMessageRouter {
         }
         attempts[messageId] = nil
         unacknowledgedMeshMessages[messageId] = nil
+        dropOptimisticEntry(messageId: messageId)
         if let appChatItemId {
             recordFlushedAppItem(messageId: messageId, appChatItemId: appChatItemId)
         }
