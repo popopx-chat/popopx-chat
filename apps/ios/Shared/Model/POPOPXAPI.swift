@@ -5003,6 +5003,12 @@ enum PopopxMeshBridgeProductionDelivery {
 
 // MARK: - Duplicate inbound copy filter
 
+/// `ChatModel.updateChats` runs on several actors and on the app's start path, so the hook it calls is
+/// deliberately nonisolated and hands the work to the main actor itself.
+func popopxRefreshDuplicateInboundFilter() {
+    Task { await PopopxDuplicateInboundFilter.shared.refresh() }
+}
+
 /// The redundant copies of a mesh-routed reply are dropped where they arrive (`.newChatItems`), but a
 /// row stored before that gate exists keeps rendering: nothing revisits a database row once it is in,
 /// which is how the same reply ended up in `QA-AND2` and in the duplicate contact at once. This publishes
@@ -5031,6 +5037,9 @@ final class PopopxDuplicateInboundFilter: ObservableObject {
                 snapshot.entries,
                 resolveOwner: popopxLedgerOwnerResolver(resolved: snapshot.resolved, liveContactIds: live)
             )
+        )
+        PopopxMeshLog.route.info(
+            "🧹 owner map refreshed keys=\(self.owners.count, privacy: .public) ledger=\(snapshot.entries.count, privacy: .public) live=\(live.count, privacy: .public)"
         )
     }
 

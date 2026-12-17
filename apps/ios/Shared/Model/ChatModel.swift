@@ -690,6 +690,11 @@ final class ChatModel: ObservableObject {
         // and the simulated chats are added back here. It starts a Task to the main actor inside itself and returns on the spot when not loaded,
         // so on a device that has not switched this feature on it is one idle spin; it cannot be called synchronously -- the callers of `updateChats` span several actors.
         PopopxDecoyProfileGenerator.hostChatListRefreshed()
+        // The preview is a second reader of the same ledger criterion: the per-chat sweep only runs when
+        // a conversation is opened, so an already-stored duplicate copy would keep its preview — and its
+        // banner weight — until then. Rebuilding the owner map here is what makes the chat list agree
+        // with the conversation on the very first frame.
+        popopxRefreshDuplicateInboundFilter()
     }
 
 //    func addGroup(_ group: POPOPXChat.Group) {
