@@ -698,6 +698,7 @@ object PopopxDeviceSyncOps {
 
   private fun statusWire(status: CIStatus): String = when (status) {
     is CIStatus.SndNew -> "sndNew"
+    is CIStatus.SndQueued -> "sndQueued"
     is CIStatus.SndSent -> "sndSent"
     is CIStatus.SndRcvd -> "sndRcvd"
     is CIStatus.SndErrorAuth -> "sndError"

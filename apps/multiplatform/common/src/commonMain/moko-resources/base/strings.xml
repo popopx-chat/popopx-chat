@@ -3716,6 +3716,7 @@
   <string name="cabin_fail_oversized">Too long for one frame: %1$d bytes, limit %2$d</string>
   <string name="cabin_fail_no_session">No session with peer</string>
   <string name="cabin_fail_pending_forward">Nobody in range to carry it yet — held for forwarding (%1$d)</string>
+  <string name="cabin_delivery_sending_offline">Sending offline</string>
   <string name="cabin_delivery_awaiting_relay">Waiting for a relay</string>
   <string name="cabin_delivery_handed_to_mesh">On the mesh — no Bluetooth receipt yet</string>
   <string name="cabin_delivery_bridged">Sent via a nearby online relay</string>

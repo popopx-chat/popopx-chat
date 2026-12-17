@@ -3703,6 +3703,7 @@
   <string name="cabin_fail_oversized">超出单帧长度：%1$d 字节，上限 %2$d</string>
   <string name="cabin_fail_no_session">与对端没有会话</string>
   <string name="cabin_fail_pending_forward">附近暂无设备可接力，已暂存待转发（%1$d）</string>
+  <string name="cabin_delivery_sending_offline">离线发送中</string>
   <string name="cabin_delivery_awaiting_relay">等待接力</string>
   <string name="cabin_delivery_handed_to_mesh">已入网 — 尚无蓝牙回执</string>
   <string name="cabin_delivery_bridged">已通过近场联网节点中继发出</string>

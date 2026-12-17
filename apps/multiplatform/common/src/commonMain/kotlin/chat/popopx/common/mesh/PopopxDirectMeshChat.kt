@@ -207,6 +207,8 @@ object PopopxDirectMeshChat {
     allowAnonymousBridge: Boolean = PopopxMeshAdvancedSettings().allowAnonymousBridge(),
     contactLink: String? = null,
     replyBeacon: PopopxReverseReplyBeacon? = null,
+    offlineQueue: PopopxOfflineQueue = PopopxOfflineQueue.shared,
+    markSentOnTransportSuccess: Boolean = true,
   ): ChatItem {
     val fingerprint = PopopxMeshFingerprint.normalize(link.meshFingerprint)
       ?: throw IllegalArgumentException("invalid mesh fingerprint")
@@ -258,7 +260,11 @@ object PopopxDirectMeshChat {
       smpBridge = attachment,
     )
     engine.send(envelope, publicKeyHex)
-    return sentItem(text, messageId, itemId, timestampMillis)
+    if (markSentOnTransportSuccess) {
+      PopopxOfflineMessaging.markBleSent(messageId, viaBridge = false, store = offlineQueue)
+    }
+    val ledgerItem = withContext(Dispatchers.IO) { offlineQueue.entry(messageId)?.toChatItem() }
+    return ledgerItem ?: sentItem(text, messageId, itemId, timestampMillis)
   }
 
   /**
@@ -278,6 +284,8 @@ object PopopxDirectMeshChat {
       PopopxMeshBridgeProductionDelivery.sendDirectCarrier(contactId, envelope)
     },
     smpScope: CoroutineScope = dualPathScope,
+    offlineQueue: PopopxOfflineQueue = PopopxOfflineQueue.shared,
+    markSentOnTransportSuccess: Boolean = true,
   ): ChatItem {
     val fingerprint = PopopxMeshFingerprint.normalize(link.meshFingerprint)
       ?: throw IllegalArgumentException("invalid mesh fingerprint")
@@ -342,7 +350,11 @@ object PopopxDirectMeshChat {
       },
     )
     Log.i("POPOPX_MESH", "dual_path_send id=$messageId contact=${link.contactId} ble=${ble.isSuccess} smp=launched")
-    return sentItem(text, messageId, itemId, timestampMillis)
+    if (ble.isSuccess && markSentOnTransportSuccess) {
+      PopopxOfflineMessaging.markBleSent(messageId, viaBridge = false, store = offlineQueue)
+    }
+    val ledgerItem = withContext(Dispatchers.IO) { offlineQueue.entry(messageId)?.toChatItem() }
+    return ledgerItem ?: sentItem(text, messageId, itemId, timestampMillis)
   }
 
   suspend fun sendText(
@@ -440,6 +452,7 @@ class PopopxDirectMeshIngress(
   },
   private val dedup: PopopxSharedMessageDeduplicator = PopopxSharedMessageDeduplicator.shared,
   private val deliver: suspend (contactId: Long, item: ChatItem) -> Boolean,
+  private val offlineQueue: PopopxOfflineQueue = PopopxOfflineQueue.shared,
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private var pump: Job? = null
@@ -481,6 +494,7 @@ class PopopxDirectMeshIngress(
     if (event is PopopxMeshEvent.BridgedAck) {
       if (!event.ack.accepted) return false
       PopopxDirectMeshBridgeAck.mark(event.ack.messageId)
+      PopopxOfflineMessaging.markBleSent(event.ack.messageId, viaBridge = true, store = offlineQueue)
       return true
     }
     val inbound = (event as? PopopxMeshEvent.Inbound)?.inbound ?: return false
@@ -502,9 +516,20 @@ class PopopxDirectMeshIngress(
     }
     return when (val body = inbound.body) {
       is PopopxMeshBody.Control -> {
-        val ack = body.frame as? PopopxMeshControlFrame.BridgedAck ?: return false
-        PopopxDirectMeshBridgeAck.mark(ack.messageId)
-        true
+        when (val frame = body.frame) {
+          is PopopxMeshControlFrame.BridgedAck -> {
+            PopopxDirectMeshBridgeAck.mark(frame.messageId)
+            PopopxOfflineMessaging.markBleSent(frame.messageId, viaBridge = true, store = offlineQueue)
+            true
+          }
+          is PopopxMeshControlFrame.DeliveryAck -> {
+            val entry = withContext(Dispatchers.IO) { offlineQueue.entry(frame.messageId) } ?: return false
+            if (entry.contactId != link.contactId) return false
+            PopopxOfflineMessaging.markDelivered(link.contactId, frame.messageId, store = offlineQueue)
+            true
+          }
+          else -> false
+        }
       }
       is PopopxMeshBody.Text -> {
         // Claim the sender's envelope id before publishing, exactly like iOS consumeEnvelope and the

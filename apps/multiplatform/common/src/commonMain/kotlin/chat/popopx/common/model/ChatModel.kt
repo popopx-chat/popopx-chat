@@ -4221,6 +4221,7 @@ fun localDate(t: Instant): String {
 @Serializable
 sealed class CIStatus {
   @Serializable @SerialName("sndNew") class SndNew: CIStatus()
+  @Serializable @SerialName("sndQueued") class SndQueued: CIStatus()
   @Serializable @SerialName("sndSent") class SndSent(val sndProgress: SndCIStatusProgress): CIStatus()
   @Serializable @SerialName("sndRcvd") class SndRcvd(val msgRcptStatus: MsgReceiptStatus, val sndProgress: SndCIStatusProgress): CIStatus()
   @Serializable @SerialName("sndErrorAuth") class SndErrorAuth: CIStatus()
@@ -4233,6 +4234,7 @@ sealed class CIStatus {
   // as in corresponds to SENT response from agent
   fun isSent(): Boolean = when(this) {
     is SndNew -> false
+    is SndQueued -> false
     is SndSent -> true
     is SndRcvd -> false
     is SndErrorAuth -> true
@@ -4250,6 +4252,7 @@ sealed class CIStatus {
   ): Pair<ImageResource, Color>? =
     when (this) {
       is SndNew -> null
+      is SndQueued -> MR.images.ic_schedule to metaColor
       is SndSent -> when (this.sndProgress) {
         SndCIStatusProgress.Complete -> MR.images.ic_check_filled to metaColor
         SndCIStatusProgress.Partial -> MR.images.ic_check_filled to paleMetaColor
@@ -4271,6 +4274,7 @@ sealed class CIStatus {
 
   val statusInto: Pair<String, String>? get() = when (this) {
     is SndNew -> null
+    is SndQueued -> null
     is SndSent -> null
     is SndRcvd -> null
     is SndErrorAuth -> generalGetString(MR.strings.message_delivery_error_title) to generalGetString(MR.strings.message_delivery_error_desc)
@@ -4285,7 +4289,8 @@ sealed class CIStatus {
 fun shouldKeepOldSndCIStatus(oldStatus: CIStatus, newStatus: CIStatus): Boolean =
   when {
     oldStatus is CIStatus.SndRcvd && newStatus !is CIStatus.SndRcvd -> true
-    oldStatus.isSent() && newStatus is CIStatus.SndNew -> true
+    oldStatus is CIStatus.SndSent && newStatus is CIStatus.SndQueued -> true
+    (oldStatus.isSent() || oldStatus is CIStatus.SndQueued) && newStatus is CIStatus.SndNew -> true
     else -> false
   }
 

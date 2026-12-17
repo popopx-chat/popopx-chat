@@ -50,6 +50,8 @@ import chat.popopx.common.mesh.PopopxMeshBoundChatPolicy
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshSecretStore
+import chat.popopx.common.mesh.PopopxOfflineMessaging
+import chat.popopx.common.mesh.PopopxOfflineQueue
 import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.mesh.PopopxSendRoute
 import chat.popopx.common.platform.Log
@@ -655,10 +657,105 @@ fun ComposeView(
     }
   }
 
+  suspend fun sendOfflineDirectText(chat: Chat, cInfo: ChatInfo.Direct, text: String): ChatItem? {
+    if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return null
+    val contactId = cInfo.contact.contactId
+    val messageId = PopopxDirectMeshChat.newMessageId()
+    val timestampMillis = System.currentTimeMillis()
+    val itemId = PopopxOfflineQueue.localItemIdFor(messageId)
+    val meshEnabled = PopopxMeshKillSwitch.shared.isEnabled.value
+    val freshLinks = try {
+      PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forContact(contactId)
+    } catch (e: Throwable) {
+      popopxActiveMeshBinding.links
+    }
+    val engine = PopopxMeshKillSwitch.shared.engine()
+    val link = PopopxMeshBoundChatPolicy.newestValidLink(contactId, freshLinks)
+    val meshBound = PopopxMeshBoundChatPolicy.isMeshBound(meshEnabled, contactId, freshLinks)
+    val localMeshOnly = PopopxMeshAdvancedSettings().localMeshOnly(contactId)
+    val optimistic = PopopxOfflineMessaging.presentQueued(
+      chat = chat,
+      chatInfo = cInfo,
+      text = text,
+      messageId = messageId,
+      localItemId = itemId,
+      timestampMillis = timestampMillis,
+      pendingSmp = !localMeshOnly,
+    )
+    if (!meshBound || link == null || engine == null) {
+      Log.i(
+        "POPOPX_MESH",
+        "offline_send_queued_only contact=$contactId message=$messageId mesh_bound=${if (meshBound) 1 else 0}",
+      )
+      return optimistic
+    }
+    val fingerprint = link.meshFingerprint?.let { PopopxMeshFingerprint.normalize(it) }
+    val activeMeshRoute = fingerprint != null && engine.isFingerprintInRange(fingerprint)
+    val activeReverseBridge =
+      !localMeshOnly && !activeMeshRoute &&
+        runCatching { PopopxReverseMeshRuntime.shared.hasActiveReverseBridge() }.getOrDefault(false)
+    val meshNeighbour =
+      !localMeshOnly && !activeMeshRoute && !activeReverseBridge &&
+        runCatching { engine.hasMeshNeighbour() }.getOrDefault(false)
+    val allowAnonymousBridge = PopopxMeshAdvancedSettings().allowAnonymousBridge()
+    val bridgeUplink =
+      PopopxDualPathPolicy.offlineBridgeUplink(
+        smpOnline = false,
+        localMeshOnly = localMeshOnly,
+        meshBound = meshBound,
+        activeMeshRoute = activeMeshRoute,
+        hasActiveReverseBridge = activeReverseBridge,
+        hasMeshNeighbour = meshNeighbour,
+        allowAnonymousBridge = allowAnonymousBridge,
+      )
+    if (bridgeUplink) {
+      Log.i(
+        "POPOPX_MESH",
+        "offline_bridge_uplink contact=$contactId reverse_bridge=${if (activeReverseBridge) 1 else 0} " +
+          "neighbour=${if (meshNeighbour) 1 else 0} reply_beacon=${if (activeReverseBridge) 1 else 0}",
+      )
+    }
+    val sent = try {
+      PopopxDirectMeshChat.sendOverMesh(
+        engine = engine,
+        link = link,
+        text = text,
+        messageId = messageId,
+        itemId = itemId,
+        timestampMillis = timestampMillis,
+        localMeshOnly = localMeshOnly,
+        allowAnonymousBridge = allowAnonymousBridge,
+        contactLink = cInfo.contact.contactLink,
+        replyBeacon = PopopxReverseMeshRuntime.shared.outboundReplyBeacon(),
+        markSentOnTransportSuccess = !bridgeUplink,
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "mesh_send_failed route=MESH_ONLY reason=${e::class.simpleName}")
+      return optimistic
+    }
+    val latest = withContext(Dispatchers.IO) {
+      PopopxOfflineQueue.shared.entry(messageId)?.toChatItem()
+    } ?: sent
+    withContext(Dispatchers.Main) {
+      if (PopopxBridgeIncomingChats.isBridgeIncoming(contactId)) {
+        PopopxBridgeIncomingChats.recordItem(contactId, latest)
+      }
+      if (latest.meta.itemStatus != optimistic.meta.itemStatus) {
+        chatModel.chatsContext.upsertChatItem(chat.remoteHostId, cInfo, latest)
+      }
+    }
+    return latest
+  }
+
   suspend fun send(chat: Chat, mc: MsgContent, quoted: Long?, file: CryptoFile? = null, live: Boolean = false, ttl: Int?, mentions: Map<String, Long>, sign: Boolean = false): ChatItem? {
     val cInfo = chat.chatInfo
     val meshFallbackText = PopopxDirectMeshChat.directFallbackText(cInfo, mc, quoted, file, live, ttl, mentions, sign)
     if (meshFallbackText != null && cInfo is ChatInfo.Direct) {
+      if (!PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value)) {
+        return sendOfflineDirectText(chat, cInfo, meshFallbackText)
+      }
       val contactId = cInfo.contact.contactId
       val meshEnabled = PopopxMeshKillSwitch.shared.isEnabled.value
       val freshLinks = try {
@@ -815,6 +912,16 @@ fun ComposeView(
               "response=${outcome.responseType}",
           )
           val messageId = PopopxDirectMeshChat.newMessageId()
+          val timestampMillis = System.currentTimeMillis()
+          val optimistic = PopopxOfflineMessaging.presentQueued(
+            chat = chat,
+            chatInfo = cInfo,
+            text = replyText,
+            messageId = messageId,
+            localItemId = PopopxOfflineQueue.localItemIdFor(messageId),
+            timestampMillis = timestampMillis,
+            pendingSmp = true,
+          )
           val carrierSent = try {
             PopopxReverseMeshRuntime.shared.deliverReverseReply(
               contactId = contactId,
@@ -829,16 +936,18 @@ fun ComposeView(
           }
           if (!carrierSent) {
             if (file != null) removeFile(file.filePath)
-            return null
+            Log.i(
+              "POPOPX_MESH",
+              "reverse_carrier_fallback_queued contact=$contactId message=$messageId primary=${outcome.responseType}",
+            )
+            return optimistic
           }
-          val sent = PopopxDirectMeshChat.sentItem(
-            text = replyText,
-            messageId = messageId,
-            timestampMillis = System.currentTimeMillis(),
-          )
+          val sent = withContext(Dispatchers.IO) {
+            PopopxOfflineQueue.shared.entry(messageId)?.toChatItem()
+          } ?: optimistic
           withContext(Dispatchers.Main) {
             PopopxBridgeIncomingChats.recordItem(contactId, sent)
-            chatModel.addSentChatItem(chatsCtx, chat.remoteHostId, cInfo, sent)
+            chatModel.chatsContext.upsertChatItem(chat.remoteHostId, cInfo, sent)
           }
           Log.i(
             "POPOPX_MESH",

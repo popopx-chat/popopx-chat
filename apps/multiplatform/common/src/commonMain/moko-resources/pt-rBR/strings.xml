@@ -3365,6 +3365,7 @@
     <string name="cabin_fail_oversized">Longo demais para um quadro: %1$d bytes, limite %2$d</string>
     <string name="cabin_fail_no_session">Nenhuma sessão com o par</string>
     <string name="cabin_fail_pending_forward">Ninguém ao alcance para carregar ainda — retida para repasse (%1$d)</string>
+    <string name="cabin_delivery_sending_offline">Enviando offline</string>
     <string name="cabin_delivery_awaiting_relay">Aguardando repasse</string>
     <string name="cabin_delivery_handed_to_mesh">Na malha — sem recibo Bluetooth ainda</string>
     <string name="cabin_delivery_bridged">Enviada por um nó próximo conectado à internet</string>

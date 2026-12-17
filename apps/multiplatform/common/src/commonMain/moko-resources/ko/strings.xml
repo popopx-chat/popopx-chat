@@ -3365,6 +3365,7 @@
     <string name="cabin_fail_oversized">프레임 하나에는 너무 길어요: %1$d바이트, 한도 %2$d</string>
     <string name="cabin_fail_no_session">상대와의 세션이 없음</string>
     <string name="cabin_fail_pending_forward">아직 전달할 기기가 근처에 없어요 — 전달 대기 중 (%1$d)</string>
+    <string name="cabin_delivery_sending_offline">오프라인으로 보내는 중</string>
     <string name="cabin_delivery_awaiting_relay">릴레이 대기 중</string>
     <string name="cabin_delivery_handed_to_mesh">메시에 있음 — 아직 블루투스 영수증 없음</string>
     <string name="cabin_delivery_bridged">근처의 인터넷 연결 노드를 통해 전송됨</string>

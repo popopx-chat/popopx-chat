@@ -135,6 +135,7 @@ class PopopxReverseMeshRuntime(
   private val onAckDelivered: suspend (targetContactId: Long, messageId: String) -> Boolean = { _, _ -> false },
   private val reverseAckRetryDelayMillis: Long = REVERSE_ACK_RETRY_DELAY_MILLIS,
   private val reverseAckMaxRetries: Int = REVERSE_ACK_MAX_RETRIES,
+  private val offlineQueue: PopopxOfflineQueue = PopopxOfflineQueue.shared,
 ) : PopopxReverseMeshEngineListener {
   private data class PendingBridge(
     val messageId: String,
@@ -801,13 +802,21 @@ class PopopxReverseMeshRuntime(
       }
     }
     val targetContactId = pending.targetContactId.takeIf { it > 0L } ?: pending.contactId
+    val ledgerUpdated = try {
+      PopopxOfflineMessaging.markDelivered(targetContactId, deliveredId, store = offlineQueue)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "reverse_ack_ledger_failed reason=${e::class.simpleName}")
+      false
+    }
     val statusRefreshed = try {
-      onAckDelivered(targetContactId, deliveredId)
+      onAckDelivered(targetContactId, deliveredId) || ledgerUpdated
     } catch (e: CancellationException) {
       throw e
     } catch (e: Throwable) {
       Log.w("POPOPX_MESH", "reverse_ack_status_refresh_failed reason=${e::class.simpleName}")
-      false
+      ledgerUpdated
     }
     Log.i(
       "POPOPX_MESH",
@@ -906,6 +915,13 @@ class PopopxReverseMeshRuntime(
       "reverse_carrier_sent target=$contactId contact=${result.contactId} beacon=${beacon.beaconId} " +
         "message=${id.take(128)} items=${result.itemIds.size} cleaned=$cleaned",
     )
+    try {
+      PopopxOfflineMessaging.markBleSent(id, viaBridge = true, store = offlineQueue)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "reverse_reply_ledger_failed reason=${e::class.simpleName}")
+    }
     return true
   }
 

@@ -2,6 +2,8 @@ package chat.popopx.common.views.chat
 
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import chat.popopx.common.mesh.PopopxBridgeIncomingChats
+import chat.popopx.common.mesh.PopopxOfflineQueue
+import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
 import chat.popopx.common.mesh.PopopxSyntheticInboxReconciler
 import chat.popopx.common.mesh.PopopxSyntheticInboxStore
 import chat.popopx.common.model.*
@@ -37,13 +39,14 @@ suspend fun apiLoadMessages(
   visibleItemIndexesNonReversed: () -> IntRange = { 0 .. 0 },
   syntheticInbox: PopopxSyntheticInboxStore = PopopxSyntheticInboxStore.shared,
   loadChat: (suspend () -> Pair<Chat, NavigationInfo>?)? = null,
+  offlineQueue: PopopxOfflineQueue = PopopxOfflineQueue.shared,
 ) = coroutineScope {
   if (chatType == ChatType.Direct && PopopxBridgeIncomingChats.isBridgeIncoming(apiId)) {
     if (pagination is ChatPagination.Initial) {
       val chat = withContext(Dispatchers.Main) { chatModel.getContactChat(apiId) }
       if (chat != null) {
         val memoryItems = PopopxBridgeIncomingChats.items(apiId)
-        val restored = withContext(Dispatchers.IO) {
+        val restoredSynthetic = withContext(Dispatchers.IO) {
           PopopxSyntheticInboxReconciler.restoreChatItems(
             store = syntheticInbox,
             contactId = apiId,
@@ -51,10 +54,19 @@ suspend fun apiLoadMessages(
             pruneExisting = false,
           )
         }
-        val items = PopopxSyntheticInboxReconciler.mergeChronological(memoryItems, restored)
+        val restoredOffline = withContext(Dispatchers.IO) {
+          PopopxOfflineQueueReconciler.restoreChatItems(
+            store = offlineQueue,
+            contactId = apiId,
+            existingItems = memoryItems,
+            pruneExisting = false,
+          )
+        }
+        val items = PopopxSyntheticInboxReconciler.mergeChronological(memoryItems, restoredSynthetic + restoredOffline)
         Log.i(
           "POPOPX_MESH",
-          "bridge_incoming_chat_loaded contact=$apiId items=${items.size} synthetic_restored=${restored.size}",
+          "bridge_incoming_chat_loaded contact=$apiId items=${items.size} " +
+            "synthetic_restored=${restoredSynthetic.size} offline_restored=${restoredOffline.size}",
         )
         processLoadedChat(
           chatsCtx,
@@ -92,11 +104,17 @@ suspend fun apiLoadMessages(
   ) {
     val existingItems = if (pagination is ChatPagination.Around) chatsCtx.chatItems.value + chat.chatItems else chat.chatItems
     withContext(Dispatchers.IO) {
-      PopopxSyntheticInboxReconciler.restoreChatItems(
+      val synthetic = PopopxSyntheticInboxReconciler.restoreChatItems(
         store = syntheticInbox,
         contactId = apiId,
         existingItems = existingItems,
       )
+      val offline = PopopxOfflineQueueReconciler.restoreChatItems(
+        store = offlineQueue,
+        contactId = apiId,
+        existingItems = existingItems,
+      )
+      synthetic + offline
     }
   } else {
     emptyList()

@@ -146,6 +146,17 @@ private fun CIMetaText(
       StatusIconText(painterResource(MR.images.ic_circle_filled), Color.Transparent)
     }
   }
+  if (meta.itemStatus is CIStatus.SndQueued) {
+    Spacer(Modifier.width(4.dp))
+    Text(
+      stringResource(MR.strings.cabin_delivery_sending_offline),
+      color = color,
+      fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = timeStyle
+    )
+  }
   if (encrypted != null && showEncryption) {
     Spacer(Modifier.width(4.dp))
     StatusIconText(painterResource(if (encrypted) MR.images.ic_lock else MR.images.ic_lock_open_right), color)
@@ -269,6 +280,11 @@ private fun reserveSpaceForMeta(
     } else if (!meta.disappearing) {
       spaces(iconSpace)
     }
+    space = whiteSpace
+  }
+  if (meta.itemStatus is CIStatus.SndQueued) {
+    appendSpace()
+    text(generalGetString(MR.strings.cabin_delivery_sending_offline))
     space = whiteSpace
   }
 

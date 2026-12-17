@@ -1,13 +1,17 @@
 package chat.popopx.app.mesh
 
+import androidx.compose.ui.graphics.Color
 import chat.popopx.common.mesh.PopopxBridgeIncomingChats
 import chat.popopx.common.mesh.PopopxBridgeIncomingStatus
 import chat.popopx.common.mesh.PopopxCarrierSqlResult
 import chat.popopx.common.mesh.PopopxCarrierSqlExecutor
 import chat.popopx.common.mesh.PopopxDirectMeshChat
+import chat.popopx.common.mesh.PopopxDirectMeshBridgeAck
+import chat.popopx.common.mesh.PopopxDirectMeshIngress
 import chat.popopx.common.mesh.PopopxDualPathPolicy
 import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
 import chat.popopx.common.mesh.PopopxMeshBindingStore
+import chat.popopx.common.mesh.PopopxMeshBody
 import chat.popopx.common.mesh.PopopxMeshBridgeContact
 import chat.popopx.common.mesh.PopopxMeshBridgeCrypto
 import chat.popopx.common.mesh.PopopxMeshBridgeHeaderBuilder
@@ -15,14 +19,25 @@ import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
 import chat.popopx.common.mesh.PopopxMeshBridgeEnvelope
 import chat.popopx.common.mesh.PopopxMeshBridgeOpened
 import chat.popopx.common.mesh.PopopxMeshBridgeService
+import chat.popopx.common.mesh.PopopxMeshBridgedAck
 import chat.popopx.common.mesh.PopopxMeshCarrierStore
 import chat.popopx.common.mesh.PopopxMeshConfig
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
+import chat.popopx.common.mesh.PopopxMeshControlFrame
 import chat.popopx.common.mesh.PopopxMeshEngine
+import chat.popopx.common.mesh.PopopxMeshEvent
 import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshIdentity
+import chat.popopx.common.mesh.PopopxMeshInbound
+import chat.popopx.common.mesh.PopopxMeshPeerID
 import chat.popopx.common.mesh.PopopxMeshSMPDeliveryHeader
 import chat.popopx.common.mesh.PopopxMeshSecretStore
+import chat.popopx.common.mesh.PopopxMessageRouter
+import chat.popopx.common.mesh.PopopxOfflineMessaging
+import chat.popopx.common.mesh.PopopxOfflinePhase
+import chat.popopx.common.mesh.PopopxOfflineQueue
+import chat.popopx.common.mesh.PopopxOfflineQueueEntry
+import chat.popopx.common.mesh.meshHexToBytes
 import chat.popopx.common.mesh.PopopxReverseAck
 import chat.popopx.common.mesh.PopopxReverseBridgePayload
 import chat.popopx.common.mesh.PopopxReverseBridgeRegistry
@@ -64,6 +79,10 @@ import chat.popopx.common.model.NavigationInfo
 import chat.popopx.common.model.SndCIStatusProgress
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.views.chat.apiLoadMessages
+import chat.popopx.res.MR
+import chat.popopx.res.ic_check_filled
+import chat.popopx.res.ic_double_check
+import chat.popopx.res.ic_schedule
 import com.russhwolf.settings.PropertiesSettings
 import java.io.File
 import java.nio.file.Files
@@ -2151,6 +2170,296 @@ class PopopxReverseMeshBridgeTest {
       }
       responderEngine.shutdown()
       responderScope.cancel()
+    }
+  }
+
+  @Test
+  fun offlineSendStatusFlowPersistsAcrossReloadAndSkipsSmpResend() = runBlocking {
+    val now = 1_800_000_000_000L
+    val contactId = 10L
+    val messageId = "offline-lifecycle-10"
+    val tempDir = Files.createTempDirectory("popopx-offline-lifecycle").toFile()
+    val ledgerFile = File(tempDir, PopopxOfflineQueue.FILE_NAME)
+    val previousChatId = chatModel.chatId.value
+    val previousChats = chatModel.chatsContext.chats.value.toList()
+    val previousItems = chatModel.chatsContext.chatItems.value.toList()
+    val peer = PopopxMeshIdentity.generate()
+    val linkStore = PopopxMeshContactLinkStore(FakeMeshSecrets())
+    assertNotNull(linkStore.bind(contactId, peer.meshFingerprintHex, "smp://peer@relay.example/q", nowMillis = now))
+    val delivered = CopyOnWriteArrayList<Pair<Long, ChatItem>>()
+    val store = PopopxOfflineQueue(fileURL = ledgerFile)
+    val ingress = PopopxDirectMeshIngress(
+      hub = PopopxMeshEventHub(),
+      links = { linkStore },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      deliver = { contact, item ->
+        delivered += contact to item
+        true
+      },
+      offlineQueue = store,
+    )
+    PopopxDirectMeshBridgeAck.clear()
+    try {
+      val contact = Contact.sampleData.copy(
+        contactId = contactId,
+        localDisplayName = "peer10",
+        profile = LocalProfile.sampleData.copy(
+          profileId = contactId,
+          displayName = "peer10",
+          fullName = "peer10",
+        ),
+      )
+      val baseChat = Chat(
+        remoteHostId = null,
+        chatInfo = ChatInfo.Direct(contact),
+        chatItems = emptyList(),
+      )
+      withContext(Dispatchers.Main) {
+        chatModel.chatsContext.chats.value.clear()
+        chatModel.chatsContext.chats.value.add(baseChat)
+        chatModel.chatsContext.chatItems.value.clear()
+        chatModel.chatId.value = baseChat.chatInfo.id
+      }
+      suspend fun activeStatus(): CIStatus? = withContext(Dispatchers.Main) {
+        chatModel.chatsContext.chatItems.value.firstOrNull { it.id == PopopxOfflineQueue.localItemIdFor(messageId) }
+          ?.meta
+          ?.itemStatus
+      }
+
+      val queued = PopopxOfflineMessaging.presentQueued(
+        chat = baseChat,
+        chatInfo = baseChat.chatInfo,
+        text = "offline hello",
+        messageId = messageId,
+        localItemId = PopopxOfflineQueue.localItemIdFor(messageId),
+        timestampMillis = now,
+        pendingSmp = true,
+        store = store,
+      )
+      assertEquals(PopopxOfflineQueue.localItemIdFor(messageId), queued.id)
+      val queuedStatus = assertIs<CIStatus.SndQueued>(queued.meta.itemStatus)
+      assertEquals(
+        MR.images.ic_schedule,
+        queuedStatus.statusIcon(Color.Black, Color.Gray, Color.LightGray)?.first,
+      )
+      assertIs<CIStatus.SndQueued>(activeStatus())
+      val storedQueued = assertNotNull(PopopxOfflineQueue(fileURL = ledgerFile).entry(messageId))
+      assertEquals(contactId, storedQueued.contactId)
+      assertEquals(PopopxOfflinePhase.QUEUED, storedQueued.phase)
+      assertFalse(storedQueued.bleDelivered)
+      assertTrue(storedQueued.pendingSmp)
+
+      assertFalse(ingress.ingest(PopopxMeshEvent.BridgedAck(PopopxMeshBridgedAck(messageId = messageId, accepted = false))))
+      assertIs<CIStatus.SndQueued>(activeStatus())
+      assertEquals(PopopxOfflinePhase.QUEUED, assertNotNull(store.entry(messageId)).phase)
+
+      assertTrue(ingress.ingest(PopopxMeshEvent.BridgedAck(PopopxMeshBridgedAck(messageId = messageId, accepted = true))))
+      val sentStatus = assertIs<CIStatus.SndSent>(activeStatus())
+      assertEquals(SndCIStatusProgress.Complete, sentStatus.sndProgress)
+      assertEquals(
+        MR.images.ic_check_filled,
+        sentStatus.statusIcon(Color.Black, Color.Gray, Color.LightGray)?.first,
+      )
+      val singleReopened = PopopxOfflineQueue(fileURL = ledgerFile)
+      val storedSent = assertNotNull(singleReopened.entry(messageId))
+      assertEquals(PopopxOfflinePhase.SENT, storedSent.phase)
+      assertTrue(storedSent.bleDelivered)
+      assertFalse(storedSent.pendingSmp)
+      assertTrue(singleReopened.pendingSmpEntries(now + 1).isEmpty())
+
+      val singleReloadCtx = ChatModel.ChatsContext(null)
+      apiLoadMessages(
+        chatsCtx = singleReloadCtx,
+        rhId = null,
+        chatType = ChatType.Direct,
+        apiId = contactId,
+        pagination = ChatPagination.Initial(50),
+        syntheticInbox = PopopxSyntheticInboxStore.inMemory(),
+        offlineQueue = singleReopened,
+        loadChat = { baseChat.copy(chatItems = emptyList()) to NavigationInfo() },
+      )
+      val singleReloaded = singleReloadCtx.chatItems.value.single()
+      assertEquals(queued.id, singleReloaded.id)
+      val singleReloadedStatus = assertIs<CIStatus.SndSent>(singleReloaded.meta.itemStatus)
+      assertEquals(SndCIStatusProgress.Complete, singleReloadedStatus.sndProgress)
+
+      val senderKey = assertNotNull(peer.meshPublicKeyHex.meshHexToBytes())
+      val deliveryAck = PopopxMeshEvent.Inbound(
+        PopopxMeshInbound(
+          messageId = "ack-envelope-10",
+          sender = PopopxMeshPeerID.fromPublicKey(senderKey),
+          senderMeshPublicKey = senderKey,
+          recipient = null,
+          hopCount = 0,
+          isBroadcast = false,
+          receivedAtMillis = now + 2,
+          body = PopopxMeshBody.Control(PopopxMeshControlFrame.DeliveryAck(messageId)),
+        ),
+      )
+      assertTrue(ingress.ingest(deliveryAck))
+      val deliveredStatus = assertIs<CIStatus.SndRcvd>(activeStatus())
+      assertEquals(MsgReceiptStatus.Ok, deliveredStatus.msgRcptStatus)
+      assertEquals(SndCIStatusProgress.Complete, deliveredStatus.sndProgress)
+      assertEquals(
+        MR.images.ic_double_check,
+        deliveredStatus.statusIcon(Color.Black, Color.Gray, Color.LightGray)?.first,
+      )
+      val deliveredReopened = PopopxOfflineQueue(fileURL = ledgerFile)
+      val storedDelivered = assertNotNull(deliveredReopened.entry(messageId))
+      assertEquals(PopopxOfflinePhase.DELIVERED, storedDelivered.phase)
+      assertTrue(storedDelivered.bleDelivered)
+      assertFalse(storedDelivered.pendingSmp)
+
+      val deliveredReloadCtx = ChatModel.ChatsContext(null)
+      apiLoadMessages(
+        chatsCtx = deliveredReloadCtx,
+        rhId = null,
+        chatType = ChatType.Direct,
+        apiId = contactId,
+        pagination = ChatPagination.Initial(50),
+        syntheticInbox = PopopxSyntheticInboxStore.inMemory(),
+        offlineQueue = deliveredReopened,
+        loadChat = { baseChat.copy(chatItems = emptyList()) to NavigationInfo() },
+      )
+      val deliveredReloaded = deliveredReloadCtx.chatItems.value.single()
+      assertEquals(queued.id, deliveredReloaded.id)
+      val deliveredReloadedStatus = assertIs<CIStatus.SndRcvd>(deliveredReloaded.meta.itemStatus)
+      assertEquals(MsgReceiptStatus.Ok, deliveredReloadedStatus.msgRcptStatus)
+      assertEquals(SndCIStatusProgress.Complete, deliveredReloadedStatus.sndProgress)
+
+      val smpCalls = CopyOnWriteArrayList<String>()
+      val router = PopopxMessageRouter(
+        queue = deliveredReopened,
+        online = { true },
+        nowMillis = { now + 10 },
+        membershipAllows = { true },
+        sendSmp = { entry ->
+          smpCalls += entry.messageId
+          true
+        },
+        onFlushed = {},
+      )
+      assertEquals(0, router.flushPendingMessagesOnNetworkRestore(now + 10))
+      assertTrue(smpCalls.isEmpty(), "network restore must not resend a message already sent over Bluetooth/relay")
+      assertTrue(delivered.isEmpty())
+    } finally {
+      withContext(Dispatchers.Main) {
+        chatModel.chatsContext.chats.value.clear()
+        chatModel.chatsContext.chats.value.addAll(previousChats)
+        chatModel.chatsContext.chatItems.value.clear()
+        chatModel.chatsContext.chatItems.value.addAll(previousItems)
+        chatModel.chatId.value = previousChatId
+      }
+      PopopxDirectMeshBridgeAck.clear()
+      tempDir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun reverseReplyCarrierAndRemoteAckAdvancePersistedOfflineLedger() = runBlocking {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val targetContactId = 10L
+    val relayContactId = 12L
+    val replyId = "reverse-ledger-delivered-10"
+    val beacon = replyBeacon(
+      beaconId = "beacon-ledger-10",
+      islandPub = hexDecode(vector.getValue("island_pub_hex")),
+      expiresAt = now + 10_000L,
+    )
+    val responderEngine = newEngine(
+      fixedSecrets(vector.getValue("sender_priv_hex")),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val tempDir = Files.createTempDirectory("popopx-offline-reverse-ledger").toFile()
+    val ledgerFile = File(tempDir, PopopxOfflineQueue.FILE_NAME)
+    try {
+      val queue = PopopxOfflineQueue(fileURL = ledgerFile)
+      assertTrue(
+        queue.append(
+          PopopxOfflineQueueEntry(
+            messageId = replyId,
+            contactId = targetContactId,
+            text = "reply from ELE",
+            localItemId = PopopxOfflineQueue.localItemIdFor(replyId),
+            createdAtMs = now,
+            updatedAtMs = now,
+            phase = PopopxOfflinePhase.QUEUED,
+            bleDelivered = false,
+            pendingSmp = true,
+          ),
+          now,
+        ),
+      )
+      val carrierSent = CopyOnWriteArrayList<Pair<String, String>>()
+      val runtime = PopopxReverseMeshRuntime(
+        registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+        islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+        responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+        advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+        nowMillis = { now },
+        networkOnline = { true },
+        contacts = {
+          listOf(PopopxMeshBridgeContact(relayContactId, "https://relay.example/c#" + "D".repeat(43)))
+        },
+        directContactIds = { setOf(targetContactId, relayContactId) },
+        sendReverseCarrier = { beaconArg, carrierText ->
+          carrierSent += beaconArg.beaconId to carrierText
+          PopopxReverseSmpSendResult(relayContactId, listOf(7101L))
+        },
+        deleteInternal = { _, _ -> true },
+        dedup = PopopxSharedMessageDeduplicator.inMemory(),
+        engineProvider = { responderEngine },
+        scope = responderScope,
+        offlineQueue = queue,
+        onAckDelivered = { target, message ->
+          PopopxMeshBridgeProductionDelivery.applyReverseAckDelivered(target, message)
+        },
+      )
+      assertTrue(runtime.observeReplyBeacon(targetContactId, beacon, now))
+      assertTrue(runtime.deliverReverseReply(targetContactId, replyId, "reply from ELE"))
+      assertEquals(1, carrierSent.size)
+      val sent = assertNotNull(PopopxOfflineQueue(fileURL = ledgerFile).entry(replyId))
+      assertEquals(PopopxOfflinePhase.SENT, sent.phase)
+      assertTrue(sent.bleDelivered)
+      assertFalse(sent.pendingSmp)
+      val sentStatus = assertIs<CIStatus.SndSent>(sent.status())
+      assertEquals(SndCIStatusProgress.Complete, sentStatus.sndProgress)
+
+      val ackText = assertNotNull(
+        PopopxReverseMeshBridgeCodec.encodeAck(
+          PopopxReverseAck(beaconId = beacon.beaconId, messageId = replyId, delivered = true),
+        ),
+      )
+      assertTrue(runtime.handleInboundSmpAck(relayContactId, ackText))
+      val delivered = assertNotNull(PopopxOfflineQueue(fileURL = ledgerFile).entry(replyId))
+      assertEquals(PopopxOfflinePhase.DELIVERED, delivered.phase)
+      assertTrue(delivered.bleDelivered)
+      assertFalse(delivered.pendingSmp)
+      val deliveredStatus = assertIs<CIStatus.SndRcvd>(delivered.status())
+      assertEquals(MsgReceiptStatus.Ok, deliveredStatus.msgRcptStatus)
+      assertEquals(SndCIStatusProgress.Complete, deliveredStatus.sndProgress)
+
+      val smpCalls = CopyOnWriteArrayList<String>()
+      val router = PopopxMessageRouter(
+        queue = PopopxOfflineQueue(fileURL = ledgerFile),
+        online = { true },
+        nowMillis = { now + 10 },
+        membershipAllows = { true },
+        sendSmp = { entry ->
+          smpCalls += entry.messageId
+          true
+        },
+        onFlushed = {},
+      )
+      assertEquals(0, router.flushPendingMessagesOnNetworkRestore(now + 10))
+      assertTrue(smpCalls.isEmpty())
+    } finally {
+      responderEngine.shutdown()
+      responderScope.cancel()
+      tempDir.deleteRecursively()
     }
   }
 

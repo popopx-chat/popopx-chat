@@ -2,6 +2,7 @@ package chat.popopx.common.model
 
 import chat.popopx.common.mesh.PopopxBridgeRelaySource
 import chat.popopx.common.mesh.PopopxMeshBridgeCarrier
+import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
 import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
 import chat.popopx.common.mesh.PopopxMeshCarrierStartupScrub
 import chat.popopx.common.mesh.PopopxReverseMeshBridgeCodec
@@ -3385,6 +3386,15 @@ object ChatController {
                 )
                 return@forEach
               }
+            }
+          }
+          if (cItem.chatDir.sent) {
+            try {
+              PopopxOfflineQueueReconciler.retireOnRealSentItem(cInfo.apiId, cItem)
+            } catch (e: CancellationException) {
+              throw e
+            } catch (e: Throwable) {
+              Log.w("POPOPX_MESH", "offline_queue_retire_failed reason=${e::class.simpleName}")
             }
           }
           // Cross-channel idempotency: BLE mesh, SMP and the bridge carrier share one persistent

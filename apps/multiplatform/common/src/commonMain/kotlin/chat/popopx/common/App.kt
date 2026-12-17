@@ -22,8 +22,10 @@ import chat.popopx.common.embedded.PopopxDevicePairRequests
 import chat.popopx.common.health.PopopxHealthBriefRequests
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxPhoneSync
+import chat.popopx.common.mesh.PopopxDirectMeshChat
 import chat.popopx.common.mesh.PopopxDirectMeshIngress
 import chat.popopx.common.mesh.PopopxMeshBridgeProduction
+import chat.popopx.common.mesh.PopopxMessageRouter
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
@@ -178,6 +180,23 @@ fun MainScreen() {
     PopopxDirectMeshIngress.shared.start()
     PopopxReverseMeshRuntime.shared.startTicker()
     runCatching { PopopxMeshKillSwitch.shared.restore() }
+    launch {
+      snapshotFlow {
+        PopopxDirectMeshChat.networkOnline(ChatModel.networkInfo.value)
+      }.distinctUntilChanged().collectLatest { online ->
+        if (online) {
+          try {
+            withContext(Dispatchers.IO) {
+              PopopxMessageRouter.shared.flushPendingMessagesOnNetworkRestore()
+            }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            Log.w("POPOPX_MESH", "offline_queue_flush_failed reason=${e::class.simpleName}")
+          }
+        }
+      }
+    }
   }
 
   @Composable

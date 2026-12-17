@@ -412,15 +412,21 @@ class PopopxMeshBridgeProductionDelivery(
       val key = PopopxSyntheticInboxStore.normalizeKey(messageId) ?: return false
       val status = CIStatus.SndRcvd(MsgReceiptStatus.Ok, SndCIStatusProgress.Complete)
       val memoryUpdated = PopopxBridgeIncomingChats.updateSentMessageStatus(targetContactId, key, status) != null
+      val ledgerUpdated = try {
+        PopopxOfflineMessaging.markDelivered(targetContactId, key)
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "reverse_ack_ledger_failed reason=${e::class.simpleName}")
+        false
+      }
       return withContext(Dispatchers.Main) {
         val chat = ChatModel.getContactChat(targetContactId)
         if (chat == null) {
           Log.i(
             "POPOPX_MESH",
             "reverse_ack_ui_refresh target=$targetContactId message=${messageId.take(128)} " +
-              "memory=$memoryUpdated chat=0",
+              "memory=$memoryUpdated ledger=$ledgerUpdated chat=0",
           )
-          return@withContext memoryUpdated
+          return@withContext memoryUpdated || ledgerUpdated
         }
         val active = if (ChatModel.chatId.value == chat.id) {
           ChatModel.chatsContext.chatItems.value
@@ -432,9 +438,9 @@ class PopopxMeshBridgeProductionDelivery(
           Log.i(
             "POPOPX_MESH",
             "reverse_ack_ui_refresh target=$targetContactId message=${messageId.take(128)} " +
-              "memory=$memoryUpdated item=0",
+              "memory=$memoryUpdated ledger=$ledgerUpdated item=0",
           )
-          return@withContext memoryUpdated
+          return@withContext memoryUpdated || ledgerUpdated
         }
         val updated = item.withStatus(status)
         ChatModel.chatsContext.upsertChatItem(chat.remoteHostId, chat.chatInfo, updated)
@@ -442,7 +448,7 @@ class PopopxMeshBridgeProductionDelivery(
         Log.i(
           "POPOPX_MESH",
           "reverse_ack_ui_refresh target=$targetContactId message=${messageId.take(128)} " +
-            "item=${updated.id} memory=$memoryUpdated status=delivered",
+            "item=${updated.id} memory=$memoryUpdated ledger=$ledgerUpdated status=delivered",
         )
         true
       }
