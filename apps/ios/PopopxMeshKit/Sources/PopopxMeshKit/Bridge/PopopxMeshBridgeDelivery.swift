@@ -497,14 +497,25 @@ public struct PopopxMeshBridgeDeliveryAck: Codable, Hashable, Sendable {
         return text
     }
 
+    /// Accepts the payload in either wire encoding: canonical unpadded base64url JSON (as
+    /// `encodedText` writes it) or a raw UTF-8 JSON object, which starts with `{`.
     public static func parse(_ text: String) -> Result<PopopxMeshBridgeDeliveryAck, PopopxMeshReverseError> {
         guard text.utf8.count <= PopopxMeshReverseLimits.maxAckTextBytes,
               text.hasPrefix(wirePrefix)
         else { return .failure(.invalidAck) }
-        let encoded = String(text.dropFirst(wirePrefix.count))
-        guard let data = PopopxMeshReverseCodec.decodeBase64URL(encoded),
-              let ack = try? JSONDecoder().decode(PopopxMeshBridgeDeliveryAck.self, from: data)
-        else { return .failure(.invalidAck) }
+        let payload = String(text.dropFirst(wirePrefix.count))
+        let data: Data
+        if payload.hasPrefix("{") {
+            data = Data(payload.utf8)
+        } else {
+            guard let decoded = PopopxMeshReverseCodec.decodeBase64URL(payload) else {
+                return .failure(.invalidAck)
+            }
+            data = decoded
+        }
+        guard let ack = try? JSONDecoder().decode(PopopxMeshBridgeDeliveryAck.self, from: data) else {
+            return .failure(.invalidAck)
+        }
         return .success(ack)
     }
 

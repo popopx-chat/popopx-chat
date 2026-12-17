@@ -862,6 +862,34 @@ struct PopopxMeshBridgeDeliveryReceiptTests {
         #expect(PopopxMeshBridgeDeliveryAck.decode(oversized) == nil)
     }
 
+    @Test("PPXBRG1_ACK parses the Android base64url KATs and a raw UTF-8 JSON payload")
+    func bridgeDeliveryAckAcceptsBothPayloadEncodings() throws {
+        let kat = try #require(PopopxMeshBridgeDeliveryAck.decode(
+            "PPXBRG1_ACK:eyJhY2tlZF9tZXNzYWdlX2lkIjoiYnJpZGdlLWFjay1tc2ctMDAwMSIsInYiOjF9"
+        ))
+        #expect(kat.v == 1)
+        #expect(kat.ackedMessageId == "bridge-ack-msg-0001")
+        // Android escapes `/` as `\/`; the unpadded base64url bytes are identical on both ends.
+        let slashText = "PPXBRG1_ACK:eyJhY2tlZF9tZXNzYWdlX2lkIjoibXNnXC93aXRoXC9zbGFzaCIsInYiOjF9"
+        let slashKat = try #require(PopopxMeshBridgeDeliveryAck.decode(slashText))
+        #expect(slashKat.ackedMessageId == "msg/with/slash")
+        #expect(slashKat.encodedText() == slashText)
+
+        // A raw UTF-8 JSON payload decodes the same way and stays filtered as carrier text.
+        let rawText = #"PPXBRG1_ACK:{"acked_message_id":"raw-json-msg-0001","v":1}"#
+        let raw = try #require(PopopxMeshBridgeDeliveryAck.decode(rawText))
+        #expect(raw.ackedMessageId == "raw-json-msg-0001")
+        #expect(PopopxMeshWireText.isCarrierText(rawText))
+        #expect(PopopxMeshBridgeDeliveryAck.decode(
+            #"PPXBRG1_ACK:{"acked_message_id":"slash\/msg","v":1}"#
+        )?.ackedMessageId == "slash/msg")
+
+        #expect(PopopxMeshBridgeDeliveryAck.decode(#"PPXBRG1_ACK:{"acked_message_id":"m","v":2}"#) == nil)
+        #expect(PopopxMeshBridgeDeliveryAck.decode(#"PPXBRG1_ACK:{"acked_message_id":"m"}"#) == nil)
+        #expect(PopopxMeshBridgeDeliveryAck.decode(#"PPXBRG1_ACK:{"v":1}"#) == nil)
+        #expect(PopopxMeshBridgeDeliveryAck.decode(#"PPXBRG1_ACK:{"acked_message_id":"m","v":1} trailing"#) == nil)
+    }
+
     @Test("A remote receiver with a live reply_beacon builds the PPXBRG1_ACK that answers the carrier")
     func remoteReceiverBuildsDeliveryReceipt() throws {
         let island = PopopxMeshIdentity.generate()
