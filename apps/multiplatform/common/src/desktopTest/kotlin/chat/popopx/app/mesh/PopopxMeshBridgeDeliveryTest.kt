@@ -456,6 +456,23 @@ class PopopxMeshBridgeDeliveryTest {
   }
 
   @Test
+  fun bridgeAckDecodesRawUtf8JsonPayloadFromIos() {
+    val ack = assertNotNull(PopopxMeshBridgeAck.of("raw-json-msg-0001"))
+    val raw = PopopxMeshBridgeAck.WIRE_PREFIX + "{\"acked_message_id\":\"raw-json-msg-0001\",\"v\":1}"
+    assertEquals(ack, PopopxMeshBridgeAck.decode(raw))
+    assertEquals(
+      "slash/msg",
+      PopopxMeshBridgeAck.decode(
+        PopopxMeshBridgeAck.WIRE_PREFIX + "{\"acked_message_id\":\"slash\\/msg\",\"v\":1}"
+      )?.ackedMessageId,
+    )
+    assertNull(PopopxMeshBridgeAck.decode(PopopxMeshBridgeAck.WIRE_PREFIX + "{\"acked_message_id\":\"m\",\"v\":2}"))
+    assertNull(PopopxMeshBridgeAck.decode(PopopxMeshBridgeAck.WIRE_PREFIX + "{\"acked_message_id\":\"m\",\"v\":1} trailing"))
+    assertNull(PopopxMeshBridgeAck.decode(PopopxMeshBridgeAck.WIRE_PREFIX + "{\"acked_message_id\":\"m\"}"))
+    assertNull(PopopxMeshBridgeAck.decode(PopopxMeshBridgeAck.WIRE_PREFIX + "{\"acked_message_id\":\"m\"," + "\"x\":\"${"i".repeat(1024)}\",\"v\":1}"))
+  }
+
+  @Test
   fun productionDeliveryMatchesContactSendsOpaqueCarrierAndCleansUpLocalRow() = runBlocking {
     val sent = mutableListOf<Pair<Long, String>>()
     val deleted = mutableListOf<Pair<Long, List<Long>>>()

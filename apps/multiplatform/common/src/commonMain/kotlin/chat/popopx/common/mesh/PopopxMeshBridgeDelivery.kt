@@ -470,7 +470,7 @@ class PopopxMeshBridgeCarrier private constructor(
 
 /**
  * `PPXBRG1_ACK:` + unpadded base64url of the sorted-key JSON
- * `{"acked_message_id":"<id>","v":1}`, byte-identical to iOS `PopopxMeshBridgeDeliveryAck`.
+ * `{"acked_message_id":"<id>","v":1}` (and decodes iOS' raw UTF-8 JSON payload form).
  * The remote receiver sends it back through the carrier's `reply_beacon`; the relay hands it to
  * the island over Bluetooth.
  */
@@ -514,10 +514,14 @@ class PopopxMeshBridgeAck private constructor(
     fun decode(text: String): PopopxMeshBridgeAck? {
       if (text.encodeToByteArray().size > MAX_ENCODED_TEXT_BYTES) return null
       if (!text.startsWith(WIRE_PREFIX)) return null
-      val encoded = text.substring(WIRE_PREFIX.length)
-      val data = PopopxReverseMeshBridgeCodec.decodeBase64UrlStrict(encoded) ?: return null
-      if (Base64.getUrlEncoder().withoutPadding().encodeToString(data) != encoded) return null
-      val json = decodeBridgeUtf8Strict(data) ?: return null
+      val payload = text.substring(WIRE_PREFIX.length)
+      val json = if (payload.startsWith("{")) {
+        payload
+      } else {
+        val data = PopopxReverseMeshBridgeCodec.decodeBase64UrlStrict(payload) ?: return null
+        if (Base64.getUrlEncoder().withoutPadding().encodeToString(data) != payload) return null
+        decodeBridgeUtf8Strict(data) ?: return null
+      }
       val fields = JsonFlatReader(json, rejectDuplicateKeys = true).readObject() ?: return null
       val version = when (val value = fields["v"]) {
         null, is JsonValue.Null -> 0
