@@ -935,6 +935,7 @@ enum PopopxStorageWipe {
                 try await stopChatAsync()
             }
             if m.chatInitialized {
+                PopopxChatFlushGate.shared.storeClosed()
                 chatCloseStore()
             }
             await PopopxMeshIdentityWiper.wipe()

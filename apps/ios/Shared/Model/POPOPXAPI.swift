@@ -450,6 +450,10 @@ func apiActivateChat() {
     chatReopenStore()
     do {
         try sendCommandOkRespSync(.apiActivateChat(restoreChat: true))
+        // The store is open again and the chat is active: the restore edge that fired while the app
+        // was suspended only deferred its queue flush (`needsResumeFlush`) — hand the queue back now.
+        PopopxChatFlushGate.shared.storeOpened()
+        popopxResumeOutboundQueueFlushIfNeeded()
     } catch {
         logger.error("apiActivateChat error: \(responseError(error))")
     }
@@ -650,12 +654,12 @@ func apiReorderChatTags(tagIds: [Int64]) async throws {
     try await sendCommandOkResp(.apiReorderChatTags(tagIds: tagIds))
 }
 
-func apiSendMessages(type: ChatType, id: Int64, scope: GroupChatScope?, sendAsGroup: Bool = false, live: Bool = false, ttl: Int? = nil, sign: Bool = false, composedMessages: [ComposedMessage]) async -> [ChatItem]? {
+func apiSendMessages(type: ChatType, id: Int64, scope: GroupChatScope?, sendAsGroup: Bool = false, live: Bool = false, ttl: Int? = nil, sign: Bool = false, composedMessages: [ComposedMessage], silentRecoverableErrors: Bool = false) async -> [ChatItem]? {
     let cmd: ChatCommand = .apiSendMessages(type: type, id: id, scope: scope, sendAsGroup: sendAsGroup, live: live, ttl: ttl, sign: sign, composedMessages: composedMessages)
-    return await processSendMessageCmd(toChatType: type, cmd: cmd)
+    return await processSendMessageCmd(toChatType: type, cmd: cmd, silentRecoverableErrors: silentRecoverableErrors)
 }
 
-private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand) async -> [ChatItem]? {
+private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand, silentRecoverableErrors: Bool = false) async -> [ChatItem]? {
     let chatModel = ChatModel.shared
     let r: APIResult<ChatResponse1>
     if toChatType == .direct {
@@ -690,7 +694,9 @@ private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand) async
             }
             return cItems
         }
-        if let networkErrorAlert = networkErrorAlert(r) {
+        if silentRecoverableErrors && isRecoverableQueueFlushError(r.unexpected) {
+            logger.error("send message deferred (queue flush): \(String(describing: r.unexpected))")
+        } else if let networkErrorAlert = networkErrorAlert(r) {
             await MainActor.run { showAlert(networkErrorAlert) }
         } else {
             sendMessageErrorAlert(r.unexpected)
@@ -702,7 +708,11 @@ private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand) async
         if case let .result(.newChatItems(_, aChatItems)) = r {
             return aChatItems.map { $0.chatItem }
         }
-        sendMessageErrorAlert(r.unexpected)
+        if silentRecoverableErrors && isRecoverableQueueFlushError(r.unexpected) {
+            logger.error("send message deferred (queue flush): \(String(describing: r.unexpected))")
+        } else {
+            sendMessageErrorAlert(r.unexpected)
+        }
         return nil
     }
 }
@@ -732,6 +742,32 @@ private func sendMessageErrorAlert(_ r: ChatError) {
         title: "Error sending message",
         message: "Error: \(responseError(r))"
     )
+}
+
+/// Errors a network-restore queue flush is expected to hit and recover from on the next restore:
+/// the store closed under it (the flush raced the app going to the background), the chat is not
+/// started yet, the contact has no usable connection yet, or the transport failed transiently. The
+/// router requeues the message on any failure, so these stay silent instead of popping "Error
+/// sending message" for a send the user did not initiate.
+private func isRecoverableQueueFlushError(_ e: ChatError) -> Bool {
+    switch e {
+    case let .errorStore(.dBException(message)):
+        return message.localizedCaseInsensitiveContains("database closed")
+    case .error(.chatNotStarted), .error(.contactNotReady):
+        return true
+    case .errorStore(.contactNotReady):
+        return true
+    case .errorAgent(.BROKER(_, .NETWORK)), .errorAgent(.BROKER(_, .TIMEOUT)):
+        return true
+    case .errorAgent(.SMP(_, .PROXY(.BROKER(.NETWORK)))),
+         .errorAgent(.SMP(_, .PROXY(.BROKER(.TIMEOUT)))):
+        return true
+    case .errorAgent(.PROXY(_, _, .protocolError(.PROXY(.BROKER(.NETWORK))))),
+         .errorAgent(.PROXY(_, _, .protocolError(.PROXY(.BROKER(.TIMEOUT))))):
+        return true
+    default:
+        return false
+    }
 }
 
 private func createChatItemsErrorAlert(_ r: ChatError) {
@@ -2565,7 +2601,11 @@ func initializeChat(start: Bool, confirmStart: Bool = false, dbKey: String? = ni
         migrate: { chatMigrateInit(dbKey, confirmMigrations: confirmMigrations) },
         reset: { resetChatCtrl() }
     )
-    if  m.chatDbStatus != .ok { return }
+    if  m.chatDbStatus != .ok {
+        PopopxChatFlushGate.shared.storeClosed()
+        return
+    }
+    PopopxChatFlushGate.shared.storeOpened()
     NetworkObserver.shared.restartMonitor()
     // If we migrated successfully means previous re-encryption process on database level finished successfully too
     if encryptionStartedDefault.get() {
@@ -2718,6 +2758,8 @@ func startChat(refreshInvitations: Bool = true, onboarding: Bool = false) throws
     ChatReceiver.shared.start()
     m.chatRunning = true
     chatLastStartGroupDefault.set(Date.now)
+    PopopxChatFlushGate.shared.storeOpened()
+    popopxResumeOutboundQueueFlushIfNeeded()
     Task { await BadgeStore.shared.presentUnfinished() }
     if shouldDeleteDatabaseBackupsDefault.get() {
         deleteDatabaseBackups()
@@ -4075,12 +4117,33 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
         _ request: PopopxSMPSendRequest,
         onSharedMessageId: @escaping @Sendable (String) -> Void
     ) async throws -> PopopxSMPAck {
+        try await sendOverSMP(request, onSharedMessageId: onSharedMessageId, queueFlush: false)
+    }
+
+    /// The restore-flush door (`PopopxMessageRouter.flushBacklog`): the same send, but a failure the
+    /// flush is expected to hit — the store closed under it, the chat is not started yet, or the
+    /// transport failed transiently — stays silent. The router requeues the message and the next
+    /// restore replays it; without this, turning Airplane Mode off in the background popped "Error
+    /// sending message" for a queue the user never touched.
+    func flushTextOverSMP(
+        _ request: PopopxSMPSendRequest,
+        onSharedMessageId: @escaping @Sendable (String) -> Void
+    ) async throws -> PopopxSMPAck {
+        try await sendOverSMP(request, onSharedMessageId: onSharedMessageId, queueFlush: true)
+    }
+
+    private func sendOverSMP(
+        _ request: PopopxSMPSendRequest,
+        onSharedMessageId: @escaping @Sendable (String) -> Void,
+        queueFlush: Bool
+    ) async throws -> PopopxSMPAck {
         let composed = ComposedMessage(msgContent: .text(request.text))
         guard let items = await apiSendMessages(
             type: .direct,
             id: request.contactId,
             scope: nil,
-            composedMessages: [composed]
+            composedMessages: [composed],
+            silentRecoverableErrors: queueFlush
         ), !items.isEmpty else {
             throw PopopxMeshChatCoreError.smpSendFailed(messageId: request.messageId, contactId: request.contactId)
         }
@@ -5280,6 +5343,17 @@ final class PopopxMeshAppBridgeDeliverer: PopopxSMPBridgeDelivering, @unchecked 
     }
 }
 
+/// Called by the lifecycle after the chat store reopened (`apiActivateChat`, `startChat`): hands
+/// the router the restore flush it deferred while the store was closed. Safe to call from any
+/// thread, including inside a `suspendLockQueue` block — the runtime hop is async. With the mesh
+/// fuse off the router is not observing and the call is a no-op.
+func popopxResumeOutboundQueueFlushIfNeeded() {
+    guard PopopxMeshFuse.isOn else { return }
+    Task { @MainActor in
+        await PopopxMeshRuntime.shared.resumeOutboundQueueFlush()
+    }
+}
+
 @MainActor
 final class PopopxMeshRuntime: ObservableObject {
     static let shared = PopopxMeshRuntime()
@@ -5344,7 +5418,8 @@ final class PopopxMeshRuntime: ObservableObject {
             outbound: backend,
             store: store,
             queueURL: PopopxMeshPaths.unacknowledgedQueueURL(),
-            recordsURL: PopopxMeshPaths.meshDirectory().appendingPathComponent(Self.offlineRecordsFileName)
+            recordsURL: PopopxMeshPaths.meshDirectory().appendingPathComponent(Self.offlineRecordsFileName),
+            canFlushOutboundQueue: { PopopxChatFlushGate.shared.canFlush }
         )
         let observer = PopopxEventObserver(feed: feed, store: store, router: router)
         let stateSource = PopopxMeshStateSource.shared
@@ -5546,6 +5621,19 @@ final class PopopxMeshRuntime: ObservableObject {
     func setPairingPolicy(_ policy: MeshPairingPolicy) {
         pairingPolicy = policy
         Task { await self.mappingStore.updatePairingPolicy(policy) }
+    }
+
+    // MARK: Deferred queue flush
+
+    /// Replays the offline queue the network-restore edge had to defer while the chat store was
+    /// closed (`PopopxChatFlushGate`). Called once the store is open and the app is active again.
+    func resumeOutboundQueueFlush() async {
+        let flushed = await router.resumeQueueFlushIfNeeded()
+        if flushed > 0 {
+            PopopxMeshLog.route.notice(
+                "📤 resumed queue flush: \(flushed, privacy: .public) message(s) sent"
+            )
+        }
     }
 
     // MARK: The read-only bypass of module 6
