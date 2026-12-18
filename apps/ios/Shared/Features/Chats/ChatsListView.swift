@@ -579,6 +579,7 @@ struct ChatsListView: View {
         .task(id: meshBindingKey) { await reloadMeshBindings() }
         .task(id: runtime.isFuseOn) { await pollMeshFreshness() }
         .task { await PopopxDuplicateInboundFilter.shared.refresh() }
+        .task { await PopopxBridgeIncomingChatStore.shared.reattach() }
         .onChange(of: currentUserId) { _, userId in
             Task { @MainActor in await switchIdentity(to: userId) }
         }

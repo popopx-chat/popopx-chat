@@ -368,6 +368,9 @@ struct PopopxBubbleItem: Hashable {
     var createdAt: Date = Date()
     /// Upper bound of the row width, the mount point's ready-made `maxWidth` (the argument at ChatView.swift:2256).
     var maxWidth: CGFloat = .infinity
+    /// The row arrived through a Bluetooth relay node (bridge-incoming carrier): the bubble draws the
+    /// provenance sentence and VoiceOver reads it out. `false` rows draw nothing extra.
+    var relayed: Bool = false
 
     var side: PopopxBubbleSide { tail.side }
 }
@@ -439,6 +442,9 @@ struct PopopxMessageBubble: View {
                     .lineLimit(1)
             }
             contentText(ink)
+            if item.relayed {
+                relayedLine(ink)
+            }
             footer(ink)
         }
         .padding(.horizontal, PopopxMetrics.spaceS)
@@ -589,6 +595,21 @@ struct PopopxMessageBubble: View {
         item.commerceContext ?? PopopxCommerceCardContext(target: nil, incoming: item.side == .received)
     }
 
+    /// Provenance line for a row that arrived through a Bluetooth relay node: the icon is decoration,
+    /// the sentence is the information (and is repeated in `spoken`).
+    private func relayedLine(_ ink: PopopxBubbleInk) -> some View {
+        HStack(spacing: PopopxMetrics.space2XS) {
+            Image(systemName: "point.3.connected.trianglepath.dotted")
+                .font(PopopxType.caption)
+                .imageScale(.medium)
+                .foregroundStyle(ink.meta)
+                .accessibilityHidden(true)
+            Text(verbatim: PopopxBubbleCopy.relayed)
+                .font(PopopxType.caption)
+                .foregroundStyle(ink.meta)
+        }
+    }
+
     /// Bottom line: time + receipt + badge. All three are secondary information, so they share one `meta` ink,
     /// and only the badge carries a channel colour of its own — one primary colour per row.
     @ViewBuilder private func footer(_ ink: PopopxBubbleInk) -> some View {
@@ -643,6 +664,7 @@ struct PopopxMessageBubble: View {
         if let timeText = item.timeText { parts.append(timeText) }
         if let receipt = item.receipt { parts.append(receipt.words) }
         if item.channel != .none { parts.append(item.channel.spoken) }
+        if item.relayed { parts.append(PopopxBubbleCopy.relayed) }
         return parts.joined(separator: "，")
     }
 
@@ -1060,6 +1082,7 @@ enum PopopxBubbleCopy {
     static let channelNone = NSLocalizedString("No channel used", comment: "")
     static let awaitingRelayPlain = NSLocalizedString("Awaiting relay", comment: "")
     static let bridged = NSLocalizedString("Sent via a nearby online relay", comment: "")
+    static let relayed = NSLocalizedString("Relayed via a Bluetooth relay node", comment: "")
 
     static let reasonNoNetwork = NSLocalizedString("Awaiting relay · no internet", comment: "")
     static let reasonPeerUnreachable = NSLocalizedString("Awaiting relay · the neighbour is out of reach", comment: "")
@@ -1343,7 +1366,8 @@ enum PopopxBubbleMount {
             profileTarget: profileTarget,
             commerceContext: commerceContext,
             createdAt: ci.meta.itemTs,
-            maxWidth: maxWidth
+            maxWidth: maxWidth,
+            relayed: PopopxBridgeRelaySource.shared.isRelayed(messageId: ci.meta.itemSharedMsgId)
         )
     }
 
