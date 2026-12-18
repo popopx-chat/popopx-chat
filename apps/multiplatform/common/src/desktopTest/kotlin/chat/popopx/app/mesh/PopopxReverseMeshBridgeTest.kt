@@ -1414,6 +1414,123 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun trustedBridgeQueueIdMatchesIosShortLinkFallback() {
+    val shortLink = "https://relay.example/c#" + "A".repeat(43)
+    val shortHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(shortLink))
+    assertNull(shortHeader.queueID)
+    assertEquals(shortLink, PopopxReverseMeshRuntime.trustedBridgeQueueId(shortHeader))
+
+    val fullLink = "https://relay.example/contact#/?smp=smp%3A%2F%2Fpeer-b%40relay.example%2Fqueue-target"
+    val fullHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(fullLink))
+    assertEquals("queue-target", fullHeader.queueID)
+    assertEquals("queue-target", PopopxReverseMeshRuntime.trustedBridgeQueueId(fullHeader))
+    assertEquals(
+      "queue-from-relay",
+      PopopxReverseMeshRuntime.trustedBridgeQueueId(
+        PopopxMeshSMPDeliveryHeader("smp://relay.example/queue-from-relay", "bridge"),
+      ),
+    )
+    assertNull(
+      PopopxReverseMeshRuntime.trustedBridgeQueueId(
+        PopopxMeshSMPDeliveryHeader("smp://relay.example", "bridge"),
+      ),
+    )
+  }
+
+  @Test
+  fun islandTickRegistersTrustedBridgeWithShortLinkHeaderQueueId() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    val shortLink = "https://relay.example/c#" + "A".repeat(43)
+    val islandHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(shortLink))
+    assertNull(islandHeader.queueID)
+    assertEquals("smp://relay.example", islandHeader.relayAddress)
+
+    val bridgeSeedHex = "c4".repeat(32)
+    val islandSeedHex = "d5".repeat(32)
+    val bridgeIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(bridgeSeedHex)))
+    val islandIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(islandSeedHex)))
+    val bridgeHex = bridgeIdentity.meshPublicKeyHex
+    val islandHex = islandIdentity.meshPublicKeyHex
+    val beaconId = "beacon-short-link-reg"
+    val wireBridge = DuplexMeshWire(mtu = 4096)
+    val wireIsland = DuplexMeshWire(mtu = 4096)
+    wireBridge.peer = wireIsland
+    wireIsland.peer = wireBridge
+    val bridgeEngine = newEngine(fixedSecrets(bridgeSeedHex), wireBridge, { now })
+    val islandEngine = newEngine(fixedSecrets(islandSeedHex), wireIsland, { now })
+    val islandScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val islandAdvanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties()))
+    assertTrue(islandAdvanced.setIsTrustedReverseBridge(bridgeHex, true))
+    val bridgeAdvanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties()))
+    assertTrue(bridgeAdvanced.setAllowReverseBridgeForPeer(islandHex, true))
+    val bridgeRegistry = PopopxReverseBridgeRegistry(
+      allowPeer = { bridgeAdvanced.allowReverseBridgeForPeer(it) },
+      nowMillis = { now },
+    )
+    val islandBeacons = PopopxReverseIslandBeacons(
+      nowMillis = { now },
+      beaconIdGenerator = { beaconId },
+      nonceGenerator = { ByteArray(16) { 0x5A } },
+      ttlSec = 1_800,
+    )
+    val islandRuntime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = islandBeacons,
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = islandAdvanced,
+      nowMillis = { now },
+      networkOnline = { false },
+      trustedBridgeHeader = { meshHex -> if (meshHex == bridgeHex) islandHeader else null },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { islandEngine },
+      scope = islandScope,
+    )
+    val bridgeRuntime = PopopxReverseMeshRuntime(
+      registry = bridgeRegistry,
+      advanced = bridgeAdvanced,
+      nowMillis = { now },
+      networkOnline = { true },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { bridgeEngine },
+      scope = bridgeScope,
+    )
+
+    try {
+      bridgeRuntime.attach(bridgeEngine)
+      islandRuntime.attach(islandEngine)
+      bridgeEngine.start("Bridge")
+      islandEngine.start("Island")
+      bridgeEngine.beginHandshake(islandEngine.localMeshPublicKeyHex)
+      withTimeout(5_000) {
+        while (
+          bridgeEngine.meshPublicKeyHexForFingerprint(islandEngine.localMeshFingerprintHex) == null ||
+          islandEngine.meshPublicKeyHexForFingerprint(bridgeEngine.localMeshFingerprintHex) == null
+        ) {
+          delay(10)
+        }
+      }
+      assertEquals(1, islandRuntime.tickIsland())
+      withTimeout(5_000) {
+        while (bridgeRegistry.activeBeacon(beaconId) == null) delay(10)
+      }
+      val beacon = assertNotNull(islandRuntime.outboundReplyBeacon(now))
+      assertEquals(beaconId, beacon.beaconId)
+      assertEquals("smp://relay.example", beacon.relayAddress)
+      assertEquals(shortLink, beacon.queueId)
+      assertTrue(islandRuntime.hasActiveReverseBridge(now))
+      assertNotNull(bridgeRegistry.activeBeacon(beaconId))
+    } finally {
+      runCatching { bridgeEngine.stop() }
+      runCatching { islandEngine.stop() }
+      bridgeEngine.shutdown()
+      islandEngine.shutdown()
+      islandScope.cancel()
+      bridgeScope.cancel()
+    }
+  }
+
+  @Test
   fun responderMatchesShortLinkBeaconQueueAndSendsReverseCarrier() = runBlocking {
     val vector = loadVector()
     val now = 1_800_000_000_000L

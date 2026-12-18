@@ -503,8 +503,9 @@ class PopopxReverseMeshRuntime(
 
   /**
    * One island registration pass: no public network path, a trusted peer observed within 1..5 hops and
-   * a delivery header that names a queue, then a `PPXREV1_REG:` control frame. Refreshed beacons carry
-   * a fresh nonce; an already-sent live beacon is not replayed.
+   * a delivery header that names a queue (or a validated short link, whose raw link becomes the queue
+   * id exactly like iOS' `PopopxMeshReverseIslandRegistry.resolveQueueId`), then a `PPXREV1_REG:`
+   * control frame. Refreshed beacons carry a fresh nonce; an already-sent live beacon is not replayed.
    */
   suspend fun tickIsland(engine: PopopxMeshEngine? = engineProvider()): Int {
     val mounted = engine ?: return 0
@@ -530,7 +531,7 @@ class PopopxReverseMeshRuntime(
       if (effectiveHopCount(peer) !in 1..PopopxReverseMeshBridgeLimits.MESH_HOP_TTL) continue
       val header = runCatching { trustedBridgeHeader(meshHex) }.getOrNull() ?: continue
       if (!header.isValid) continue
-      val queueId = header.queueID ?: continue
+      val queueId = trustedBridgeQueueId(header) ?: continue
       val currentStamp = synchronized(stateLock) { lastRegistration[meshHex] }
       val retryDue = currentStamp != null &&
         now - currentStamp.sentAtMillis >= REGISTRATION_RESEND_MILLIS
@@ -1332,12 +1333,30 @@ class PopopxReverseMeshRuntime(
       }.getOrDefault(emptyMap())
       for (link in links) {
         val contactLink = contactsById[link.contactId]?.contactLink
-        val header = PopopxMeshBridgeHeaderBuilder.header(contactLink)
-          ?: PopopxMeshBridgeHeaderBuilder.header(link.smpIdentity)
-          ?: continue
-        if (header.isValid && header.queueID != null) return header
+        val headers = listOfNotNull(
+          PopopxMeshBridgeHeaderBuilder.header(contactLink),
+          PopopxMeshBridgeHeaderBuilder.header(link.smpIdentity),
+        )
+        headers.firstOrNull { it.isValid && trustedBridgeQueueId(it) != null }?.let { return it }
       }
       return null
+    }
+
+    /**
+     * Resolves the registration queue id the same way iOS' `PopopxMeshReverseIslandRegistry.resolveQueueId`
+     * does: an explicit queue id, then the relay path, then the raw short link stored as `recipient_key`.
+     */
+    internal fun trustedBridgeQueueId(header: PopopxMeshSMPDeliveryHeader): String? {
+      val derived = header.queueID
+        ?: PopopxMeshBridgeHeaderBuilder.queueID(header.relayAddress)
+        ?: header.recipientKey.trim().takeIf {
+          PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(it) != null
+        }
+      val queueId = derived?.trim() ?: return null
+      if (queueId.isEmpty() ||
+        queueId.encodeToByteArray().size > PopopxReverseMeshBridgeLimits.MAX_QUEUE_ID_BYTES
+      ) return null
+      return queueId
     }
 
     private fun productionContactForSenderKey(publicKey: ByteArray): Long? {
