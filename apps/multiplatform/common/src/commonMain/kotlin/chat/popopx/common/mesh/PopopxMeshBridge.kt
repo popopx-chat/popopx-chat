@@ -1,5 +1,6 @@
 package chat.popopx.common.mesh
 
+import chat.popopx.common.platform.Log
 import java.util.Base64
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -110,6 +111,7 @@ data class PopopxMeshBridgeEnvelope(
   val payloadKind: PopopxMeshBridgePayloadKind = PopopxMeshBridgePayloadKind.TEXT,
   val localMeshOnly: Boolean = false,
   val hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL,
+  val recipientMeshFingerprint: String? = null,
 ) {
   override fun equals(other: Any?): Boolean =
     other is PopopxMeshBridgeEnvelope &&
@@ -119,7 +121,8 @@ data class PopopxMeshBridgeEnvelope(
       other.ciphertext.contentEquals(ciphertext) &&
       other.payloadKind == payloadKind &&
       other.localMeshOnly == localMeshOnly &&
-      other.hopTTL == hopTTL
+      other.hopTTL == hopTTL &&
+      other.recipientMeshFingerprint == recipientMeshFingerprint
 
   override fun hashCode(): Int {
     var result = messageId.hashCode()
@@ -129,6 +132,7 @@ data class PopopxMeshBridgeEnvelope(
     result = 31 * result + payloadKind.hashCode()
     result = 31 * result + localMeshOnly.hashCode()
     result = 31 * result + hopTTL.hashCode()
+    result = 31 * result + (recipientMeshFingerprint?.hashCode() ?: 0)
     return result
   }
 }
@@ -166,6 +170,10 @@ object PopopxMeshBridgeCodec {
       append(PopopxMeshEnvelope.jsonString(envelope.packetId))
       append(",\"payload_kind\":")
       append(PopopxMeshEnvelope.jsonString(envelope.payloadKind.wire))
+      envelope.recipientMeshFingerprint?.let {
+        append(",\"recipient_mesh_fp\":")
+        append(PopopxMeshEnvelope.jsonString(it))
+      }
       append(",\"smp_header\":")
       append(
         buildString {
@@ -254,6 +262,11 @@ object PopopxMeshBridgeCodec {
         } else return null
         else -> return null
       }
+      val recipientMeshFingerprint = when (val value = root["recipient_mesh_fp"]) {
+        null, JsonNull -> null
+        is JsonPrimitive -> if (value.isString) value.content else return null
+        else -> return null
+      }
       PopopxMeshBridgeEnvelope(
         messageId = messageId,
         packetId = packetId,
@@ -262,6 +275,7 @@ object PopopxMeshBridgeCodec {
         payloadKind = payloadKind,
         localMeshOnly = localMeshOnly,
         hopTTL = hopTTL,
+        recipientMeshFingerprint = recipientMeshFingerprint,
       )
     } catch (e: Throwable) {
       null
@@ -453,6 +467,16 @@ object PopopxMeshBridgeProduction {
   /** Registers the real `PPXBRG1:` SMP carrier deliverer used in production. */
   fun installProduction() {
     registerQueueSender(PopopxMeshBridgeProductionDelivery.shared)
+    if (PopopxAnonymousSMPTransport.shared.currentHandler() == null) {
+      PopopxAnonymousSMPTransport.shared.register(PopopxAnonymousSMPHandler { text, header ->
+        Log.w(
+          "POPOPX_MESH",
+          "PopopxAnonymousSMPTransport unavailable bytes=${text.encodeToByteArray().size} " +
+            "relay=${header.relayAddress.take(16)} reason=no_raw_smp_send",
+        )
+        Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+      })
+    }
   }
 
   fun isInstalled(): Boolean = installed

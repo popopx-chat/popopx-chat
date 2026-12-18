@@ -243,6 +243,8 @@ class PopopxMeshEngine(
 
   fun reverseIslandPublicKey(): ByteArray = identityValue.publicKey.copyOf()
 
+  fun reverseIslandIdentity(): PopopxMeshIdentity = identityValue
+
   fun sealReverseCarrier(messageId: String, beaconId: String, text: String, islandPub: ByteArray): ByteArray? =
     PopopxReverseMeshBridgeCrypto.seal(messageId, beaconId, text, identityValue, islandPub)
 
@@ -450,6 +452,7 @@ class PopopxMeshEngine(
             payloadKind = bridge.payloadKind,
             localMeshOnly = normalized.localMeshOnly,
             hopTTL = normalized.hopTTL,
+            recipientMeshFingerprint = bridge.recipientMeshFingerprint,
           )
           runCatching { sendBridge(bridgeEnvelope) }
             .onSuccess {
@@ -1287,6 +1290,8 @@ class PopopxMeshEngine(
       PopopxMeshMessageType.PAIRING_REQUEST,
       PopopxMeshMessageType.PAIRING_ACK,
       PopopxMeshMessageType.DELIVERY_ACK,
+      PopopxMeshMessageType.REVERSE_BEACON_REGISTRATION,
+      PopopxMeshMessageType.REVERSE_BEACON_GRANT,
       -> {
         Log.i(
           "POPOPX_MESH",
@@ -1588,6 +1593,15 @@ class PopopxMeshEngine(
       Log.i("POPOPX_MESH", "reverse_registration_recv sender=${meshHex.take(8)} accepted=$accepted")
       return true
     }
+    if (envelope.kind == PopopxMeshEnvelope.Kind.CONTROL &&
+      envelope.body.startsWith(PopopxReverseMeshBridgeWire.GRANT_PREFIX)
+    ) {
+      val accepted = notifyReverseListener("registration_grant") {
+        it.onReverseBeaconGrant(meshHex, envelope.body, hopCount)
+      }
+      Log.i("POPOPX_MESH", "reverse_registration_grant_recv sender=${meshHex.take(8)} accepted=$accepted")
+      return true
+    }
     if (envelope.kind == PopopxMeshEnvelope.Kind.TEXT &&
       envelope.body.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
     ) {
@@ -1653,6 +1667,8 @@ class PopopxMeshEngine(
           }
         }
         is PopopxMeshControlFrame.BridgedAck -> {}
+        is PopopxMeshControlFrame.ReverseBeaconRegistration -> {}
+        is PopopxMeshControlFrame.ReverseBeaconGrant -> {}
       }
     }
     publish(
@@ -1703,6 +1719,7 @@ class PopopxMeshEngine(
       payloadKind = attachment.payloadKind,
       localMeshOnly = envelope.localMeshOnly,
       hopTTL = envelope.hopTTL,
+      recipientMeshFingerprint = attachment.recipientMeshFingerprint,
     )
     forwardBridge(bridgeEnvelope, sourceMeshHex, sourcePeerID)
   }

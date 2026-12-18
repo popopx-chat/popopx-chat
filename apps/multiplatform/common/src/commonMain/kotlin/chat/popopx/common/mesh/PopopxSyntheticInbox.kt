@@ -7,6 +7,8 @@ import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.ChatItem
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.MsgContent
+import chat.popopx.common.model.MsgReceiptStatus
+import chat.popopx.common.model.SndCIStatusProgress
 import chat.popopx.common.model.removeAllAndNotify
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.chatModel
@@ -33,30 +35,83 @@ data class PopopxSyntheticInboxMessage(
     @SerialName("received_at_ms") val receivedAtMs: Long,
     @SerialName("sender_mesh_pub_key") val senderMeshPublicKeyHex: String,
     @SerialName("source") val source: String = SOURCE_BRIDGE,
+    @SerialName("direction") val direction: String = DIRECTION_INBOUND,
+    @SerialName("outbound_status") val outboundStatus: String? = null,
 ) {
-    fun toChatItem(status: CIStatus = CIStatus.RcvNew()): ChatItem {
+    val isOutbound: Boolean
+        get() = direction.trim().equals(DIRECTION_OUTBOUND, ignoreCase = true)
+
+    val isInbound: Boolean get() = !isOutbound
+
+    fun toChatItem(status: CIStatus? = null): ChatItem {
         val ts = Instant.fromEpochMilliseconds(receivedAtMs)
+        val outbound = isOutbound
+        val itemStatus = status ?: if (outbound) {
+            if (outboundStatus?.trim()?.equals(OUTBOUND_DELIVERED, ignoreCase = true) == true) {
+                CIStatus.SndRcvd(MsgReceiptStatus.Ok, SndCIStatusProgress.Complete)
+            } else {
+                CIStatus.SndSent(SndCIStatusProgress.Complete)
+            }
+        } else {
+            CIStatus.RcvNew()
+        }
         return ChatItem(
-            chatDir = CIDirection.DirectRcv(),
+            chatDir = if (outbound) CIDirection.DirectSnd() else CIDirection.DirectRcv(),
             meta = CIMeta.getSample(
                 id = PopopxSyntheticInboxStore.itemIdFor(sharedMsgId),
                 ts = ts,
                 text = text,
-                status = status,
+                status = itemStatus,
                 deletable = false,
                 editable = false,
                 msgUuid = sharedMsgId,
                 itemSharedMsgId = sharedMsgId,
             ),
-            content = CIContent.RcvMsgContent(msgContent = MsgContent.MCText(text)),
+            content = if (outbound) {
+                CIContent.SndMsgContent(msgContent = MsgContent.MCText(text))
+            } else {
+                CIContent.RcvMsgContent(msgContent = MsgContent.MCText(text))
+            },
             quotedItem = null,
             reactions = emptyList(),
             file = null,
         )
     }
 
+    fun withOutboundStatus(status: String): PopopxSyntheticInboxMessage =
+        copy(outboundStatus = status)
+
     companion object {
         const val SOURCE_BRIDGE: String = "bridge"
+        const val DIRECTION_INBOUND: String = "inbound"
+        const val DIRECTION_OUTBOUND: String = "outbound"
+        const val OUTBOUND_SENT: String = "sent"
+        const val OUTBOUND_DELIVERED: String = "delivered"
+
+        fun outbound(
+            contactId: Long,
+            senderMeshPublicKeyHex: String,
+            localItemId: Long,
+            messageId: String,
+            text: String,
+            sentAtMs: Long,
+            status: String = OUTBOUND_SENT,
+        ): PopopxSyntheticInboxMessage? {
+            val hex = PopopxReverseMeshBridgeCodec.canonicalMeshPublicKeyHex(senderMeshPublicKeyHex)
+                ?: return null
+            val sharedId = PopopxSyntheticInboxStore.normalizeKey(messageId) ?: return null
+            return PopopxSyntheticInboxMessage(
+                localItemId = localItemId,
+                sharedMsgId = sharedId,
+                text = text,
+                routedContactId = contactId,
+                receivedAtMs = sentAtMs,
+                senderMeshPublicKeyHex = hex,
+                source = SOURCE_BRIDGE,
+                direction = DIRECTION_OUTBOUND,
+                outboundStatus = status,
+            )
+        }
     }
 }
 
@@ -123,7 +178,26 @@ class PopopxSyntheticInboxStore(
         return writeLocked(filtered)
     }
 
-    fun clear(): Boolean = synchronized(lock) {
+    /** Advances the delivery state of a persisted outbound reply; false when not a journalled outbound row. */
+    fun setOutboundStatus(messageId: String, status: String): Boolean = synchronized(lock) {
+        val key = normalizeKey(messageId) ?: return false
+        if (!persists) {
+            val index = memory.indexOfFirst { normalizeKey(it.sharedMsgId) == key }
+            if (index < 0 || !memory[index].isOutbound) return false
+            if (memory[index].outboundStatus == status) return false
+            memory[index] = memory[index].withOutboundStatus(status)
+            return true
+        }
+        val current = readAllLocked()
+        val index = current.indexOfFirst { normalizeKey(it.sharedMsgId) == key }
+        if (index < 0 || !current[index].isOutbound) return false
+        if (current[index].outboundStatus == status) return false
+        val updated = current.toMutableList()
+        updated[index] = updated[index].withOutboundStatus(status)
+        return writeLocked(updated)
+    }
+
+  fun clear(): Boolean = synchronized(lock) {
         if (!persists) {
             memory.clear()
             return true
@@ -261,6 +335,7 @@ object PopopxSyntheticInboxReconciler {
         val seen = HashSet<String>()
         val pending = ArrayList<PopopxSyntheticInboxMessage>()
         for (message in messages) {
+            if (!message.isInbound) continue
             if (message.routedContactId != contactId) continue
             val key = PopopxSyntheticInboxStore.normalizeKey(message.sharedMsgId) ?: continue
             if (key in existing || !seen.add(key)) continue
@@ -282,6 +357,7 @@ object PopopxSyntheticInboxReconciler {
         val key = PopopxSyntheticInboxStore.normalizeKey(messageId)
             ?: return PopopxSyntheticInboxMergeOutcome(false, false, false, null)
         val entry = store.message(key) ?: return PopopxSyntheticInboxMergeOutcome(false, false, false, null)
+        if (!entry.isInbound) return PopopxSyntheticInboxMergeOutcome(false, false, false, null)
         if (entry.routedContactId != inboundContactId) {
             return PopopxSyntheticInboxMergeOutcome(
                 matched = true,
@@ -327,13 +403,27 @@ object PopopxSyntheticInboxReconciler {
         }
         if (pruneExisting && existing.isNotEmpty()) {
             for (entry in store.messages()) {
+                if (!entry.isInbound) continue
                 if (entry.routedContactId != contactId) continue
                 val key = PopopxSyntheticInboxStore.normalizeKey(entry.sharedMsgId) ?: continue
                 if (key in existing) store.remove(key)
             }
         }
-        return pendingRestore(store.messages(), contactId, existing)
-            .map { it.toChatItem(status = CIStatus.RcvRead()) }
+        val messages = store.messages()
+        val inbound = pendingRestore(messages, contactId, existing)
+        val outbound = if (PopopxMeshBridgeInboundRouting.isBridgeIncomingContactId(contactId)) {
+            messages.filter { entry ->
+                entry.routedContactId == contactId && entry.isOutbound &&
+                    PopopxSyntheticInboxStore.normalizeKey(entry.sharedMsgId)?.let { it !in existing } == true
+            }
+        } else {
+            emptyList()
+        }
+        return (inbound + outbound)
+            .sortedWith(compareBy({ it.receivedAtMs }, { it.localItemId }))
+            .map { entry ->
+                if (entry.isOutbound) entry.toChatItem() else entry.toChatItem(status = CIStatus.RcvRead())
+            }
     }
 
     /** Inserts restored synthetic rows into the oldest-first timeline at their timestamp position. */
@@ -379,4 +469,72 @@ object PopopxSyntheticInboxReconciler {
         removeSyntheticChatItems(chatModel.chatsContext, key)
         chatModel.secondaryChatsContext.value?.let { removeSyntheticChatItems(it, key) }
     }
+}
+
+
+/** Cold-launch plan for standalone bridge-incoming chats rebuilt from the synthetic ledger. */
+class PopopxMeshBridgeIncomingChatRestore(
+  val contacts: List<Contact>,
+) {
+  class Contact(
+    val contactId: Long,
+    val senderMeshPublicKeyHex: String,
+    val inbound: List<PopopxSyntheticInboxMessage>,
+    val outbound: List<PopopxSyntheticInboxMessage>,
+    val timeline: List<PopopxSyntheticInboxMessage>,
+  ) {
+    override fun equals(other: Any?): Boolean =
+      other is Contact &&
+        other.contactId == contactId &&
+        other.senderMeshPublicKeyHex == senderMeshPublicKeyHex &&
+        other.inbound == inbound &&
+        other.outbound == outbound &&
+        other.timeline == timeline
+
+    override fun hashCode(): Int {
+      var result = contactId.hashCode()
+      result = 31 * result + senderMeshPublicKeyHex.hashCode()
+      result = 31 * result + inbound.hashCode()
+      result = 31 * result + outbound.hashCode()
+      result = 31 * result + timeline.hashCode()
+      return result
+    }
+  }
+
+  override fun equals(other: Any?): Boolean =
+    other is PopopxMeshBridgeIncomingChatRestore && other.contacts == contacts
+
+  override fun hashCode(): Int = contacts.hashCode()
+
+  companion object {
+    fun plan(messages: List<PopopxSyntheticInboxMessage>): PopopxMeshBridgeIncomingChatRestore {
+      val first = PopopxMeshBridgeInboundRouting.firstBridgeIncomingContactId
+      val upper = first + PopopxMeshBridgeInboundRouting.bridgeIncomingContactIdSpan
+      class Group(val senderHex: String)
+      val groups = LinkedHashMap<Long, Pair<Group, MutableList<PopopxSyntheticInboxMessage>>>()
+      val seen = HashSet<String>()
+      for (entry in messages) {
+        val target = entry.routedContactId
+        if (target < first || target >= upper) continue
+        val hex = PopopxReverseMeshBridgeCodec.canonicalMeshPublicKeyHex(entry.senderMeshPublicKeyHex) ?: continue
+        if (PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(hex) != target) continue
+        val key = PopopxSyntheticInboxStore.normalizeKey(entry.sharedMsgId) ?: continue
+        if (!seen.add(key)) continue
+        val pair = groups.getOrPut(target) { Group(hex) to ArrayList() }
+        pair.second.add(entry)
+      }
+      val contacts = groups.keys.sorted().mapNotNull { contactId ->
+        val (group, entries) = groups[contactId] ?: return@mapNotNull null
+        val ordered = entries.sortedWith(compareBy({ it.receivedAtMs }, { it.localItemId }))
+        Contact(
+          contactId = contactId,
+          senderMeshPublicKeyHex = group.senderHex,
+          inbound = ordered.filter { it.isInbound },
+          outbound = ordered.filter { it.isOutbound },
+          timeline = ordered,
+        )
+      }
+      return PopopxMeshBridgeIncomingChatRestore(contacts)
+    }
+  }
 }

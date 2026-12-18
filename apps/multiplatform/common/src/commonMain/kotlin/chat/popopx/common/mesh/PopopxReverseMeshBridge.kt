@@ -22,6 +22,8 @@ object PopopxReverseMeshBridgeLimits {
   const val MAX_CARRIER_TEXT_BYTES: Int = 8192
   const val MAX_ACK_TEXT_BYTES: Int = 1024
   const val MAX_REGISTRATION_TEXT_BYTES: Int = 8192
+  const val MAX_GRANT_TEXT_BYTES: Int = 4096
+  const val REFRESH_LEAD_SECONDS: Int = 300
   const val MAX_CIPHERTEXT_BYTES: Int = 4096
   const val MAX_PLAINTEXT_BYTES: Int = 4035
   const val MAX_MESSAGE_ID_BYTES: Int = 128
@@ -32,6 +34,42 @@ object PopopxReverseMeshBridgeLimits {
   const val BEACON_NONCE_BYTES: Int = 16
   const val PUBLIC_KEY_BYTES: Int = 32
 }
+
+enum class PopopxMeshReverseError(val code: String) {
+  UNAUTHORIZED_SENDER("reverse_unauthorized_sender"),
+  INVALID_REGISTRATION("reverse_invalid_registration"),
+  INVALID_VERSION("reverse_invalid_version"),
+  INVALID_BEACON_ID("reverse_invalid_beacon_id"),
+  INVALID_PUBLIC_KEY("reverse_invalid_public_key"),
+  INVALID_NONCE("reverse_invalid_nonce"),
+  INVALID_TTL("reverse_invalid_ttl"),
+  STALE_REGISTRATION("reverse_stale_registration"),
+  REPLAYED_NONCE("reverse_replayed_nonce"),
+  RATE_LIMITED("reverse_rate_limited"),
+  UNKNOWN_BEACON("reverse_unknown_beacon"),
+  EXPIRED_BEACON("reverse_expired_beacon"),
+  BEACON_OWNED_BY_OTHER_PEER("reverse_beacon_owned_by_other_peer"),
+  INVALID_CARRIER("reverse_invalid_carrier"),
+  INVALID_CARRIER_CIPHERTEXT("reverse_invalid_ciphertext"),
+  REPLAYED_CARRIER("reverse_replayed_carrier"),
+  INVALID_ACK("reverse_invalid_ack"),
+  INVALID_REPLY_BEACON("reverse_invalid_reply_beacon"),
+  INVALID_PAYLOAD("reverse_invalid_payload"),
+  OVERSIZED("reverse_oversized"),
+  CRYPTO_FAILED("reverse_crypto_failed"),
+  CLEANUP_FAILED("reverse_cleanup_failed"),
+  DELIVERY_FAILED("reverse_delivery_failed"),
+}
+
+class PopopxMeshReverseException(val error: PopopxMeshReverseError) : Exception(error.code) {
+  fun asFailure(): Result<Nothing> = Result.failure(this)
+
+  override fun equals(other: Any?): Boolean = other is PopopxMeshReverseException && other.error == error
+
+  override fun hashCode(): Int = error.hashCode()
+}
+
+internal fun PopopxMeshReverseError.fail(): Result<Nothing> = Result.failure(PopopxMeshReverseException(this))
 
 interface PopopxReverseMeshEngineListener {
   suspend fun onReverseRegistration(senderMeshPublicKeyHex: String, frameText: String, hopCount: Int): Boolean
@@ -57,12 +95,19 @@ interface PopopxReverseMeshEngineListener {
     packetId: String,
     sourceMeshPublicKeyHex: String?,
   ): Boolean = false
+
+  suspend fun onReverseBeaconGrant(
+    senderMeshPublicKeyHex: String,
+    frameText: String,
+    hopCount: Int,
+  ): Boolean = false
 }
 
 object PopopxReverseMeshBridgeWire {
   const val REGISTRATION_PREFIX: String = "PPXREV1_REG:"
   const val CARRIER_PREFIX: String = "PPXREV1:"
   const val ACK_PREFIX: String = "PPXREV1_ACK:"
+  const val GRANT_PREFIX: String = "PPXREV1_REG_ACK:"
   const val REGISTRATION_KEY: String = PopopxMeshAdvancedSettings.TRUSTED_REVERSE_BRIDGE_KEY_PREFIX
   const val ALLOW_PEER_KEY: String = PopopxMeshAdvancedSettings.ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX
 }
@@ -106,6 +151,27 @@ data class PopopxReverseReplyBeacon(
   fun isUnexpired(nowMillis: Long): Boolean = expiresAt > nowMillis
 
   fun isExpired(nowMillis: Long): Boolean = expiresAt <= nowMillis
+
+  val isStructurallyValid: Boolean
+    get() = v == PopopxReverseMeshBridgeLimits.SCHEMA_VERSION &&
+      PopopxReverseMeshBridgeCodec.isValidBeaconId(beaconId) &&
+      PopopxReverseMeshBridgeCodec.isValidRelayAddress(relayAddress.trim()) &&
+      PopopxReverseMeshBridgeCodec.isValidQueueId(queueId.trim()) &&
+      PopopxReverseMeshBridgeCodec.isValidCurvePublicKeyBytes(islandPub)
+
+  fun isValid(nowMillis: Long): Boolean = isStructurallyValid && expiresAt > nowMillis
+
+  val deliveryHeader: PopopxMeshSMPDeliveryHeader?
+    get() {
+      if (!isStructurallyValid) return null
+      val relay = relayAddress.trim()
+      val queue = queueId.trim()
+      return PopopxMeshSMPDeliveryHeader(
+        relayAddress = relay,
+        recipientKey = queue,
+        queueID = queue,
+      ).takeIf { it.isValid }
+    }
 
   override fun equals(other: Any?): Boolean =
     other is PopopxReverseReplyBeacon &&
@@ -366,6 +432,28 @@ object PopopxReverseMeshBridgeCodec {
   fun isValidPublicKeyBytes(value: ByteArray?): Boolean =
     value != null && value.size == PopopxReverseMeshBridgeLimits.PUBLIC_KEY_BYTES
 
+  fun isValidCurvePublicKeyBytes(value: ByteArray?): Boolean {
+    if (!isValidPublicKeyBytes(value)) return false
+    val bytes = value!!
+    if (bytes.all { it == 0.toByte() }) return false
+    return runCatching { X25519PublicKeyParameters(bytes, 0) }.isSuccess
+  }
+
+  fun canonicalMeshPublicKeyHex(raw: String?): String? {
+    val trimmed = raw?.trim()?.lowercase() ?: return null
+    if (trimmed.length != PopopxReverseMeshBridgeLimits.PUBLIC_KEY_BYTES * 2) return null
+    if (!trimmed.all { it in '0'..'9' || it in 'a'..'f' }) return null
+    return trimmed
+  }
+
+  fun isValidMessageIdValue(raw: String?): String? {
+    val trimmed = raw?.trim() ?: return null
+    return trimmed.takeIf { isValidMessageId(it) }
+  }
+
+  fun encodeBase64Url(bytes: ByteArray): String =
+    Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+
   fun encodeRegistration(registration: PopopxReverseRegistration): String? {
     if (registration.v != PopopxReverseMeshBridgeLimits.SCHEMA_VERSION) return null
     if (!isValidBeaconId(registration.beaconId)) return null
@@ -419,11 +507,9 @@ object PopopxReverseMeshBridgeCodec {
   }
 
   fun encodeReplyBeacon(beacon: PopopxReverseReplyBeacon): String? {
-    if (beacon.v != PopopxReverseMeshBridgeLimits.SCHEMA_VERSION) return null
-    if (!isValidBeaconId(beacon.beaconId)) return null
-    if (!isValidPublicKeyBytes(beacon.islandPub)) return null
-    if (!isValidRelayAddress(beacon.relayAddress)) return null
-    if (!isValidQueueId(beacon.queueId)) return null
+    if (!beacon.isStructurallyValid) return null
+    val relay = beacon.relayAddress.trim()
+    val queue = beacon.queueId.trim()
     return buildString {
       append("{\"beacon_id\":")
       append(PopopxMeshEnvelope.jsonString(beacon.beaconId))
@@ -432,9 +518,9 @@ object PopopxReverseMeshBridgeCodec {
       append(",\"island_pub\":")
       append(PopopxMeshEnvelope.jsonString(Base64.getUrlEncoder().withoutPadding().encodeToString(beacon.islandPub)))
       append(",\"queue_id\":")
-      append(PopopxMeshEnvelope.jsonString(beacon.queueId))
+      append(PopopxMeshEnvelope.jsonString(queue))
       append(",\"relay_address\":")
-      append(PopopxMeshEnvelope.jsonString(beacon.relayAddress))
+      append(PopopxMeshEnvelope.jsonString(relay))
       append(",\"v\":")
       append(beacon.v)
       append('}')
@@ -450,10 +536,12 @@ object PopopxReverseMeshBridgeCodec {
     val expiresAt = (fields["expires_at"] as? JsonValue.Num)?.let { signedLong(it.literal) } ?: return null
     val islandRaw = (fields["island_pub"] as? JsonValue.Str)?.text ?: return null
     val islandPub = decodeBase64UrlStrict(islandRaw) ?: return null
-    if (!isValidPublicKeyBytes(islandPub)) return null
-    val queueId = (fields["queue_id"] as? JsonValue.Str)?.text ?: return null
+    if (!isValidCurvePublicKeyBytes(islandPub)) return null
+    val queueRaw = (fields["queue_id"] as? JsonValue.Str)?.text ?: return null
+    val queueId = queueRaw.trim()
     if (!isValidQueueId(queueId)) return null
-    val relayAddress = (fields["relay_address"] as? JsonValue.Str)?.text ?: return null
+    val relayRaw = (fields["relay_address"] as? JsonValue.Str)?.text ?: return null
+    val relayAddress = relayRaw.trim()
     if (!isValidRelayAddress(relayAddress)) return null
     return PopopxReverseReplyBeacon(v, beaconId, islandPub, expiresAt, relayAddress, queueId)
   }
@@ -684,7 +772,9 @@ sealed class PopopxReverseCarrierOutcome {
 }
 
 class PopopxReverseBridgeRegistry(
-  private val allowPeer: (String) -> Boolean = { PopopxMeshAdvancedSettings().allowReverseBridgeForPeer(it) },
+  private val allowPeer: (String) -> Boolean = {
+    PopopxMeshAdvancedSettings().admitsReverseBeaconRegistrant(it)
+  },
   private val nowMillis: () -> Long = { System.currentTimeMillis() },
   private val maxBeacons: Int = PopopxReverseMeshBridgeLimits.MAX_BEACONS,
   private val maxReplayEntries: Int = PopopxReverseMeshBridgeLimits.MAX_REPLAY_ENTRIES,
@@ -704,12 +794,16 @@ class PopopxReverseBridgeRegistry(
   private val registrationTimes = LinkedHashMap<String, ArrayDeque<Long>>()
   private val carrierTimes = LinkedHashMap<String, ArrayDeque<Long>>()
 
-  fun register(senderMeshPubHex: String?, frameText: String): PopopxReverseRegistrationOutcome = synchronized(lock) {
-    val now = nowMillis()
+  fun register(
+    senderMeshPubHex: String?,
+    frameText: String,
+    now: Long? = null,
+  ): PopopxReverseRegistrationOutcome = synchronized(lock) {
+    val at = now ?: nowMillis()
     val sender = normalizePeer(senderMeshPubHex)
       ?: return blocked("unauthorized_sender")
     if (!allowPeer(sender)) return blocked("unauthorized_sender")
-    if (!allowRate(registrationTimes, sender, now, PopopxReverseMeshBridgeLimits.MAX_REGISTRATIONS_PER_WINDOW)) {
+    if (!allowRate(registrationTimes, sender, at, PopopxReverseMeshBridgeLimits.MAX_REGISTRATIONS_PER_WINDOW)) {
       return blocked("rate_limited")
     }
     val registration = PopopxReverseMeshBridgeCodec.decodeRegistration(frameText)
@@ -717,21 +811,21 @@ class PopopxReverseBridgeRegistry(
     if (registration.issuedAt > Long.MAX_VALUE - PopopxReverseMeshBridgeLimits.CLOCK_SKEW_MS ||
       registration.issuedAt < Long.MIN_VALUE + PopopxReverseMeshBridgeLimits.CLOCK_SKEW_MS
     ) return blocked("invalid_issued_at")
-    if (kotlin.math.abs(now - registration.issuedAt) > PopopxReverseMeshBridgeLimits.CLOCK_SKEW_MS) {
+    if (kotlin.math.abs(at - registration.issuedAt) > PopopxReverseMeshBridgeLimits.CLOCK_SKEW_MS) {
       return blocked("stale_issued_at")
     }
     val nonceKey = "$sender\u0000${registration.beaconId}\u0000${nonceHex(registration.nonce)}"
     if (!rememberReplay(replayNonces, nonceKey)) return blocked("replay_nonce")
-    pruneBeaconsLocked(now)
+    pruneBeaconsLocked(at)
     val existing = beacons[registration.beaconId]
     if (existing != null && existing.islandMeshPubHex != sender) return blocked("beacon_owned")
-    val expiresAt = saturatingAdd(now, registration.ttlSec.toLong() * 1000L)
+    val expiresAt = saturatingAdd(at, registration.ttlSec.toLong() * 1000L)
     val entry = BeaconEntry(
       beaconId = registration.beaconId,
       islandMeshPubHex = sender,
       islandPub = registration.islandPub.copyOf(),
       expiresAt = expiresAt,
-      lastUsedAt = now,
+      lastUsedAt = at,
     )
     beacons[registration.beaconId] = entry
     trimBeaconsLocked()
@@ -757,13 +851,25 @@ class PopopxReverseBridgeRegistry(
     PopopxReverseCarrierOutcome.Accepted(beacon.islandMeshPubHex, beacon.islandPub.copyOf(), beacon.expiresAt)
   }
 
-  fun activeBeacon(beaconId: String): BeaconEntry? = synchronized(lock) {
-    val now = nowMillis()
-    pruneBeaconsLocked(now)
+  fun activeBeacon(beaconId: String, now: Long? = null): BeaconEntry? = synchronized(lock) {
+    val at = now ?: nowMillis()
+    pruneBeaconsLocked(at)
     val entry = beacons[beaconId] ?: return null
-    if (entry.expiresAt <= now) return null
-    entry.lastUsedAt = now
+    if (entry.expiresAt <= at) return null
+    entry.lastUsedAt = at
     entry.copy(islandPub = entry.islandPub.copyOf())
+  }
+
+  fun activeBeaconForIsland(islandMeshPubHex: String, now: Long? = null): BeaconEntry? = synchronized(lock) {
+    val at = now ?: nowMillis()
+    pruneBeaconsLocked(at)
+    val key = normalizePeer(islandMeshPubHex) ?: return null
+    val record = beacons.values
+      .filter { it.islandMeshPubHex == key }
+      .maxByOrNull { it.lastUsedAt }
+      ?: return null
+    record.lastUsedAt = at
+    record.copy(islandPub = record.islandPub.copyOf())
   }
 
   /** Live registrations, one per island key, most recently used first. */

@@ -60,6 +60,8 @@ internal object PopopxMeshVerdicts {
         PopopxMeshMessageType.GROUP_STATE -> "groupState"
         PopopxMeshMessageType.GROUP_MESSAGE -> "groupMessage"
         PopopxMeshMessageType.BRIDGED_ACK -> "bridgedAck"
+        PopopxMeshMessageType.REVERSE_BEACON_REGISTRATION -> "reverseBeaconRegistration"
+        PopopxMeshMessageType.REVERSE_BEACON_GRANT -> "reverseBeaconGrant"
         PopopxMeshMessageType.MESH_BRIDGE -> "meshBridge"
       }
     return "Optional(PopopxMeshKit.PopopxMeshMessageType.$case)"

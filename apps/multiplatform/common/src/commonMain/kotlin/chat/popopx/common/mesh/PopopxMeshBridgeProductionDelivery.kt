@@ -38,20 +38,107 @@ enum class PopopxBridgeIncomingStatus {
   BeaconExpired,
 }
 
+sealed class PopopxMeshBridgeInboundTarget(val contactId: Long) {
+  class OriginalSender(contactId: Long) : PopopxMeshBridgeInboundTarget(contactId)
+  class RelayChat(contactId: Long) : PopopxMeshBridgeInboundTarget(contactId)
+  class BridgeIncoming(contactId: Long) : PopopxMeshBridgeInboundTarget(contactId)
+
+  val isOriginalSender: Boolean get() = this is OriginalSender
+  val isBridgeIncoming: Boolean get() = this is BridgeIncoming
+}
+
+object PopopxMeshBridgeInboundRouting {
+  const val firstBridgeIncomingContactId: Long = 9_000_000_000L
+  const val bridgeIncomingContactIdSpan: Long = 1_000_000_000L
+
+  fun bridgeIncomingContactId(senderMeshPublicKeyHex: String): Long? {
+    val hex = PopopxReverseMeshBridgeCodec.canonicalMeshPublicKeyHex(senderMeshPublicKeyHex) ?: return null
+    val digest = sha256(hex.encodeToByteArray())
+    var value = 0L
+    for (index in 0 until 8) {
+      value = (value shl 8) or (digest[index].toLong() and 0xFF)
+    }
+    val unsigned = value.toULong()
+    return firstBridgeIncomingContactId + (unsigned % bridgeIncomingContactIdSpan.toULong()).toLong()
+  }
+
+  fun isBridgeIncomingContactId(contactId: Long): Boolean =
+    contactId >= firstBridgeIncomingContactId &&
+      contactId < firstBridgeIncomingContactId + bridgeIncomingContactIdSpan
+
+  fun target(
+    opened: PopopxMeshBridgeOpenedPayload,
+    relayContactId: Long,
+    resolveSenderContactId: (String) -> Long?,
+  ): PopopxMeshBridgeInboundTarget {
+    val senderHex = opened.senderMeshPublicKeyHex
+      ?: return PopopxMeshBridgeInboundTarget.RelayChat(relayContactId)
+    val senderContactId = resolveSenderContactId(senderHex)
+    if (senderContactId != null && senderContactId > 0L) {
+      return if (senderContactId == relayContactId) {
+        PopopxMeshBridgeInboundTarget.RelayChat(relayContactId)
+      } else {
+        PopopxMeshBridgeInboundTarget.OriginalSender(senderContactId)
+      }
+    }
+    val syntheticId = PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(senderHex)
+      ?: return PopopxMeshBridgeInboundTarget.RelayChat(relayContactId)
+    return PopopxMeshBridgeInboundTarget.BridgeIncoming(syntheticId)
+  }
+}
+
 /** Process-lifetime synthetic contact ids for original senders without a local direct friend chat. */
 object PopopxBridgeIncomingChats {
-  private const val FIRST_SYNTHETIC_CONTACT_ID: Long = 9_000_000_000L
+  private const val FIRST_SYNTHETIC_CONTACT_ID: Long = PopopxMeshBridgeInboundRouting.firstBridgeIncomingContactId
   private val lock = Any()
   private val bySender = LinkedHashMap<String, Long>()
+  private val senderByContact = HashMap<Long, String>()
   private val itemsByContact = LinkedHashMap<Long, MutableList<ChatItem>>()
   private val replyBeaconExpiryByContact = LinkedHashMap<Long, Long>()
+  private val relayContactByContact = HashMap<Long, Long>()
+  private val contactByBeaconId = HashMap<String, Long>()
+  private val relayedOrder = ArrayList<String>()
+  private val relayedSet = HashSet<String>()
   private var nextId: Long = FIRST_SYNTHETIC_CONTACT_ID
+  const val maxRelayedIds: Int = 1024
 
   fun contactIdFor(senderMeshPubKeyHex: String): Long {
     val key = senderMeshPubKeyHex.trim().lowercase()
+    val deterministic = PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(key)
     return synchronized(lock) {
-      bySender[key] ?: (nextId++).also { bySender[key] = it }
+      bySender[key] ?: (deterministic ?: (nextId++)).also {
+        bySender[key] = it
+        senderByContact[it] = key
+      }
     }
+  }
+
+  @Suppress("unused")
+  fun register(senderMeshPublicKeyHex: String): Long? {
+    val key = PopopxReverseMeshBridgeCodec.canonicalMeshPublicKeyHex(senderMeshPublicKeyHex) ?: return null
+    val id = PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(key) ?: return null
+    synchronized(lock) {
+      bySender[key] = id
+      senderByContact[id] = key
+    }
+    return id
+  }
+
+  fun senderHex(contactId: Long): String? = synchronized(lock) { senderByContact[contactId] }
+
+  fun recordRelayContact(contactId: Long, relayContactId: Long, beaconId: String? = null) {
+    if (relayContactId <= 0L) return
+    synchronized(lock) {
+      relayContactByContact[contactId] = relayContactId
+      if (!beaconId.isNullOrEmpty()) contactByBeaconId[beaconId] = contactId
+    }
+  }
+
+  fun relayContact(contactId: Long): Long? = synchronized(lock) { relayContactByContact[contactId] }
+
+  fun relayContactForBeacon(beaconId: String): Long? = synchronized(lock) {
+    val contactId = contactByBeaconId[beaconId] ?: return null
+    relayContactByContact[contactId]
   }
 
   fun isBridgeIncoming(contactId: Long): Boolean =
@@ -69,6 +156,39 @@ object PopopxBridgeIncomingChats {
 
   fun items(contactId: Long): List<ChatItem> =
     synchronized(lock) { itemsByContact[contactId]?.toList() ?: emptyList() }
+
+  /** Journals an outbound reply from a standalone synthetic chat so a cold launch rebuilds it. */
+  fun journalOutbound(
+    contactId: Long,
+    item: ChatItem,
+    store: PopopxSyntheticInboxStore = PopopxSyntheticInboxStore.shared,
+  ): Boolean {
+    if (contactId <= 0L || !item.chatDir.sent) return false
+    val hex = senderHex(contactId) ?: return false
+    val messageId = item.meta.itemSharedMsgId ?: item.meta.msgUuid ?: return false
+    val delivered = item.meta.itemStatus is CIStatus.SndRcvd
+    val entry = PopopxSyntheticInboxMessage.outbound(
+      contactId = contactId,
+      senderMeshPublicKeyHex = hex,
+      localItemId = item.id,
+      messageId = messageId,
+      text = item.meta.itemText,
+      sentAtMs = item.meta.itemTs.toEpochMilliseconds(),
+      status = if (delivered) {
+        PopopxSyntheticInboxMessage.OUTBOUND_DELIVERED
+      } else {
+        PopopxSyntheticInboxMessage.OUTBOUND_SENT
+      },
+    ) ?: return false
+    val appended = runCatching { store.append(entry) }.getOrDefault(false)
+    if (appended) {
+      Log.i(
+        "POPOPX_MESH",
+        "bridge_incoming_reply persisted contact=$contactId msg_uuid=${entry.sharedMsgId.take(8)} direction=outbound",
+      )
+    }
+    return appended || runCatching { store.contains(entry.sharedMsgId) }.getOrDefault(false)
+  }
 
   fun updateSentMessageStatus(contactId: Long, messageId: String, status: CIStatus): ChatItem? {
     val key = PopopxSyntheticInboxStore.normalizeKey(messageId) ?: return null
@@ -95,6 +215,39 @@ object PopopxBridgeIncomingChats {
   fun replyBeaconExpiresAt(contactId: Long): Long? =
     if (contactId <= 0L) null else synchronized(lock) { replyBeaconExpiryByContact[contactId] }
 
+  fun replyBeaconExpiresAtMs(contactId: Long): Long? = replyBeaconExpiresAt(contactId)
+
+  fun markRelayed(messageId: String) {
+    val key = PopopxSyntheticInboxStore.normalizeKey(messageId) ?: return
+    synchronized(lock) {
+      if (key in relayedSet) return
+      if (relayedOrder.size >= maxRelayedIds) {
+        val evicted = relayedOrder.removeAt(0)
+        relayedSet.remove(evicted)
+      }
+      relayedOrder.add(key)
+      relayedSet.add(key)
+    }
+  }
+
+  fun isRelayed(messageId: String?): Boolean {
+    val key = PopopxSyntheticInboxStore.normalizeKey(messageId) ?: return false
+    return synchronized(lock) { key in relayedSet }
+  }
+
+  fun relayedMessageIds(): Set<String> = synchronized(lock) { relayedSet.toSet() }
+
+  fun reset() = synchronized(lock) {
+    bySender.clear()
+    senderByContact.clear()
+    itemsByContact.clear()
+    replyBeaconExpiryByContact.clear()
+    relayContactByContact.clear()
+    contactByBeaconId.clear()
+    relayedOrder.clear()
+    relayedSet.clear()
+  }
+
   /** Returns null for ordinary contacts; synthetic bridge chats distinguish active, expired and absent beacons. */
   fun status(contactId: Long, now: Long): PopopxBridgeIncomingStatus? {
     if (contactId <= 0L) return null
@@ -107,7 +260,11 @@ object PopopxBridgeIncomingChats {
   }
 
   private fun isBridgeIncomingLocked(contactId: Long): Boolean =
-    contactId > 0L && (bySender.containsValue(contactId) || itemsByContact.containsKey(contactId))
+    contactId > 0L && (
+      bySender.containsValue(contactId) ||
+        senderByContact.containsKey(contactId) ||
+        itemsByContact.containsKey(contactId)
+      )
 }
 
 private fun ChatItem.matchesReverseAckMessage(normalizedId: String): Boolean {
@@ -130,6 +287,7 @@ class PopopxMeshBridgeProductionDelivery(
   private val sendCarrier: suspend (contactId: Long, carrierText: String) -> List<Long>,
   private val deleteInternal: suspend (contactId: Long, itemIds: List<Long>) -> Boolean,
   private val nowMillis: () -> Long = { System.currentTimeMillis() },
+  private val anonymousTransport: PopopxAnonymousSMPTransport = PopopxAnonymousSMPTransport.shared,
 ) : PopopxSMPBridgeDelivering {
   private val lock = Any()
   private val deliveries = ArrayDeque<Long>()
@@ -140,8 +298,46 @@ class PopopxMeshBridgeProductionDelivery(
     validateEnvelope(envelope)?.let { return Result.failure(it) }
     if (!allowDelivery(nowMillis())) return Result.failure(PopopxMeshBridgeError.RateLimited)
     val contactId = resolveContactId(envelope.smpHeader)
-      ?: return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+    if (contactId == null) return deliverAnonymous(envelope)
     return sendCarrierEnvelope(contactId, envelope, "bridge_smp_delivery")
+  }
+
+  /** Stranger recipient: no local friend owns the route, so write through the anonymous SMP seam. */
+  private suspend fun deliverAnonymous(
+    envelope: PopopxMeshBridgeEnvelope,
+  ): Result<PopopxSMPBridgeReceipt> {
+    val carrier = PopopxMeshBridgeCarrier.of(envelope)
+      ?: return Result.failure(PopopxMeshBridgeError.InvalidEnvelope)
+    val carrierText = carrier.encodedText()
+      ?: return Result.failure(PopopxMeshBridgeError.InvalidEnvelope)
+    return anonymousTransport.deliver(carrierText, envelope.smpHeader).fold(
+      onFailure = { error ->
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_smp_delivery anonymous rejected msg=${envelope.messageId.take(8)} " +
+            "reason=${(error as? PopopxMeshBridgeError)?.code ?: error::class.simpleName}",
+        )
+        Result.failure(error)
+      },
+      onSuccess = { relayReference ->
+        val senderKey = PopopxMeshBridgeCrypto.senderPublicKeyHex(envelope.ciphertext)
+        if (senderKey != null) {
+          runCatching {
+            PopopxReverseMeshRuntime.shared.onBridgeForwarded(
+              envelope.messageId,
+              envelope.packetId,
+              senderKey,
+            )
+          }
+        }
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_smp_delivery delivered msg=${envelope.messageId.take(8)} anonymous=1 " +
+            "bridged_ack=true relay_ref=$relayReference",
+        )
+        Result.success(PopopxSMPBridgeReceipt(relayReference = relayReference, acceptedAtMillis = nowMillis()))
+      },
+    )
   }
 
   /** Direct SMP leg of the dual-path race for a known contact; the anonymous-bridge gate does not apply. */
@@ -269,6 +465,34 @@ class PopopxMeshBridgeProductionDelivery(
       return runCatching {
         PopopxMeshBridgeCrypto.openEnvelope(carrier.ciphertext, carrier.messageId, identity)
       }.getOrNull()
+    }
+
+    fun openCarrierPayload(carrier: PopopxMeshBridgeCarrier): PopopxMeshBridgeOpenedPayload? {
+      val mounted = runCatching {
+        PopopxMeshKillSwitch.shared.engine()?.openBridgeEnvelope(carrier.ciphertext, carrier.messageId)
+      }.getOrNull()
+      val identity = if (mounted != null) {
+        null
+      } else {
+        runCatching {
+          PopopxMeshSecretStore().data(
+            PopopxMeshSecretStore.IDENTITY_SERVICE,
+            PopopxMeshSecretStore.IDENTITY_ACCOUNT,
+          )
+        }.getOrNull()?.let { PopopxMeshIdentity.of(it) }
+      }
+      val opened = if (mounted != null) mounted else {
+        val loaded = identity ?: return null
+        runCatching {
+          PopopxMeshBridgeCrypto.openEnvelope(carrier.ciphertext, carrier.messageId, loaded)
+        }.getOrNull()
+      } ?: return null
+      val payload = PopopxMeshBridgeCrypto.parseInnerPayload(opened.text) ?: return null
+      return PopopxMeshBridgeOpenedPayload(
+        text = payload.text,
+        replyBeacon = payload.replyBeacon,
+        senderPublicKey = opened.senderPublicKey,
+      )
     }
 
     fun openCarrierText(rawText: String): String? {
@@ -412,6 +636,12 @@ class PopopxMeshBridgeProductionDelivery(
       val key = PopopxSyntheticInboxStore.normalizeKey(messageId) ?: return false
       val status = CIStatus.SndRcvd(MsgReceiptStatus.Ok, SndCIStatusProgress.Complete)
       val memoryUpdated = PopopxBridgeIncomingChats.updateSentMessageStatus(targetContactId, key, status) != null
+      val syntheticUpdated = runCatching {
+        PopopxSyntheticInboxStore.shared.setOutboundStatus(key, PopopxSyntheticInboxMessage.OUTBOUND_DELIVERED)
+      }.getOrElse { error ->
+        Log.w("POPOPX_MESH", "synthetic_inbox_status_failed reason=${error::class.simpleName}")
+        false
+      }
       val ledgerUpdated = try {
         PopopxOfflineMessaging.markDelivered(targetContactId, key)
       } catch (e: Throwable) {
@@ -426,7 +656,7 @@ class PopopxMeshBridgeProductionDelivery(
             "reverse_ack_ui_refresh target=$targetContactId message=${messageId.take(128)} " +
               "memory=$memoryUpdated ledger=$ledgerUpdated chat=0",
           )
-          return@withContext memoryUpdated || ledgerUpdated
+          return@withContext memoryUpdated || ledgerUpdated || syntheticUpdated
         }
         val active = if (ChatModel.chatId.value == chat.id) {
           ChatModel.chatsContext.chatItems.value
@@ -440,7 +670,7 @@ class PopopxMeshBridgeProductionDelivery(
             "reverse_ack_ui_refresh target=$targetContactId message=${messageId.take(128)} " +
               "memory=$memoryUpdated ledger=$ledgerUpdated item=0",
           )
-          return@withContext memoryUpdated || ledgerUpdated
+          return@withContext memoryUpdated || ledgerUpdated || syntheticUpdated
         }
         val updated = item.withStatus(status)
         ChatModel.chatsContext.upsertChatItem(chat.remoteHostId, chat.chatInfo, updated)
@@ -484,6 +714,7 @@ class PopopxMeshBridgeProductionDelivery(
     }
 
     suspend fun deleteInternalItems(contactId: Long, itemIds: List<Long>): Boolean {
+      if (contactId <= 0L) return true
       val chat = ChatModel.getContactChat(contactId) ?: return false
       val cInfo = chat.chatInfo
       val rhId = chat.remoteHostId

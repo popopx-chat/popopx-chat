@@ -2,6 +2,7 @@ package chat.popopx.common.views.chat
 
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import chat.popopx.common.mesh.PopopxBridgeIncomingChats
+import chat.popopx.common.mesh.PopopxMeshBridgeIncomingChatRestore
 import chat.popopx.common.mesh.PopopxOfflineQueue
 import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
 import chat.popopx.common.mesh.PopopxSyntheticInboxReconciler
@@ -41,6 +42,14 @@ suspend fun apiLoadMessages(
   loadChat: (suspend () -> Pair<Chat, NavigationInfo>?)? = null,
   offlineQueue: PopopxOfflineQueue = PopopxOfflineQueue.shared,
 ) = coroutineScope {
+  if (chatType == ChatType.Direct) {
+    val restorePlan = withContext(Dispatchers.IO) {
+      PopopxMeshBridgeIncomingChatRestore.plan(syntheticInbox.messages())
+    }
+    restorePlan.contacts.firstOrNull { it.contactId == apiId }?.let { contact ->
+      PopopxBridgeIncomingChats.register(contact.senderMeshPublicKeyHex)
+    }
+  }
   if (chatType == ChatType.Direct && PopopxBridgeIncomingChats.isBridgeIncoming(apiId)) {
     if (pagination is ChatPagination.Initial) {
       val chat = withContext(Dispatchers.Main) { chatModel.getContactChat(apiId) }

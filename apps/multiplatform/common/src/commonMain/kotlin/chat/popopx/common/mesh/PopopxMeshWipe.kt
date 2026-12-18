@@ -93,6 +93,7 @@ object PopopxMeshWipe {
     defaults.remove(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY)
     defaults.remove(PopopxMeshAdvancedSettings.DEFAULT_HOP_TTL_KEY)
     defaults.remove(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY)
+    defaults.remove(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BLIND_RELAY_KEY)
     runCatching {
       defaults.keys
         .filter {
@@ -110,7 +111,8 @@ object PopopxMeshWipe {
       defaults.hasKey(PopopxMeshSecretStore.HOP_TTL_KEY) ||
       defaults.hasKey(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY) ||
       defaults.hasKey(PopopxMeshAdvancedSettings.DEFAULT_HOP_TTL_KEY) ||
-      defaults.hasKey(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY)
+      defaults.hasKey(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY) ||
+      defaults.hasKey(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BLIND_RELAY_KEY)
     ) {
       reasons.add("mesh switches: the kill-switch keys survived removal")
     }

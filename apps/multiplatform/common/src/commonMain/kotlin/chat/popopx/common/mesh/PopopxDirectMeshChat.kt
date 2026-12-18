@@ -244,6 +244,7 @@ object PopopxDirectMeshChat {
           smpHeader = header,
           ciphertext = ciphertext,
           payloadKind = PopopxMeshBridgePayloadKind.TEXT,
+          recipientMeshFingerprint = publicKeyHex,
         )
       } else null
     } else {
@@ -312,6 +313,7 @@ object PopopxDirectMeshChat {
       payloadKind = PopopxMeshBridgePayloadKind.TEXT,
       localMeshOnly = false,
       hopTTL = hopTTL,
+      recipientMeshFingerprint = publicKeyHex,
     )
     smpScope.launch {
       val outcome = runCatching { smpDeliver(link.contactId, smpEnvelope) }

@@ -101,6 +101,10 @@ class PopopxMeshEnvelope(
           append(jsonString(Base64.getEncoder().encodeToString(bridge.ciphertext)))
           append(",\"payload_kind\":")
           append(jsonString(bridge.payloadKind.wire))
+          bridge.recipientMeshFingerprint?.let {
+            append(",\"recipient_mesh_fp\":")
+            append(jsonString(it))
+          }
           append(",\"smp_header\":{")
           bridge.smpHeader.queueID?.let {
             append("\"queue_id\":")
@@ -180,10 +184,16 @@ class PopopxMeshEnvelope(
         is JsonValue.Str -> PopopxMeshBridgePayloadKind.of(kind.text) ?: return null
         else -> return null
       }
+      val recipientMeshFingerprint = when (val fp = fields["recipient_mesh_fp"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Str -> fp.text
+        else -> return null
+      }
       return PopopxMeshSMPBridgeAttachment(
         smpHeader = PopopxMeshSMPDeliveryHeader(relay, recipient, queue),
         ciphertext = ciphertext,
         payloadKind = payloadKind,
+        recipientMeshFingerprint = recipientMeshFingerprint,
       )
     }
 

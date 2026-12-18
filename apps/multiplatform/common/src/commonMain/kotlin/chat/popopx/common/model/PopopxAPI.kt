@@ -2284,6 +2284,8 @@ object ChatController {
     return null
   }
 
+  suspend fun apiGetUserAddressForMesh(rh: Long? = null): UserContactLinkRec? = apiGetUserAddress(rh)
+
   private suspend fun apiGetUserAddress(rh: Long?): UserContactLinkRec? {
     val userId = kotlin.runCatching { currentUserId("apiGetUserAddress") }.getOrElse { return null }
     val r = sendCmd(rh, CC.ApiShowMyAddress(userId))
@@ -3289,14 +3291,15 @@ object ChatController {
           if (cInfo.chatType == ChatType.Direct && rawText != null) {
             val isReverseAck = rawText.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)
             val isReverseRegistration = rawText.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
+            val isReverseGrant = rawText.startsWith(PopopxReverseMeshBridgeWire.GRANT_PREFIX)
             val isReverseCarrier = rawText.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
             val isBridgeAck = rawText.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
-            if (isReverseAck || isReverseRegistration || isReverseCarrier || isBridgeAck) {
+            if (isReverseAck || isReverseRegistration || isReverseGrant || isReverseCarrier || isBridgeAck) {
               val discarded = PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
               val directContactId = (cInfo as? ChatInfo.Direct)?.contact?.contactId ?: 0L
               val runtime = PopopxReverseMeshRuntime.shared
               val handled = when {
-                isReverseRegistration -> {
+                isReverseRegistration || isReverseGrant -> {
                   Log.w(
                     "POPOPX_MESH",
                     "reverse_registration_rejected reason=smp_unexpected chat=${cInfo.apiId}",
@@ -3309,6 +3312,7 @@ object ChatController {
               }
               val kind = when {
                 isReverseRegistration -> "registration"
+                isReverseGrant -> "grant"
                 isBridgeAck -> "bridge_ack"
                 isReverseAck -> "ack"
                 else -> "carrier"

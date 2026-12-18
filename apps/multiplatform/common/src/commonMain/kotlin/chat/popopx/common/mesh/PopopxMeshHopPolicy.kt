@@ -49,6 +49,19 @@ class PopopxMeshAdvancedSettings(
     runCatching { defaults.putBoolean(ALLOW_ANONYMOUS_BRIDGE_KEY, enabled) }
   }
 
+  fun allowAnonymousBlindRelay(): Boolean =
+    runCatching { defaults.getBooleanOrNull(ALLOW_ANONYMOUS_BLIND_RELAY_KEY) }.getOrNull() ?: true
+
+  fun setAllowAnonymousBlindRelay(enabled: Boolean) {
+    runCatching { defaults.putBoolean(ALLOW_ANONYMOUS_BLIND_RELAY_KEY, enabled) }
+  }
+
+  fun admitsReverseBeaconRegistrant(meshPublicKeyHex: String?): Boolean {
+    val canonical = PopopxReverseMeshBridgeCodec.canonicalMeshPublicKeyHex(meshPublicKeyHex) ?: return false
+    if (allowReverseBridgeForPeer(canonical)) return true
+    return allowAnonymousBridge() && allowAnonymousBlindRelay()
+  }
+
   fun localMeshOnly(contactId: Long): Boolean {
     val key = localMeshOnlyKey(contactId) ?: return false
     return runCatching { defaults.getBooleanOrNull(key) }.getOrNull() ?: false
@@ -90,6 +103,7 @@ class PopopxMeshAdvancedSettings(
   companion object {
     const val DEFAULT_HOP_TTL_KEY: String = "chat.popopx.mesh.advanced.defaultHopTTL"
     const val ALLOW_ANONYMOUS_BRIDGE_KEY: String = "chat.popopx.mesh.advanced.allowAnonymousBridge"
+    const val ALLOW_ANONYMOUS_BLIND_RELAY_KEY: String = "chat.popopx.mesh.advanced.allowAnonymousBlindRelay"
     const val LOCAL_MESH_ONLY_KEY_PREFIX: String = "chat.popopx.mesh.advanced.localOnly.contact."
     const val TRUSTED_REVERSE_BRIDGE_KEY_PREFIX: String = "chat.popopx.mesh.advanced.reverse.trustedBridge."
     const val ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX: String = "chat.popopx.mesh.advanced.reverse.allowPeer."
@@ -112,6 +126,12 @@ class PopopxMeshAdvancedSettings(
     fun allowAnonymousBridge(defaults: Settings): Boolean = PopopxMeshAdvancedSettings(defaults).allowAnonymousBridge()
     fun setAllowAnonymousBridge(enabled: Boolean, defaults: Settings) =
       PopopxMeshAdvancedSettings(defaults).setAllowAnonymousBridge(enabled)
+    fun allowAnonymousBlindRelay(defaults: Settings): Boolean =
+      PopopxMeshAdvancedSettings(defaults).allowAnonymousBlindRelay()
+    fun setAllowAnonymousBlindRelay(enabled: Boolean, defaults: Settings) =
+      PopopxMeshAdvancedSettings(defaults).setAllowAnonymousBlindRelay(enabled)
+    fun admitsReverseBeaconRegistrant(meshPublicKeyHex: String?, defaults: Settings): Boolean =
+      PopopxMeshAdvancedSettings(defaults).admitsReverseBeaconRegistrant(meshPublicKeyHex)
     fun localMeshOnly(contactId: Long, defaults: Settings): Boolean =
       PopopxMeshAdvancedSettings(defaults).localMeshOnly(contactId)
     fun setLocalMeshOnly(enabled: Boolean, contactId: Long, defaults: Settings) =

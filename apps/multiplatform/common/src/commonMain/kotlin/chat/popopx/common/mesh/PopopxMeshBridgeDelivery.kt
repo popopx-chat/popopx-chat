@@ -16,6 +16,8 @@ data class PopopxMeshBridgeOpened(
   val text: String,
   val senderPublicKey: ByteArray,
 ) {
+  val senderMeshPublicKeyHex: String get() = senderPublicKey.meshHex()
+
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (other !is PopopxMeshBridgeOpened) return false
@@ -23,6 +25,37 @@ data class PopopxMeshBridgeOpened(
   }
 
   override fun hashCode(): Int = 31 * text.hashCode() + senderPublicKey.contentHashCode()
+}
+
+class PopopxMeshBridgeOpenedPayload(
+  val text: String,
+  val replyBeacon: PopopxReverseReplyBeacon? = null,
+  val senderPublicKey: ByteArray? = null,
+) {
+  val senderMeshPublicKeyHex: String?
+    get() {
+      val key = senderPublicKey ?: return null
+      if (key.size != PopopxMeshIdentity.KEY_BYTE_COUNT) return null
+      return key.meshHex()
+    }
+
+  override fun equals(other: Any?): Boolean =
+    other is PopopxMeshBridgeOpenedPayload &&
+      other.text == text &&
+      other.replyBeacon == replyBeacon &&
+      ((other.senderPublicKey == null && senderPublicKey == null) ||
+        (other.senderPublicKey != null && senderPublicKey != null &&
+          other.senderPublicKey.contentEquals(senderPublicKey)))
+
+  override fun hashCode(): Int {
+    var result = text.hashCode()
+    result = 31 * result + (replyBeacon?.hashCode() ?: 0)
+    result = 31 * result + (senderPublicKey?.contentHashCode() ?: 0)
+    return result
+  }
+
+  override fun toString(): String =
+    "PopopxMeshBridgeOpenedPayload(text=$text, replyBeacon=${replyBeacon?.beaconId}, keyBytes=${senderPublicKey?.size ?: 0})"
 }
 
 /**
@@ -84,6 +117,63 @@ object PopopxMeshBridgeCrypto {
     messageId: String,
     recipient: PopopxMeshIdentity,
   ): String? = openEnvelope(ciphertext, messageId, recipient)?.text
+
+  /** Reads the sealed sender key out of the authenticated header without opening the box. */
+  fun senderPublicKeyHex(ciphertext: ByteArray): String? {
+    if (ciphertext.size < OVERHEAD_BYTES) return null
+    if ((ciphertext[0].toInt() and 0xFF) != VERSION) return null
+    return ciphertext.copyOfRange(1, 1 + SENDER_KEY_BYTES).meshHex()
+  }
+
+  fun encodeInnerPayload(text: String, replyBeacon: PopopxReverseReplyBeacon?): String? {
+    val beacon = replyBeacon ?: return text
+    if (!beacon.isStructurallyValid) return null
+    val beaconJson = PopopxReverseMeshBridgeCodec.encodeReplyBeacon(beacon) ?: return null
+    val json = buildString {
+      append("{\"reply_beacon\":")
+      append(beaconJson)
+      append(",\"text\":")
+      append(PopopxMeshEnvelope.jsonString(text))
+      append('}')
+    }.encodeToByteArray()
+    if (json.size > PopopxReverseMeshBridgeLimits.MAX_PLAINTEXT_BYTES) return null
+    return json.decodeToString()
+  }
+
+  fun parseInnerPayload(raw: String): PopopxMeshBridgeOpenedPayload? {
+    val fields = JsonFlatReader(raw).readObject()
+    if (fields == null || !fields.containsKey("reply_beacon")) {
+      return PopopxMeshBridgeOpenedPayload(text = raw)
+    }
+    val text = (fields["text"] as? JsonValue.Str)?.text ?: return null
+    val beacon = PopopxReverseMeshBridgeCodec.decodeReplyBeacon(fields["reply_beacon"]) ?: return null
+    return PopopxMeshBridgeOpenedPayload(text = text, replyBeacon = beacon)
+  }
+
+  fun sealPayload(
+    messageId: String,
+    text: String,
+    replyBeacon: PopopxReverseReplyBeacon?,
+    sender: PopopxMeshIdentity,
+    recipientMeshPublicKeyHex: String,
+  ): ByteArray? {
+    val inner = encodeInnerPayload(text, replyBeacon) ?: return null
+    return seal(messageId, inner, sender, recipientMeshPublicKeyHex)
+  }
+
+  fun openPayload(
+    ciphertext: ByteArray,
+    messageId: String,
+    recipient: PopopxMeshIdentity,
+  ): PopopxMeshBridgeOpenedPayload? {
+    val opened = openEnvelope(ciphertext, messageId, recipient) ?: return null
+    val payload = parseInnerPayload(opened.text) ?: return null
+    return PopopxMeshBridgeOpenedPayload(
+      text = payload.text,
+      replyBeacon = payload.replyBeacon,
+      senderPublicKey = opened.senderPublicKey,
+    )
+  }
 
   /**
    * Same open as [open], plus the AEAD-authenticated original sender key from the sealed header.
@@ -356,6 +446,8 @@ class PopopxMeshBridgeCarrier private constructor(
   val messageId: String,
   val packetId: String,
   val ciphertext: ByteArray,
+  val recipientMeshFingerprint: String? = null,
+  val recipientDeliveryRoute: PopopxMeshSMPDeliveryHeader? = null,
 ) {
   fun encodedText(): String? {
     val json = buildString {
@@ -365,6 +457,23 @@ class PopopxMeshBridgeCarrier private constructor(
       append(PopopxMeshEnvelope.jsonString(messageId))
       append(",\"packet_id\":")
       append(PopopxMeshEnvelope.jsonString(packetId))
+      recipientDeliveryRoute?.let { route ->
+        append(",\"recipient_delivery_route\":{")
+        route.queueID?.let {
+          append("\"queue_id\":")
+          append(PopopxMeshEnvelope.jsonString(it))
+          append(',')
+        }
+        append("\"recipient_key\":")
+        append(PopopxMeshEnvelope.jsonString(route.recipientKey))
+        append(",\"relay_address\":")
+        append(PopopxMeshEnvelope.jsonString(route.relayAddress))
+        append('}')
+      }
+      recipientMeshFingerprint?.let {
+        append(",\"recipient_mesh_fp\":")
+        append(PopopxMeshEnvelope.jsonString(it))
+      }
       append(",\"v\":")
       append(SCHEMA_VERSION)
       append('}')
@@ -378,13 +487,17 @@ class PopopxMeshBridgeCarrier private constructor(
       other.v == v &&
       other.messageId == messageId &&
       other.packetId == packetId &&
-      other.ciphertext.contentEquals(ciphertext)
+      other.ciphertext.contentEquals(ciphertext) &&
+      other.recipientMeshFingerprint == recipientMeshFingerprint &&
+      other.recipientDeliveryRoute == recipientDeliveryRoute
 
   override fun hashCode(): Int {
     var result = v
     result = 31 * result + messageId.hashCode()
     result = 31 * result + packetId.hashCode()
     result = 31 * result + ciphertext.contentHashCode()
+    result = 31 * result + (recipientMeshFingerprint?.hashCode() ?: 0)
+    result = 31 * result + (recipientDeliveryRoute?.hashCode() ?: 0)
     return result
   }
 
@@ -396,9 +509,19 @@ class PopopxMeshBridgeCarrier private constructor(
     const val SCHEMA_VERSION: Int = 1
     const val MAX_ENCODED_TEXT_BYTES: Int = 8192
 
-    fun of(messageId: String, packetId: String? = null, ciphertext: ByteArray): PopopxMeshBridgeCarrier? {
+    fun of(
+      messageId: String,
+      packetId: String? = null,
+      ciphertext: ByteArray,
+      recipientMeshFingerprint: String? = null,
+      recipientDeliveryRoute: PopopxMeshSMPDeliveryHeader? = null,
+    ): PopopxMeshBridgeCarrier? {
       val trimmedMessage = messageId.trim()
       val trimmedPacket = (packetId ?: messageId).trim()
+      val fingerprint = recipientMeshFingerprint?.let {
+        PopopxReverseMeshBridgeCodec.canonicalMeshPublicKeyHex(it) ?: return null
+      }
+      if (recipientDeliveryRoute != null && !recipientDeliveryRoute.isValid) return null
       if (trimmedMessage.isEmpty() ||
         trimmedMessage.encodeToByteArray().size > PopopxMeshBridgeLimits.maxMessageIdBytes
       ) return null
@@ -406,11 +529,24 @@ class PopopxMeshBridgeCarrier private constructor(
         trimmedPacket.encodeToByteArray().size > PopopxMeshBridgeLimits.maxPacketIdBytes
       ) return null
       if (ciphertext.isEmpty() || ciphertext.size > PopopxMeshBridgeLimits.maxCiphertextBytes) return null
-      return PopopxMeshBridgeCarrier(SCHEMA_VERSION, trimmedMessage, trimmedPacket, ciphertext.copyOf())
+      return PopopxMeshBridgeCarrier(
+        SCHEMA_VERSION,
+        trimmedMessage,
+        trimmedPacket,
+        ciphertext.copyOf(),
+        fingerprint,
+        recipientDeliveryRoute,
+      )
     }
 
     fun of(envelope: PopopxMeshBridgeEnvelope): PopopxMeshBridgeCarrier? =
-      of(envelope.messageId, envelope.packetId, envelope.ciphertext)
+      of(
+        envelope.messageId,
+        envelope.packetId,
+        envelope.ciphertext,
+        recipientMeshFingerprint = envelope.recipientMeshFingerprint,
+        recipientDeliveryRoute = envelope.smpHeader,
+      )
 
     fun decode(text: String): PopopxMeshBridgeCarrier? {
       if (text.encodeToByteArray().size > MAX_ENCODED_TEXT_BYTES) return null
@@ -433,7 +569,35 @@ class PopopxMeshBridgeCarrier private constructor(
       }
       val ciphertextRaw = (fields["ciphertext"] as? JsonValue.Str)?.text ?: return null
       val ciphertext = decodeBase64Strict(ciphertextRaw) ?: return null
-      return of(messageId, packetId, ciphertext)
+      val fingerprint = when (val value = fields["recipient_mesh_fp"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Str -> value.text
+        else -> return null
+      }
+      val route = when (val value = fields["recipient_delivery_route"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Obj -> decodeDeliveryRoute(value.fields) ?: return null
+        else -> return null
+      }
+      return of(
+        messageId,
+        packetId,
+        ciphertext,
+        recipientMeshFingerprint = fingerprint,
+        recipientDeliveryRoute = route,
+      )
+    }
+
+    private fun decodeDeliveryRoute(fields: Map<String, JsonValue>): PopopxMeshSMPDeliveryHeader? {
+      val relay = (fields["relay_address"] as? JsonValue.Str)?.text ?: return null
+      val recipient = (fields["recipient_key"] as? JsonValue.Str)?.text ?: return null
+      val queue = when (val q = fields["queue_id"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Str -> q.text
+        else -> return null
+      }
+      val header = PopopxMeshSMPDeliveryHeader(relay, recipient, queue)
+      return header.takeIf { it.isValid }
     }
 
     private fun decodeBase64UrlStrict(text: String): ByteArray? {

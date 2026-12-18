@@ -15,12 +15,22 @@ sealed class PopopxMeshControlFrame(val text: String) {
   /** Receipt from an online neighbour that already handed the sealed envelope to the SMP relay. */
   class BridgedAck(val messageId: String) : PopopxMeshControlFrame(BRIDGED_ACK_PREFIX + messageId)
 
+  /** Anonymous blind-relay beacon registration (`PPXREV1_REG:`), carried Noise-encrypted. */
+  class ReverseBeaconRegistration(val registrationPayload: String) :
+    PopopxMeshControlFrame(REVERSE_BEACON_REGISTRATION_PREFIX + registrationPayload)
+
+  /** Bridge answer carrying its one-time return delivery header (`PPXREV1_REG_ACK:`). */
+  class ReverseBeaconGrant(val grantPayload: String) :
+    PopopxMeshControlFrame(REVERSE_BEACON_GRANT_PREFIX + grantPayload)
+
   val messageType: PopopxMeshMessageType
     get() = when (this) {
       is PairingRequest -> PopopxMeshMessageType.PAIRING_REQUEST
       is PairingAck -> PopopxMeshMessageType.PAIRING_ACK
       is DeliveryAck -> PopopxMeshMessageType.DELIVERY_ACK
       is BridgedAck -> PopopxMeshMessageType.BRIDGED_ACK
+      is ReverseBeaconRegistration -> PopopxMeshMessageType.REVERSE_BEACON_REGISTRATION
+      is ReverseBeaconGrant -> PopopxMeshMessageType.REVERSE_BEACON_GRANT
     }
 
   val payload: ByteArray get() = text.encodeToByteArray()
@@ -38,12 +48,20 @@ sealed class PopopxMeshControlFrame(val text: String) {
     const val PAIRING_ACK_PREFIX: String = "SYS_POPOPX_ACK:"
     const val DELIVERY_ACK_PREFIX: String = "BLE_ACK:"
     const val BRIDGED_ACK_PREFIX: String = "BRIDGED_ACK:"
+    const val REVERSE_BEACON_REGISTRATION_PREFIX: String =
+      PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX
+    const val REVERSE_BEACON_GRANT_PREFIX: String =
+      PopopxReverseMeshBridgeWire.GRANT_PREFIX
 
     /**
      * An ACK id is ours (`PopopxMessageID`) and never longer, so this caps an attacker's string
      * before it reaches a dictionary key.
      */
     const val MAX_ARGUMENT_LENGTH: Int = 128
+    const val MAX_REVERSE_REGISTRATION_ARGUMENT_LENGTH: Int =
+      PopopxReverseMeshBridgeLimits.MAX_REGISTRATION_TEXT_BYTES
+    const val MAX_REVERSE_GRANT_ARGUMENT_LENGTH: Int =
+      PopopxReverseMeshBridgeLimits.MAX_GRANT_TEXT_BYTES
 
     /** nil for anything that is not one of the three frames, or whose argument is unusable. */
     fun of(text: String): PopopxMeshControlFrame? = when {
@@ -65,6 +83,20 @@ sealed class PopopxMeshControlFrame(val text: String) {
       text.startsWith(BRIDGED_ACK_PREFIX) -> {
         val id = text.substring(BRIDGED_ACK_PREFIX.length)
         if (id.isEmpty() || id.length > MAX_ARGUMENT_LENGTH) null else BridgedAck(id)
+      }
+
+      text.startsWith(REVERSE_BEACON_REGISTRATION_PREFIX) -> {
+        val payload = text.substring(REVERSE_BEACON_REGISTRATION_PREFIX.length)
+        if (payload.isEmpty() ||
+          payload.encodeToByteArray().size > MAX_REVERSE_REGISTRATION_ARGUMENT_LENGTH
+        ) null else ReverseBeaconRegistration(payload)
+      }
+
+      text.startsWith(REVERSE_BEACON_GRANT_PREFIX) -> {
+        val payload = text.substring(REVERSE_BEACON_GRANT_PREFIX.length)
+        if (payload.isEmpty() ||
+          payload.encodeToByteArray().size > MAX_REVERSE_GRANT_ARGUMENT_LENGTH
+        ) null else ReverseBeaconGrant(payload)
       }
 
       else -> null

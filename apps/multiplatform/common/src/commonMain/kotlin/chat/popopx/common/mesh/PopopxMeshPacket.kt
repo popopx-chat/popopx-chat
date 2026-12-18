@@ -26,6 +26,8 @@ enum class PopopxMeshMessageType(val wireValue: Int) {
   PAIRING_ACK(0x31),
   DELIVERY_ACK(0x32),
   BRIDGED_ACK(0x33),
+  REVERSE_BEACON_REGISTRATION(0x34),
+  REVERSE_BEACON_GRANT(0x35),
 
   /**
    * Creator-signed group state, directed, payload is a Noise frame. Bitchat carries the same thing

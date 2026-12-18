@@ -104,17 +104,20 @@ class PopopxMeshSMPBridgeAttachment(
   val smpHeader: PopopxMeshSMPDeliveryHeader,
   val ciphertext: ByteArray,
   val payloadKind: PopopxMeshBridgePayloadKind = PopopxMeshBridgePayloadKind.TEXT,
+  val recipientMeshFingerprint: String? = null,
 ) {
   override fun equals(other: Any?): Boolean =
     other is PopopxMeshSMPBridgeAttachment &&
       other.smpHeader == smpHeader &&
       other.ciphertext.contentEquals(ciphertext) &&
-      other.payloadKind == payloadKind
+      other.payloadKind == payloadKind &&
+      other.recipientMeshFingerprint == recipientMeshFingerprint
 
   override fun hashCode(): Int {
     var result = smpHeader.hashCode()
     result = 31 * result + ciphertext.contentHashCode()
     result = 31 * result + payloadKind.hashCode()
+    result = 31 * result + (recipientMeshFingerprint?.hashCode() ?: 0)
     return result
   }
 }

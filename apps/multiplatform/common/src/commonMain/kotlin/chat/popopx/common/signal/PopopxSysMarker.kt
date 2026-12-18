@@ -95,11 +95,18 @@ object PopopxSysMarker {
     val trimmed = text.trim { it.isWhitespace() }
     return parse(text) != null ||
       trimmed.startsWith(MARKER) ||
-      trimmed.startsWith(BRIDGE_ACK_PREFIX)
+      WIRE_PREFIXES.any { trimmed.startsWith(it) }
   }
 
-  /** Internal bridge delivery ack wire prefix; suppressed from every chat surface. */
-  private const val BRIDGE_ACK_PREFIX = "PPXBRG1_ACK:"
+  /** Internal mesh carrier/relay wire prefixes; suppressed from every chat surface. */
+  private val WIRE_PREFIXES: List<String> = listOf(
+    "PPXBRG1:",
+    "PPXBRG1_ACK:",
+    "PPXREV1:",
+    "PPXREV1_ACK:",
+    "PPXREV1_REG:",
+    "PPXREV1_REG_ACK:",
+  )
 }
 
 /**

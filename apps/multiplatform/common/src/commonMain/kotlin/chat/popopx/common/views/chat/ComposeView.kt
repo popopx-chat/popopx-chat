@@ -741,6 +741,7 @@ fun ComposeView(
     withContext(Dispatchers.Main) {
       if (PopopxBridgeIncomingChats.isBridgeIncoming(contactId)) {
         PopopxBridgeIncomingChats.recordItem(contactId, latest)
+        PopopxBridgeIncomingChats.journalOutbound(contactId, latest)
       }
       if (latest.meta.itemStatus != optimistic.meta.itemStatus) {
         chatModel.chatsContext.upsertChatItem(chat.remoteHostId, cInfo, latest)
@@ -885,6 +886,9 @@ fun ComposeView(
           chatItems.forEach { aChatItem ->
             withContext(Dispatchers.Main) {
               chatModel.addSentChatItem(chatsCtx, chat.remoteHostId, aChatItem.chatInfo, aChatItem.chatItem)
+              if (PopopxBridgeIncomingChats.isBridgeIncoming(contactId)) {
+                PopopxBridgeIncomingChats.journalOutbound(contactId, aChatItem.chatItem)
+              }
             }
           }
           val sharedMsgId = chatItems.firstOrNull()?.chatItem?.meta?.itemSharedMsgId?.trim()
@@ -947,6 +951,9 @@ fun ComposeView(
           } ?: optimistic
           withContext(Dispatchers.Main) {
             PopopxBridgeIncomingChats.recordItem(contactId, sent)
+            if (PopopxBridgeIncomingChats.isBridgeIncoming(contactId)) {
+              PopopxBridgeIncomingChats.journalOutbound(contactId, sent)
+            }
             chatModel.chatsContext.upsertChatItem(chat.remoteHostId, cInfo, sent)
           }
           Log.i(
