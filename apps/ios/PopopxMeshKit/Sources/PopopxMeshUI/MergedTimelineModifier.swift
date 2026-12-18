@@ -236,16 +236,11 @@ public struct PopopxMeshTimelineMerger: Hashable, Sendable {
         self.flushedAppChatItemIDs = flushedAppChatItemIDs
     }
 
-    /// Control prefixes are the wire protocol's own (`PopopxMeshControlFrame`), not a copy: if module 3
-    /// changes a prefix, this filter changes with it.
-    public static let controlPrefixes: [String] = [
-        PopopxMeshControlFrame.pairingRequestPrefix,
-        PopopxMeshControlFrame.pairingAckPrefix,
-        PopopxMeshControlFrame.deliveryAckPrefix,
-        PopopxMeshControlFrame.reverseBeaconRegistrationPrefix,
-        PopopxMeshReverseCarrier.wirePrefix,
-        PopopxMeshReverseAck.wirePrefix
-    ]
+    /// Control prefixes are the wire protocol's own (`PopopxMeshWireText`), not a copy: the timeline
+    /// drops exactly what the bubble-level filter drops, so a bridge carrier (`PPXBRG1:`), a delivery
+    /// ack (`PPXBRG1_ACK:`) or a reverse-bearer frame (`PPXREV1*:`) can never surface as a row — even
+    /// one already in memory, because the merge re-derives the verdict from the text on every pass.
+    public static let controlPrefixes: [String] = PopopxMeshWireText.carrierPrefixes
 
     public static func isControlText(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

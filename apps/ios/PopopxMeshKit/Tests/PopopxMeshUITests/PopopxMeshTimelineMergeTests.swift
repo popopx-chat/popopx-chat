@@ -229,6 +229,53 @@ struct PopopxMeshTimelineMergeTests {
         #expect(PopopxMeshTimelineMerger.controlPrefixes.contains(PopopxMeshControlFrame.pairingAckPrefix))
         #expect(PopopxMeshTimelineMerger.controlPrefixes.contains(PopopxMeshControlFrame.deliveryAckPrefix))
     }
+
+    @Test("Bridge carriers and reverse frames never reach the timeline strip")
+    func carrierPrefixesAreFilteredFromTheTimeline() {
+        let ackPayload = "eyJhY2tlZF9tZXNzYWdlX2lkIjoiYzExNGZiMWUifQ"
+        // Built through the memberwise initialiser with the ingest-time flag left false: this is the
+        // row shape the round r2 strip rendered — the merge must re-derive the verdict from the text.
+        let bridgeAck = PopopxMeshTimelineMessage(
+            messageID: "ack-1",
+            timestamp: day(1),
+            text: PopopxMeshBridgeDeliveryAck.wirePrefix + ackPayload,
+            direction: .incoming,
+            channel: .offlineMesh(hopCount: 0)
+        )
+        let bridgeCarrier = PopopxMeshTimelineMessage(
+            messageID: "carrier-1",
+            timestamp: day(2),
+            text: PopopxMeshBridgeCarrier.wirePrefix + ackPayload,
+            direction: .incoming,
+            channel: .offlineMesh(hopCount: 0)
+        )
+        let appCopy = PopopxMeshTimelineMessage(
+            messageID: "carrier-2",
+            timestamp: day(3),
+            text: PopopxMeshBridgeDeliveryAck.wirePrefix + ackPayload,
+            direction: .outgoing,
+            channel: .smpPublicNetwork
+        )
+        #expect(!bridgeAck.isControlSignal)
+        #expect(!bridgeCarrier.isControlSignal)
+        #expect(!appCopy.isControlSignal)
+        let result = PopopxMeshTimelineMerger.merge(
+            application: [appCopy],
+            offline: [bridgeAck, bridgeCarrier]
+        )
+        #expect(result.rows.isEmpty)
+        #expect(result.offlineOnlyRows.isEmpty)
+        #expect(PopopxMeshTimelineMerger.isControlText(PopopxMeshBridgeDeliveryAck.wirePrefix + ackPayload))
+        #expect(PopopxMeshTimelineMerger.isControlText(PopopxMeshBridgeCarrier.wirePrefix + ackPayload))
+
+        // The timeline filter and the bubble-level filter share one prefix set: nothing the wire
+        // knows can leak through one of them while the other hides it.
+        for prefix in PopopxMeshWireText.carrierPrefixes {
+            #expect(PopopxMeshTimelineMerger.controlPrefixes.contains(prefix))
+            #expect(PopopxMeshTimelineMerger.isControlText(prefix + "payload"))
+            #expect(PopopxMeshWireText.isCarrierText(prefix + "payload"))
+        }
+    }
 }
 
 // MARK: - The model
