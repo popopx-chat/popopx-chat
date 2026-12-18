@@ -335,7 +335,8 @@ public actor PopopxMeshEngine {
             ciphertext: attachment.ciphertext,
             payloadKind: attachment.payloadKind,
             localMeshOnly: normalized.localMeshOnly,
-            hopTTL: normalized.hopTTL
+            hopTTL: normalized.hopTTL,
+            recipientMeshFingerprint: attachment.recipientMeshFingerprint
         )
         do {
             let bridgePacketID = try await sendBridge(envelope: bridgeEnvelope, toMeshPublicKeyHex: nil)
@@ -954,7 +955,7 @@ public actor PopopxMeshEngine {
             return await consumeBridgedAck(packet)
         case .meshBridge:
             return await consumeMeshBridge(packet, hopCount: hopCount, linkID: linkID)
-        case .pairingRequest, .pairingAck, .deliveryAck, .reverseBeaconRegistration:
+        case .pairingRequest, .pairingAck, .deliveryAck, .reverseBeaconRegistration, .reverseBeaconGrant:
             // These ride `.noiseEncrypted`; a bare one on the wire is not ours to trust.
             PopopxMeshLog.pairing.debug("🚫 unencrypted control frame type \(packet.type, privacy: .public) ignored")
             return true
@@ -1339,7 +1340,8 @@ public actor PopopxMeshEngine {
             ciphertext: attachment.ciphertext,
             payloadKind: attachment.payloadKind,
             localMeshOnly: envelope.localMeshOnly,
-            hopTTL: envelope.hopTTL
+            hopTTL: envelope.hopTTL,
+            recipientMeshFingerprint: attachment.recipientMeshFingerprint
         )
         await forwardBridge(bridgeEnvelope, sourceMeshHex: sourceMeshHex, sourcePeerID: sourcePeerID)
     }

@@ -24,6 +24,7 @@ public enum PopopxMeshReverseLimits {
     // bytes, so the cap only ever binds on a peer's frame; a smaller one here would discard a beacon
     // Android considers valid and the two platforms would disagree about the same wire.
     public static let maxRegistrationTextBytes = 8_192
+    public static let maxGrantTextBytes = 4_096
     public static let minBeaconIdBytes = 8
     public static let maxBeaconIdBytes = 64
     public static let defaultTTLSeconds = 1_800

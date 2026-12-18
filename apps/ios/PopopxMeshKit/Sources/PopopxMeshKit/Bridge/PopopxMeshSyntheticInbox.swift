@@ -14,6 +14,16 @@
 import CryptoKit
 import Foundation
 
+public enum PopopxMeshSyntheticInboxDirection: String, Codable, Hashable, Sendable {
+    case inbound
+    case outbound
+}
+
+public enum PopopxMeshSyntheticInboxOutboundStatus: String, Codable, Hashable, Sendable {
+    case sent
+    case delivered
+}
+
 public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
     public let localItemId: Int64
     public let messageId: String
@@ -23,6 +33,22 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
     /// Chat that owned the synthetic row when it was first persisted. A main SMP copy arriving in
     /// a different (duplicate) contact must not evict the user's original chat bubble.
     public let targetContactId: Int64?
+    /// Row direction relative to the synthetic chat that owns it. Entries persisted before replies
+    /// were journalled decode as inbound.
+    public let direction: PopopxMeshSyntheticInboxDirection
+    /// Delivery state of an outbound reply; nil for inbound rows.
+    public let outboundStatus: PopopxMeshSyntheticInboxOutboundStatus?
+
+    enum CodingKeys: String, CodingKey {
+        case localItemId
+        case messageId
+        case text
+        case senderPublicKey
+        case receivedAtMs
+        case targetContactId
+        case direction
+        case outboundStatus
+    }
 
     public init(
         localItemId: Int64,
@@ -30,7 +56,9 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
         text: String,
         senderPublicKey: Data,
         receivedAtMs: Int64,
-        targetContactId: Int64? = nil
+        targetContactId: Int64? = nil,
+        direction: PopopxMeshSyntheticInboxDirection = .inbound,
+        outboundStatus: PopopxMeshSyntheticInboxOutboundStatus? = nil
     ) {
         self.localItemId = localItemId
         self.messageId = messageId
@@ -38,6 +66,26 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
         self.senderPublicKey = senderPublicKey
         self.receivedAtMs = receivedAtMs
         self.targetContactId = targetContactId
+        self.direction = direction
+        self.outboundStatus = outboundStatus
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        localItemId = try container.decode(Int64.self, forKey: .localItemId)
+        messageId = try container.decode(String.self, forKey: .messageId)
+        text = try container.decode(String.self, forKey: .text)
+        senderPublicKey = try container.decode(Data.self, forKey: .senderPublicKey)
+        receivedAtMs = try container.decode(Int64.self, forKey: .receivedAtMs)
+        targetContactId = try container.decodeIfPresent(Int64.self, forKey: .targetContactId)
+        direction = try container.decodeIfPresent(
+            PopopxMeshSyntheticInboxDirection.self,
+            forKey: .direction
+        ) ?? .inbound
+        outboundStatus = try container.decodeIfPresent(
+            PopopxMeshSyntheticInboxOutboundStatus.self,
+            forKey: .outboundStatus
+        )
     }
 
     public init(_ reverse: PopopxMeshReverseReceivedMessage) {
@@ -55,6 +103,52 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
     public var senderMeshPublicKeyHex: String? {
         guard senderPublicKey.count == PopopxMeshIdentity.keyByteCount else { return nil }
         return senderPublicKey.popopxHex
+    }
+
+    public var isInbound: Bool { direction == .inbound }
+
+    public var isOutbound: Bool { direction == .outbound }
+
+    /// Outbound reply sent from a standalone bridge-incoming chat. `senderMeshPublicKeyHex` is the
+    /// peer key that owns the synthetic chat; a cold launch rebuilds the sent bubble from this row.
+    public static func outbound(
+        contactId: Int64,
+        senderMeshPublicKeyHex rawHex: String,
+        localItemId: Int64,
+        messageId: String,
+        text: String,
+        sentAtMs: Int64,
+        status: PopopxMeshSyntheticInboxOutboundStatus = .sent
+    ) -> PopopxMeshSyntheticInboxMessage? {
+        let hex = rawHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let senderKey = Data(popopxHex: hex),
+              senderKey.count == PopopxMeshIdentity.keyByteCount
+        else { return nil }
+        return PopopxMeshSyntheticInboxMessage(
+            localItemId: localItemId,
+            messageId: messageId,
+            text: text,
+            senderPublicKey: senderKey,
+            receivedAtMs: sentAtMs,
+            targetContactId: contactId,
+            direction: .outbound,
+            outboundStatus: status
+        )
+    }
+
+    public func withOutboundStatus(
+        _ status: PopopxMeshSyntheticInboxOutboundStatus
+    ) -> PopopxMeshSyntheticInboxMessage {
+        PopopxMeshSyntheticInboxMessage(
+            localItemId: localItemId,
+            messageId: messageId,
+            text: text,
+            senderPublicKey: senderPublicKey,
+            receivedAtMs: receivedAtMs,
+            targetContactId: targetContactId,
+            direction: direction,
+            outboundStatus: status
+        )
     }
 }
 
@@ -116,6 +210,25 @@ public struct PopopxMeshSyntheticInboxStore: Sendable {
         let before = stored.messages.count
         stored.messages.removeAll { Self.key($0.messageId) == key }
         guard stored.messages.count != before else { return false }
+        try write(stored)
+        return true
+    }
+
+    /// Advances the delivery state of a persisted outbound reply. Returns false when the id is not a
+    /// journalled outbound row.
+    @discardableResult
+    public func setOutboundStatus(
+        messageId: String,
+        status: PopopxMeshSyntheticInboxOutboundStatus
+    ) throws -> Bool {
+        let key = Self.key(messageId)
+        guard !key.isEmpty else { return false }
+        var stored = readStored()
+        guard let index = stored.messages.firstIndex(where: { Self.key($0.messageId) == key }),
+              stored.messages[index].isOutbound
+        else { return false }
+        guard stored.messages[index].outboundStatus != status else { return false }
+        stored.messages[index] = stored.messages[index].withOutboundStatus(status)
         try write(stored)
         return true
     }
@@ -228,7 +341,10 @@ public enum PopopxMeshSyntheticInboxReconciler {
         var seen: Set<String> = []
         var pending: [PopopxMeshSyntheticInboxMessage] = []
         for message in messages {
-            guard owner(of: message, resolveSenderContactId: resolveSenderContactId) == contactId else { continue }
+            // Outbound replies are rebuilt by the standalone chat's own restore, never as received rows.
+            guard message.isInbound,
+                  owner(of: message, resolveSenderContactId: resolveSenderContactId) == contactId
+            else { continue }
             let key = PopopxMeshSyntheticInboxStore.key(message.messageId)
             guard !key.isEmpty, !existing.contains(key), seen.insert(key).inserted else { continue }
             pending.append(message)
@@ -257,7 +373,7 @@ public enum PopopxMeshSyntheticInboxReconciler {
         )
         guard !loaded.isEmpty else { return [] }
         var copies: Set<String> = []
-        for message in messages {
+        for message in messages where message.isInbound {
             let key = PopopxMeshSyntheticInboxStore.key(message.messageId)
             guard loaded.contains(key),
                   let owner = resolveOwner(message),
@@ -288,7 +404,7 @@ public enum PopopxMeshSyntheticInboxReconciler {
         let entries = [
             syntheticStore.message(messageId: messageId),
             reverseStore.message(messageId: messageId).map(PopopxMeshSyntheticInboxMessage.init)
-        ].compactMap { $0 }
+        ].compactMap { $0 }.filter { $0.isInbound }
         guard !entries.isEmpty else { return .unmatched }
         let owners = entries.compactMap(resolveOwner)
         if let crossTarget = owners.first(where: { $0 != inboundContactId }) {
@@ -502,5 +618,82 @@ public final class PopopxMeshBridgeIncomingChats: @unchecked Sendable {
         relayedOrder.removeAll()
         relayedSet.removeAll()
         lock.unlock()
+    }
+}
+
+/// Cold-launch plan for the standalone bridge-incoming chats rebuilt from the synthetic ledger:
+/// which sender key owns each synthetic contact, the inbound rows the timeline overlay renders, the
+/// outbound replies the chat sent, and both sides merged in timestamp order.
+public struct PopopxMeshBridgeIncomingChatRestore: Sendable, Equatable {
+    public struct Contact: Sendable, Equatable {
+        public let contactId: Int64
+        public let senderMeshPublicKeyHex: String
+        public let inbound: [PopopxMeshSyntheticInboxMessage]
+        public let outbound: [PopopxMeshSyntheticInboxMessage]
+        /// Inbound and outbound rows in the order the conversation showed them.
+        public let timeline: [PopopxMeshSyntheticInboxMessage]
+
+        public init(
+            contactId: Int64,
+            senderMeshPublicKeyHex: String,
+            inbound: [PopopxMeshSyntheticInboxMessage],
+            outbound: [PopopxMeshSyntheticInboxMessage],
+            timeline: [PopopxMeshSyntheticInboxMessage]
+        ) {
+            self.contactId = contactId
+            self.senderMeshPublicKeyHex = senderMeshPublicKeyHex
+            self.inbound = inbound
+            self.outbound = outbound
+            self.timeline = timeline
+        }
+    }
+
+    public let contacts: [Contact]
+
+    public init(contacts: [Contact]) {
+        self.contacts = contacts
+    }
+
+    public static func plan(
+        messages: [PopopxMeshSyntheticInboxMessage]
+    ) -> PopopxMeshBridgeIncomingChatRestore {
+        let first = PopopxMeshBridgeInboundRouting.firstBridgeIncomingContactId
+        let upper = first + PopopxMeshBridgeInboundRouting.bridgeIncomingContactIdSpan
+        struct Group {
+            var senderHex: String
+            var entries: [PopopxMeshSyntheticInboxMessage]
+        }
+        var groups: [Int64: Group] = [:]
+        var seen: Set<String> = []
+        for entry in messages {
+            guard let target = entry.targetContactId,
+                  target >= first, target < upper,
+                  let hex = entry.senderMeshPublicKeyHex,
+                  PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(
+                      senderMeshPublicKeyHex: hex
+                  ) == target
+            else { continue }
+            let key = PopopxMeshSyntheticInboxStore.key(entry.messageId)
+            guard !key.isEmpty, seen.insert(key).inserted else { continue }
+            if groups[target] == nil {
+                groups[target] = Group(senderHex: hex, entries: [])
+            }
+            groups[target]?.entries.append(entry)
+        }
+        let contacts = groups.keys.sorted().compactMap { contactId -> Contact? in
+            guard let group = groups[contactId] else { return nil }
+            let ordered = group.entries.sorted {
+                if $0.receivedAtMs != $1.receivedAtMs { return $0.receivedAtMs < $1.receivedAtMs }
+                return $0.localItemId < $1.localItemId
+            }
+            return Contact(
+                contactId: contactId,
+                senderMeshPublicKeyHex: group.senderHex,
+                inbound: ordered.filter { $0.isInbound },
+                outbound: ordered.filter { $0.isOutbound },
+                timeline: ordered
+            )
+        }
+        return PopopxMeshBridgeIncomingChatRestore(contacts: contacts)
     }
 }

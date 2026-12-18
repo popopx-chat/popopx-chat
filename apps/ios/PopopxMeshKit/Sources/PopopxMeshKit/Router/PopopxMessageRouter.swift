@@ -1993,7 +1993,8 @@ public actor PopopxMessageRouter {
                     bridgeAttachment = PopopxMeshSMPBridgeAttachment(
                         smpHeader: header,
                         ciphertext: ciphertext,
-                        payloadKind: .text
+                        payloadKind: .text,
+                        recipientMeshFingerprint: peerMeshPublicKeyHex
                     )
                     PopopxMeshLog.route.notice(
                         "PopopxMessageRouter smpBridge attached id=\(wireId.prefix(8), privacy: .public) hop_ttl=\(hopTTL, privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public) reply_beacon=\(replyBeacon == nil ? 0 : 1, privacy: .public) beacon=\(replyBeacon?.beaconId.prefix(8) ?? "-", privacy: .public)"
@@ -2202,7 +2203,8 @@ public actor PopopxMessageRouter {
             smpBridge: PopopxMeshSMPBridgeAttachment(
                 smpHeader: header,
                 ciphertext: ciphertext,
-                payloadKind: .text
+                payloadKind: .text,
+                recipientMeshFingerprint: targetHex
             )
         )
         guard await outbound.broadcastBridge(envelope: envelope) else {

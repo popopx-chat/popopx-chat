@@ -20,6 +20,7 @@ public enum PopopxMeshWireText {
         PopopxMeshBridgeCarrier.wirePrefix,
         PopopxMeshBridgeDeliveryAck.wirePrefix,
         PopopxMeshReverseBeaconRegistration.wirePrefix,
+        PopopxMeshReverseBeaconGrant.wirePrefix,
         PopopxMeshReverseCarrier.wirePrefix,
         PopopxMeshReverseAck.wirePrefix,
         PopopxMeshControlFrame.pairingRequestPrefix,

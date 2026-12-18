@@ -382,17 +382,39 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
     public let messageId: String
     public let packetId: String
     public let ciphertext: Data
+    /// Canonical hex mesh fingerprint of the intended recipient, so a bridge with no friend contact
+    /// for that recipient can still route the sealed carrier.
+    public let recipientMeshFingerprint: String?
+    /// The recipient's public SMP delivery route (Contact/Delivery Address) carried in the outer
+    /// routing envelope for stranger bridges. Nil on carriers minted by legacy peers.
+    public let recipientDeliveryRoute: PopopxMeshSMPDeliveryHeader?
 
     enum CodingKeys: String, CodingKey {
         case v
         case messageId = "message_id"
         case packetId = "packet_id"
         case ciphertext
+        case recipientMeshFingerprint = "recipient_mesh_fp"
+        case recipientDeliveryRoute = "recipient_delivery_route"
     }
 
-    public init?(messageId: String, packetId: String? = nil, ciphertext: Data) {
+    public init?(
+        messageId: String,
+        packetId: String? = nil,
+        ciphertext: Data,
+        recipientMeshFingerprint: String? = nil,
+        recipientDeliveryRoute: PopopxMeshSMPDeliveryHeader? = nil
+    ) {
         let trimmedMessage = messageId.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedPacket = (packetId ?? messageId).trimmingCharacters(in: .whitespacesAndNewlines)
+        var fingerprint: String?
+        if let rawFingerprint = recipientMeshFingerprint {
+            guard let canonical = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(rawFingerprint) else {
+                return nil
+            }
+            fingerprint = canonical
+        }
+        if let recipientDeliveryRoute, !recipientDeliveryRoute.isValid { return nil }
         guard !trimmedMessage.isEmpty,
               trimmedMessage.utf8.count <= PopopxMeshBridgeLimits.maxMessageIdBytes,
               !trimmedPacket.isEmpty,
@@ -404,13 +426,17 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
         self.messageId = trimmedMessage
         self.packetId = trimmedPacket
         self.ciphertext = ciphertext
+        self.recipientMeshFingerprint = fingerprint
+        self.recipientDeliveryRoute = recipientDeliveryRoute
     }
 
     public init?(envelope: PopopxMeshBridgeEnvelope) {
         self.init(
             messageId: envelope.messageId,
             packetId: envelope.packetId,
-            ciphertext: envelope.ciphertext
+            ciphertext: envelope.ciphertext,
+            recipientMeshFingerprint: envelope.recipientMeshFingerprint,
+            recipientDeliveryRoute: envelope.smpHeader
         )
     }
 
@@ -420,11 +446,21 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
         let messageId = try container.decode(String.self, forKey: .messageId)
         let packetId = try container.decodeIfPresent(String.self, forKey: .packetId) ?? messageId
         let ciphertext = try container.decode(Data.self, forKey: .ciphertext)
+        let recipientMeshFingerprint = try container.decodeIfPresent(
+            String.self,
+            forKey: .recipientMeshFingerprint
+        )
+        let recipientDeliveryRoute = try container.decodeIfPresent(
+            PopopxMeshSMPDeliveryHeader.self,
+            forKey: .recipientDeliveryRoute
+        )
         guard version == Self.schemaVersion,
               let validated = PopopxMeshBridgeCarrier(
                   messageId: messageId,
                   packetId: packetId,
-                  ciphertext: ciphertext
+                  ciphertext: ciphertext,
+                  recipientMeshFingerprint: recipientMeshFingerprint,
+                  recipientDeliveryRoute: recipientDeliveryRoute
               )
         else {
             throw DecodingError.dataCorrupted(

@@ -5019,7 +5019,11 @@ enum PopopxMeshBridgeProductionDelivery {
               let carrierText = carrier.encodedText()
         else { return rejected(.invalidEnvelope, messageId: envelope.messageId) }
         guard let contactId = await resolveContactId(for: envelope.smpHeader) else {
-            return rejected(.deliveryUnavailable, messageId: envelope.messageId)
+            return await deliverAnonymous(
+                envelope: envelope,
+                messageId: messageId,
+                carrierText: carrierText
+            )
         }
         PopopxMeshLog.bridge.notice(
             "PopopxMeshAppBridgeDeliverer PPXBRG1: carrier send msg=\(messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) text_bytes=\(carrierText.utf8.count, privacy: .public)"
@@ -5093,6 +5097,42 @@ enum PopopxMeshBridgeProductionDelivery {
             "PopopxMeshAppBridgeDeliverer delivered msg=\(messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) bridged_ack=true relay_ref=\(receipt.relayReference, privacy: .public)"
         )
         return .success(receipt)
+    }
+
+    /// Stranger recipient: no local friend contact owns the header's SMP link. The carrier text goes
+    /// straight to the anonymous SMP transport seam, which writes it to the target queue without
+    /// creating a contact, chat or DB row on the bridge. The receipt and uplift mapping match the
+    /// friend path so the island still moves to a single tick and a later `PPXBRG1_ACK:` receipt
+    /// routes back over BLE.
+    private static func deliverAnonymous(
+        envelope: PopopxMeshBridgeEnvelope,
+        messageId: String,
+        carrierText: String
+    ) async -> Result<PopopxSMPBridgeReceipt, PopopxMeshBridgeError> {
+        switch await PopopxAnonymousSMPTransport.shared.deliver(carrierText, to: envelope.smpHeader) {
+        case let .failure(error):
+            PopopxMeshLog.bridge.warning(
+                "PopopxMeshAppBridgeDeliverer anonymous rejected msg=\(messageId.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
+            )
+            return .failure(error)
+        case let .success(relayReference):
+            let receipt = PopopxSMPBridgeReceipt(relayReference: relayReference, acceptedAt: .now)
+            if let islandKey = PopopxMeshBridgeCrypto.senderPublicKeyHex(in: envelope.ciphertext) {
+                let noted = await PopopxMeshReverseHost.shared.noteForwardedBridgeUplift(
+                    messageId: messageId,
+                    islandMeshPublicKeyHex: islandKey
+                )
+                if noted {
+                    PopopxMeshLog.bridge.notice(
+                        "PPXBRG1: uplift mapped msg=\(messageId.prefix(8), privacy: .public) island=\(islandKey.prefix(8), privacy: .public)"
+                    )
+                }
+            }
+            PopopxMeshLog.bridge.notice(
+                "PopopxMeshAppBridgeDeliverer delivered msg=\(messageId.prefix(8), privacy: .public) anonymous=1 bridged_ack=true relay_ref=\(relayReference, privacy: .public)"
+            )
+            return .success(receipt)
+        }
     }
 
     private static func rejected(
@@ -5495,6 +5535,7 @@ final class PopopxBridgeIncomingChatStore {
 
     private var displayNames: [Int64: String] = [:]
     private var sentByContact: [Int64: [ChatItem]] = [:]
+    private var restoredFromLedger = false
 
     private init() {}
 
@@ -5520,23 +5561,35 @@ final class PopopxBridgeIncomingChatStore {
     }
 
     /// Re-adds the synthetic chats a `ChatModel.updateChats` rebuild dropped. The first call in a
-    /// process also rebuilds the registry and the relayed-id set from the synthetic ledger, so a cold
-    /// launch shows the chat and its provenance again.
+    /// process also rebuilds the registry, the relayed-id set and the sent replies from the synthetic
+    /// ledger, so a cold launch shows the chat, its provenance and its outbound bubbles again.
     func reattach() async {
-        if displayNames.isEmpty {
+        if !restoredFromLedger {
+            restoredFromLedger = true
             let snapshot = await popopxSyntheticInboxSnapshot()
-            let first = PopopxMeshBridgeInboundRouting.firstBridgeIncomingContactId
-            let upper = first + PopopxMeshBridgeInboundRouting.bridgeIncomingContactIdSpan
-            var names: [Int64: String] = [:]
-            for entry in snapshot.entries {
-                guard let target = entry.targetContactId,
-                      target >= first, target < upper,
-                      let hex = entry.senderMeshPublicKeyHex,
-                      PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(senderMeshPublicKeyHex: hex) == target
-                else { continue }
-                _ = PopopxMeshBridgeIncomingChats.shared.register(senderMeshPublicKeyHex: hex)
-                names[target] = String(hex.prefix(8))
-                PopopxBridgeRelaySource.shared.mark(messageId: entry.messageId)
+            let plan = PopopxMeshBridgeIncomingChatRestore.plan(messages: snapshot.entries)
+            var names = displayNames
+            for contact in plan.contacts {
+                _ = PopopxMeshBridgeIncomingChats.shared.register(
+                    senderMeshPublicKeyHex: contact.senderMeshPublicKeyHex
+                )
+                if names[contact.contactId] == nil {
+                    names[contact.contactId] = String(contact.senderMeshPublicKeyHex.prefix(8))
+                }
+                for entry in contact.inbound {
+                    PopopxBridgeRelaySource.shared.mark(messageId: entry.messageId)
+                }
+                var items = sentByContact[contact.contactId] ?? []
+                var ids = Set(items.map(\.id))
+                var sharedKeys = Set(items.compactMap { normalizedSharedMessageId($0.meta.itemSharedMsgId) })
+                for entry in contact.outbound {
+                    let key = PopopxMeshSyntheticInboxStore.key(entry.messageId)
+                    guard !key.isEmpty, !ids.contains(entry.localItemId), !sharedKeys.contains(key) else { continue }
+                    items.append(Self.sentItem(entry))
+                    ids.insert(entry.localItemId)
+                    sharedKeys.insert(key)
+                }
+                sentByContact[contact.contactId] = items
             }
             displayNames = names
         }
@@ -5550,12 +5603,58 @@ final class PopopxBridgeIncomingChatStore {
         }
     }
 
+    private static func sentItem(_ entry: PopopxMeshSyntheticInboxMessage) -> ChatItem {
+        let createdAt = Date(timeIntervalSince1970: Double(entry.receivedAtMs) / 1_000)
+        let status: CIStatus = entry.outboundStatus == .delivered
+            ? .sndRcvd(msgRcptStatus: .ok, sndProgress: .complete)
+            : .sndSent(sndProgress: .complete)
+        var meta = CIMeta.getSample(
+            entry.localItemId,
+            createdAt,
+            entry.text,
+            status,
+            deletable: false,
+            editable: false
+        )
+        meta.itemSharedMsgId = entry.messageId
+        return ChatItem(
+            chatDir: .directSnd,
+            meta: meta,
+            content: .sndMsgContent(msgContent: .text(entry.text))
+        )
+    }
+
     func appendSentItem(_ item: ChatItem, contactId: Int64) {
         var items = sentByContact[contactId] ?? []
         if !items.contains(where: { $0.id == item.id }) {
             items.append(item)
             sentByContact[contactId] = items
         }
+        guard let hex = PopopxMeshBridgeIncomingChats.shared.senderHex(for: contactId),
+              let messageId = item.meta.itemSharedMsgId,
+              let entry = PopopxMeshSyntheticInboxMessage.outbound(
+                  contactId: contactId,
+                  senderMeshPublicKeyHex: hex,
+                  localItemId: item.id,
+                  messageId: messageId,
+                  text: item.content.text,
+                  sentAtMs: Int64(item.meta.itemTs.timeIntervalSince1970 * 1_000)
+              )
+        else {
+            PopopxMeshLog.bridge.warning(
+                "PPXBRG1: bridge_incoming_reply journal skipped contact=\(contactId, privacy: .public) reason=no_sender_key"
+            )
+            return
+        }
+        guard PopopxMeshSyntheticInboxJournal.journalled(entry, in: PopopxMeshSyntheticInboxStore()) else {
+            PopopxMeshLog.bridge.warning(
+                "PPXBRG1: bridge_incoming_reply journal failed contact=\(contactId, privacy: .public) msg_uuid=\(messageId.prefix(8), privacy: .public)"
+            )
+            return
+        }
+        PopopxMeshLog.bridge.notice(
+            "PPXBRG1: bridge_incoming_reply persisted contact=\(contactId, privacy: .public) msg_uuid=\(messageId.prefix(8), privacy: .public) direction=outbound"
+        )
     }
 
     func sentItems(for contactId: Int64) -> [ChatItem] {
@@ -5563,17 +5662,28 @@ final class PopopxBridgeIncomingChatStore {
     }
 
     /// Advances the relayed outbound row to the double tick when the far end's receipt arrives over
-    /// either carrier (`PPXBRG1_ACK:` from the receiver, `PPXREV1_ACK:` for a relayed reply).
+    /// either carrier (`PPXBRG1_ACK:` from the receiver, `PPXREV1_ACK:` for a relayed reply). The
+    /// delivered state is written back to the synthetic ledger so a cold launch restores the double
+    /// tick with the bubble.
     @discardableResult
     func markDelivered(messageId: String) -> Bool {
         let key = PopopxMeshSyntheticInboxStore.key(messageId)
         guard !key.isEmpty else { return false }
+        var ledgerPersisted = false
+        do {
+            ledgerPersisted = try PopopxMeshSyntheticInboxStore()
+                .setOutboundStatus(messageId: key, status: .delivered)
+        } catch {
+            PopopxMeshLog.bridge.warning(
+                "PPXBRG1: bridge_incoming_reply status persist failed msg_uuid=\(key.prefix(8), privacy: .public)"
+            )
+        }
         for (contactId, items) in sentByContact {
             guard let index = items.firstIndex(where: {
                 PopopxMeshSyntheticInboxStore.key($0.meta.itemSharedMsgId ?? "") == key
             }) else { continue }
             var item = items[index]
-            if case .sndSent = item.meta.itemStatus {} else { return false }
+            if case .sndSent = item.meta.itemStatus {} else { return ledgerPersisted }
             item.meta.itemStatus = .sndRcvd(msgRcptStatus: .ok, sndProgress: .complete)
             sentByContact[contactId]?[index] = item
             if let chat = ChatModel.shared.getContactChat(contactId) {
@@ -5583,11 +5693,16 @@ final class PopopxBridgeIncomingChatStore {
                 }
             }
             PopopxMeshLog.bridge.notice(
-                "PPXREV1_ACK: reverse_ack_ui_refresh target=\(contactId, privacy: .public) message=\(key.prefix(8), privacy: .public) status=delivered bridge_incoming=1"
+                "PPXREV1_ACK: reverse_ack_ui_refresh target=\(contactId, privacy: .public) message=\(key.prefix(8), privacy: .public) status=delivered bridge_incoming=1 ledger=\(ledgerPersisted ? 1 : 0, privacy: .public)"
             )
             return true
         }
-        return false
+        if ledgerPersisted {
+            PopopxMeshLog.bridge.notice(
+                "PPXBRG1: bridge_incoming_reply status persisted msg_uuid=\(key.prefix(8), privacy: .public) status=delivered restored=false"
+            )
+        }
+        return ledgerPersisted
     }
 }
 
@@ -5663,6 +5778,7 @@ func popopxBridgeIncomingSendText(contactId: Int64, text: String) async -> [Chat
 /// so the timeline is rebuilt from the synthetic ledger (inbound rows) plus the in-memory sent rows.
 @MainActor
 func popopxLoadBridgeIncomingChat(syntheticId: Int64, im: ItemsModel) async {
+    await PopopxBridgeIncomingChatStore.shared.reattach()
     if let hex = PopopxMeshBridgeIncomingChats.shared.senderHex(for: syntheticId) {
         _ = PopopxBridgeIncomingChatStore.shared.ensureChat(senderMeshPublicKeyHex: hex)
     }
@@ -5896,12 +6012,17 @@ actor PopopxMeshReverseHost {
     private let remoteResponder: PopopxMeshReverseRemoteResponder
     private let bridgeNode: PopopxMeshReverseBridgeNode
     private let islandReceiver: PopopxMeshReverseIslandReceiver
+    private let blindIsland: PopopxMeshBlindRelayIsland
+    private let blindBridge: PopopxMeshBlindRelayBridge
+    private let blindReceiver: PopopxMeshBlindRelayIslandReceiver
     private var eventTask: Task<Void, Never>?
     private var registrationTask: Task<Void, Never>?
 
     private init() {
         let registry = PopopxMeshReverseIslandRegistry()
-        let table = PopopxMeshReverseBeaconTable()
+        let table = PopopxMeshReverseBeaconTable(trustedProvider: { source in
+            PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(source)
+        })
         let service = PopopxMeshReverseBridgeService(table: table)
         let tracker = PopopxMeshReverseDeliveryTracker()
         let responder = PopopxMeshReverseRemoteResponder(
@@ -5932,6 +6053,16 @@ actor PopopxMeshReverseHost {
                 await PopopxMeshReverseHost.persistAndRender(message)
             }
         )
+        let blindIsland = PopopxMeshBlindRelayIsland()
+        let blindBridge = PopopxMeshBlindRelayBridge(table: table)
+        let blindReceiver = PopopxMeshBlindRelayIslandReceiver(
+            island: blindIsland,
+            deduplicator: .shared,
+            identityProvider: { await PopopxMeshReverseHost.mountedIdentity() },
+            deliver: { message in
+                await PopopxMeshReverseHost.persistAndRender(message)
+            }
+        )
         self.islandRegistry = registry
         self.bridgeTable = table
         self.bridgeService = service
@@ -5939,6 +6070,9 @@ actor PopopxMeshReverseHost {
         self.remoteResponder = responder
         self.bridgeNode = node
         self.islandReceiver = receiver
+        self.blindIsland = blindIsland
+        self.blindBridge = blindBridge
+        self.blindReceiver = blindReceiver
     }
 
     func start() async {
@@ -5975,12 +6109,17 @@ actor PopopxMeshReverseHost {
         await bridgeService.reset()
         await deliveryTracker.clear()
         await remoteResponder.cache.removeAll()
+        await blindIsland.reset()
+        await blindBridge.reset()
     }
 
     func outboundReplyBeacon(peerMeshPublicKeyHex: String) async -> PopopxMeshReplyBeacon? {
         guard PopopxMeshFuse.isOn else { return nil }
         guard !(await NetworkStateMonitor.shared.isConnectedNow()) else { return nil }
-        return await islandRegistry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: peerMeshPublicKeyHex)
+        if let friend = await islandRegistry.replyBeaconForOutbound(bridgeMeshPublicKeyHex: peerMeshPublicKeyHex) {
+            return friend
+        }
+        return await blindIsland.replyBeacon(forBridgeMeshPublicKeyHex: peerMeshPublicKeyHex)
     }
 
     @discardableResult
@@ -6003,24 +6142,48 @@ actor PopopxMeshReverseHost {
         // the reverse carrier must travel through.
         let incomingRelay = PopopxMeshBridgeIncomingChats.shared.relayContact(for: contactId)
             ?? PopopxMeshBridgeIncomingChats.shared.relayContact(forBeaconId: plan.beaconId)
-        let targetContactId = incomingRelay ?? resolved ?? plan.contactId
-        guard let sentIds = await PopopxMeshReverseHost.sendSMPText(
-            plan.reverseCarrierText,
-            contactId: targetContactId
-        ) else {
-            await remoteResponder.cancelOutbound(messageId: plan.messageId, beaconId: plan.beaconId)
-            PopopxMeshLog.bridge.warning(
-                "PPXREV1: remote dual-send failed msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) contact=\(targetContactId, privacy: .public)"
+        let localContactId: Int64? = {
+            if let incomingRelay, incomingRelay > 0 { return incomingRelay }
+            if let resolved, resolved > 0 { return resolved }
+            return plan.contactId > 0 ? plan.contactId : nil
+        }()
+        if let targetContactId = localContactId {
+            guard let sentIds = await PopopxMeshReverseHost.sendSMPText(
+                plan.reverseCarrierText,
+                contactId: targetContactId
+            ) else {
+                await remoteResponder.cancelOutbound(messageId: plan.messageId, beaconId: plan.beaconId)
+                PopopxMeshLog.bridge.warning(
+                    "PPXREV1: remote dual-send failed msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) contact=\(targetContactId, privacy: .public)"
+                )
+                return
+            }
+            _ = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
+                contactId: targetContactId,
+                itemIds: sentIds
+            )
+            PopopxMeshLog.bridge.notice(
+                "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) contact=\(targetContactId, privacy: .public) header_resolved=\(resolved == nil ? 0 : 1, privacy: .public) incoming_relay=\(incomingRelay == nil ? 0 : 1, privacy: .public) normal_sent=true reverse_sent=true"
             )
             return
         }
-        _ = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
-            contactId: targetContactId,
-            itemIds: sentIds
-        )
-        PopopxMeshLog.bridge.notice(
-            "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) contact=\(targetContactId, privacy: .public) header_resolved=\(resolved == nil ? 0 : 1, privacy: .public) incoming_relay=\(incomingRelay == nil ? 0 : 1, privacy: .public) normal_sent=true reverse_sent=true"
-        )
+        // A stranger bridge carried the original: no local contact backs the reply beacon, so the
+        // sealed carrier goes straight to the beacon's anonymous return queue. No chat, contact or
+        // temporary row is created on this side.
+        switch await PopopxAnonymousSMPTransport.shared.deliver(
+            plan.reverseCarrierText,
+            to: plan.reverseHeader
+        ) {
+        case let .success(relayReference):
+            PopopxMeshLog.bridge.notice(
+                "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) anonymous=1 relay_ref=\(relayReference, privacy: .public) normal_sent=false reverse_sent=true"
+            )
+        case let .failure(error):
+            await remoteResponder.cancelOutbound(messageId: plan.messageId, beaconId: plan.beaconId)
+            PopopxMeshLog.bridge.warning(
+                "PPXREV1: remote dual-send failed msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) anonymous=1 reason=\(error.code, privacy: .public)"
+            )
+        }
     }
 
     @discardableResult
@@ -6068,7 +6231,29 @@ actor PopopxMeshReverseHost {
             }
         )
         if case .sent = outcome { return true }
-        return false
+        guard case .noRelayContact = outcome,
+              let receipt = PopopxMeshBridgeDeliveryReceipt(
+                  carrier: carrier,
+                  replyBeacon: replyBeacon
+              )
+        else { return false }
+        // Stranger bridge: the reply beacon names a one-time return queue this device has no contact
+        // for, so the receipt goes out over the anonymous SMP transport instead of a chat row.
+        switch await PopopxAnonymousSMPTransport.shared.deliver(
+            receipt.ackText,
+            to: receipt.deliveryHeader
+        ) {
+        case let .success(relayReference):
+            PopopxMeshLog.bridge.notice(
+                "PPXBRG1_ACK: sent acked_msg_uuid=\(receipt.ack.ackedMessageId.prefix(8), privacy: .public) beacon=\(receipt.beacon.beaconId.prefix(8), privacy: .public) text_bytes=\(receipt.ackText.utf8.count, privacy: .public) anonymous=1 relay_ref=\(relayReference, privacy: .public)"
+            )
+            return true
+        case let .failure(error):
+            PopopxMeshLog.bridge.warning(
+                "PPXBRG1_ACK: anonymous send failed acked_msg_uuid=\(receipt.ack.ackedMessageId.prefix(8), privacy: .public) beacon=\(receipt.beacon.beaconId.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
+            )
+            return false
+        }
     }
 
     func handleBridgeNodeCarrier(
@@ -6095,6 +6280,21 @@ actor PopopxMeshReverseHost {
             )
         }
         return result
+    }
+
+    /// Entry points for anonymous inbound bridge traffic where the bridge node has no local contact
+    /// (no chat row to clean up): the sentinel row `contactId: 0` makes the node's cleanup a no-op.
+    func handleAnonymousBridgeNodeCarrier(
+        text: String
+    ) async -> Result<PopopxMeshReverseForwardPlan, PopopxMeshReverseError> {
+        await handleBridgeNodeCarrier(text: text, contactId: 0, itemId: 0)
+    }
+
+    func handleAnonymousBridgeDeliveryAck(
+        text: String
+    ) async -> Result<PopopxMeshBridgeAckForwardPlan, PopopxMeshReverseError> {
+        let outcome = await handleBridgeDeliveryAck(text: text, contactId: 0, itemId: 0)
+        return outcome.result
     }
 
     @discardableResult
@@ -6146,18 +6346,24 @@ actor PopopxMeshReverseHost {
             switch frame {
             case let .reverseBeaconRegistration(payload):
                 _ = payload
-                let result = await bridgeService.handleRegistration(
+                await handleAnonymousRegistration(
                     frameText: frame.text,
-                    sourceMeshPublicKeyHex: senderHex
+                    islandMeshPublicKeyHex: senderHex
                 )
-                switch result {
+            case let .reverseBeaconGrant(payload):
+                _ = payload
+                let accepted = await blindIsland.acceptGrant(
+                    frame.text,
+                    fromBridgeMeshPublicKeyHex: senderHex
+                )
+                switch accepted {
                 case let .success(beacon):
                     PopopxMeshLog.bridge.notice(
-                        "PPXREV1_REG: registered beacon=\(beacon.beaconId.prefix(8), privacy: .public) island=\(senderHex.prefix(8), privacy: .public) expires_at=\(beacon.expiresAtMs, privacy: .public)"
+                        "PPXREV1_REG: anonymous grant accepted beacon=\(beacon.beaconId.prefix(8), privacy: .public) bridge=\(senderHex.prefix(8), privacy: .public) expires_at=\(beacon.expiresAt, privacy: .public)"
                     )
                 case let .failure(error):
                     PopopxMeshLog.bridge.warning(
-                        "PPXREV1_REG: rejected island=\(senderHex.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
+                        "PPXREV1_REG: anonymous grant rejected bridge=\(senderHex.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
                     )
                 }
             case let .deliveryAck(messageId):
@@ -6181,6 +6387,12 @@ actor PopopxMeshReverseHost {
             messageId: messageId,
             islandMeshPublicKeyHex: islandMeshPublicKeyHex
         ) else { return }
+        guard pending.remoteContactId > 0 else {
+            PopopxMeshLog.bridge.notice(
+                "PPXREV1_ACK: forwarding skipped msg_uuid=\(pending.messageId.prefix(8), privacy: .public) reason=anonymous_remote"
+            )
+            return
+        }
         guard let ack = PopopxMeshReverseAck(
             messageId: pending.messageId,
             beaconId: pending.beaconId
@@ -6208,14 +6420,75 @@ actor PopopxMeshReverseHost {
         )
     }
 
+    /// An island without a friend link registers to this device as a blind relay candidate: the
+    /// bounded beacon table accepts it (when anonymous bridging and the blind relay are enabled),
+    /// and the answer is a `PPXREV1_REG_ACK:` grant carrying this device's own return delivery
+    /// header. No contact or chat is written on either side.
+    private func handleAnonymousRegistration(
+        frameText: String,
+        islandMeshPublicKeyHex: String
+    ) async {
+        guard let returnHeader = await PopopxMeshReverseHost.ownReturnHeader() else {
+            PopopxMeshLog.bridge.warning(
+                "PPXREV1_REG: grant skipped island=\(islandMeshPublicKeyHex.prefix(8), privacy: .public) reason=no_return_header"
+            )
+            return
+        }
+        switch await blindBridge.registerIsland(
+            frameText: frameText,
+            sourceMeshPublicKeyHex: islandMeshPublicKeyHex,
+            returnHeader: returnHeader
+        ) {
+        case let .failure(error):
+            PopopxMeshLog.bridge.warning(
+                "PPXREV1_REG: rejected island=\(islandMeshPublicKeyHex.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
+            )
+        case let .success(grant):
+            guard let payload = grant.encodedPayload() else {
+                PopopxMeshLog.bridge.warning(
+                    "PPXREV1_REG: grant encode failed beacon=\(grant.beaconId.prefix(8), privacy: .public)"
+                )
+                return
+            }
+            let backend = await PopopxMeshReverseHost.mountedBackend()
+            do {
+                try await backend.send(
+                    control: PopopxMeshControlFrame.reverseBeaconGrant(payload: payload),
+                    to: islandMeshPublicKeyHex
+                )
+                PopopxMeshLog.bridge.notice(
+                    "PPXREV1_REG: anonymous grant beacon=\(grant.beaconId.prefix(8), privacy: .public) island=\(islandMeshPublicKeyHex.prefix(8), privacy: .public) expires_at=\(grant.replyBeacon.expiresAt, privacy: .public)"
+                )
+            } catch {
+                PopopxMeshLog.bridge.warning(
+                    "PPXREV1_REG: grant send failed beacon=\(grant.beaconId.prefix(8), privacy: .public) island=\(islandMeshPublicKeyHex.prefix(8), privacy: .public) reason=\(String(describing: error.failure), privacy: .public)"
+                )
+            }
+        }
+    }
+
     private func handleIslandReverseCarrier(
         text: String,
         senderMeshPublicKeyHex: String
     ) async {
-        let result = await islandReceiver.receive(
+        var result = await islandReceiver.receive(
             carrierText: text,
             senderMeshPublicKeyHex: senderMeshPublicKeyHex
         )
+        if case let .failure(friendError) = result {
+            let blindResult = await blindReceiver.receive(
+                carrierText: text,
+                senderMeshPublicKeyHex: senderMeshPublicKeyHex
+            )
+            switch blindResult {
+            case .success:
+                result = blindResult
+            case .failure:
+                if friendError == .unknownBeacon || friendError == .expiredBeacon {
+                    result = blindResult
+                }
+            }
+        }
         switch result {
         case let .success(.delivered(message)):
             await sendIslandAck(messageId: message.messageId, to: senderMeshPublicKeyHex)
@@ -6272,7 +6545,15 @@ actor PopopxMeshReverseHost {
                   let keyData = peer.meshPublicKey
             else { continue }
             let bridgeHex = keyData.popopxHex
-            guard PopopxMeshAdvancedSettings.isTrustedReverseBridge(bridgeHex) else { continue }
+            guard PopopxMeshAdvancedSettings.isTrustedReverseBridge(bridgeHex) else {
+                await registerAnonymousIfNeeded(
+                    peer: peer,
+                    bridgeHex: bridgeHex,
+                    identity: identity,
+                    backend: backend
+                )
+                continue
+            }
             guard await islandRegistry.shouldRegisterOrRefresh(bridgeMeshPublicKeyHex: bridgeHex) else { continue }
             guard let contactId = await IdentityMappingStore.shared.resolveContactId(
                 forMeshPublicKeyHex: bridgeHex
@@ -6316,6 +6597,57 @@ actor PopopxMeshReverseHost {
         }
     }
 
+    private func registerAnonymousIfNeeded(
+        peer: PopopxMeshPeer,
+        bridgeHex: String,
+        identity: PopopxMeshIdentity,
+        backend: PopopxMeshEngineBackend
+    ) async {
+        guard PopopxMeshAdvancedSettings.allowAnonymousBlindRelay(),
+              PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(bridgeHex)
+        else { return }
+        guard await blindIsland.shouldRegisterOrRefresh(bridgeMeshPublicKeyHex: bridgeHex) else { return }
+        switch await blindIsland.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: bridgeHex,
+            islandIdentity: identity
+        ) {
+        case let .failure(error):
+            PopopxMeshLog.bridge.warning(
+                "PPXREV1_REG: anonymous beacon issue failed bridge=\(bridgeHex.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
+            )
+        case let .success(bundle):
+            let frame = PopopxMeshControlFrame.reverseBeaconRegistration(
+                payload: bundle.registrationPayload
+            )
+            do {
+                try await backend.send(control: frame, to: bridgeHex)
+                PopopxMeshLog.bridge.notice(
+                    "PPXREV1_REG: sent anonymous beacon=\(bundle.beaconId.prefix(8), privacy: .public) bridge=\(bridgeHex.prefix(8), privacy: .public) hops=\(peer.hopCount, privacy: .public) expires_at=\(bundle.expiresAtMs, privacy: .public)"
+                )
+            } catch {
+                await blindIsland.discardBeacon(beaconId: bundle.beaconId)
+                PopopxMeshLog.bridge.warning(
+                    "PPXREV1_REG: anonymous send failed bridge=\(bridgeHex.prefix(8), privacy: .public) reason=\(String(describing: error.failure), privacy: .public)"
+                )
+            }
+        }
+    }
+
+    private static func ownReturnHeader() async -> PopopxMeshSMPDeliveryHeader? {
+        let cached = await MainActor.run { () -> String? in
+            ChatModel.shared.userAddress?.connLinkContact.connFullLink
+        }
+        if let cached, let header = PopopxMeshBridgeHeaderBuilder.header(forContactLink: cached) {
+            return header
+        }
+        guard let fresh = try? await apiGetUserAddressAsync(),
+              let header = PopopxMeshBridgeHeaderBuilder.header(
+                  forContactLink: fresh.connLinkContact.connFullLink
+              )
+        else { return nil }
+        return header
+    }
+
     private static func mountedBackend() async -> PopopxMeshEngineBackend {
         await MainActor.run { PopopxMeshRuntime.shared.engineBackend }
     }
@@ -6348,6 +6680,7 @@ actor PopopxMeshReverseHost {
         mode: PopopxMeshReverseCleanupMode
     ) async -> Bool {
         guard mode == .cidmInternal else { return false }
+        guard row.contactId > 0 else { return true }
         return await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
             contactId: row.contactId,
             itemId: row.itemId
@@ -6727,6 +7060,16 @@ final class PopopxMeshRuntime: ObservableObject {
         PopopxMeshAppBridgeDeliverer.shared.register { envelope in
             await PopopxMeshBridgeProductionDelivery.deliver(envelope)
         }
+        // Stranger SMP delivery seam: the app's core only sends through contact/group chats, so a
+        // raw queue send for a total stranger cannot be issued yet. The handler stays fail-closed
+        // (the bridge answers `bridged_ack=false`, the island keeps its `.queued` bubble) and
+        // leaves the seam ready for a core-level raw SMP send command.
+        PopopxAnonymousSMPTransport.shared.register(PopopxAnonymousSMPHandler { text, header in
+            PopopxMeshLog.bridge.warning(
+                "PopopxAnonymousSMPTransport unavailable bytes=\(text.utf8.count, privacy: .public) relay=\(header.relayAddress.prefix(16), privacy: .public) reason=no_raw_smp_send"
+            )
+            return .failure(.deliveryUnavailable)
+        })
 
         if PopopxMeshKillSwitch.enabledDefaultsKey != PopopxMeshFuse.defaultsKey {
             PopopxMeshLog.store.error(

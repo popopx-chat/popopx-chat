@@ -49,21 +49,27 @@ public struct PopopxMeshSMPBridgeAttachment: Codable, Hashable, Sendable {
     public let smpHeader: PopopxMeshSMPDeliveryHeader
     public let ciphertext: Data
     public let payloadKind: PopopxMeshBridgePayloadKind
+    /// Canonical hex mesh fingerprint of the intended recipient, when known. Lets a bridge that has
+    /// never added the recipient forward it without resolving a friend contact first.
+    public let recipientMeshFingerprint: String?
 
     enum CodingKeys: String, CodingKey {
         case smpHeader = "smp_header"
         case ciphertext
         case payloadKind = "payload_kind"
+        case recipientMeshFingerprint = "recipient_mesh_fp"
     }
 
     public init(
         smpHeader: PopopxMeshSMPDeliveryHeader,
         ciphertext: Data,
-        payloadKind: PopopxMeshBridgePayloadKind = .text
+        payloadKind: PopopxMeshBridgePayloadKind = .text,
+        recipientMeshFingerprint: String? = nil
     ) {
         self.smpHeader = smpHeader
         self.ciphertext = ciphertext
         self.payloadKind = payloadKind
+        self.recipientMeshFingerprint = recipientMeshFingerprint
     }
 }
 

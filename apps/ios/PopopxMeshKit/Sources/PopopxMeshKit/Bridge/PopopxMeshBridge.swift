@@ -110,6 +110,9 @@ public struct PopopxMeshBridgeEnvelope: Codable, Hashable, Sendable {
     public let payloadKind: PopopxMeshBridgePayloadKind
     public let localMeshOnly: Bool
     public let hopTTL: Int
+    /// Canonical hex mesh fingerprint of the intended recipient, carried end-to-end so a stranger
+    /// bridge can forward without a local friend contact. Nil for legacy peers.
+    public let recipientMeshFingerprint: String?
 
     enum CodingKeys: String, CodingKey {
         case messageId = "message_id"
@@ -119,6 +122,7 @@ public struct PopopxMeshBridgeEnvelope: Codable, Hashable, Sendable {
         case payloadKind = "payload_kind"
         case localMeshOnly = "local_mesh_only"
         case hopTTL = "hop_ttl"
+        case recipientMeshFingerprint = "recipient_mesh_fp"
     }
 
     public init(
@@ -128,7 +132,8 @@ public struct PopopxMeshBridgeEnvelope: Codable, Hashable, Sendable {
         ciphertext: Data,
         payloadKind: PopopxMeshBridgePayloadKind = .text,
         localMeshOnly: Bool = false,
-        hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL
+        hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL,
+        recipientMeshFingerprint: String? = nil
     ) {
         self.messageId = messageId
         self.packetId = packetId
@@ -137,6 +142,7 @@ public struct PopopxMeshBridgeEnvelope: Codable, Hashable, Sendable {
         self.payloadKind = payloadKind
         self.localMeshOnly = localMeshOnly
         self.hopTTL = hopTTL
+        self.recipientMeshFingerprint = recipientMeshFingerprint
     }
 
     public init(from decoder: Decoder) throws {
@@ -148,6 +154,7 @@ public struct PopopxMeshBridgeEnvelope: Codable, Hashable, Sendable {
         payloadKind = try container.decodeIfPresent(PopopxMeshBridgePayloadKind.self, forKey: .payloadKind) ?? .text
         localMeshOnly = try container.decodeIfPresent(Bool.self, forKey: .localMeshOnly) ?? false
         hopTTL = try container.decodeIfPresent(Int.self, forKey: .hopTTL) ?? PopopxMeshHopPolicy.defaultHopTTL
+        recipientMeshFingerprint = try container.decodeIfPresent(String.self, forKey: .recipientMeshFingerprint)
     }
 }
 
