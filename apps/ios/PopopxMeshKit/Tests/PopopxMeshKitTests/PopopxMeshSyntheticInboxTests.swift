@@ -96,7 +96,7 @@ struct PopopxMeshSyntheticInboxTests {
         #expect(malformed.senderMeshPublicKeyHex == nil)
     }
 
-    @Test("inbound PPXBRG1 routes to the bound original sender chat and falls back to the relay chat")
+    @Test("inbound PPXBRG1 routes to the bound sender chat, the relay chat, or a standalone bridge chat")
     func inboundRouting() async {
         let sender = PopopxMeshIdentity.generate()
         let opened = PopopxMeshBridgeOpenedPayload(text: "hi", senderPublicKey: sender.publicKey)
@@ -123,13 +123,40 @@ struct PopopxMeshSyntheticInboxTests {
         #expect(same == .relayChat(contactId: senderContactId))
         #expect(!same.isOriginalSender)
 
-        // An unbound sender keeps the existing relay-chat behaviour.
+        // An unbound sender never lands in the relay chat: it gets a standalone synthetic chat.
         let unresolved = await PopopxMeshBridgeInboundRouting.target(
             opened: opened,
             relayContactId: relayContactId,
             resolveSenderContactId: { _ in nil }
         )
-        #expect(unresolved == .relayChat(contactId: relayContactId))
+        let expectedSynthetic = PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(
+            senderMeshPublicKeyHex: sender.meshPublicKeyHex
+        )
+        #expect(expectedSynthetic != nil)
+        #expect(unresolved == .bridgeIncoming(contactId: expectedSynthetic ?? -1))
+        #expect(unresolved != .relayChat(contactId: relayContactId))
+        #expect(unresolved.contactId != relayContactId)
+        #expect(unresolved.isBridgeIncoming)
+        #expect(!unresolved.isOriginalSender)
+
+        // The synthetic id is stable per sender, positive, in the reserved range, and differs
+        // between senders.
+        let second = PopopxMeshIdentity.generate()
+        let secondSynthetic = PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(
+            senderMeshPublicKeyHex: second.meshPublicKeyHex
+        )
+        #expect(secondSynthetic != expectedSynthetic)
+        let repeated = await PopopxMeshBridgeInboundRouting.target(
+            opened: opened,
+            relayContactId: 99,
+            resolveSenderContactId: { _ in nil }
+        )
+        #expect(repeated == unresolved)
+        let syntheticValue = try! #require(expectedSynthetic)
+        #expect(syntheticValue >= PopopxMeshBridgeInboundRouting.firstBridgeIncomingContactId)
+        #expect(syntheticValue < PopopxMeshBridgeInboundRouting.firstBridgeIncomingContactId
+            + PopopxMeshBridgeInboundRouting.bridgeIncomingContactIdSpan)
+        #expect(PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(senderMeshPublicKeyHex: "zz") == nil)
 
         // A payload without a sender key never calls the resolver.
         let noSender = PopopxMeshBridgeOpenedPayload(text: "legacy")
@@ -150,6 +177,60 @@ struct PopopxMeshSyntheticInboxTests {
             resolveSenderContactId: { _ in senderContactId }
         )
         #expect(bad == .relayChat(contactId: relayContactId))
+    }
+
+    @Test("unbound bridge sender registers a standalone chat and never touches the relay chat")
+    func unboundSenderStandaloneChat() async throws {
+        let registry = PopopxMeshBridgeIncomingChats()
+        let sender = PopopxMeshIdentity.generate()
+        let relayContactId: Int64 = 5
+        let opened = PopopxMeshBridgeOpenedPayload(text: "hi", senderPublicKey: sender.publicKey)
+
+        let target = await PopopxMeshBridgeInboundRouting.target(
+            opened: opened,
+            relayContactId: relayContactId,
+            resolveSenderContactId: { _ in nil }
+        )
+        guard case let .bridgeIncoming(contactId) = target else {
+            Issue.record("expected bridgeIncoming, got \(target)")
+            return
+        }
+        #expect(!registry.isBridgeIncoming(contactId))
+        #expect(registry.register(senderMeshPublicKeyHex: try #require(opened.senderMeshPublicKeyHex)) == contactId)
+        #expect(registry.isBridgeIncoming(contactId))
+        #expect(registry.senderHex(for: contactId) == sender.meshPublicKeyHex)
+        #expect(!registry.isBridgeIncoming(relayContactId))
+        #expect(!registry.isBridgeIncoming(contactId + 1))
+        #expect(registry.register(senderMeshPublicKeyHex: "not-a-key") == nil)
+
+        registry.recordRelayContact(contactId: contactId, relayContactId: relayContactId, beaconId: "beacon-standalone-0001")
+        #expect(registry.relayContact(for: contactId) == relayContactId)
+        #expect(registry.relayContact(forBeaconId: "beacon-standalone-0001") == relayContactId)
+        #expect(registry.relayContact(forBeaconId: "beacon-unknown") == nil)
+        registry.recordRelayContact(contactId: contactId, relayContactId: 0)
+        #expect(registry.relayContact(for: contactId) == relayContactId)
+
+        registry.recordReplyBeacon(contactId: contactId, expiresAtMs: 2_000)
+        registry.recordReplyBeacon(contactId: contactId, expiresAtMs: 1_000)
+        #expect(registry.replyBeaconExpiresAtMs(contactId: contactId) == 2_000)
+        registry.recordReplyBeacon(contactId: contactId, expiresAtMs: 3_000)
+        #expect(registry.replyBeaconExpiresAtMs(contactId: contactId) == 3_000)
+
+        #expect(!registry.isRelayed(messageId: "msg-standalone-0001"))
+        registry.markRelayed(messageId: "MSG-Standalone-0001 ")
+        #expect(registry.isRelayed(messageId: "msg-standalone-0001"))
+        #expect(registry.isRelayed(messageId: nil) == false)
+        for index in 0..<PopopxMeshBridgeIncomingChats.maxRelayedIds {
+            registry.markRelayed(messageId: "bulk-\(index)")
+        }
+        #expect(registry.relayedMessageIds().count == PopopxMeshBridgeIncomingChats.maxRelayedIds)
+        #expect(!registry.isRelayed(messageId: "msg-standalone-0001"))
+        #expect(registry.isRelayed(messageId: "bulk-\(PopopxMeshBridgeIncomingChats.maxRelayedIds - 1)"))
+
+        registry.reset()
+        #expect(!registry.isBridgeIncoming(contactId))
+        #expect(registry.relayContact(for: contactId) == nil)
+        #expect(registry.relayedMessageIds().isEmpty)
     }
 
     @Test("synthetic inbox store persists, dedups and removes by shared id across reload")

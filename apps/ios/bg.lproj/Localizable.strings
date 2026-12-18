@@ -8289,3 +8289,4 @@ server test failure */
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Лимитът по подразбиране за хопове контролира колко Bluetooth релейни хопа може да поеме ново съобщение (1...7, по подразбиране 5; твърд таван 7). Анонимният мост препраща само малки текстови/контролни пликове с валиден SMP заглавен ред за доставка и никога пакети само за локалната мрежа.";
 "Advanced" = "Разширени";
 "Sending offline" = "Изпраща се офлайн";
+"Relayed via a Bluetooth relay node" = "Предадено чрез Bluetooth релейен възел";

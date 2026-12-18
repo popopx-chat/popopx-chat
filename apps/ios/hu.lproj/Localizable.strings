@@ -11100,3 +11100,4 @@ alert title */
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Az alapértelmezett ugrási korlát szabályozza, hány Bluetooth reléugrást tehet meg egy új üzenet (1...7, alapértelmezett 5; kemény felső határ 7). Az anonim átjáró csak olyan kis szöveges/vezérlő borítékokat továbbít, amelyek már érvényes SMP kézbesítési fejléccel rendelkeznek, és soha nem csak helyi mesh csomagokat.";
 "Advanced" = "Speciális";
 "Sending offline" = "Küldés offline módban";
+"Relayed via a Bluetooth relay node" = "Bluetooth-átjárócsomóponton keresztül továbbítva";

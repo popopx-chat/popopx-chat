@@ -9979,3 +9979,4 @@ server test failure */
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "De standaard hoplimiet bepaalt hoeveel Bluetooth-relay-hops een nieuw bericht mag afleggen (1...7, standaard 5; harde bovengrens 7). De anonieme brug stuurt alleen kleine tekst-/besturingsenveloppen door die al een geldige SMP-bezorgheader hebben en nooit pakketten die alleen voor het lokale mesh zijn.";
 "Advanced" = "Geavanceerd";
 "Sending offline" = "Bezig met offline verzenden";
+"Relayed via a Bluetooth relay node" = "Doorgestuurd via een Bluetooth-relaisknooppunt";

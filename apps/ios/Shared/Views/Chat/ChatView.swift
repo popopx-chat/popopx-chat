@@ -12,6 +12,7 @@ import SwiftUI
 import POPOPXChat
 import SwiftyGif
 import Combine
+import PopopxMeshKit
 import PopopxMeshUI
 
 private let memberImageBaseSize: CGFloat = 34
@@ -981,20 +982,30 @@ struct ChatView: View {
         // This check prevents the call to apiContactInfo after the app is suspended, and the database is closed.
         if case .active = scenePhase {
             if case let .direct(contact) = cInfo {
-                Task {
-                    do {
-                        let (stats, _) = try await apiContactInfo(chat.chatInfo.apiId)
+                if PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contact.contactId) {
+                    // A standalone bridge-incoming chat has no SMP connection to poll.
+                    Task {
                         await MainActor.run {
-                            if let s = stats {
-                                chatModel.updateContactConnectionStats(contact, s)
-                                if let conn = contact.activeConn {
-                                    chatModel.chatAgentConnId = conn.agentConnId
-                                    chatModel.chatSubStatus = s.subStatus
+                            chatModel.chatAgentConnId = nil
+                            chatModel.chatSubStatus = nil
+                        }
+                    }
+                } else {
+                    Task {
+                        do {
+                            let (stats, _) = try await apiContactInfo(chat.chatInfo.apiId)
+                            await MainActor.run {
+                                if let s = stats {
+                                    chatModel.updateContactConnectionStats(contact, s)
+                                    if let conn = contact.activeConn {
+                                        chatModel.chatAgentConnId = conn.agentConnId
+                                        chatModel.chatSubStatus = s.subStatus
+                                    }
                                 }
                             }
+                        } catch let error {
+                            logger.error("apiContactInfo error: \(responseError(error))")
                         }
-                    } catch let error {
-                        logger.error("apiContactInfo error: \(responseError(error))")
                     }
                 }
             } else {
@@ -1039,6 +1050,10 @@ struct ChatView: View {
     }
 
     private func updateAvailableContent() {
+        if case let .direct(contact) = chat.chatInfo, PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contact.contactId) {
+            availableContent = ContentFilter.allCases
+            return
+        }
         Task {
             let content: [ContentFilter]
             do {

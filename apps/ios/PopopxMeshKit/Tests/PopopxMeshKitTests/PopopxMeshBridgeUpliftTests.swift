@@ -1102,4 +1102,193 @@ struct PopopxMeshBridgeDeliveryReceiptTests {
             await router.stop()
         }
     }
+
+    @Test("A short-link reply beacon misses local links and falls back to the inbound relay contact for PPXBRG1_ACK")
+    func deliveryReceiptFallsBackToInboundRelayContact() async throws {
+        let island = PopopxMeshIdentity.generate()
+        let sender = PopopxMeshIdentity.generate()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let shortLink = "https://relay.popopx.chat/a#" + String(repeating: "A", count: 43)
+        let beacon = try #require(PopopxMeshReplyBeacon(
+            beaconId: "beacon-short-receipt-0001",
+            relayAddress: "smp://relay.popopx.chat",
+            queueId: shortLink,
+            islandPublicKey: island.publicKey,
+            expiresAt: PopopxMeshReverseClock.millis(now.addingTimeInterval(600))
+        ))
+        let messageId = "bridge-short-receipt-msg-0001"
+        let sealed = try #require(PopopxMeshBridgeCrypto.sealPayload(
+            messageId: messageId,
+            text: "short link home",
+            replyBeacon: beacon,
+            sender: sender,
+            recipientMeshPublicKeyHex: island.meshPublicKeyHex
+        ))
+        let carrier = try #require(PopopxMeshBridgeCarrier(messageId: messageId, ciphertext: sealed))
+        let header = try #require(beacon.deliveryHeader)
+        #expect(header.relayAddress == "smp://relay.popopx.chat")
+        #expect(header.queueID == shortLink)
+
+        // The receiver's stored link for this relay node is the full link, so header lookup misses.
+        let storedFullLink =
+            "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.popopx.chat%2Fqueue-target"
+        #expect(!PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(
+            contactLink: storedFullLink,
+            header: header
+        ))
+
+        actor ReceiptProbe {
+            private(set) var sent: [(text: String, contactId: Int64)] = []
+            private(set) var cleaned: [(contactId: Int64, itemIds: [Int64])] = []
+            private(set) var kept: [Int64] = []
+            private(set) var resolveCalls = 0
+            private(set) var failSend = false
+            private(set) var resolved: Int64?
+
+            func setResolved(_ id: Int64?) { resolved = id }
+            func setFailSend(_ fail: Bool) { failSend = fail }
+            func resolve() -> Int64? {
+                resolveCalls += 1
+                return resolved
+            }
+            func send(_ text: String, _ contactId: Int64) -> [Int64]? {
+                if failSend { return nil }
+                sent.append((text, contactId))
+                return [7_001]
+            }
+            func cleanup(_ contactId: Int64, _ itemIds: [Int64]) {
+                cleaned.append((contactId, itemIds))
+            }
+        }
+
+        // No header match, but the inbound relay contact is known: the receipt still goes out.
+        let fallbackProbe = ReceiptProbe()
+        let fallbackOutcome = await PopopxMeshBridgeReceiptSender.send(
+            carrier: carrier,
+            replyBeacon: beacon,
+            fallbackRelayContactId: 5,
+            now: now,
+            resolveContactId: { _ in await fallbackProbe.resolve() },
+            send: { text, contactId in await fallbackProbe.send(text, contactId) },
+            cleanup: { contactId, itemIds in await fallbackProbe.cleanup(contactId, itemIds) }
+        )
+        guard case let .sent(relayContactId, viaFallback, textBytes) = fallbackOutcome else {
+            Issue.record("expected sent, got \(fallbackOutcome)")
+            return
+        }
+        #expect(relayContactId == 5)
+        #expect(viaFallback)
+        let sent = await fallbackProbe.sent
+        #expect(sent.count == 1)
+        #expect(sent.first?.contactId == 5)
+        let sentText = try #require(sent.first?.text)
+        let ack = try #require(PopopxMeshBridgeDeliveryAck.decode(sentText))
+        #expect(ack.ackedMessageId == messageId)
+        #expect(textBytes == sentText.utf8.count)
+        #expect(await fallbackProbe.cleaned.first?.contactId == 5)
+        #expect(await fallbackProbe.cleaned.first?.itemIds == [7_001])
+
+        // Without a fallback the miss is still reported as no relay contact.
+        let missingProbe = ReceiptProbe()
+        let missingOutcome = await PopopxMeshBridgeReceiptSender.send(
+            carrier: carrier,
+            replyBeacon: beacon,
+            now: now,
+            resolveContactId: { _ in await missingProbe.resolve() },
+            send: { text, contactId in await missingProbe.send(text, contactId) },
+            cleanup: { contactId, itemIds in await missingProbe.cleanup(contactId, itemIds) }
+        )
+        #expect(missingOutcome == .noRelayContact)
+        #expect(await missingProbe.sent.isEmpty)
+
+        // A header hit wins over the fallback, and the fallback is not marked as used.
+        let resolvedProbe = ReceiptProbe()
+        await resolvedProbe.setResolved(12)
+        let resolvedOutcome = await PopopxMeshBridgeReceiptSender.send(
+            carrier: carrier,
+            replyBeacon: beacon,
+            fallbackRelayContactId: 5,
+            now: now,
+            resolveContactId: { _ in await resolvedProbe.resolve() },
+            send: { text, contactId in await resolvedProbe.send(text, contactId) },
+            cleanup: { contactId, itemIds in await resolvedProbe.cleanup(contactId, itemIds) }
+        )
+        guard case let .sent(resolvedContact, resolvedViaFallback, _) = resolvedOutcome else {
+            Issue.record("expected sent, got \(resolvedOutcome)")
+            return
+        }
+        #expect(resolvedContact == 12)
+        #expect(!resolvedViaFallback)
+
+        // A failed send reports the contact and does not clean up.
+        let failingProbe = ReceiptProbe()
+        await failingProbe.setFailSend(true)
+        let failingOutcome = await PopopxMeshBridgeReceiptSender.send(
+            carrier: carrier,
+            replyBeacon: beacon,
+            fallbackRelayContactId: 5,
+            now: now,
+            resolveContactId: { _ in await failingProbe.resolve() },
+            send: { text, contactId in await failingProbe.send(text, contactId) },
+            cleanup: { contactId, itemIds in await failingProbe.cleanup(contactId, itemIds) }
+        )
+        #expect(failingOutcome == .sendFailed(relayContactId: 5))
+        #expect(await failingProbe.cleaned.isEmpty)
+
+        // An expired beacon never reaches the resolver.
+        let expiredProbe = ReceiptProbe()
+        let expiredOutcome = await PopopxMeshBridgeReceiptSender.send(
+            carrier: carrier,
+            replyBeacon: beacon,
+            fallbackRelayContactId: 5,
+            now: now.addingTimeInterval(601),
+            resolveContactId: { _ in await expiredProbe.resolve() },
+            send: { text, contactId in await expiredProbe.send(text, contactId) },
+            cleanup: { contactId, itemIds in await expiredProbe.cleanup(contactId, itemIds) }
+        )
+        #expect(expiredOutcome == .skippedNoLiveBeacon)
+        #expect(await expiredProbe.resolveCalls == 0)
+    }
+
+    @Test("Short-link header matching normalizes the key and rejects cross-shape links")
+    func shortLinkHeaderNormalization() throws {
+        let shortLink = "https://relay.popopx.chat/a#" + String(repeating: "A", count: 43)
+        let shortHeader = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: shortLink))
+        #expect(shortHeader.queueID == nil)
+        let beacon = try #require(PopopxMeshReplyBeacon(
+            beaconId: "beacon-normalize-0001",
+            relayAddress: "smp://relay.popopx.chat",
+            queueId: shortLink,
+            islandPublicKey: PopopxMeshIdentity.generate().publicKey,
+            expiresAt: PopopxMeshReverseClock.millis(.now.addingTimeInterval(600))
+        ))
+        let beaconHeader = try #require(beacon.deliveryHeader)
+
+        #expect(PopopxMeshBridgeHeaderBuilder.normalizedShortLinkKey(shortLink) == "smp://relay.popopx.chat#" + String(repeating: "A", count: 43))
+        #expect(PopopxMeshBridgeHeaderBuilder.normalizedShortLinkKey(shortLink + "?v=1") == PopopxMeshBridgeHeaderBuilder.normalizedShortLinkKey(shortLink))
+        #expect(PopopxMeshBridgeHeaderBuilder.normalizedShortLinkKey("smp://relay.popopx.chat#abc") == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.normalizedShortLinkKey("") == nil)
+
+        // Short link matches its own header and the beacon header, even when a query differs.
+        #expect(PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(contactLink: shortLink, header: shortHeader))
+        #expect(PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(contactLink: shortLink + "?v=1", header: beaconHeader))
+        #expect(PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(contactLink: shortLink + "?v=1", header: shortHeader))
+
+        // A short link and a full link to the same host still differ in relay shape.
+        let otherHostLink = "https://other.popopx.chat/a#" + String(repeating: "A", count: 43)
+        #expect(!PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(contactLink: otherHostLink, header: beaconHeader))
+        let storedFullLink =
+            "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.popopx.chat%2Fqueue-target"
+        #expect(!PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(contactLink: storedFullLink, header: beaconHeader))
+        #expect(!PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(contactLink: shortLink, header: try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: storedFullLink))))
+
+        // Full-link matching stays exact on relay address and queue id.
+        let fullHeader = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: bridgeContactLink))
+        #expect(PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(contactLink: bridgeContactLink, header: fullHeader))
+        #expect(!PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(
+            contactLink: "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.example.invalid%2Fqueue-other",
+            header: fullHeader
+        ))
+        #expect(!PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(contactLink: "", header: fullHeader))
+    }
 }

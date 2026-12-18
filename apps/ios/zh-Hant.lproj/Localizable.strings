@@ -11031,3 +11031,4 @@ alert title */
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "預設跳數上限控制新訊息可經過的藍牙中繼跳數（1...7，預設 5；硬上限 7）。匿名擺渡僅轉發已攜帶合法 SMP 投遞標頭的小型文字／控制信封，絕不轉發僅限本機 Mesh 的封包。";
 "Advanced" = "進階";
 "Sending offline" = "離線傳送中";
+"Relayed via a Bluetooth relay node" = "經由藍牙中繼節點轉達";

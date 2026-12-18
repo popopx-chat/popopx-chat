@@ -310,6 +310,52 @@ public enum PopopxMeshBridgeHeaderBuilder {
         }
     }
 
+    /// Canonical short-link identity: `<relay>#<key>` with any query stripped. Mirrors the Android
+    /// `normalizeShortContactLink` so a beacon minted from a short link with one query still matches
+    /// the locally stored link with another. Returns nil for non-short-link values.
+    public static func normalizedShortLinkKey(_ rawValue: String) -> String? {
+        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let relay = shortLinkRelayAddress(fromContactLink: value),
+              let hash = value.firstIndex(of: "#")
+        else { return nil }
+        let afterHash = value[value.index(after: hash)...]
+        let key: Substring = afterHash.firstIndex(of: "?").map { afterHash[..<$0] } ?? afterHash
+        guard !key.isEmpty else { return nil }
+        return "\(relay)#\(key)"
+    }
+
+    /// Whether a stored contact link identifies the relay queue named by a delivery header. Exact
+    /// matches on the header key/queue win; otherwise the link is parsed into a header and compared
+    /// by relay address + queue id, with short links compared on their normalized key so a short
+    /// link whose query differs from the beacon's still matches.
+    public static func contactLinkMatchesHeader(
+        contactLink rawLink: String,
+        header: PopopxMeshSMPDeliveryHeader
+    ) -> Bool {
+        let link = rawLink.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !link.isEmpty else { return false }
+        let targetKey = header.recipientKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !targetKey.isEmpty, link == targetKey { return true }
+        let targetQueue = header.queueID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let targetQueue, !targetQueue.isEmpty, link == targetQueue { return true }
+        let targetRelay = header.relayAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !targetRelay.isEmpty, let candidate = Self.header(forContactLink: link) else { return false }
+        guard candidate.relayAddress.trimmingCharacters(in: .whitespacesAndNewlines) == targetRelay
+        else { return false }
+        let candidateQueue = candidate.queueID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedTargetQueue = (targetQueue?.isEmpty ?? true) ? nil : targetQueue
+        if let candidateQueue, let normalizedTargetQueue {
+            return candidateQueue == normalizedTargetQueue
+        }
+        guard candidateQueue == nil, let candidateKey = normalizedShortLinkKey(link) else {
+            return false
+        }
+        for raw in [normalizedTargetQueue, targetKey].compactMap({ $0 }) where !raw.isEmpty {
+            if normalizedShortLinkKey(raw) == candidateKey { return true }
+        }
+        return false
+    }
+
     public static func queueID(fromRelayAddress rawRelay: String) -> String? {
         let relay = rawRelay.trimmingCharacters(in: .whitespacesAndNewlines)
         guard relay.hasPrefix("smp://") else { return nil }
@@ -548,5 +594,59 @@ public struct PopopxMeshBridgeDeliveryReceipt: Hashable, Sendable {
         self.ackText = ackText
         self.beacon = replyBeacon
         self.deliveryHeader = header
+    }
+}
+
+public enum PopopxMeshBridgeReceiptOutcome: Equatable, Sendable {
+    case skippedNoLiveBeacon
+    case noRelayContact
+    case sendFailed(relayContactId: Int64)
+    case sent(relayContactId: Int64, viaFallback: Bool, textBytes: Int)
+}
+
+/// The receipt round-trip as a testable seam: resolve the relay contact named by the reply beacon's
+/// delivery header, fall back to the inbound relay contact that delivered the carrier (a short-link
+/// beacon and a locally stored full link never share a relay address, so header lookup alone cannot
+/// find the chat), then send and clean up the temporary SMP rows.
+public enum PopopxMeshBridgeReceiptSender {
+    public static func send(
+        carrier: PopopxMeshBridgeCarrier,
+        replyBeacon: PopopxMeshReplyBeacon?,
+        fallbackRelayContactId: Int64? = nil,
+        now: Date = Date(),
+        resolveContactId: @Sendable (PopopxMeshSMPDeliveryHeader) async -> Int64?,
+        send: @Sendable (String, Int64) async -> [Int64]?,
+        cleanup: @Sendable (Int64, [Int64]) async -> Void
+    ) async -> PopopxMeshBridgeReceiptOutcome {
+        guard let receipt = PopopxMeshBridgeDeliveryReceipt(
+            carrier: carrier,
+            replyBeacon: replyBeacon,
+            now: now
+        ) else {
+            PopopxMeshLog.bridge.notice(
+                "PPXBRG1_ACK: skipped msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) reason=no_live_reply_beacon"
+            )
+            return .skippedNoLiveBeacon
+        }
+        let resolved = await resolveContactId(receipt.deliveryHeader)
+        let fallback = fallbackRelayContactId.flatMap { $0 > 0 ? $0 : nil }
+        guard let relayContactId = resolved ?? fallback else {
+            PopopxMeshLog.bridge.warning(
+                "PPXBRG1_ACK: no relay contact msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) beacon=\(receipt.beacon.beaconId.prefix(8), privacy: .public)"
+            )
+            return .noRelayContact
+        }
+        let viaFallback = resolved == nil
+        guard let sentIds = await send(receipt.ackText, relayContactId) else {
+            PopopxMeshLog.bridge.warning(
+                "PPXBRG1_ACK: send failed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) beacon=\(receipt.beacon.beaconId.prefix(8), privacy: .public) contact=\(relayContactId, privacy: .public) fallback=\(viaFallback ? 1 : 0, privacy: .public)"
+            )
+            return .sendFailed(relayContactId: relayContactId)
+        }
+        await cleanup(relayContactId, sentIds)
+        PopopxMeshLog.bridge.notice(
+            "PPXBRG1_ACK: sent acked_msg_uuid=\(receipt.ack.ackedMessageId.prefix(8), privacy: .public) beacon=\(receipt.beacon.beaconId.prefix(8), privacy: .public) contact=\(relayContactId, privacy: .public) text_bytes=\(receipt.ackText.utf8.count, privacy: .public) fallback=\(viaFallback ? 1 : 0, privacy: .public)"
+        )
+        return .sent(relayContactId: relayContactId, viaFallback: viaFallback, textBytes: receipt.ackText.utf8.count)
     }
 }

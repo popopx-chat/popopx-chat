@@ -660,6 +660,12 @@ func apiSendMessages(type: ChatType, id: Int64, scope: GroupChatScope?, sendAsGr
 }
 
 private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand, silentRecoverableErrors: Bool = false) async -> [ChatItem]? {
+    if toChatType == .direct,
+       case let .apiSendMessages(type: _, id: contactId, scope: _, sendAsGroup: _, live: _, ttl: _, sign: _, composedMessages: composedMessages) = cmd,
+       PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contactId),
+       let text = composedMessages.first?.msgContent.text {
+        return await popopxBridgeIncomingSendText(contactId: contactId, text: text)
+    }
     let chatModel = ChatModel.shared
     let r: APIResult<ChatResponse1>
     if toChatType == .direct {
@@ -2048,6 +2054,49 @@ private final class PopopxDecidedRequestIDs: @unchecked Sendable {
 private let contactRequestAcceptInFlight = PopopxDecidedRequestIDs()
 private let contactRequestRejectInFlight = PopopxDecidedRequestIDs()
 
+/// The requester side binds the peer's `mesh_fp` from the invitation link it scanned; the accepting
+/// side has no such handshake, so the links the accept hands back are the only place the peer's
+/// fingerprint can appear. Bind it to the new contact when present (best effort, logged when absent):
+/// without it a bridge carrier from this peer lands in a standalone bridge-incoming chat instead of
+/// this contact's chat.
+private func popopxBindMeshFingerprintOnAccept(contact: Contact, pendingLink: String?) async {
+    let links = [pendingLink, contact.contactLink, contact.profile.contactLink]
+        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty }
+    var fingerprint: String? = nil
+    for link in links {
+        if let fp = PopopxInviteMeshFingerprint.extract(from: link).meshFingerprintHex {
+            fingerprint = fp
+            break
+        }
+    }
+    if fingerprint == nil {
+        fingerprint = PopopxMeshInviteFingerprintBinder.shared.lookup(links: links)
+    }
+    guard let fingerprint,
+          let canonical = PopopxMeshInviteFingerprintBinder.canonicalFingerprint(fingerprint)
+    else {
+        PopopxMeshLog.store.notice(
+            "PPXBRG1: mesh_fp accept_bind contact=\(contact.contactId, privacy: .public) bound=0 reason=no_link_fingerprint"
+        )
+        return
+    }
+    do {
+        _ = try await IdentityMappingStore.shared.bindFingerprint(
+            contactId: contact.contactId,
+            meshFingerprintHex: canonical,
+            nickname: contact.profile.displayName
+        )
+        PopopxMeshLog.store.notice(
+            "PPXBRG1: mesh_fp accept_bind contact=\(contact.contactId, privacy: .public) bound=1 fp=\(canonical.prefix(8), privacy: .public)"
+        )
+    } catch {
+        PopopxMeshLog.store.error(
+            "PPXBRG1: mesh_fp accept_bind contact=\(contact.contactId, privacy: .public) bound=0 fp=\(canonical.prefix(8), privacy: .public) error=\(String(describing: error), privacy: .public)"
+        )
+    }
+}
+
 func acceptContactRequest(incognito: Bool, contactRequestId: Int64, inProgress: Binding<Bool>? = nil) async {
     // Accepting is NOT gated on membership, deliberately: it completes an inbound connection, and a
     // redemption's one-time contact request (the badge-gift self-rescue path) must be acceptable by an
@@ -2063,6 +2112,12 @@ func acceptContactRequest(incognito: Bool, contactRequestId: Int64, inProgress: 
     // because the action keeps running after the UI's claim expires.
     await PopopxAsyncActionGate.race({
         if let contact = await apiAcceptContactRequest(incognito: incognito, contactReqId: contactRequestId) {
+            let pendingLink = await MainActor.run { () -> String? in
+                if case let .contactRequest(req)? = ChatModel.shared.getChat(contactRequestChatId(contactRequestId))?.chatInfo {
+                    return req.profile.contactLink
+                }
+                return nil
+            }
             let chat = Chat(chatInfo: ChatInfo.direct(contact: contact), chatItems: [])
             await MainActor.run {
                 if contact.contactRequestId != nil { // means contact request was initially created with contact, so we don't need to replace it
@@ -2071,6 +2126,7 @@ func acceptContactRequest(incognito: Bool, contactRequestId: Int64, inProgress: 
                     ChatModel.shared.replaceChat(contactRequestChatId(contactRequestId), chat)
                 }
             }
+            await popopxBindMeshFingerprintOnAccept(contact: contact, pendingLink: pendingLink)
             if contact.sndReady {
                 let chatId = chat.id
                 DispatchQueue.main.async {
@@ -2219,6 +2275,13 @@ func markSupportChatRead(_ groupInfo: GroupInfo, _ member: GroupMember) async {
 }
 
 func apiMarkChatItemsRead(_ im: ItemsModel, _ cInfo: ChatInfo, _ itemIds: [ChatItem.ID], mentionsRead: Int) async {
+    if case let .direct(contact) = cInfo, PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contact.contactId) {
+        // A standalone bridge-incoming chat has no core rows, so read state lives in the model only.
+        await MainActor.run {
+            ChatModel.shared.markChatItemsRead(im, cInfo, itemIds, mentionsRead)
+        }
+        return
+    }
     do {
         let updatedChatInfo = try await apiChatItemsRead(type: cInfo.chatType, id: cInfo.apiId, scope: cInfo.groupChatScope(), itemIds: itemIds)
         await MainActor.run {
@@ -3185,13 +3248,17 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 )
                 var ackedId = ""
                 var advanced = false
+                var bridged = false
                 if let ack = PopopxMeshBridgeDeliveryAck.decode(rawText) {
                     ackedId = ack.ackedMessageId
                     let router = await MainActor.run { PopopxMeshRuntime.shared.router }
                     advanced = await router.recordRemoteDeliveryReceipt(messageId: ack.ackedMessageId)
+                    bridged = await MainActor.run {
+                        PopopxBridgeIncomingChatStore.shared.markDelivered(messageId: ack.ackedMessageId)
+                    }
                 }
                 PopopxMeshLog.bridge.notice(
-                    "PPXBRG1_ACK: remote receipt item=\(cItem.id, privacy: .public) acked_msg_uuid=\(ackedId.prefix(8), privacy: .public) advanced=\(advanced ? 1 : 0, privacy: .public) cleaned=\(relayed.cleaned ? 1 : 0, privacy: .public)"
+                    "PPXBRG1_ACK: remote receipt item=\(cItem.id, privacy: .public) acked_msg_uuid=\(ackedId.prefix(8), privacy: .public) advanced=\(advanced ? 1 : 0, privacy: .public) bridge_incoming_advanced=\(bridged ? 1 : 0, privacy: .public) cleaned=\(relayed.cleaned ? 1 : 0, privacy: .public)"
                 )
                 continue
             }
@@ -3230,6 +3297,100 @@ func processReceivedMsg(_ res: ChatEvent) async {
                         "PPXBRG1: duplicate dropped msg_uuid=\(carrier.messageId, privacy: .public) by PopopxSharedMessageDeduplicator"
                     )
                     PopopxMeshBridgeProductionDelivery.discardInboundCarrier(cInfo, itemId: cItem.id)
+                    continue
+                }
+                if target.isBridgeIncoming {
+                    // The sealed sender key has no bound friend here (not added, or the pairing never
+                    // carried a mesh_fp): the carrier gets its own standalone chat so the relay contact's
+                    // window keeps only traffic that is actually theirs. The relay contact that carried
+                    // it is remembered for replies and for the PPXBRG1_ACK: fallback.
+                    let senderHex = opened.senderMeshPublicKeyHex ?? ""
+                    if let replyBeacon = opened.replyBeacon {
+                        PopopxMeshBridgeIncomingChats.shared.recordReplyBeacon(
+                            contactId: attributedContactId,
+                            expiresAtMs: replyBeacon.expiresAt
+                        )
+                    }
+                    PopopxMeshBridgeIncomingChats.shared.recordRelayContact(
+                        contactId: attributedContactId,
+                        relayContactId: relayContactId,
+                        beaconId: opened.replyBeacon?.beaconId
+                    )
+                    let targetChatInfo = await MainActor.run {
+                        PopopxBridgeIncomingChatStore.shared.ensureChat(senderMeshPublicKeyHex: senderHex)
+                    }
+                    guard let senderPublicKey = opened.senderPublicKey, let targetChatInfo else {
+                        PopopxMeshLog.bridge.warning(
+                            "PPXBRG1: bridge-incoming chat unavailable msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) sender=\(senderHex.prefix(8), privacy: .public) relay_contact=\(relayContactId, privacy: .public)"
+                        )
+                        PopopxMeshBridgeProductionDelivery.discardInboundCarrier(cInfo, itemId: cItem.id)
+                        continue
+                    }
+                    let receivedAtMs = Int64(Date().timeIntervalSince1970 * 1_000)
+                    let localItemId = receivedAtMs * -1_000 - Int64.random(in: 0..<1_000)
+                    let entry = PopopxMeshSyntheticInboxMessage(
+                        localItemId: localItemId,
+                        messageId: carrier.messageId,
+                        text: opened.text,
+                        senderPublicKey: senderPublicKey,
+                        receivedAtMs: receivedAtMs,
+                        targetContactId: attributedContactId
+                    )
+                    // Ledger before row: an entry-less bubble would vanish on reload while the relay
+                    // chat's carrier is already gone. Without the entry the carrier is discarded whole,
+                    // never shown as plaintext in the relay chat.
+                    guard PopopxMeshSyntheticInboxJournal.journalled(entry, in: PopopxMeshSyntheticInboxStore()) else {
+                        PopopxMeshLog.bridge.warning(
+                            "PPXBRG1: bridge-incoming ledger write failed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) — carrier discarded from relay chat contact=\(relayContactId, privacy: .public)"
+                        )
+                        PopopxMeshBridgeProductionDelivery.discardInboundCarrier(cInfo, itemId: cItem.id)
+                        continue
+                    }
+                    await MainActor.run {
+                        PopopxDuplicateInboundFilter.shared.note(
+                            owner: attributedContactId,
+                            messageId: carrier.messageId
+                        )
+                    }
+                    let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
+                        contactId: relayContactId,
+                        itemId: cItem.id
+                    )
+                    let routed = await MainActor.run { () -> ChatItem in
+                        let createdAt = Date(timeIntervalSince1970: Double(receivedAtMs) / 1_000)
+                        var meta = CIMeta.getSample(
+                            localItemId,
+                            createdAt,
+                            opened.text,
+                            .rcvNew,
+                            deletable: false,
+                            editable: false
+                        )
+                        meta.itemSharedMsgId = carrier.messageId
+                        let item = ChatItem(
+                            chatDir: .directRcv,
+                            meta: meta,
+                            content: .rcvMsgContent(msgContent: .text(opened.text))
+                        )
+                        PopopxBridgeRelaySource.shared.mark(messageId: carrier.messageId)
+                        if active(user) {
+                            ChatModel.shared.addChatItem(targetChatInfo, item)
+                        }
+                        return item
+                    }
+                    if routed.showNotification {
+                        await NtfManager.shared.notifyMessageReceived(user, targetChatInfo, routed)
+                    }
+                    PopopxMeshLog.bridge.notice(
+                        "PPXBRG1: routed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) sender_contact=\(attributedContactId, privacy: .public) relay_contact=\(relayContactId, privacy: .public) item=\(cItem.id, privacy: .public) cleaned=\(cleaned ? 1 : 0, privacy: .public) standalone=1 plaintext_bytes=\(opened.text.utf8.count, privacy: .public)"
+                    )
+                    if let replyBeacon = opened.replyBeacon {
+                        await PopopxMeshReverseHost.shared.sendBridgeDeliveryReceipt(
+                            carrier: carrier,
+                            replyBeacon: replyBeacon,
+                            fallbackRelayContactId: relayContactId
+                        )
+                    }
                     continue
                 }
                 if target.isOriginalSender,
@@ -3294,7 +3455,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
                         if let replyBeacon = opened.replyBeacon {
                             await PopopxMeshReverseHost.shared.sendBridgeDeliveryReceipt(
                                 carrier: carrier,
-                                replyBeacon: replyBeacon
+                                replyBeacon: replyBeacon,
+                                fallbackRelayContactId: relayContactId
                             )
                         }
                         continue
@@ -3315,7 +3477,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 if let replyBeacon = opened.replyBeacon {
                     await PopopxMeshReverseHost.shared.sendBridgeDeliveryReceipt(
                         carrier: carrier,
-                        replyBeacon: replyBeacon
+                        replyBeacon: replyBeacon,
+                        fallbackRelayContactId: relayContactId
                     )
                 }
             }
@@ -5029,20 +5192,15 @@ enum PopopxMeshBridgeProductionDelivery {
 
     @MainActor
     static func resolveContactId(for header: PopopxMeshSMPDeliveryHeader) -> Int64? {
-        let targetKey = header.recipientKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let targetRelay = header.relayAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         for chat in ChatModel.shared.chats {
             guard case let .direct(contact) = chat.chatInfo,
-                  let rawLink = contact.contactLink
+                  let rawLink = contact.contactLink,
+                  PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(
+                      contactLink: rawLink,
+                      header: header
+                  )
             else { continue }
-            let link = rawLink.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !link.isEmpty else { continue }
-            if link == targetKey { return contact.contactId }
-            if let candidate = PopopxMeshBridgeHeaderBuilder.header(forContactLink: link),
-               candidate.relayAddress == targetRelay,
-               candidate.queueID == header.queueID {
-                return contact.contactId
-            }
+            return contact.contactId
         }
         return nil
     }
@@ -5308,6 +5466,227 @@ func popopxMergeRestoredChatItems(_ restored: [ChatItem], into reversedItems: [C
         if let sharedKey { existingSharedIds.insert(sharedKey) }
     }
     return merged
+}
+
+// MARK: - Bridge-incoming standalone chats
+
+/// The synthetic contact id behind a bridge-incoming chat id (`"@<id>"`), or nil for any other chat.
+func popopxBridgeIncomingContactId(fromChatId chatId: ChatId) -> Int64? {
+    guard chatId.hasPrefix("@"),
+          let contactId = Int64(chatId.dropFirst()),
+          PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contactId)
+    else { return nil }
+    return contactId
+}
+
+/// `ChatModel.updateChats` rebuilds the chat list from the core store, which has no rows for
+/// synthetic contacts; re-add them after the rebuild, like the duplicate-copy owner map.
+func popopxReattachBridgeIncomingChats() {
+    Task { @MainActor in await PopopxBridgeIncomingChatStore.shared.reattach() }
+}
+
+/// Memory-only registry behind the standalone bridge-incoming chats: which synthetic contact each
+/// authenticated bridge sender key owns, the rows those chats sent (the core store has no contact to
+/// persist them against), and the double-tick advance when the far end's receipt comes back. The
+/// synthetic ledger stays the persistence for inbound rows; `reattach` rebuilds this registry from it.
+@MainActor
+final class PopopxBridgeIncomingChatStore {
+    static let shared = PopopxBridgeIncomingChatStore()
+
+    private var displayNames: [Int64: String] = [:]
+    private var sentByContact: [Int64: [ChatItem]] = [:]
+
+    private init() {}
+
+    /// Registers the sender key and returns the chat for it, creating the synthetic direct chat on
+    /// first sight. Returns nil when the sender key cannot own a synthetic chat id.
+    func ensureChat(senderMeshPublicKeyHex rawHex: String) -> ChatInfo? {
+        guard let contactId = PopopxMeshBridgeIncomingChats.shared.register(
+            senderMeshPublicKeyHex: rawHex
+        ) else { return nil }
+        let hex = rawHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let displayName = displayNames[contactId] ?? String(hex.prefix(8))
+        displayNames[contactId] = displayName
+        if let chat = ChatModel.shared.getContactChat(contactId) {
+            return chat.chatInfo
+        }
+        let contact = Contact.popopxBridgeIncoming(contactId: contactId, displayName: displayName)
+        let chatInfo = ChatInfo.direct(contact: contact)
+        ChatModel.shared.addChat(Chat(chatInfo: chatInfo, chatItems: []))
+        PopopxMeshLog.bridge.notice(
+            "PPXBRG1: bridge_incoming_chat_created contact=\(contactId, privacy: .public) sender=\(hex.prefix(8), privacy: .public)"
+        )
+        return chatInfo
+    }
+
+    /// Re-adds the synthetic chats a `ChatModel.updateChats` rebuild dropped. The first call in a
+    /// process also rebuilds the registry and the relayed-id set from the synthetic ledger, so a cold
+    /// launch shows the chat and its provenance again.
+    func reattach() async {
+        if displayNames.isEmpty {
+            let snapshot = await popopxSyntheticInboxSnapshot()
+            let first = PopopxMeshBridgeInboundRouting.firstBridgeIncomingContactId
+            let upper = first + PopopxMeshBridgeInboundRouting.bridgeIncomingContactIdSpan
+            var names: [Int64: String] = [:]
+            for entry in snapshot.entries {
+                guard let target = entry.targetContactId,
+                      target >= first, target < upper,
+                      let hex = entry.senderMeshPublicKeyHex,
+                      PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(senderMeshPublicKeyHex: hex) == target
+                else { continue }
+                _ = PopopxMeshBridgeIncomingChats.shared.register(senderMeshPublicKeyHex: hex)
+                names[target] = String(hex.prefix(8))
+                PopopxBridgeRelaySource.shared.mark(messageId: entry.messageId)
+            }
+            displayNames = names
+        }
+        for (contactId, displayName) in displayNames.sorted(by: { $0.key < $1.key })
+        where ChatModel.shared.getContactChat(contactId) == nil {
+            let contact = Contact.popopxBridgeIncoming(contactId: contactId, displayName: displayName)
+            ChatModel.shared.addChat(Chat(chatInfo: .direct(contact: contact), chatItems: []))
+            PopopxMeshLog.bridge.notice(
+                "PPXBRG1: bridge_incoming_chat_reattached contact=\(contactId, privacy: .public)"
+            )
+        }
+    }
+
+    func appendSentItem(_ item: ChatItem, contactId: Int64) {
+        var items = sentByContact[contactId] ?? []
+        if !items.contains(where: { $0.id == item.id }) {
+            items.append(item)
+            sentByContact[contactId] = items
+        }
+    }
+
+    func sentItems(for contactId: Int64) -> [ChatItem] {
+        sentByContact[contactId] ?? []
+    }
+
+    /// Advances the relayed outbound row to the double tick when the far end's receipt arrives over
+    /// either carrier (`PPXBRG1_ACK:` from the receiver, `PPXREV1_ACK:` for a relayed reply).
+    @discardableResult
+    func markDelivered(messageId: String) -> Bool {
+        let key = PopopxMeshSyntheticInboxStore.key(messageId)
+        guard !key.isEmpty else { return false }
+        for (contactId, items) in sentByContact {
+            guard let index = items.firstIndex(where: {
+                PopopxMeshSyntheticInboxStore.key($0.meta.itemSharedMsgId ?? "") == key
+            }) else { continue }
+            var item = items[index]
+            if case .sndSent = item.meta.itemStatus {} else { return false }
+            item.meta.itemStatus = .sndRcvd(msgRcptStatus: .ok, sndProgress: .complete)
+            sentByContact[contactId]?[index] = item
+            if let chat = ChatModel.shared.getContactChat(contactId) {
+                ChatModel.shared.updateChatItem(chat.chatInfo, item)
+                if chat.chatItems.first?.id == item.id {
+                    chat.chatItems = [item]
+                }
+            }
+            PopopxMeshLog.bridge.notice(
+                "PPXREV1_ACK: reverse_ack_ui_refresh target=\(contactId, privacy: .public) message=\(key.prefix(8), privacy: .public) status=delivered bridge_incoming=1"
+            )
+            return true
+        }
+        return false
+    }
+}
+
+/// Published view of the relayed-id set so a bubble's provenance label appears the moment the row
+/// is drawn and stays after a reload from the synthetic ledger.
+@MainActor
+final class PopopxBridgeRelaySource: ObservableObject {
+    static let shared = PopopxBridgeRelaySource()
+
+    @Published private(set) var relayedIds: Set<String> = PopopxMeshBridgeIncomingChats.shared.relayedMessageIds()
+
+    private init() {}
+
+    func mark(messageId: String) {
+        let key = PopopxMeshSyntheticInboxStore.key(messageId)
+        guard !key.isEmpty else { return }
+        PopopxMeshBridgeIncomingChats.shared.markRelayed(messageId: key)
+        if !relayedIds.contains(key) {
+            relayedIds.insert(key)
+        }
+    }
+
+    func isRelayed(messageId: String?) -> Bool {
+        guard let raw = messageId else { return false }
+        let key = PopopxMeshSyntheticInboxStore.key(raw)
+        return !key.isEmpty && relayedIds.contains(key)
+    }
+}
+
+/// Sends a text from a standalone bridge-incoming chat: the chat has no SMP connection of its own,
+/// so the row is drawn locally and the reply rides the cached `reply_beacon` of the relay contact
+/// that delivered the original carrier (see `PopopxMeshReverseHost.handleRemoteDirectReply`).
+@MainActor
+func popopxBridgeIncomingSendText(contactId: Int64, text: String) async -> [ChatItem]? {
+    guard let chat = ChatModel.shared.getContactChat(contactId) else { return nil }
+    let sentAt = Date()
+    let sentAtMs = Int64(sentAt.timeIntervalSince1970 * 1_000)
+    let messageId = PopopxOutboundMessage.newMessageId()
+    let localItemId = PopopxMeshOptimisticEntry.localItemId(
+        createdAtMs: sentAtMs,
+        tail: Int.random(in: 0..<1_000)
+    )
+    var meta = CIMeta.getSample(
+        localItemId,
+        sentAt,
+        text,
+        .sndSent(sndProgress: .complete),
+        deletable: false,
+        editable: false
+    )
+    meta.itemSharedMsgId = messageId
+    let item = ChatItem(
+        chatDir: .directSnd,
+        meta: meta,
+        content: .sndMsgContent(msgContent: .text(text))
+    )
+    PopopxBridgeIncomingChatStore.shared.appendSentItem(item, contactId: contactId)
+    ChatModel.shared.addChatItem(chat.chatInfo, item)
+    PopopxMeshLog.bridge.notice(
+        "PPXBRG1: bridge_incoming_reply contact=\(contactId, privacy: .public) msg_uuid=\(messageId.prefix(8), privacy: .public) relay_contact=\(PopopxMeshBridgeIncomingChats.shared.relayContact(for: contactId) ?? 0, privacy: .public) text_bytes=\(text.utf8.count, privacy: .public)"
+    )
+    Task {
+        await PopopxMeshReverseHost.shared.handleRemoteDirectReply(
+            contactId: contactId,
+            text: text,
+            messageId: messageId
+        )
+    }
+    return [item]
+}
+
+/// Loads a standalone bridge-incoming chat: the core database has no rows for a synthetic contact,
+/// so the timeline is rebuilt from the synthetic ledger (inbound rows) plus the in-memory sent rows.
+@MainActor
+func popopxLoadBridgeIncomingChat(syntheticId: Int64, im: ItemsModel) async {
+    if let hex = PopopxMeshBridgeIncomingChats.shared.senderHex(for: syntheticId) {
+        _ = PopopxBridgeIncomingChatStore.shared.ensureChat(senderMeshPublicKeyHex: hex)
+    }
+    guard let chat = ChatModel.shared.getContactChat(syntheticId) else { return }
+    let reload = await popopxReloadSyntheticInbox(contactId: syntheticId, existingItems: [])
+    for item in reload.restored {
+        if let sharedId = item.meta.itemSharedMsgId {
+            PopopxBridgeRelaySource.shared.mark(messageId: sharedId)
+        }
+    }
+    let sent = PopopxBridgeIncomingChatStore.shared.sentItems(for: syntheticId)
+    let merged = popopxMergeRestoredChatItems(reload.restored + sent, into: [])
+    im.reversedChatItems = merged
+    PopopxDuplicateInboundFilter.shared.publish(reload.ledgerOwners)
+    ChatModel.shared.updateChatInfo(chat.chatInfo)
+    im.chatState.splits = []
+    im.chatState.totalAfter = merged.count
+    im.chatState.unreadTotal = 0
+    im.chatState.unreadAfter = 0
+    im.chatState.unreadAfterNewestLoaded = 0
+    im.preloadState.clear()
+    PopopxMeshLog.bridge.notice(
+        "PPXBRG1: bridge_incoming_chat_loaded contact=\(syntheticId, privacy: .public) items=\(merged.count, privacy: .public)"
+    )
 }
 
 // MARK: - Optimistic outbound send
@@ -5619,7 +5998,12 @@ actor PopopxMeshReverseHost {
         let resolved = await MainActor.run {
             PopopxMeshBridgeProductionDelivery.resolveContactId(for: plan.reverseHeader)
         }
-        let targetContactId = resolved ?? plan.contactId
+        // A reply sent from a standalone bridge-incoming chat has no SMP connection here: its beacon
+        // lives under the synthetic id, so the relay contact that delivered the carrier is the address
+        // the reverse carrier must travel through.
+        let incomingRelay = PopopxMeshBridgeIncomingChats.shared.relayContact(for: contactId)
+            ?? PopopxMeshBridgeIncomingChats.shared.relayContact(forBeaconId: plan.beaconId)
+        let targetContactId = incomingRelay ?? resolved ?? plan.contactId
         guard let sentIds = await PopopxMeshReverseHost.sendSMPText(
             plan.reverseCarrierText,
             contactId: targetContactId
@@ -5635,7 +6019,7 @@ actor PopopxMeshReverseHost {
             itemIds: sentIds
         )
         PopopxMeshLog.bridge.notice(
-            "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) contact=\(targetContactId, privacy: .public) header_resolved=\(resolved == nil ? 0 : 1, privacy: .public) normal_sent=true reverse_sent=true"
+            "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) contact=\(targetContactId, privacy: .public) header_resolved=\(resolved == nil ? 0 : 1, privacy: .public) incoming_relay=\(incomingRelay == nil ? 0 : 1, privacy: .public) normal_sent=true reverse_sent=true"
         )
     }
 
@@ -5644,8 +6028,11 @@ actor PopopxMeshReverseHost {
         let matched = await remoteResponder.markAckDelivered(ack)
         let router = await MainActor.run { PopopxMeshRuntime.shared.router }
         let advanced = await router.recordRemoteDeliveryReceipt(messageId: ack.messageId)
+        let bridged = await MainActor.run {
+            PopopxBridgeIncomingChatStore.shared.markDelivered(messageId: ack.messageId)
+        }
         PopopxMeshLog.bridge.notice(
-            "PPXREV1_ACK: delivered receipt msg_uuid=\(ack.messageId.prefix(8), privacy: .public) beacon=\(ack.beaconId.prefix(8), privacy: .public) matched=\(matched ? 1 : 0, privacy: .public) optimistic_advanced=\(advanced ? 1 : 0, privacy: .public)"
+            "PPXREV1_ACK: delivered receipt msg_uuid=\(ack.messageId.prefix(8), privacy: .public) beacon=\(ack.beaconId.prefix(8), privacy: .public) matched=\(matched ? 1 : 0, privacy: .public) optimistic_advanced=\(advanced ? 1 : 0, privacy: .public) bridge_incoming_advanced=\(bridged ? 1 : 0, privacy: .public)"
         )
         return matched
     }
@@ -5653,46 +6040,35 @@ actor PopopxMeshReverseHost {
     /// The far end's end-to-end receipt for a bridge-uplifted message this side opened and stored:
     /// answer through the `reply_beacon` the carrier carried. The beacon's delivery header names the
     /// bridge queue; the ack lands there as a `PPXBRG1_ACK:` row the bridge node hands to the island.
+    /// When the header cannot be matched to a stored link (a short-link beacon against a locally
+    /// stored full link), the inbound relay contact that delivered the carrier is the fallback.
     @discardableResult
     func sendBridgeDeliveryReceipt(
         carrier: PopopxMeshBridgeCarrier,
-        replyBeacon: PopopxMeshReplyBeacon?
+        replyBeacon: PopopxMeshReplyBeacon?,
+        fallbackRelayContactId: Int64? = nil
     ) async -> Bool {
-        guard let receipt = PopopxMeshBridgeDeliveryReceipt(
+        let outcome = await PopopxMeshBridgeReceiptSender.send(
             carrier: carrier,
-            replyBeacon: replyBeacon
-        ) else {
-            PopopxMeshLog.bridge.notice(
-                "PPXBRG1_ACK: skipped msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) reason=no_live_reply_beacon"
-            )
-            return false
-        }
-        let resolved = await MainActor.run {
-            PopopxMeshBridgeProductionDelivery.resolveContactId(for: receipt.deliveryHeader)
-        }
-        guard let relayContactId = resolved else {
-            PopopxMeshLog.bridge.warning(
-                "PPXBRG1_ACK: no relay contact msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) beacon=\(receipt.beacon.beaconId.prefix(8), privacy: .public)"
-            )
-            return false
-        }
-        guard let sentIds = await PopopxMeshReverseHost.sendSMPText(
-            receipt.ackText,
-            contactId: relayContactId
-        ) else {
-            PopopxMeshLog.bridge.warning(
-                "PPXBRG1_ACK: send failed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) beacon=\(receipt.beacon.beaconId.prefix(8), privacy: .public) contact=\(relayContactId, privacy: .public)"
-            )
-            return false
-        }
-        _ = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
-            contactId: relayContactId,
-            itemIds: sentIds
+            replyBeacon: replyBeacon,
+            fallbackRelayContactId: fallbackRelayContactId,
+            resolveContactId: { header in
+                await MainActor.run {
+                    PopopxMeshBridgeProductionDelivery.resolveContactId(for: header)
+                }
+            },
+            send: { text, contactId in
+                await PopopxMeshReverseHost.sendSMPText(text, contactId: contactId)
+            },
+            cleanup: { contactId, itemIds in
+                _ = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
+                    contactId: contactId,
+                    itemIds: itemIds
+                )
+            }
         )
-        PopopxMeshLog.bridge.notice(
-            "PPXBRG1_ACK: sent acked_msg_uuid=\(receipt.ack.ackedMessageId.prefix(8), privacy: .public) beacon=\(receipt.beacon.beaconId.prefix(8), privacy: .public) contact=\(relayContactId, privacy: .public) text_bytes=\(receipt.ackText.utf8.count, privacy: .public)"
-        )
-        return true
+        if case .sent = outcome { return true }
+        return false
     }
 
     func handleBridgeNodeCarrier(

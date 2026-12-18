@@ -695,6 +695,9 @@ final class ChatModel: ObservableObject {
         // banner weight — until then. Rebuilding the owner map here is what makes the chat list agree
         // with the conversation on the very first frame.
         popopxRefreshDuplicateInboundFilter()
+        // The same rebuild drops the standalone bridge-incoming chats: the core store has no rows for
+        // them, so they are re-added from the synthetic ledger right after the list is replaced.
+        popopxReattachBridgeIncomingChats()
     }
 
 //    func addGroup(_ group: POPOPXChat.Group) {

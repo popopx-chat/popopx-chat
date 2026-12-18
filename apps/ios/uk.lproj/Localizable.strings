@@ -10224,3 +10224,4 @@ alert title */
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Типове обмеження переходів визначає, скільки Bluetooth-переходів може пройти нове повідомлення (1...7, типово 5; жорстка межа 7). Анонімний шлюз пересилає лише невеликі текстові/керівні конверти з чинним заголовком доставки SMP і ніколи — пакети лише локальної сітки.";
 "Advanced" = "Додатково";
 "Sending offline" = "Надсилання поза мережею";
+"Relayed via a Bluetooth relay node" = "Передано через вузол ретрансляції Bluetooth";

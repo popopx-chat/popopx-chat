@@ -11,6 +11,7 @@
 //  database does not contain yet, and a main SMP copy can promote the entry once it lands.
 //
 
+import CryptoKit
 import Foundation
 
 public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
@@ -313,10 +314,15 @@ public enum PopopxMeshSyntheticInboxReconciler {
 public enum PopopxMeshBridgeInboundTarget: Hashable, Sendable {
     case originalSender(contactId: Int64)
     case relayChat(contactId: Int64)
+    /// Standalone synthetic chat for a bridge sender with no bound friend contact. Mirrors the
+    /// Android `PopopxBridgeIncomingChats` fallback so the relay chat is never polluted with
+    /// another peer's plaintext.
+    case bridgeIncoming(contactId: Int64)
 
     public var contactId: Int64 {
         switch self {
-        case let .originalSender(contactId), let .relayChat(contactId): contactId
+        case let .originalSender(contactId), let .relayChat(contactId), let .bridgeIncoming(contactId):
+            return contactId
         }
     }
 
@@ -324,21 +330,177 @@ public enum PopopxMeshBridgeInboundTarget: Hashable, Sendable {
         if case .originalSender = self { return true }
         return false
     }
+
+    public var isBridgeIncoming: Bool {
+        if case .bridgeIncoming = self { return true }
+        return false
+    }
 }
 
 public enum PopopxMeshBridgeInboundRouting {
+    public static let firstBridgeIncomingContactId: Int64 = 9_000_000_000
+    public static let bridgeIncomingContactIdSpan: Int64 = 1_000_000_000
+
+    /// Deterministic positive synthetic contact id for an unbound bridge sender, in the same
+    /// numeric range Android reserves for its standalone bridge-incoming chats. Stable per sender
+    /// key and never a real contact id, so reloads and repeated carriers land in one chat.
+    public static func bridgeIncomingContactId(senderMeshPublicKeyHex rawHex: String) -> Int64? {
+        let hex = rawHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard hex.count == PopopxMeshIdentity.keyByteCount * 2,
+              hex.allSatisfy({ $0.isHexDigit })
+        else { return nil }
+        let digest = SHA256.hash(data: Data(hex.utf8))
+        var value: UInt64 = 0
+        for byte in digest.prefix(8) {
+            value = (value << 8) | UInt64(byte)
+        }
+        return firstBridgeIncomingContactId + Int64(value % UInt64(bridgeIncomingContactIdSpan))
+    }
+
     /// Decides which chat owns an inbound `PPXBRG1:` carrier: the friend chat bound to the sealed
-    /// inner sender key when it differs from the relay chat the carrier arrived in, otherwise the
-    /// relay chat itself (unresolved sender or a carrier from the relay contact).
+    /// inner sender key when it differs from the relay chat the carrier arrived in; the relay chat
+    /// itself when the carrier came from the relay contact; and a standalone bridge-incoming chat
+    /// when the sender key has no bound contact (never the relay chat).
     public static func target(
         opened: PopopxMeshBridgeOpenedPayload,
         relayContactId: Int64,
         resolveSenderContactId: @Sendable (String) async -> Int64?
     ) async -> PopopxMeshBridgeInboundTarget {
-        guard let senderHex = opened.senderMeshPublicKeyHex,
-              let senderContactId = await resolveSenderContactId(senderHex),
-              senderContactId != relayContactId
-        else { return .relayChat(contactId: relayContactId) }
-        return .originalSender(contactId: senderContactId)
+        guard let senderHex = opened.senderMeshPublicKeyHex else {
+            return .relayChat(contactId: relayContactId)
+        }
+        if let senderContactId = await resolveSenderContactId(senderHex) {
+            return senderContactId == relayContactId
+                ? .relayChat(contactId: relayContactId)
+                : .originalSender(contactId: senderContactId)
+        }
+        guard let syntheticId = bridgeIncomingContactId(senderMeshPublicKeyHex: senderHex) else {
+            return .relayChat(contactId: relayContactId)
+        }
+        return .bridgeIncoming(contactId: syntheticId)
+    }
+}
+
+/// In-memory registry for standalone bridge-incoming chats: which sender key each synthetic
+/// contact id stands for, which relay contact to use for outbound replies and `PPXBRG1_ACK:`, the
+/// reply-beacon expiry, and which message ids were relayed (for the provenance label).
+public final class PopopxMeshBridgeIncomingChats: @unchecked Sendable {
+    public static let shared = PopopxMeshBridgeIncomingChats()
+    public static let maxRelayedIds = 1024
+
+    private let lock = NSLock()
+    private var senderByContactId: [Int64: String] = [:]
+    private var relayContactByContactId: [Int64: Int64] = [:]
+    private var contactByBeaconId: [String: Int64] = [:]
+    private var replyBeaconExpiryByContactId: [Int64: Int64] = [:]
+    private var relayedOrder: [String] = []
+    private var relayedSet: Set<String> = []
+
+    public init() {}
+
+    @discardableResult
+    public func register(senderMeshPublicKeyHex rawHex: String) -> Int64? {
+        guard let contactId = PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(
+            senderMeshPublicKeyHex: rawHex
+        ) else { return nil }
+        let hex = rawHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        lock.lock()
+        senderByContactId[contactId] = hex
+        lock.unlock()
+        return contactId
+    }
+
+    public func isBridgeIncoming(_ contactId: Int64) -> Bool {
+        let first = PopopxMeshBridgeInboundRouting.firstBridgeIncomingContactId
+        let upper = first + PopopxMeshBridgeInboundRouting.bridgeIncomingContactIdSpan
+        guard contactId >= first, contactId < upper else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        return senderByContactId[contactId] != nil
+    }
+
+    public func senderHex(for contactId: Int64) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return senderByContactId[contactId]
+    }
+
+    public func recordRelayContact(contactId: Int64, relayContactId: Int64, beaconId: String? = nil) {
+        guard relayContactId > 0 else { return }
+        lock.lock()
+        relayContactByContactId[contactId] = relayContactId
+        if let beaconId, !beaconId.isEmpty {
+            contactByBeaconId[beaconId] = contactId
+        }
+        lock.unlock()
+    }
+
+    public func relayContact(for contactId: Int64) -> Int64? {
+        lock.lock()
+        defer { lock.unlock() }
+        return relayContactByContactId[contactId]
+    }
+
+    public func relayContact(forBeaconId beaconId: String) -> Int64? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let contactId = contactByBeaconId[beaconId] else { return nil }
+        return relayContactByContactId[contactId]
+    }
+
+    public func recordReplyBeacon(contactId: Int64, expiresAtMs: Int64) {
+        lock.lock()
+        let current = replyBeaconExpiryByContactId[contactId] ?? 0
+        if expiresAtMs > current {
+            replyBeaconExpiryByContactId[contactId] = expiresAtMs
+        }
+        lock.unlock()
+    }
+
+    public func replyBeaconExpiresAtMs(contactId: Int64) -> Int64? {
+        lock.lock()
+        defer { lock.unlock() }
+        return replyBeaconExpiryByContactId[contactId]
+    }
+
+    public func markRelayed(messageId: String) {
+        let key = messageId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return }
+        lock.lock()
+        if !relayedSet.contains(key) {
+            if relayedOrder.count >= Self.maxRelayedIds {
+                let evicted = relayedOrder.removeFirst()
+                relayedSet.remove(evicted)
+            }
+            relayedOrder.append(key)
+            relayedSet.insert(key)
+        }
+        lock.unlock()
+    }
+
+    public func isRelayed(messageId: String?) -> Bool {
+        guard let raw = messageId?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty
+        else { return false }
+        let key = raw.lowercased()
+        lock.lock()
+        defer { lock.unlock() }
+        return relayedSet.contains(key)
+    }
+
+    public func relayedMessageIds() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return relayedSet
+    }
+
+    public func reset() {
+        lock.lock()
+        senderByContactId.removeAll()
+        relayContactByContactId.removeAll()
+        contactByBeaconId.removeAll()
+        replyBeaconExpiryByContactId.removeAll()
+        relayedOrder.removeAll()
+        relayedSet.removeAll()
+        lock.unlock()
     }
 }

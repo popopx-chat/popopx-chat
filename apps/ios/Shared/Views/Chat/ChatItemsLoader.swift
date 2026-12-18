@@ -22,6 +22,10 @@ func apiLoadMessages(
     _ openAroundItemId: ChatItem.ID? = nil,
     _ visibleItemIndexesNonReversed: @MainActor () -> ClosedRange<Int> = { 0 ... 0 }
 ) async {
+    if let syntheticId = popopxBridgeIncomingContactId(fromChatId: chatId) {
+        await popopxLoadBridgeIncomingChat(syntheticId: syntheticId, im: im)
+        return
+    }
     let chat: Chat
     let navInfo: NavigationInfo
     do {

@@ -6017,3 +6017,4 @@
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "يتحكم الحد الافتراضي للقفزات في عدد قفزات ترحيل Bluetooth التي قد تأخذها رسالة جديدة (1...7، الافتراضي 5؛ الحد الأقصى الثابت 7). لا يعبر المجهول سوى مغلفات نصية/تحكم صغيرة تحمل بالفعل ترويسة تسليم SMP صالحة، ولا يعبر أبدًا الحزم المحلية فقط.";
 "Advanced" = "متقدم";
 "Sending offline" = "جارٍ الإرسال دون اتصال";
+"Relayed via a Bluetooth relay node" = "أُعيد توجيهها عبر عقدة ترحيل بلوتوث";

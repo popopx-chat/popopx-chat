@@ -2740,6 +2740,51 @@ public struct Contact: Identifiable, Decodable, NamedChat, Hashable {
     )
 }
 
+public extension Contact {
+    /// Local-only contact behind a bridge-incoming chat: a peer whose sealed mesh key is not bound to
+    /// any friend contact here, so the bridge routes its messages to a standalone chat instead of
+    /// polluting the relay contact's window. Never persisted; the synthetic `.ready` connection lets
+    /// the composer and reply paths treat the chat as sendable while replies still go out through the
+    /// relay contact recorded for this synthetic id.
+    static func popopxBridgeIncoming(contactId: Int64, displayName: String) -> Contact {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmed.isEmpty ? String(contactId) : String(trimmed.prefix(60))
+        let now = Date()
+        return Contact(
+            contactId: contactId,
+            localDisplayName: name,
+            profile: LocalProfile(
+                profileId: contactId,
+                displayName: name,
+                fullName: name,
+                localAlias: ""
+            ),
+            activeConn: Connection(
+                connId: contactId,
+                agentConnId: "bridge-incoming-\(contactId)",
+                peerChatVRange: VersionRange(1, 1),
+                connStatus: .ready,
+                connLevel: 0,
+                viaGroupLink: false,
+                pqSupport: false,
+                pqEncryption: false,
+                authErrCounter: 0,
+                quotaErrCounter: 0
+            ),
+            contactUsed: true,
+            contactStatus: .active,
+            chatSettings: ChatSettings.defaults,
+            userPreferences: Preferences.sampleData,
+            mergedPreferences: ContactUserPreferences.sampleData,
+            createdAt: now,
+            updatedAt: now,
+            contactGrpInvSent: false,
+            chatTags: [],
+            chatDeleted: false
+        )
+    }
+}
+
 public struct PreparedContact: Decodable, Hashable {
     public var connLinkToConnect: CreatedConnLink
     public var uiConnLinkType: ConnectionMode

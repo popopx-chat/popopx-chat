@@ -10214,3 +10214,4 @@ alert title */
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Varsayılan atlama sınırı, yeni bir iletinin kaç Bluetooth aktarıcı atlaması yapabileceğini denetler (1...7, varsayılan 5; kesin üst sınır 7). Anonim köprü yalnızca geçerli bir SMP teslim başlığı taşıyan küçük metin/denetim zarflarını iletir ve asla yalnızca yerel mesh paketlerini iletmez.";
 "Advanced" = "Gelişmiş";
 "Sending offline" = "Çevrimdışı gönderiliyor";
+"Relayed via a Bluetooth relay node" = "Bluetooth aktarma düğümü üzerinden iletildi";

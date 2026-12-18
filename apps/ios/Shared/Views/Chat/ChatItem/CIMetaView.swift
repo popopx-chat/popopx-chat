@@ -26,6 +26,11 @@ struct CIMetaView: View {
     @AppStorage(DEFAULT_SHOW_SENT_VIA_RPOXY) private var showSentViaProxy = false
     @AppStorage(DEFAULT_PRIVACY_SHOW_SIGNATURE) private var showSignature = true
     @AppStorage(DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION) private var showFileEncryption = true
+    @ObservedObject private var relaySource = PopopxBridgeRelaySource.shared
+
+    private var relayed: Bool {
+        relaySource.isRelayed(messageId: chatItem.meta.itemSharedMsgId)
+    }
 
     var body: some View {
         if chatItem.isDeletedContent {
@@ -47,7 +52,8 @@ struct CIMetaView: View {
                     showTimesamp: showTimestamp,
                     signedFileVerified: chatItem.file?.loaded,
                     showSignature: showSignature,
-                    showFileEncryption: showFileEncryption
+                    showFileEncryption: showFileEncryption,
+                    relayed: relayed
                 ).invertedForegroundStyle(enabled: invertedMaterial)
                 if invertedMaterial {
                     ciMetaText(
@@ -62,7 +68,8 @@ struct CIMetaView: View {
                         showTimesamp: showTimestamp,
                         signedFileVerified: chatItem.file?.loaded,
                         showSignature: showSignature,
-                        showFileEncryption: showFileEncryption
+                        showFileEncryption: showFileEncryption,
+                        relayed: relayed
                     )
                 }
             }
@@ -115,6 +122,7 @@ func ciMetaText(
     signedFileVerified: Bool? = nil,
     showSignature: Bool = true,
     showFileEncryption: Bool = true,
+    relayed: Bool = false,
     unbreakable: Bool = false
 ) -> Text {
     var r = Text("")
@@ -180,6 +188,15 @@ func ciMetaText(
     } else if meta.msgVerified == .sigMissing {
         appendSpace()
         r = r + colored(Text(Image(systemName: "xmark.seal")), colorMode.resolve(.red))
+        space = separator
+    }
+    if relayed {
+        appendSpace()
+        r = r + statusIconText("point.3.connected.trianglepath.dotted", resolved) + joiner
+        r = r + colored(
+            Text(NSLocalizedString("Relayed via a Bluetooth relay node", comment: "bridge relay provenance")),
+            resolved
+        )
         space = separator
     }
     if showTimesamp {
