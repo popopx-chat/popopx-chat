@@ -35,9 +35,45 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
 
     private func dismissSpringboardAlerts() {
         let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for label in ["Allow", "允许", "OK", "好", "Continue", "继续"] where sb.buttons[label].exists {
-            sb.buttons[label].firstMatch.tap()
-            usleep(300_000)
+        let labels = ["Allow", "允许", "OK", "好", "Continue", "继续", "Allow Paste", "允许粘贴"]
+        for _ in 0..<2 {
+            var tapped = false
+            for label in labels where sb.buttons[label].exists {
+                sb.buttons[label].firstMatch.tap()
+                tapped = true
+                usleep(300_000)
+            }
+            if !tapped { break }
+        }
+    }
+
+    /// Dismiss the allow-type alerts either process can put on screen: the system paste prompt
+    /// ("Allow Paste") belongs to SpringBoard, while a SwiftUI alert belongs to the app itself.
+    private func dismissAnyAlerts() {
+        let allow = ["Allow Paste", "允许粘贴", "Allow", "允许", "OK", "好", "Continue", "继续"]
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for _ in 0..<3 {
+            var tapped = false
+            for label in allow {
+                let b = sb.buttons[label]
+                if b.exists && b.isHittable {
+                    b.tap()
+                    tapped = true
+                    usleep(500_000)
+                    break
+                }
+            }
+            if tapped { continue }
+            for label in allow {
+                let b = app.alerts.buttons[label]
+                if b.exists && b.isHittable {
+                    b.tap()
+                    tapped = true
+                    usleep(500_000)
+                    break
+                }
+            }
+            if !tapped { break }
         }
     }
 
@@ -51,7 +87,7 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
             ["label": $0.label, "id": $0.identifier, "enabled": $0.isEnabled, "hittable": $0.isHittable, "frame": rect($0.frame)]
         }
         let fields = target.textFields.allElementsBoundByIndex.filter { onScreen($0) }.map {
-            ["label": $0.label, "id": $0.identifier, "value": ($0.value as? String) ?? "", "enabled": $0.isEnabled, "frame": rect($0.frame)]
+            ["label": $0.label, "id": $0.identifier, "value": ($0.value as? String) ?? "", "placeholder": $0.placeholderValue ?? "", "enabled": $0.isEnabled, "frame": rect($0.frame)]
         }
         let texts = target.staticTexts.allElementsBoundByIndex.filter { onScreen($0) }.prefix(120).map {
             ["label": $0.label, "id": $0.identifier, "frame": rect($0.frame)]
@@ -68,6 +104,7 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
             "staticTexts": Array(texts),
             "switches": switches,
             "alerts": target.alerts.count,
+            "alertLabels": target.alerts.allElementsBoundByIndex.prefix(4).map { $0.label },
             "sheets": target.sheets.count,
             "keyboards": target.keyboards.count
         ]
@@ -163,6 +200,53 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         if !buttons.isEmpty { return true }
         return !app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", prefix))
             .allElementsBoundByIndex.filter { onScreen($0) }.isEmpty
+    }
+
+    /// Tap the first on-screen control whose label is one of `labels`. Exact matches win over substring
+    /// matches, buttons win over static texts, and a miss is retried until `timeout` because a sheet
+    /// that is still animating in has not yet made its controls hittable.
+    private func tapLabel(_ labels: [String], timeout: TimeInterval) -> String? {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            for label in labels {
+                let b = app.buttons.matching(NSPredicate(format: "label == %@", label))
+                    .allElementsBoundByIndex.first { onScreen($0) && $0.isHittable }
+                if let b {
+                    let hit = b.label
+                    NSLog("POPREG[live] tap exact button label=%@ frame=%@", hit, rect(b.frame))
+                    b.tap()
+                    return hit
+                }
+                let t = app.staticTexts.matching(NSPredicate(format: "label == %@", label))
+                    .allElementsBoundByIndex.first { onScreen($0) && $0.isHittable }
+                if let t {
+                    let hit = t.label
+                    NSLog("POPREG[live] tap exact text label=%@ frame=%@", hit, rect(t.frame))
+                    t.tap()
+                    return hit
+                }
+            }
+            for label in labels {
+                let b = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label))
+                    .allElementsBoundByIndex.first { onScreen($0) && $0.isHittable }
+                if let b {
+                    let hit = b.label
+                    NSLog("POPREG[live] tap button label=%@ frame=%@", hit, rect(b.frame))
+                    b.tap()
+                    return hit
+                }
+                let t = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", label))
+                    .allElementsBoundByIndex.first { onScreen($0) && $0.isHittable }
+                if let t {
+                    let hit = t.label
+                    NSLog("POPREG[live] tap text label=%@ frame=%@", hit, rect(t.frame))
+                    t.tap()
+                    return hit
+                }
+            }
+            usleep(400_000)
+        } while Date() < deadline
+        return nil
     }
 
     private func goBack() {
@@ -293,14 +377,19 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
             case "back":
                 goBack()
             case "tapText":
-                let text = (step["text"] as? String) ?? ""
-                let el = app.staticTexts[text].firstMatch
-                if el.exists && el.isHittable {
-                    el.tap()
-                    entry["tapped"] = true
+                let texts: [String]
+                if let list = step["texts"] as? [String], !list.isEmpty { texts = list }
+                else { texts = [(step["text"] as? String) ?? ""].filter { !$0.isEmpty } }
+                let timeout = (step["timeout"] as? Double) ?? 6
+                if let hit = tapLabel(texts, timeout: timeout) {
+                    entry["tapped"] = hit
                     usleep(1_200_000)
                 } else {
-                    entry["error"] = "text not hittable"
+                    entry["error"] = "text not found"
+                    if step["require"] as? Bool == true {
+                        dumpState("tap_text_failed_\(index)")
+                        XCTFail("POPASSERT FAIL step=\(index): no control labelled \(texts)")
+                    }
                 }
             case "tapID":
                 let identifier = (step["id"] as? String) ?? ""
@@ -315,15 +404,66 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                     entry["error"] = "id not hittable"
                 }
             case "tapButton":
-                let label = (step["label"] as? String) ?? ""
-                let buttons = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label))
-                    .allElementsBoundByIndex.filter { onScreen($0) && $0.isHittable }
-                if let b = buttons.first {
-                    b.tap()
-                    entry["tapped"] = b.label
+                var labels: [String] = []
+                if let list = step["labels"] as? [String], !list.isEmpty { labels = list }
+                if let one = step["label"] as? String, !one.isEmpty { labels.append(one) }
+                let timeout = (step["timeout"] as? Double) ?? 6
+                if let hit = tapLabel(labels, timeout: timeout) {
+                    entry["tapped"] = hit
                     usleep(1_200_000)
                 } else {
                     entry["error"] = "button not found"
+                    if step["require"] as? Bool == true {
+                        dumpState("tap_button_failed_\(index)")
+                        XCTFail("POPASSERT FAIL step=\(index): no button labelled \(labels)")
+                    }
+                }
+            case "dismissAlerts":
+                dismissAnyAlerts()
+                entry["dismissed"] = true
+            case "typeIntoField":
+                let text = (step["text"] as? String) ?? ""
+                let timeout = (step["timeout"] as? Double) ?? 8
+                let field: XCUIElement
+                if let identifier = step["id"] as? String, !identifier.isEmpty {
+                    field = any(identifier)
+                } else {
+                    let hint = (step["hint"] as? String) ?? ""
+                    let predicate = NSPredicate(
+                        format: "placeholderValue CONTAINS %@ OR label CONTAINS %@ OR value CONTAINS %@",
+                        hint, hint, hint
+                    )
+                    field = app.textFields.matching(predicate).firstMatch
+                }
+                let exists = field.waitForExistence(timeout: timeout)
+                let ready = exists && waitUntil(timeout) { field.isHittable && field.isEnabled }
+                entry["exists"] = exists
+                entry["hittable"] = ready
+                if ready {
+                    field.tap()
+                    usleep(500_000)
+                    let current = (field.value as? String) ?? ""
+                    if step["clear"] as? Bool == true && !current.isEmpty {
+                        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+                        usleep(300_000)
+                    }
+                    field.typeText(text)
+                    usleep(700_000)
+                    if step["submit"] as? Bool == true {
+                        field.typeText("\n")
+                        usleep(700_000)
+                    }
+                    let value = (field.value as? String) ?? ""
+                    entry["valueChars"] = value.count
+                    entry["typed"] = true
+                    // The typed text can be an invite link: report its length, never the value.
+                    print("POPSTEP[typed] step=\(index) chars=\(text.count) value_chars=\(value.count)", terminator: "\n")
+                } else {
+                    entry["error"] = "field not found"
+                    dumpState("type_into_failed_\(index)")
+                    if step["require"] as? Bool == true {
+                        XCTFail("POPASSERT FAIL step=\(index): text field unavailable")
+                    }
                 }
             case "swipeLeft":
                 let w = app.windows.firstMatch.frame
@@ -393,37 +533,56 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                 let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
                 settings.activate()
                 usleep(800_000)
-                let label = (step["label"] as? String) ?? ""
+                var labels: [String] = []
+                if let list = step["labels"] as? [String], !list.isEmpty { labels = list }
+                if let one = step["label"] as? String, !one.isEmpty { labels.append(one) }
+                let label = labels.first ?? ""
                 let want = step["value"] as? String
                 // iOS Settings exposes the *row* under the label and the real toggle as an
                 // unlabelled switch at the row's right edge, and a tap that lands during the
                 // list's settle animation returns success having changed nothing. So: tap,
                 // re-read, and retry through the other handles until the value actually moves.
-                let row = settings.switches.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
-                let text = settings.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+                // The row is localised by the phone's system language, so a step can name both.
+                func rowEl() -> XCUIElement {
+                    for l in labels {
+                        let sw = settings.switches.matching(NSPredicate(format: "label CONTAINS %@", l)).firstMatch
+                        if sw.exists { return sw }
+                    }
+                    return settings.switches.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+                }
+                func textEl() -> XCUIElement {
+                    for l in labels {
+                        let t = settings.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", l)).firstMatch
+                        if t.exists { return t }
+                    }
+                    return settings.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+                }
                 func switchNearRow() -> XCUIElement? {
+                    let row = rowEl()
                     guard row.exists else { return nil }
                     let midY = row.frame.midY
                     return settings.switches.allElementsBoundByIndex.first {
                         $0.label.isEmpty && abs($0.frame.midY - midY) < 20 && onScreen($0)
                     }
                 }
-                entry["before"] = row.exists ? (row.value as? String) ?? "" : "missing"
+                let initialRow = rowEl()
+                entry["before"] = initialRow.exists ? (initialRow.value as? String) ?? "" : "missing"
                 var attempts: [String] = []
                 var current = entry["before"] as? String ?? ""
                 for attempt in 0..<4 {
                     if let want, current == want { break }
                     let handle: XCUIElement
                     switch attempt % 3 {
-                    case 0: handle = row
-                    case 1: handle = text
+                    case 0: handle = rowEl()
+                    case 1: handle = textEl()
                     default:
-                        if let near = switchNearRow() { handle = near } else { handle = row }
+                        if let near = switchNearRow() { handle = near } else { handle = rowEl() }
                     }
                     let hittable = handle.waitForExistence(timeout: 4) && handle.isHittable
                     if hittable { handle.tap() }
                     usleep(1_400_000)
-                    let reRead = (row.exists ? (row.value as? String) ?? "" : "missing")
+                    let reReadRow = rowEl()
+                    let reRead = (reReadRow.exists ? (reReadRow.value as? String) ?? "" : "missing")
                     attempts.append("\(attempt):\(hittable ? "tap" : "miss")>\(reRead)")
                     current = reRead
                     settings.activate()
@@ -450,8 +609,9 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                 let buttons = settings.buttons.matching(NSPredicate(format: "label CONTAINS %@", label))
                     .allElementsBoundByIndex.filter { onScreen($0) && $0.isHittable }
                 if let b = buttons.first {
+                    let hit = b.label
                     b.tap()
-                    entry["tapped"] = b.label
+                    entry["tapped"] = hit
                     usleep(1_200_000)
                 } else {
                     entry["error"] = "settings button not found"
