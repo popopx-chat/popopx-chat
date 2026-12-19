@@ -59,6 +59,8 @@ internal actual fun popopxProbeVideoInfo(file: File): PopopxVideoSourceInfo? = w
     height = height,
     rotationDegrees = format.intValue(MediaFormat.KEY_ROTATION) ?: 0,
     frameRate = popopxAverageFrameRate(extractor, index, format),
+    // Microseconds on the track format; absent on some containers, which the profile media path re-probes.
+    durationMs = runCatching { format.getLong(MediaFormat.KEY_DURATION) / 1_000L }.getOrNull(),
   )
 }
 

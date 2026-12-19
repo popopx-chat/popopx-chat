@@ -6,14 +6,19 @@ import chat.popopx.common.mesh.PopopxMeshEngine
 import chat.popopx.common.mesh.PopopxMeshBody
 import chat.popopx.common.mesh.PopopxMeshEvent
 import chat.popopx.common.mesh.PopopxMeshEventHub
+import chat.popopx.common.mesh.PopopxMeshHopPolicy
 import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxMeshMessageType
 import chat.popopx.common.mesh.PopopxMeshPacket
+import chat.popopx.common.mesh.PopopxMeshSendError
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -91,7 +96,7 @@ class PopopxMeshEngineFloodTest {
       assertEquals(2, transport.sent.size)
       val packet = transport.packets().first()
       assertEquals(PopopxMeshMessageType.MESSAGE.wireValue, packet.type)
-      assertEquals(PopopxMeshConfig.default.ttlDefault, packet.ttl)
+      assertEquals(chat.popopx.common.mesh.PopopxMeshHopPolicy.DEFAULT_HOP_TTL, packet.ttl)
       assertEquals("hello mesh", String(packet.payload, Charsets.UTF_8))
       assertEquals(id, packet.packetID.meshHex())
       assertEquals(emptyList(), events.drain().filterIsInstance<PopopxMeshEvent.SendFailed>())
@@ -102,17 +107,81 @@ class PopopxMeshEngineFloodTest {
   }
 
   @Test
-  fun broadcastWithNoWritableLinkReportsTheFailureItselfRatherThanSilence() = runBlocking {
+  fun broadcastWithNoWritableLinkIsHeldForTheNextLinkRatherThanLost() = runBlocking {
     val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("a", writable = false)))
     val (engine, events) = engineWith(transport)
     try {
       engine.start()
       events.drain()
-      engine.sendBroadcast("nobody to hear it")
-      val failures = events.drain().filterIsInstance<PopopxMeshEvent.SendFailed>()
-      assertEquals(1, failures.size)
-      assertTrue(failures.first().reason is PopopxMeshSendFailure.NoLinkToPeer)
+      // iOS' contract (`PopopxMeshEngine.swift:288-308, 490-503`): a usable radio with no writable
+      // link is not a failure — the post is held for the next link and the caller told 「待转发」.
+      val thrown = assertFailsWith<PopopxMeshSendError> {
+        engine.sendBroadcast("nobody to hear it yet")
+      }
+      assertTrue(thrown.failure is PopopxMeshSendFailure.PendingForward, "reported as ${thrown.failure}")
+      assertEquals(1, (thrown.failure as PopopxMeshSendFailure.PendingForward).queued)
+      assertEquals(emptyList(), events.drain().filterIsInstance<PopopxMeshEvent.SendFailed>())
       assertEquals(0, transport.sent.size)
+
+      // The next writable link takes the held post out of the queue unchanged.
+      transport.linkList[0] = meshLink("a", writable = true)
+      transport.sink!!.didBecomeWritable(meshLink("a"))
+      withTimeout(3_000) { while (transport.sent.isEmpty()) delay(10) }
+      assertEquals(listOf("a"), transport.sent.map { it.second })
+    } finally {
+      engine.stop()
+      engine.shutdown()
+    }
+  }
+
+  // A composer's 「待转发」 line must not outlive the queue it describes: the queue states its live
+  // depth while held, and one drained notice the moment a link carries everything out.
+  @Test
+  fun aHeldQueueStatesItsLiveDepthAndSaysWhenItIsEmpty() = runBlocking {
+    val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("a", writable = false)))
+    val (engine, events) = engineWith(transport)
+    try {
+      engine.start()
+      events.drain()
+      assertFailsWith<PopopxMeshSendError> { engine.sendBroadcast("first") }
+      assertFailsWith<PopopxMeshSendError> { engine.sendBroadcast("second") }
+      assertEquals(
+        listOf(1, 2),
+        events.drain().filterIsInstance<PopopxMeshEvent.PendingForwardHeld>().map { it.depth },
+        "each held broadcast publishes the depth the queue is at",
+      )
+      transport.linkList[0] = meshLink("a", writable = true)
+      transport.sink!!.didBecomeWritable(meshLink("a"))
+      withTimeout(3_000) { while (transport.sent.size < 2) delay(10) }
+      withTimeout(3_000) {
+        var drained = false
+        while (!drained) drained = events.channel.receive() is PopopxMeshEvent.PendingForwardDrained
+      }
+    } finally {
+      engine.stop()
+      engine.shutdown()
+    }
+  }
+
+  // The fuse rule: a queue must not outlive the radio, and the depth line it drew goes with it.
+  @Test
+  fun aRadioThatDiesDropsHeldBroadcastsAndSaysTheQueueIsEmpty() = runBlocking {
+    val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("a", writable = false)))
+    val (engine, events) = engineWith(transport)
+    try {
+      engine.start()
+      events.drain()
+      assertFailsWith<PopopxMeshSendError> { engine.sendBroadcast("nobody yet") }
+      events.drain()
+      transport.radio = PopopxBluetoothState.POWERED_OFF
+      transport.sink!!.didUpdateState(PopopxBluetoothState.POWERED_OFF)
+      withTimeout(3_000) {
+        var drained = false
+        while (!drained) drained = events.channel.receive() is PopopxMeshEvent.PendingForwardDrained
+      }
+      // And a radio that is off refuses outright: nothing is re-held to wait for a link it cannot get.
+      val refused = assertFailsWith<PopopxMeshSendError> { engine.sendBroadcast("after the radio died") }
+      assertTrue(refused.failure is PopopxMeshSendFailure.RadioUnavailable, "reported as ${refused.failure}")
     } finally {
       engine.stop()
       engine.shutdown()
@@ -175,10 +244,10 @@ class PopopxMeshEngineFloodTest {
       engine.receive(data, "in")
       assertEquals(0, transport.sent.size)
       // It is still delivered, and the hop count says where it has been: ttl 1 means it reached us after
-      // ttlDefault - 1 hops, which is exactly what stops it travelling further.
+      // defaultHopTTL - 1 hops, which is exactly what stops it travelling further.
       val inbound = events.drain().filterIsInstance<PopopxMeshEvent.Inbound>()
       assertEquals(1, inbound.size)
-      assertEquals(PopopxMeshConfig.default.ttlDefault - 1, inbound.first().inbound.hopCount)
+      assertEquals(PopopxMeshHopPolicy.defaultHopTTL - 1, inbound.first().inbound.hopCount)
     } finally {
       engine.stop()
       engine.shutdown()
@@ -199,7 +268,7 @@ class PopopxMeshEngineFloodTest {
       )
       val inbound = events.drain().filterIsInstance<PopopxMeshEvent.Inbound>().single()
       assertEquals(
-        PopopxMeshConfig.default.ttlDefault - 4,
+        PopopxMeshHopPolicy.defaultHopTTL - 4,
         inbound.inbound.hopCount,
       )
       assertTrue(inbound.inbound.isBroadcast)
@@ -253,7 +322,7 @@ class PopopxMeshEngineFloodTest {
       )
       val inbound = events.awaitInbound().inbound
       assertEquals("through the seam", (inbound.body as? PopopxMeshBody.Text)?.text)
-      assertEquals(PopopxMeshConfig.default.ttlDefault - 1, inbound.hopCount)
+      assertEquals(PopopxMeshHopPolicy.defaultHopTTL - 1, inbound.hopCount)
       assertEquals(0, transport.sent.size)
     } finally {
       engine.stop()

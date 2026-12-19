@@ -13,4 +13,4 @@ import androidx.compose.ui.Modifier
  * to send the signed URL to a different app.
  */
 @Composable
-actual fun PopopxEcoWebView(url: String, modifier: Modifier) = Unit
+actual fun PopopxEcoWebView(url: String, modifier: Modifier, allowDomStorage: Boolean) = Unit

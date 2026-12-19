@@ -40,8 +40,6 @@ import dev.icerock.moko.resources.StringResource
 import kotlinx.datetime.Instant
 import kotlin.math.*
 
-// TODO refactor so that FramedItemView can show all CIContent items if they're deleted (see Swift code)
-
 private val msgRectMaxRadius = 18.dp
 private val msgBubbleMaxRadius = msgRectMaxRadius * 1.2f
 val msgTailWidthDp = 9.dp
@@ -128,6 +126,7 @@ fun ChatItemView(
   val fullDeleteAllowed = remember(cInfo) { cInfo.featureEnabled(ChatFeature.FullDelete) }
   val onLinkLongClick = { _: String -> showMenu.value = true }
   val live = remember { derivedStateOf { composeState.value.liveMessage != null } }.value
+  val dismissIme = rememberPopopxChatImeDismiss()
 
   Box(
     modifier = (if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier),
@@ -278,7 +277,7 @@ fun ChatItemView(
         Modifier
           .padding(start = if (alignStart) 0.dp else DEFAULT_PADDING_HALF + 3.dp, end = if (alignStart) DEFAULT_PADDING_HALF + 3.dp else 0.dp)
           .then(if (fullyVisible) Modifier.background(mixedBackgroundColor, CircleShape) else Modifier)
-          .size(22.dp),
+          .size(48.dp),
         interactionSource = buttonInteractionSource
       ) {
         if (mirrorInRtl) {
@@ -340,6 +339,9 @@ fun ChatItemView(
                   if (appPlatform.isAndroid && (searchIsNotBlank.value || cItem.meta.itemForwarded?.chatTypeApiIdMsgId != null)) {
                     hoveredItemId.value = if (hoveredItemId.value == cItem.id) null else cItem.id
                   }
+                  // The bubble consumes the tap before the list-level detector can see it; previews
+                  // (quote rows inside the composer) keep the keyboard since they sit in the input area.
+                  if (appPlatform.isAndroid && !preview) dismissIme()
                   onClick()
                 }, interactionSource = bubbleInteractionSource, indication = if (terminal) null else LocalIndication.current)
               .onRightClick { showMenu.value = true },
@@ -370,7 +372,7 @@ fun ChatItemView(
                 Row(modifier = Modifier.padding(horizontal = DEFAULT_PADDING).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                   rs.forEach() { r ->
                     Box(
-                      Modifier.size(36.dp).clip(CircleShape).clickable {
+                      Modifier.size(PopopxSize.hitTarget).clip(CircleShape).clickable {
                         setReaction(cInfo, cItem, true, r)
                         showMenu.value = false
                       },
@@ -580,17 +582,23 @@ fun ChatItemView(
 
             @Composable
             fun ContentItem() {
-              val mc = cItem.content.msgContent
-              if (!cItem.hasQuoteOrHeader) {
-                if (mc is MsgContent.MCText && isShortEmoji(cItem.content.text)) {
-                  EmojiItemView(cItem, cInfo.timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
-                } else if (mc is MsgContent.MCVoice && cItem.content.text.isEmpty()) {
-                  CIVoiceView(mc.duration, cItem.file, cItem.meta.itemEdited, cItem.chatDir.sent, hasText = false, cItem, cInfo.timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, longClick = { onLinkLongClick("") }, receiveFile = receiveFile)
+              // Android keeps a message bubble — text, media or a structured commercial card —
+              // inside 82% of the lane, so on a curved edge or a wide window it never touches the
+              // physical edge nor stretches into an unreadable measure. Event and call rows keep
+              // their full-width centering: only this branch is capped.
+              Box(if (appPlatform.isAndroid) Modifier.popopxChatBubbleWidthCap() else Modifier) {
+                val mc = cItem.content.msgContent
+                if (!cItem.hasQuoteOrHeader) {
+                  if (mc is MsgContent.MCText && isShortEmoji(cItem.content.text)) {
+                    EmojiItemView(cItem, cInfo.timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+                  } else if (mc is MsgContent.MCVoice && cItem.content.text.isEmpty()) {
+                    CIVoiceView(mc.duration, cItem.file, cItem.meta.itemEdited, cItem.chatDir.sent, hasText = false, cItem, cInfo.timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp, longClick = { onLinkLongClick("") }, receiveFile = receiveFile)
+                  } else {
+                    framedItemView()
+                  }
                 } else {
                   framedItemView()
                 }
-              } else {
-                framedItemView()
               }
               MsgContentItemDropdownMenu()
             }

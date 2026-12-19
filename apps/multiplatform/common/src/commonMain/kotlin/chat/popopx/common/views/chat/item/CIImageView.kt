@@ -197,7 +197,7 @@ fun CIImageView(
         .width(if (painter.intrinsicSize != Size.Unspecified && painter.intrinsicSize.width * 0.97 <= painter.intrinsicSize.height) imageViewFullWidth() * 0.75f else DEFAULT_MAX_IMAGE_WIDTH)
         .combinedClickable(
           onLongClick = { showMenu.value = true },
-          onClick = {}
+          onClick = onClick
         )
         .onRightClick { showMenu.value = true }
         .privacyBlur(!smallView, previewBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
@@ -307,9 +307,9 @@ fun CIImageView(
               showFileErrorAlert(file.fileStatus.sndFileError)
             file.fileStatus is CIFileStatus.SndWarning ->
               showFileErrorAlert(file.fileStatus.sndFileError, temporary = true)
-            file.fileStatus is CIFileStatus.RcvTransfer -> {} // ?
-            file.fileStatus is CIFileStatus.RcvComplete -> {} // ?
-            file.fileStatus is CIFileStatus.RcvCancelled -> {} // TODO
+            file.fileStatus is CIFileStatus.RcvTransfer -> {}
+            file.fileStatus is CIFileStatus.RcvComplete -> {}
+            file.fileStatus is CIFileStatus.RcvCancelled -> {}
             else -> {}
           }
         }

@@ -1,6 +1,7 @@
 package chat.popopx.common.views.chat.item
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,6 +12,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -114,9 +116,9 @@ fun CIVideoView(
                     )
                   FileProtocol.LOCAL -> {}
                 }
-              CIFileStatus.RcvTransfer(rcvProgress = 7, rcvTotal = 10) -> {} // ?
-              CIFileStatus.RcvComplete -> {} // ?
-              CIFileStatus.RcvCancelled -> {} // TODO
+              CIFileStatus.RcvTransfer(rcvProgress = 7, rcvTotal = 10) -> {}
+              CIFileStatus.RcvComplete -> {}
+              CIFileStatus.RcvCancelled -> {}
               else -> {}
             }
           }
@@ -353,7 +355,7 @@ fun BoxScope.VideoDecryptionProgress(sizeMultiplier: Float = 1f, onLongClick: ()
     Box(
       Modifier
         .defaultMinSize(minWidth = if (sizeMultiplier != 1f) 40.sp.toDp() * sizeMultiplier else 40.sp.toDp(), minHeight = if (sizeMultiplier != 1f) 40.sp.toDp() * sizeMultiplier else 40.sp.toDp())
-        .combinedClickable(onClick = {}, onLongClick = onLongClick)
+        .pointerInput(onLongClick) { detectTapGestures(onLongPress = { onLongClick() }) }
         .onRightClick { onLongClick.invoke() },
       contentAlignment = Alignment.Center
     ) {

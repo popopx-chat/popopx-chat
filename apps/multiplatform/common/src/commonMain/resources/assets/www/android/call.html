@@ -6,8 +6,11 @@
     <script src="../lz-string.min.js"></script>
   </head>
   <body>
+    <!-- aria-hidden: WebView exposes these <video> nodes to Android accessibility with a generic
+         "media cannot be played" label while the call page is idle; the call UI is drawn natively. -->
     <video
       id="remote-screen-video-stream"
+      aria-hidden="true"
       class="inline"
       playsinline
       poster="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAQAAAAnOwc2AAAAEUlEQVR42mNk+M+AARiHsiAAcCIKAYwFoQ8AAAAASUVORK5CYII="
@@ -17,6 +20,7 @@
 
     <video
       id="remote-video-stream"
+      aria-hidden="true"
       class="inline"
       autoplay
       playsinline
@@ -26,6 +30,7 @@
 
     <video
       id="local-video-stream"
+      aria-hidden="true"
       class="inline"
       muted
       autoplay
@@ -35,6 +40,7 @@
 
     <video
       id="local-screen-video-stream"
+      aria-hidden="true"
       class="inline"
       muted
       playsinline

@@ -54,3 +54,11 @@ sealed class UploadContent {
   @Serializable data class AnimatedImage(val uri: URI): UploadContent()
   @Serializable data class Video(val uri: URI, val duration: Int): UploadContent()
 }
+
+/** The picked attachment's content URI; every variant carries one. */
+val UploadContent.uri: URI
+  get() = when (this) {
+    is UploadContent.SimpleImage -> uri
+    is UploadContent.AnimatedImage -> uri
+    is UploadContent.Video -> uri
+  }

@@ -34,6 +34,12 @@ import Popopx.Chat.Controller
 import Popopx.Chat.Library.Commands
 import Popopx.Chat.Operators
 import Popopx.Chat.Operators.Presets
+import Popopx.Chat.Operators.PresetNodes
+  ( effectiveAllPresetServers,
+    effectiveEnabledPopopxChatSMPServers,
+    effectiveOperatorPopopxChat,
+    effectivePopopxXFTPServers,
+  )
 import Popopx.Chat.Options
 import Popopx.Chat.Options.DB
 import Popopx.Chat.Protocol
@@ -83,10 +89,10 @@ defaultChatConfig =
         PresetServers
           { operators =
               [ PresetOperator
-                  { operator = Just operatorPopopxChat,
-                    smp = popopxChatSMPServers,
+                  { operator = Just effectiveOperatorPopopxChat,
+                    smp = map (presetServer' True) (L.toList effectiveEnabledPopopxChatSMPServers),
                     useSMP = 4,
-                    xftp = map (presetServer True) $ L.toList popopxXFTPServers,
+                    xftp = map (presetServer True) $ L.toList effectivePopopxXFTPServers,
                     useXFTP = 3,
                     chatRelays = popopxChatRelays,
                     useChatRelays = 3
@@ -98,7 +104,7 @@ defaultChatConfig =
       -- please note: if these servers are changed, this option needs to be split to two,
       -- to have a different set of servers on the receiving end and on the sending end.
       -- To preserve backward compatibility receiving end should update before the sending.
-      shortLinkPresetServers = allPresetServers,
+      shortLinkPresetServers = effectiveAllPresetServers,
       presetDomains = [],
       tbqSize = 1024,
       maxChats = 5000,

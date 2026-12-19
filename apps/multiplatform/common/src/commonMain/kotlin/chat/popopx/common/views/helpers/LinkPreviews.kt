@@ -124,10 +124,6 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
               conn.readTimeout = 20_000
               val stream = conn.getInputStream()
               val image = resizeImageToStrSize(stream.use(::loadImageBitmap), maxDataSize = 14000)
-              //          TODO add once supported in iOS
-              //          val description = ogTags.firstOrNull {
-              //            it.attr("property") == "og:description"
-              //          }?.attr("content") ?: ""
               if (title != null) {
                 return@withLock LinkPreview(url, title, description = "", image)
               }

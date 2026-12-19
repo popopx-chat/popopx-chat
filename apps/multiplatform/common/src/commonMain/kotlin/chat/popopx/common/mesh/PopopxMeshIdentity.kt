@@ -19,6 +19,9 @@ class PopopxMeshIdentity private constructor(
   /** A hex mesh public key as it appears in `SYS_POPOPX_ACK:` and in the mapping table. */
   val meshPublicKeyHex: String get() = publicKey.meshHex()
 
+  /** SHA-256 of the 32-byte public key, lowercase hex; the `mesh_fp` value carried in invitation QR codes. */
+  val meshFingerprintHex: String get() = fingerprintHex(publicKey)
+
   /** The short on-wire id: first 8 bytes of SHA256(pubkey). */
   val peerID: PopopxMeshPeerID get() = PopopxMeshPeerID.fromPublicKey(publicKey)
 
@@ -39,6 +42,13 @@ class PopopxMeshIdentity private constructor(
 
   companion object {
     const val KEY_BYTE_COUNT: Int = 32
+
+    fun fingerprintHex(publicKey: ByteArray): String = sha256(publicKey).meshHex()
+
+    fun isValidMeshFingerprint(candidate: String?): Boolean {
+      val value = candidate ?: return false
+      return value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
 
     /**
      * null unless the seed is 32 bytes *and* derives a public key.

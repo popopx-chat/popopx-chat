@@ -173,8 +173,10 @@ class PopopxDeterministicEngine : PopopxEdgeCopilotEngine {
       val resolved = resolveTime(text, facts)
       return when (command) {
         PopopxEcoCommand.CheckAvailability -> {
-          val window = resolved ?: resolveDayWindow(text, facts)
-          if (window != null) call(EcoGetAvailability(window.first.isoLocal(), window.second.isoLocal()), facts) else emptyWithReason("no window")
+          // An availability question is never refused for lacking a day: 「查日历」/「/查空闲」 with no
+          // day word reads today (00:00–24:00), and a clock keeps its precise hour.
+          val window = availabilityWindow(text, facts)
+          call(EcoGetAvailability(window.first.isoLocal(), window.second.isoLocal()), facts)
         }
         PopopxEcoCommand.BookTime -> resolved?.let { call(EcoProposeCreate(titleOf(text), it.first.isoLocal(), it.second.isoLocal()).normalized(facts, facts.defaultEventMinutes), facts) } ?: emptyWithReason("no time")
         PopopxEcoCommand.MoveTime -> resolved?.let { call(EcoProposeReschedule(refOf(text), it.first.isoLocal()), facts) } ?: emptyWithReason("no time")
@@ -184,16 +186,24 @@ class PopopxDeterministicEngine : PopopxEdgeCopilotEngine {
     }
 
     val when_ = resolveTime(text, facts)
-    val dayWindow = when_ ?: resolveDayWindow(text, facts)
+    val asksAvailability = AVAILABILITY_QUESTION.containsMatchIn(lowered)
     return when {
       CANCEL.containsMatchIn(lowered) && refOf(text).isNotEmpty() -> call(EcoProposeCancel(refOf(text)), facts)
       RESCHEDULE.containsMatchIn(lowered) && when_ != null -> call(EcoProposeReschedule(refOf(text), when_.first.isoLocal()), facts)
       DISPATCH.containsMatchIn(lowered) && fileRefOf(text) != null -> call(EcoDispatchTask("summarize", fileRefOf(text), null), facts)
-      AVAILABILITY.containsMatchIn(lowered) && dayWindow != null -> call(EcoGetAvailability(dayWindow.first.isoLocal(), dayWindow.second.isoLocal()), facts)
+      // 「今天有什么安排」「查日历」「我的日程」 ask about the day, so they win the day words over the
+      // booking verbs 安排/日程 carry — while an explicit booking verb plus a clock still books unless
+      // the sentence is shaped like a question (「下午3点有什么安排」). Either way the window is never
+      // refused for a missing day: no day word means today.
+      asksAvailability -> availability(availabilityWindow(text, facts), facts)
       CREATE.containsMatchIn(lowered) && when_ != null -> call(EcoProposeCreate(titleOf(text), when_.first.isoLocal(), when_.second.isoLocal()).normalized(facts, facts.defaultEventMinutes), facts)
+      AVAILABILITY_WORD.containsMatchIn(lowered) -> availability(availabilityWindow(text, facts), facts)
       else -> PopopxEcoEnvelope.EMPTY
     }
   }
+
+  private fun availability(window: Pair<EcoDateTime, EcoDateTime>, facts: PopopxEcoFacts) =
+    call(EcoGetAvailability(window.first.isoLocal(), window.second.isoLocal()), facts)
 
   private fun call(c: PopopxEcoCall, facts: PopopxEcoFacts) =
     PopopxEcoEnvelope(listOf(c), emptyList(), 1.0, "deterministic match against ${facts.today.iso()}")
@@ -214,7 +224,15 @@ class PopopxDeterministicEngine : PopopxEdgeCopilotEngine {
     private val CANCEL = Regex("""\b(cancel|call off|drop)\b|删除|取消|把.+(取消|删掉)""")
     private val RESCHEDULE = Regex("""\b(move|push|shift|reschedule|postpone)\b|改到|改期|挪到|推到""")
     private val DISPATCH = Regex("""\b(summari[sz]e|digest|read|translate|compress)\b|总结|摘要|翻译""")
-    private val AVAILABILITY = Regex("""\b(free|available|busy|open|when can)\b|有空|有没空|查空闲|几点有空""")
+
+    /** The words that ask about the day's schedule rather than about free time ("what's on my calendar"). */
+    private val AVAILABILITY_QUESTION = Regex(
+      """what'?s on my calendar|what is on my calendar|whats on my calendar|my (schedule|agenda|calendar)|any (plans|appointments)|""" +
+        """有(什么|啥)?安排|有哪些安排|查日历|看日历|我的日程|日程表|我的日历|日历上"""
+    )
+
+    /** The words that ask about free time ("are you free", 「有空吗」). Noun 安排/日程 belong above. */
+    private val AVAILABILITY_WORD = Regex("""\b(free|available|busy|open|when can)\b|有空|有没空|查空闲|几点有空""")
     private val CREATE = Regex("""\b(meet|meeting|book|schedule|set up|reserve|add|grab)\b|约|安排|订|加个""")
 
     /** The words that introduce a request in Chinese, stripped from a file reference, never from a title. */
@@ -239,6 +257,27 @@ class PopopxDeterministicEngine : PopopxEdgeCopilotEngine {
      */
     fun resolveDayWindow(text: String, facts: PopopxEcoFacts): Pair<EcoDateTime, EcoDateTime>? {
       val day = resolveDay(text, facts.today) ?: return null
+      return EcoDateTime(day, 0) to EcoDateTime(day.plusDays(1), 0)
+    }
+
+    /**
+     * The window an availability question reads, and it is never null.
+     *
+     * `resolveTime` wins when it resolves (a clock keeps its precise hour, with a range when the
+     * sentence gave one); otherwise a day word alone reads that whole day; and a question with
+     * neither — 「查日历」「what's on my calendar」 — reads today, because refusing without a day word
+     * is what used to answer "no window" to the exact questions the bar exists for.
+     */
+    fun availabilityWindow(text: String, facts: PopopxEcoFacts): Pair<EcoDateTime, EcoDateTime> {
+      resolveTime(text, facts)?.let { return it }
+      val day = resolveDay(text, facts.today) ?: facts.today
+      val clock = resolveClock(text)
+      if (clock != null) {
+        val start = facts.at(clock, day)
+        val endClock = clockRange(text)
+        val end = if (endClock != null && endClock > clock) facts.at(endClock, day) else start.plusMinutes(facts.defaultEventMinutes)
+        return start to end
+      }
       return EcoDateTime(day, 0) to EcoDateTime(day.plusDays(1), 0)
     }
 
@@ -340,7 +379,7 @@ class PopopxDeterministicEngine : PopopxEdgeCopilotEngine {
       return adjusted * 60 + minute
     }
 
-    private fun clockRange(text: String): Int? {
+    internal fun clockRange(text: String): Int? {
       val matches = Regex("""(?:\d{1,2}:\d{2}|\d{1,2}\s*(?:点|am|pm))""").findAll(text.lowercase()).toList()
       if (matches.size < 2) return null
       val second = resolveClock(matches[1].value) ?: return null

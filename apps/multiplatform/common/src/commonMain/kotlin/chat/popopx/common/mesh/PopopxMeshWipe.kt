@@ -77,15 +77,53 @@ object PopopxMeshWipe {
     if (!runCatching { secrets.removeAll(PopopxMeshSecretStore.IDENTITY_MAP_SERVICE) }.getOrDefault(false)) {
       reasons.add("identity map: the mapping service was not fully erased")
     }
+    if (!runCatching { secrets.removeAll(PopopxMeshGroupProtocol.SIGNING_SERVICE) }.getOrDefault(false)) {
+      reasons.add("offline groups: the group signing and key service was not fully erased")
+    }
+    if (!runCatching { secrets.removeAll(PopopxMeshSecretStore.CONTACT_LINK_SERVICE) }.getOrDefault(false)) {
+      reasons.add("contact links: the scanned contact/mesh_fp table was not fully erased")
+    }
+    if (!runCatching { secrets.removeAll(PopopxMeshSecretStore.CROSS_CHANNEL_DEDUP_SERVICE) }.getOrDefault(false)) {
+      reasons.add("cross-channel dedup: the received-id table was not fully erased")
+    }
     defaults.remove(PopopxMeshSecretStore.PAIRING_POLICY_KEY)
     defaults.remove(PopopxMeshSecretStore.MESH_ENABLED_KEY)
     defaults.remove(PopopxMeshNicknameStore.KEY)
+    defaults.remove(PopopxMeshSecretStore.HOP_TTL_KEY)
+    defaults.remove(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY)
+    defaults.remove(PopopxMeshAdvancedSettings.DEFAULT_HOP_TTL_KEY)
+    defaults.remove(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY)
+    defaults.remove(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BLIND_RELAY_KEY)
+    runCatching {
+      defaults.keys
+        .filter {
+          it.startsWith(PopopxMeshAdvancedSettings.TRUSTED_REVERSE_BRIDGE_KEY_PREFIX) ||
+            it.startsWith(PopopxMeshAdvancedSettings.ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX)
+        }
+        .forEach { defaults.remove(it) }
+    }
+    runCatching { PopopxSharedMessageDeduplicator.shared.reset() }
+    runCatching { PopopxReverseMeshRuntime.shared.clearTransient() }
     if (
       defaults.hasKey(PopopxMeshSecretStore.PAIRING_POLICY_KEY) ||
       defaults.hasKey(PopopxMeshSecretStore.MESH_ENABLED_KEY) ||
-      defaults.hasKey(PopopxMeshNicknameStore.KEY)
+      defaults.hasKey(PopopxMeshNicknameStore.KEY) ||
+      defaults.hasKey(PopopxMeshSecretStore.HOP_TTL_KEY) ||
+      defaults.hasKey(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY) ||
+      defaults.hasKey(PopopxMeshAdvancedSettings.DEFAULT_HOP_TTL_KEY) ||
+      defaults.hasKey(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY) ||
+      defaults.hasKey(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BLIND_RELAY_KEY)
     ) {
       reasons.add("mesh switches: the kill-switch keys survived removal")
+    }
+    val reverseKeysSurvived = runCatching {
+      defaults.keys.filter {
+        it.startsWith(PopopxMeshAdvancedSettings.TRUSTED_REVERSE_BRIDGE_KEY_PREFIX) ||
+          it.startsWith(PopopxMeshAdvancedSettings.ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX)
+      }
+    }.getOrDefault(emptyList())
+    if (reverseKeysSurvived.isNotEmpty()) {
+      reasons.add("reverse bridge: trust authorization switches survived removal")
     }
     return reasons
   }

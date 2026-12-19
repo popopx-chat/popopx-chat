@@ -29,6 +29,7 @@ import chat.popopx.common.model.ChatController.switchToLocalSession
 import chat.popopx.common.model.ChatModel.connectedToRemote
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.platform.*
+import chat.popopx.common.ui.components.PopopxScanGate
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.item.ItemAction
 import chat.popopx.common.views.helpers.*
@@ -43,7 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun ConnectDesktopView(close: () -> Unit) {
+fun ConnectDesktopView(close: () -> Unit, initialAddress: String = "", onScannedNonDesktopPayload: (PopopxScannedPayload) -> Unit) {
   val deviceName = remember { controller.appPrefs.deviceNameForRemoteAccess.state }
   val closeWithAlert = {
     if (!connectedToRemote()) {
@@ -55,7 +56,9 @@ fun ConnectDesktopView(close: () -> Unit) {
   ModalView(close = closeWithAlert, cardScreen = true) {
     ConnectDesktopLayout(
       deviceName = deviceName.value!!,
-      close
+      close,
+      initialAddress,
+      onScannedNonDesktopPayload,
     )
   }
   val ntfModeService = remember { chatModel.controller.appPrefs.notificationsMode.get() == NotificationsMode.SERVICE }
@@ -70,7 +73,12 @@ fun ConnectDesktopView(close: () -> Unit) {
 }
 
 @Composable
-private fun ConnectDesktopLayout(deviceName: String, close: () -> Unit) {
+private fun ConnectDesktopLayout(
+  deviceName: String,
+  close: () -> Unit,
+  initialAddress: String,
+  onScannedNonDesktopPayload: (PopopxScannedPayload) -> Unit,
+) {
   val showConnectScreen = remember { mutableStateOf(true) }
   val sessionAddress = remember { mutableStateOf("") }
   val remoteCtrls = remember { mutableStateListOf<RemoteCtrlInfo>() }
@@ -99,7 +107,7 @@ private fun ConnectDesktopLayout(deviceName: String, close: () -> Unit) {
         is UIRemoteCtrlSessionState.Connected -> ActiveSession(session, session.sessionState.remoteCtrl, close)
       }
     } else {
-      ConnectDesktop(deviceName, remoteCtrls, sessionAddress)
+      ConnectDesktop(deviceName, remoteCtrls, sessionAddress, onScannedNonDesktopPayload)
     }
     SectionBottomSpacer()
   }
@@ -108,7 +116,13 @@ private fun ConnectDesktopLayout(deviceName: String, close: () -> Unit) {
     updateRemoteCtrls(remoteCtrls)
     val useMulticast = useMulticast(remoteCtrls)
     showConnectScreen.value = !useMulticast
-    if (chatModel.remoteCtrlSession.value != null) {
+    if (initialAddress.isNotEmpty()) {
+      // A desktop invitation scanned on another entry: it replaces whatever session is showing and
+      // skips the multicast discovery, the same first-appearance precedence as the iOS page.
+      if (chatModel.remoteCtrlSession.value != null) disconnectDesktopAwait()
+      sessionAddress.value = initialAddress
+      connectDesktopAddress(sessionAddress, initialAddress)
+    } else if (chatModel.remoteCtrlSession.value != null) {
       disconnectDesktop()
     } else if (useMulticast) {
       findKnownDesktop(showConnectScreen)
@@ -125,7 +139,12 @@ private fun ConnectDesktopLayout(deviceName: String, close: () -> Unit) {
 }
 
 @Composable
-private fun ConnectDesktop(deviceName: String, remoteCtrls: SnapshotStateList<RemoteCtrlInfo>, sessionAddress: MutableState<String>) {
+private fun ConnectDesktop(
+  deviceName: String,
+  remoteCtrls: SnapshotStateList<RemoteCtrlInfo>,
+  sessionAddress: MutableState<String>,
+  onScannedNonDesktopPayload: (PopopxScannedPayload) -> Unit,
+) {
   AppBarTitle(stringResource(MR.strings.connect_to_desktop))
   SectionView(stringResource(MR.strings.this_device_name)) {
     DevicesView(deviceName, remoteCtrls) {
@@ -136,7 +155,7 @@ private fun ConnectDesktop(deviceName: String, remoteCtrls: SnapshotStateList<Re
     }
   }
   SectionDividerSpaced()
-  ScanDesktopAddressView(sessionAddress)
+  ScanDesktopAddressView(sessionAddress, onScannedNonDesktopPayload)
   if (controller.appPrefs.developerTools.get()) {
     SectionDividerSpaced()
     DesktopAddressView(sessionAddress)
@@ -360,11 +379,42 @@ private fun DevicesView(deviceName: String, remoteCtrls: SnapshotStateList<Remot
 }
 
 @Composable
-private fun ScanDesktopAddressView(sessionAddress: MutableState<String>) {
+private fun ScanDesktopAddressView(sessionAddress: MutableState<String>, onScannedNonDesktopPayload: (PopopxScannedPayload) -> Unit) {
+  // One attempt per code: a QR this device cannot use must not be retried (and re-answered) by
+  // the camera once a second — same gate as the security-code scanner.
+  val gate = remember { PopopxScanGate() }
   SectionView(stringResource(MR.strings.scan_qr_code_from_desktop)) {
     QRCodeScanner { text ->
-      sessionAddress.value = text
-      connectDesktopAddress(sessionAddress, text)
+      if (!gate.begin(text)) {
+        false
+      } else {
+        var handled = false
+        try {
+          // The same classifier as the generic scan page: only a desktop invitation connects here.
+          // Any other code the classifier knows is handed to the hosting entry, which closes this
+          // page first and re-routes — this page must never try to open a chat link or a pairing
+          // code as a desktop address.
+          when (val payload = PopopxScanRouter.classify(text)) {
+            is PopopxScannedPayload.RemoteCtrl -> {
+              sessionAddress.value = payload.text
+              handled = connectDesktopAddress(sessionAddress, payload.text)
+            }
+            PopopxScannedPayload.Invalid -> {
+              AlertManager.shared.showAlertMsg(
+                title = generalGetString(MR.strings.invalid_qr_code),
+                text = generalGetString(MR.strings.code_you_scanned_is_not_popopx_link_qr_code)
+              )
+            }
+            else -> {
+              handled = true
+              onScannedNonDesktopPayload(payload)
+            }
+          }
+        } finally {
+          gate.finish(handled)
+        }
+        handled
+      }
     }
   }
 }
@@ -470,6 +520,8 @@ private suspend fun updateRemoteCtrls(remoteCtrls: SnapshotStateList<RemoteCtrlI
 }
 
 private fun findKnownDesktop(showConnectScreen: MutableState<Boolean>) {
+  // A discovery-based attempt targets no address; a stale one must never be named by its dialog.
+  chatModel.remoteCtrlAttemptedEndpoint.value = null
   withBGApi {
     if (controller.findKnownRemoteCtrl()) {
       chatModel.remoteCtrlSession.value = RemoteCtrlSession(
@@ -491,6 +543,9 @@ private suspend fun confirmKnownDesktop(sessionAddress: MutableState<String>, rc
 }
 
 private suspend fun connectDesktopAddress(sessionAddress: MutableState<String>, addr: String): Boolean {
+  // Remember the endpoint this attempt targets: the stop dialog lives in the event handler, far
+  // from here, and must be able to say *which* Mac could not be reached.
+  chatModel.remoteCtrlAttemptedEndpoint.value = PopopxScanRouter.desktopEndpoint(addr) ?: addr.trim().take(120)
   return withContext(Dispatchers.Default)  {
     connectDesktop(sessionAddress) {
       controller.connectRemoteCtrl(addr)
@@ -503,6 +558,8 @@ private suspend fun connectDesktop(sessionAddress: MutableState<String>, connect
   if (res.first != null) {
     val (rc_, ctrlAppInfo, v) = res.first!!
     sessionAddress.value = ""
+    // The endpoint stays until the session ends: the stop dialog names it, and the desktop-takeover
+    // lock page shows which Mac is in control.
     chatModel.remoteCtrlSession.value = RemoteCtrlSession(
       ctrlAppInfo = ctrlAppInfo,
       appVersion = v,
@@ -510,6 +567,8 @@ private suspend fun connectDesktop(sessionAddress: MutableState<String>, connect
     )
   } else {
     val e = res.second ?: return false
+    // Do NOT clear the endpoint here: a ConnectionFailed stop event follows the command and its
+    // alert replaces this one, reading the endpoint to say which Mac was unreachable.
     when {
       e is ChatError.ChatErrorRemoteCtrl && e.remoteCtrlError is RemoteCtrlError.BadInvitation -> showBadInvitationErrorAlert()
       e is ChatError.ChatErrorChat && e.errorType is ChatErrorType.CommandError -> showBadInvitationErrorAlert()
@@ -548,15 +607,27 @@ private fun DisconnectButton(label: String = generalGetString(MR.strings.disconn
 private fun useMulticast(remoteCtrls: List<RemoteCtrlInfo>): Boolean =
   controller.appPrefs.connectRemoteViaMulticast.get() && remoteCtrls.isNotEmpty()
 
-private fun disconnectDesktop(close: (() -> Unit)? = null) {
+internal fun disconnectDesktop(close: (() -> Unit)? = null) {
   withBGApi {
     controller.stopRemoteCtrl()
+    chatModel.remoteCtrlAttemptedEndpoint.value = null
     if (chatModel.remoteCtrlSession.value?.sessionState is UIRemoteCtrlSessionState.Connected) {
       switchToLocalSession()
     } else {
       chatModel.remoteCtrlSession.value = null
     }
     close?.invoke()
+  }
+}
+
+/** [disconnectDesktop] awaited in the caller's coroutine: a follow-up connect must not race the stop. */
+private suspend fun disconnectDesktopAwait() {
+  withContext(Dispatchers.Default) { controller.stopRemoteCtrl() }
+  chatModel.remoteCtrlAttemptedEndpoint.value = null
+  if (chatModel.remoteCtrlSession.value?.sessionState is UIRemoteCtrlSessionState.Connected) {
+    switchToLocalSession()
+  } else {
+    chatModel.remoteCtrlSession.value = null
   }
 }
 
@@ -578,7 +649,7 @@ private fun showUnlinkDesktopAlert(remoteCtrls: SnapshotStateList<RemoteCtrlInfo
   )
 }
 
-private fun showDisconnectDesktopAlert(close: (() -> Unit)?) {
+internal fun showDisconnectDesktopAlert(close: (() -> Unit)?) {
   AlertManager.shared.showAlertDialog(
     title = generalGetString(MR.strings.disconnect_desktop_question),
     text = generalGetString(MR.strings.only_one_device_can_work_at_the_same_time),
@@ -602,7 +673,13 @@ private fun showBadVersionAlert(v: String?) {
 }
 
 private fun showDesktopDisconnectedErrorAlert() {
+  val endpoint = chatModel.remoteCtrlAttemptedEndpoint.value
   AlertManager.shared.showAlertMsg(
     title = generalGetString(MR.strings.desktop_connection_terminated),
+    text = if (endpoint != null) {
+      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc_named).format(endpoint)
+    } else {
+      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc)
+    },
   )
 }

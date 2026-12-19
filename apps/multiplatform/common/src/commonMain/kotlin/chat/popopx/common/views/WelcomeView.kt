@@ -130,7 +130,7 @@ fun CreateProfile(chatModel: ChatModel, close: () -> Unit) {
             val validName = mkValidName(name)
             Spacer(Modifier.height(20.dp))
             if (name != validName) {
-              IconButton({ showInvalidNameAlert(mkValidName(displayName.value), displayName) }, Modifier.size(20.dp)) {
+              IconButton({ showInvalidNameAlert(mkValidName(displayName.value), displayName) }, Modifier.size(48.dp)) {
                 Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
               }
             }
@@ -148,7 +148,7 @@ fun CreateProfile(chatModel: ChatModel, close: () -> Unit) {
             if (!bioFitsLimit(shortDescr.value)) {
               IconButton(
                 onClick = { AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.bio_too_large)) },
-                Modifier.size(20.dp)) {
+                Modifier.size(48.dp)) {
                 Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
               }
             }
@@ -459,7 +459,7 @@ fun ProfileNameField(name: MutableState<String>, placeholder: String = "", isVal
           leadingIcon = null,
           trailingIcon = if (!valid && placeholder != "") {
             {
-              IconButton({ showInvalidNameAlert(mkValidName(name.value), name) }, Modifier.size(20.dp)) {
+              IconButton({ showInvalidNameAlert(mkValidName(name.value), name) }, Modifier.size(48.dp)) {
                 Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
               }
             }

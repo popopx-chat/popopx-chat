@@ -1,7 +1,14 @@
 package chat.popopx.common.views.chat
 
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import chat.popopx.common.mesh.PopopxBridgeIncomingChats
+import chat.popopx.common.mesh.PopopxMeshBridgeIncomingChatRestore
+import chat.popopx.common.mesh.PopopxOfflineQueue
+import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
+import chat.popopx.common.mesh.PopopxSyntheticInboxReconciler
+import chat.popopx.common.mesh.PopopxSyntheticInboxStore
 import chat.popopx.common.model.*
+import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.chatModel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
@@ -30,15 +37,104 @@ suspend fun apiLoadMessages(
   contentTag: MsgContentTag? = null,
   search: String = "",
   openAroundItemId: Long? = null,
-  visibleItemIndexesNonReversed: () -> IntRange = { 0 .. 0 }
+  visibleItemIndexesNonReversed: () -> IntRange = { 0 .. 0 },
+  syntheticInbox: PopopxSyntheticInboxStore = PopopxSyntheticInboxStore.shared,
+  loadChat: (suspend () -> Pair<Chat, NavigationInfo>?)? = null,
+  offlineQueue: PopopxOfflineQueue = PopopxOfflineQueue.shared,
 ) = coroutineScope {
-  val (chat, navInfo) = chatModel.controller.apiGetChat(rhId, chatType, apiId, chatsCtx.groupScopeInfo?.toChatScope(), contentTag ?: chatsCtx.contentTag, pagination, search) ?: return@coroutineScope
+  if (chatType == ChatType.Direct) {
+    val restorePlan = withContext(Dispatchers.IO) {
+      PopopxMeshBridgeIncomingChatRestore.plan(syntheticInbox.messages())
+    }
+    restorePlan.contacts.firstOrNull { it.contactId == apiId }?.let { contact ->
+      PopopxBridgeIncomingChats.register(contact.senderMeshPublicKeyHex)
+    }
+  }
+  if (chatType == ChatType.Direct && PopopxBridgeIncomingChats.isBridgeIncoming(apiId)) {
+    if (pagination is ChatPagination.Initial) {
+      val chat = withContext(Dispatchers.Main) { chatModel.getContactChat(apiId) }
+      if (chat != null) {
+        val memoryItems = PopopxBridgeIncomingChats.items(apiId)
+        val restoredSynthetic = withContext(Dispatchers.IO) {
+          PopopxSyntheticInboxReconciler.restoreChatItems(
+            store = syntheticInbox,
+            contactId = apiId,
+            existingItems = memoryItems,
+            pruneExisting = false,
+          )
+        }
+        val restoredOffline = withContext(Dispatchers.IO) {
+          PopopxOfflineQueueReconciler.restoreChatItems(
+            store = offlineQueue,
+            contactId = apiId,
+            existingItems = memoryItems,
+            pruneExisting = false,
+          )
+        }
+        val items = PopopxSyntheticInboxReconciler.mergeChronological(memoryItems, restoredSynthetic + restoredOffline)
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_incoming_chat_loaded contact=$apiId items=${items.size} " +
+            "synthetic_restored=${restoredSynthetic.size} offline_restored=${restoredOffline.size}",
+        )
+        processLoadedChat(
+          chatsCtx,
+          chat.copy(chatItems = items),
+          NavigationInfo(),
+          pagination,
+          openAroundItemId,
+          visibleItemIndexesNonReversed,
+        )
+      }
+    }
+    return@coroutineScope
+  }
+  val loaded = if (loadChat != null) {
+    loadChat.invoke()
+  } else {
+    chatModel.controller.apiGetChat(
+      rhId,
+      chatType,
+      apiId,
+      chatsCtx.groupScopeInfo?.toChatScope(),
+      contentTag ?: chatsCtx.contentTag,
+      pagination,
+      search,
+    )
+  }
+  val (chat, navInfo) = loaded ?: return@coroutineScope
   // For .initial allow the chatItems to be empty, as well as for .last that is used for searching
   val allowEmptyItems = pagination is ChatPagination.Initial || pagination is ChatPagination.Last || openAroundItemId != null
   if (chatWasSwitched(chat, pagination, openAroundItemId)
     || (!allowEmptyItems && chat.chatItems.isEmpty())
     || !isActive) return@coroutineScope
-  processLoadedChat(chatsCtx, chat, navInfo, pagination, openAroundItemId, visibleItemIndexesNonReversed)
+  val restored = if (chatType == ChatType.Direct && chatsCtx.secondaryContextFilter == null &&
+    (pagination is ChatPagination.Initial || pagination is ChatPagination.Around)
+  ) {
+    val existingItems = if (pagination is ChatPagination.Around) chatsCtx.chatItems.value + chat.chatItems else chat.chatItems
+    withContext(Dispatchers.IO) {
+      val synthetic = PopopxSyntheticInboxReconciler.restoreChatItems(
+        store = syntheticInbox,
+        contactId = apiId,
+        existingItems = existingItems,
+      )
+      val offline = PopopxOfflineQueueReconciler.restoreChatItems(
+        store = offlineQueue,
+        contactId = apiId,
+        existingItems = existingItems,
+      )
+      synthetic + offline
+    }
+  } else {
+    emptyList()
+  }
+  if (restored.isNotEmpty()) {
+    Log.i(
+      "POPOPX_MESH",
+      "synthetic_inbox_restored contact=$apiId count=${restored.size} pagination=${pagination::class.simpleName}",
+    )
+  }
+  processLoadedChat(chatsCtx, chat, navInfo, pagination, openAroundItemId, visibleItemIndexesNonReversed, restored)
 }
 
 /** .initial pagination and opening around item set [ChatModel.chatId] themselves after the items are loaded.
@@ -54,7 +150,8 @@ suspend fun processLoadedChat(
   navInfo: NavigationInfo,
   pagination: ChatPagination,
   openAroundItemId: Long?,
-  visibleItemIndexesNonReversed: () -> IntRange = { 0 .. 0 }
+  visibleItemIndexesNonReversed: () -> IntRange = { 0 .. 0 },
+  restoredItems: List<ChatItem> = emptyList(),
 ) {
   val chatState = chatsCtx.chatState
   val (splits, unreadAfterItemId, totalAfter, unreadTotal, unreadAfter, unreadAfterNewestLoaded) = chatState
@@ -62,6 +159,7 @@ suspend fun processLoadedChat(
   val newItems = SnapshotStateList<ChatItem>()
   when (pagination) {
     is ChatPagination.Initial -> {
+      val initialItems = PopopxSyntheticInboxReconciler.mergeChronological(chat.chatItems, restoredItems)
       val newSplits = if (chat.chatItems.isNotEmpty() && navInfo.afterTotal > 0) listOf(chat.chatItems.last().id) else emptyList()
       if (chatsCtx.secondaryContextFilter == null) {
         // update main chats, not content tagged
@@ -77,11 +175,11 @@ suspend fun processLoadedChat(
         }
       }
       withContext(Dispatchers.Main) {
-        chatsCtx.chatItems.replaceAll(chat.chatItems)
+        chatsCtx.chatItems.replaceAll(initialItems)
         chatModel.chatId.value = chat.id
         splits.value = newSplits
-        if (chat.chatItems.isNotEmpty()) {
-          unreadAfterItemId.value = chat.chatItems.last().id
+        if (initialItems.isNotEmpty()) {
+          unreadAfterItemId.value = initialItems.last().id
         }
         totalAfter.value = navInfo.afterTotal
         unreadTotal.value = chat.chatStats.unreadCount
@@ -143,10 +241,11 @@ suspend fun processLoadedChat(
       //indexToInsertAroundTest()
       newItems.addAll(itemIndex, chat.chatItems)
       newSplits.add(splitIndex, chat.chatItems.last().id)
+      val displayedItems = PopopxSyntheticInboxReconciler.mergeChronological(newItems, restoredItems)
 
       withContext(Dispatchers.Main) {
         if (chatWasSwitched(chat, pagination, openAroundItemId)) return@withContext
-        chatsCtx.chatItems.replaceAll(newItems)
+        chatsCtx.chatItems.replaceAll(displayedItems)
         splits.value = newSplits
         unreadAfterItemId.value = chat.chatItems.last().id
         totalAfter.value = navInfo.afterTotal

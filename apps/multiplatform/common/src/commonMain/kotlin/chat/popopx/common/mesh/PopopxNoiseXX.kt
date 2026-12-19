@@ -243,7 +243,7 @@ class PopopxNoiseCipherState private constructor(private val key: ByteArray) {
  * The Noise SymmetricState object: handshake hash `h`, chaining key `ck`, and the key the message
  * fields are encrypted under. Internal, because it only ever exists inside a handshake.
  */
-internal class PopopxNoiseSymmetricState(protocolName: String) {
+internal class PopopxNoiseSymmetricState(protocolName: String, hashProtocolName: Boolean = false) {
   var hash: ByteArray = ByteArray(HASH_BYTE_COUNT)
     private set
   private var chainingKey: ByteArray
@@ -254,7 +254,13 @@ internal class PopopxNoiseSymmetricState(protocolName: String) {
     val name = protocolName.toByteArray(Charsets.UTF_8)
     // Spec: a name of 32 bytes or less is the initial h verbatim, zero-padded.
     // "Noise_XX_25519_ChaChaPoly_SHA256" is exactly 32, so h starts as the ASCII name itself.
-    hash = if (name.size <= HASH_BYTE_COUNT) name + ByteArray(HASH_BYTE_COUNT - name.size) else sha256(name)
+    // PECS sessions in `popopx-embedded` (and its independent Python reference) hash the name
+    // unconditionally; that dialect is opt-in so the mesh transcript keeps its spec form.
+    hash = if (!hashProtocolName && name.size <= HASH_BYTE_COUNT) {
+      name + ByteArray(HASH_BYTE_COUNT - name.size)
+    } else {
+      sha256(name)
+    }
     chainingKey = hash.copyOf()
     cipher = null
   }
@@ -370,6 +376,13 @@ class PopopxNoiseXXHandshake private constructor(
    * literal instead of re-derived from random keys. Cleared on use, so it cannot leak onward. */
   internal var ephemeralSeedOverride: ByteArray? = null
 
+  /**
+   * The `popopx-embedded` dialect (`write_msg3`: `if (payload_len) hs_encrypt(...)`) omits the
+   * AEAD field entirely when the handshake payload is empty; standard Noise writes a bare tag.
+   * Opt-in, so the mesh lane's transcript keeps its spec form.
+   */
+  internal var omitEmptyPayloadField: Boolean = false
+
   /** Index of the message owed next. Even indices are spoken by the initiator, so the index alone says
    * whose turn it is and both peers keep in step without exchanging a counter. */
   val isComplete: Boolean get() = step >= MESSAGE_PATTERNS.size
@@ -383,7 +396,7 @@ class PopopxNoiseXXHandshake private constructor(
     requireTurn(reading = false)
     val buffer = java.io.ByteArrayOutputStream(PUBLIC_KEY_SIZE * 2 + payload.size + TAG * 2)
     for (token in MESSAGE_PATTERNS[step]) buffer.write(write(token))
-    buffer.write(symmetric.encryptAndHash(payload))
+    if (payload.isNotEmpty() || !omitEmptyPayloadField) buffer.write(symmetric.encryptAndHash(payload))
     step += 1
     return buffer.toByteArray()
   }
@@ -393,7 +406,8 @@ class PopopxNoiseXXHandshake private constructor(
     requireTurn(reading = true)
     var offset = 0
     for (token in MESSAGE_PATTERNS[step]) offset = read(token, message, offset)
-    val payload = symmetric.decryptAndHash(message.copyOfRange(offset, message.size))
+    val field = message.copyOfRange(offset, message.size)
+    val payload = if (field.isEmpty() && omitEmptyPayloadField) ByteArray(0) else symmetric.decryptAndHash(field)
     step += 1
     return PopopxNoiseHandshakeMessage(payload, step >= MESSAGE_PATTERNS.size)
   }
@@ -549,10 +563,13 @@ class PopopxNoiseXXHandshake private constructor(
       localIdentity: PopopxMeshIdentity,
       protocolName: String = PROTOCOL_NAME,
       ephemeralSeed: ByteArray? = null,
+      hashProtocolName: Boolean = false,
+      omitEmptyPayloadField: Boolean = false,
     ): PopopxNoiseXXHandshake {
       if (protocolName != PROTOCOL_NAME) throw PopopxNoiseError.ProtocolNameMismatch
-      val handshake = PopopxNoiseXXHandshake(role, localIdentity, PopopxNoiseSymmetricState(protocolName))
+      val handshake = PopopxNoiseXXHandshake(role, localIdentity, PopopxNoiseSymmetricState(protocolName, hashProtocolName))
       handshake.ephemeralSeedOverride = ephemeralSeed
+      handshake.omitEmptyPayloadField = omitEmptyPayloadField
       return handshake
     }
 

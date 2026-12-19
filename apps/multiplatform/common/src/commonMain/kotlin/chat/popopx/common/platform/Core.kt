@@ -30,6 +30,9 @@ external fun chatRecvMsg(ctrl: ChatCtrl): String
 external fun chatRecvMsgWait(ctrl: ChatCtrl, timeout: Int): String
 external fun chatParseMarkdown(str: String): String
 external fun chatParseServer(str: String): String
+// The obfuscated operator preset table; kinds are POPOPX_PRESET_* in cpp/presets/popopx_presets.h and the
+// consumer is PopopxPresetUris. Null when the kind is unknown or decoding fails.
+external fun popopxGluePresetUri(kind: Int): String?
 external fun chatParseUri(str: String, safe: Int): String
 external fun chatPasswordHash(pwd: String, salt: String): String
 external fun chatValidName(name: String): String

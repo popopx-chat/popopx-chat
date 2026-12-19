@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
@@ -15,11 +16,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.AppLock
+import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.platform.BackHandler
@@ -67,8 +70,18 @@ fun PopopxOnboardingCommitments(chatModel: ChatModel) {
 
     val finishAfterToasts: () -> Unit = {
       scope.launch {
+        // iOS `finishOnboarding` order (`ChooseServerOperators.swift:452-490`): the pioneer trial
+        // is issued before the ready toast, and the badge toast follows it — only when the claim
+        // actually landed, so a failed secure-storage write never announces a badge that is not
+        // there (the trial welcome panel on the chat list is that failure's fallback). Android
+        // shows one Toast at a time, so the pair is sequenced instead of stacked.
+        val trialIssued = PopopxBadgeManager.shared.issuePioneerTrialIfNeeded()
         showToast(generalGetString(MR.strings.onboarding_v2_ready_toast))
         delay(2600)
+        if (trialIssued != null) {
+          showToast(generalGetString(MR.strings.onboarding_v2_badge_toast))
+          delay(2600)
+        }
         appPrefs.onboardingStage.set(OnboardingStage.OnboardingComplete)
       }
     }
@@ -271,7 +284,7 @@ private fun LegalCapsule(
 ) {
   Row(
     modifier
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .background(PopopxBrand.copy(alpha = 0.10f), CircleShape)
       .border(PopopxSize.hairline, PopopxBrand.copy(alpha = PopopxAlpha.hint), CircleShape)
       .clickable(onClick = onOpen)
@@ -309,10 +322,13 @@ private fun AgreementRow(
       }
     }
   }
+  // One hit zone: the square and the sentence live inside a single `toggleable` row, so a press on the
+  // box, the gap or any non-link word flips the same state (semantics read as one checkbox too). The
+  // two document titles stay separate targets: their spans open the reader instead of toggling.
   Row(
     modifier
       .fillMaxWidth()
-      .clickable(onClick = onToggle)
+      .toggleable(value = agreed, role = Role.Checkbox, onValueChange = { onToggle() })
       .padding(vertical = PopopxSpace.xs),
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s),
     verticalAlignment = Alignment.Top
@@ -328,6 +344,8 @@ private fun AgreementRow(
         when (annotation?.item) {
           "privacy" -> onOpenLegal(PopopxLegalDocument.PRIVACY)
           "terms" -> onOpenLegal(PopopxLegalDocument.TERMS)
+          // ClickableText consumes every tap inside its bounds, so the non-link case must reach the
+          // row's state itself; leaving it to the parent would leave the biggest part of the row inert.
           else -> onToggle()
         }
       }

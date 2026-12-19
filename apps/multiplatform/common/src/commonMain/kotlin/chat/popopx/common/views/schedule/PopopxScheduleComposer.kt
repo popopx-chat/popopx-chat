@@ -313,9 +313,10 @@ private fun draftRow(
       if (canRemove) {
         Box(
           Modifier
+            .size(48.dp)
             .clip(RoundedCornerShape(PopopxRadiusControl))
-            .clickable(onClick = onRemove)
-            .padding(6.dp)
+            .clickable(onClick = onRemove),
+          contentAlignment = Alignment.Center
         ) {
           Icon(painterResource(MR.images.ic_close), null, Modifier.size(16.dp), tint = PopopxLabelHint)
         }

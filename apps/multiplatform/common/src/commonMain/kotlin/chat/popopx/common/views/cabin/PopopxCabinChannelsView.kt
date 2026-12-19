@@ -9,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -16,8 +17,10 @@ import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxMeshPeer
 import chat.popopx.common.mesh.meshHex
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxPickerRow
+import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.theme.PopopxAlpha
@@ -25,25 +28,20 @@ import chat.popopx.common.ui.theme.PopopxMesh
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.ModalManager
+import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // The "Local encrypted channels" screen and its pending-invitations sheet, ported from
 // `PopopxCabinChannelsView` + `PopopxCabinPairingRequestsSheet`
 // (`apps/ios/Shared/Features/Cabin/PopopxCabinView.swift:2211-2325`).
 //
-// What a channel is here: a peer this device actually holds a Noise session with, which is what the
-// engine can prove (`channelMeshPublicKeyHexes`). iOS also counts binding-table rows and module 3's
-// paired state; this build keeps neither, so the live session is the whole criterion and the footnote
-// says so rather than quoting a table that does not exist.
-//
-// Deliberately absent, and said rather than faked: the sheet has no Accept/Decline buttons. The engine
-// decrypts the sealed pairing invitation and it is listed here with the time it arrived, but there is no
-// contact-binding layer on this platform for a decision to land on, so the sheet states that instead of
-// offering two buttons that would write nowhere. The third channels row ("Offline group chat") stays on
-// the root card as iOS draws it and reads "Not in this build", because GROUP_STATE/GROUP_MESSAGE frames
-// are relayed but not read here.
+// A channel is a peer this device actually holds a Noise session with, or a durable bound contact
+// (`channelMeshPublicKeyHexes`). Pending pairing requests come from the engine's pairing coordinator
+// alongside the raw sealed invitations this device's radio received, so the sheet can accept (bind the
+// contact and send PairingAck) or decline (start the cooldown and drop the session).
 
 fun showPopopxCabinChannels() {
   ModalManager.start.showModalCloseable(cardScreen = true) {
@@ -59,7 +57,31 @@ private fun PopopxCabinChannelsView() {
   val enabled by fuse.isEnabled.collectAsState()
   val peers by store.peers.collectAsState()
   val channels by store.channels.collectAsState()
-  val pending by store.pendingPairings.collectAsState()
+  val pendingRequests by store.pairingRequests.collectAsState()
+  val legacyPending by store.pendingPairings.collectAsState()
+  val bindings by store.bindings.collectAsState()
+  val pendingByKey = linkedMapOf<String, PendingRequestRow>()
+  for (request in pendingRequests) {
+    pendingByKey[request.meshPublicKeyHex] = PendingRequestRow(
+      meshPublicKeyHex = request.meshPublicKeyHex,
+      nickname = request.nickname,
+      inviteLink = request.inviteLink,
+      receivedAtMillis = request.receivedAtMillis,
+      source = request.source,
+    )
+  }
+  for (request in legacyPending) {
+    if (request.meshPublicKeyHex !in pendingByKey && bindings.none { it.meshPublicKeyHex == request.meshPublicKeyHex }) {
+      pendingByKey[request.meshPublicKeyHex] = PendingRequestRow(
+        meshPublicKeyHex = request.meshPublicKeyHex,
+        nickname = peers.firstOrNull { it.meshPublicKey?.meshHex() == request.meshPublicKeyHex }?.nickname.orEmpty(),
+        inviteLink = request.inviteLink,
+        receivedAtMillis = request.receivedAtMillis,
+        source = "request",
+      )
+    }
+  }
+  val pending = pendingByKey.values.sortedByDescending { it.receivedAtMillis }
 
   var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
   LaunchedEffect(Unit) {
@@ -151,6 +173,14 @@ private fun ChannelRows(peers: List<PopopxMeshPeer>, nowMillis: Long) {
   }
 }
 
+private data class PendingRequestRow(
+  val meshPublicKeyHex: String,
+  val nickname: String,
+  val inviteLink: String?,
+  val receivedAtMillis: Long,
+  val source: String,
+)
+
 private fun showPopopxCabinPendingPairings() {
   ModalManager.start.showModalCloseable(cardScreen = true) { close ->
     PopopxCabinPendingPairingsView(close)
@@ -160,16 +190,40 @@ private fun showPopopxCabinPendingPairings() {
 @Composable
 private fun PopopxCabinPendingPairingsView(close: () -> Unit) {
   val store = PopopxCabinStore.shared
+  val fuse = PopopxMeshKillSwitch.shared
+  val uiScope = rememberCoroutineScope()
   val peers by store.peers.collectAsState()
-  val pending by store.pendingPairings.collectAsState()
+  val pairingRequests by store.pairingRequests.collectAsState()
+  val legacyPending by store.pendingPairings.collectAsState()
+  val bindings by store.bindings.collectAsState()
 
   var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
   LaunchedEffect(Unit) {
+    fuse.engine()?.let { runCatching { store.seed(it) } }
     while (true) {
       delay(2_000)
       nowMillis = System.currentTimeMillis()
     }
   }
+
+  val pendingByKey = linkedMapOf<String, PendingRequestRow>()
+  for (request in pairingRequests) {
+    pendingByKey[request.meshPublicKeyHex] = PendingRequestRow(
+      request.meshPublicKeyHex, request.nickname, request.inviteLink, request.receivedAtMillis, request.source,
+    )
+  }
+  for (request in legacyPending) {
+    if (request.meshPublicKeyHex !in pendingByKey && bindings.none { it.meshPublicKeyHex == request.meshPublicKeyHex }) {
+      pendingByKey[request.meshPublicKeyHex] = PendingRequestRow(
+        request.meshPublicKeyHex,
+        peers.firstOrNull { it.meshPublicKey?.meshHex() == request.meshPublicKeyHex }?.nickname.orEmpty(),
+        request.inviteLink,
+        request.receivedAtMillis,
+        "request",
+      )
+    }
+  }
+  val pending = pendingByKey.values.sortedByDescending { it.receivedAtMillis }
 
   AppBarTitle(stringResource(MR.strings.cabin_pending_sheet_title))
   ColumnWithScrollBar(Modifier.fillMaxSize()) {
@@ -194,17 +248,57 @@ private fun PopopxCabinPendingPairingsView(close: () -> Unit) {
         pending.forEach { request ->
           val known = peers.firstOrNull { it.meshPublicKey?.meshHex() == request.meshPublicKeyHex }
           PopopxSection(
-            title = cabinPeerLabel(known?.nickname, request.meshPublicKeyHex, request.meshPublicKeyHex),
+            title = cabinPeerLabel(
+              request.nickname.ifEmpty { known?.nickname ?: "" },
+              request.meshPublicKeyHex,
+              request.meshPublicKeyHex,
+            ),
             footnote = stringResource(
               MR.strings.cabin_pending_since,
               cabinSince(request.receivedAtMillis, nowMillis),
             ),
           ) {
             Text(
-              stringResource(MR.strings.cabin_pending_invite_hint),
+              stringResource(
+                if (request.source == "handshake") MR.strings.cabin_pending_handshake_hint
+                else MR.strings.cabin_pending_invite_hint
+              ),
               style = PopopxTypeScale.subheadline,
               color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
             )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              PopopxPrimaryButton(
+                text = stringResource(MR.strings.cabin_pending_accept),
+                modifier = Modifier.weight(1f),
+                enabled = fuse.engine() != null,
+                onClick = {
+                  val engine = fuse.engine() ?: return@PopopxPrimaryButton
+                  uiScope.launch {
+                    val bound = runCatching { engine.approvePairingRequest(request.meshPublicKeyHex) }.getOrNull()
+                    if (bound != null) {
+                      store.dismissPendingPairing(request.meshPublicKeyHex)
+                      runCatching { store.seed(engine) }
+                      showToast(generalGetString(MR.strings.cabin_pending_accepted_toast))
+                    }
+                  }
+                },
+              )
+              PopopxSecondaryButton(
+                text = stringResource(MR.strings.cabin_pending_decline),
+                modifier = Modifier.weight(1f),
+                enabled = fuse.engine() != null,
+                onClick = {
+                  val engine = fuse.engine() ?: return@PopopxSecondaryButton
+                  uiScope.launch {
+                    runCatching { engine.declinePairingRequest(request.meshPublicKeyHex) }
+                    store.dismissPendingPairing(request.meshPublicKeyHex)
+                    runCatching { store.seed(engine) }
+                    showToast(generalGetString(MR.strings.cabin_pending_declined_toast))
+                  }
+                },
+              )
+            }
           }
         }
       }

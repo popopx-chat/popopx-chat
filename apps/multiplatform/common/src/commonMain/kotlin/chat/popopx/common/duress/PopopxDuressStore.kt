@@ -143,22 +143,28 @@ class PopopxDuressKvImpl(private val defaults: Settings) : PopopxDuressKv {
   }
 }
 
-/** The five iOS accounts, minus the two mnemonic ones this round does not mount (ruling 3). */
+/**
+ * The five iOS accounts, now complete: the two mnemonic records ported alongside the phrase/reveal/reset API.
+ *
+ * [MNEMONIC] holds the verifier derived from the 12-word phrase (the phrase itself is never needed to verify
+ * the entry code); [MNEMONIC_PHRASE] holds the plaintext phrase, because the whole point of the paper backup
+ * is that it can be revealed after proving presence. The pairing is written all-or-nothing by
+ * `storeMnemonic` — a phrase without its verifier (or the reverse) is treated as "no mnemonic" on read.
+ */
 object PopopxDuressAccounts {
   const val SERVICE: String = "popopx.duress"
   const val NORMAL: String = "popopx.duress.normal"
   const val DURESS: String = "popopx.duress.duress"
+  const val MNEMONIC: String = "popopx.duress.mnemonic"
+  const val MNEMONIC_PHRASE: String = "popopx.duress.mnemonic-phrase"
   const val LOCKOUT: String = "popopx.duress.lockout"
 
   /**
-   * What [PopopxDuressAuthManager.clearAllPins] removes.
-   *
-   * iOS deletes five accounts; two of them are the mnemonic and its phrase, which have no Android counterpart
-   * this round, so the list is three long. The difference has to be stated where the deletion happens, not only
-   * in the commit message: a reader comparing the two platforms will otherwise see a missing cleanup and conclude
-   * the wipe is incomplete, when in fact there is no recovery phrase on this device to clean up.
+   * What [PopopxDuressAuthManager.clearAllPins] removes — the same five accounts iOS deletes. A reader
+   * comparing the two platforms should find the lists identical; anything longer or shorter is a bug, not a
+   * platform difference.
    */
-  val ALL: List<String> = listOf(NORMAL, DURESS, LOCKOUT)
+  val ALL: List<String> = listOf(NORMAL, DURESS, MNEMONIC, MNEMONIC_PHRASE, LOCKOUT)
 }
 
 internal object PopopxDuressCodec {

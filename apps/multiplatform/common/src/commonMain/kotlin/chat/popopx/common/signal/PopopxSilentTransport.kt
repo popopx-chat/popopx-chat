@@ -82,6 +82,16 @@ interface PopopxSilentTransport {
    * "so-and-so deleted you" would write this transaction back into both timelines.
    */
   suspend fun deleteContact(contactId: Long, notifyPeer: Boolean): Boolean
+
+  /**
+   * Bound to `apiDeleteChat(rh, ChatType.ContactConnection, connId, Full(notify = false))` — the
+   * PENDING-connection row, which the accept event already replaces with a contact row in the normal
+   * flow but which lingers when the peer never accepts. Best effort by construction: a row that is
+   * already gone answers false and that is fine. Divergence from iOS, stated: iOS leaves the pending
+   * connection to `connect()` failure clean-up only; here the cleanup legs (send failure, failed
+   * settle, connect/ack timeout) all end by removing it, so a failed redemption leaves no trace.
+   */
+  suspend fun deleteConnection(connId: Long): Boolean
 }
 
 /**
@@ -99,6 +109,8 @@ class PopopxSilentTransportAdapter : PopopxSilentTransport {
   override suspend fun connect(incognito: Boolean, connFullLink: String): Long? = null
 
   override suspend fun deleteContact(contactId: Long, notifyPeer: Boolean): Boolean = false
+
+  override suspend fun deleteConnection(connId: Long): Boolean = false
 }
 
 /**
@@ -119,4 +131,24 @@ class PopopxSignalPendingStore(private val defaults: Settings = settings) {
   }
 
   fun clear() = defaults.remove(PopopxSignalKeys.PENDING_REDEEMS)
+}
+
+/**
+ * The retired-ids table as durable state (2026-12-08 P0). A consumed one-time leg retires its
+ * contact id and connection id here, and the predicate keeps answering "hidden" for them for the
+ * life of the install — a late async event or a chat-list reload that still carries one of the rows
+ * can never surface it again, which the in-memory mask alone could not promise across a restart.
+ */
+class PopopxSignalTombstoneStore(private val defaults: Settings = settings) {
+  fun loadContactIds(): List<Long> =
+    PopopxSignalTombstoneWire.contactIds(defaults.getStringOrNull(PopopxSignalKeys.TOMBSTONES))
+
+  fun loadConnectionIds(): List<Long> =
+    PopopxSignalTombstoneWire.connectionIds(defaults.getStringOrNull(PopopxSignalKeys.TOMBSTONES))
+
+  fun save(contactIds: Collection<Long>, connectionIds: Collection<Long>) {
+    defaults.putString(PopopxSignalKeys.TOMBSTONES, PopopxSignalTombstoneWire.encode(contactIds, connectionIds))
+  }
+
+  fun clear() = defaults.remove(PopopxSignalKeys.TOMBSTONES)
 }

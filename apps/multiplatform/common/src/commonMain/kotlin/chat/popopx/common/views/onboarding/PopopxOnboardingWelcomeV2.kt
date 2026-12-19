@@ -14,7 +14,7 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -101,8 +101,16 @@ private fun WelcomeHero(compact: Boolean) {
           scaleX = scale
           scaleY = scale
         }
-        .blur(if (compact) 28.dp else 38.dp)
-        .background(PopopxBrand.copy(alpha = 0.20f), CircleShape)
+        // A radial gradient, not `Modifier.blur`: RenderEffect-backed blur is a no-op below API 31,
+        // and the Huawei target runs API 29 — there the 20 % brand circle drew as a solid grey slab
+        // behind the wordmark. A gradient fades to transparent on every API, so the halo is purple
+        // ambient light everywhere.
+        .background(
+          Brush.radialGradient(
+            listOf(PopopxBrand.copy(alpha = 0.24f), PopopxBrand.copy(alpha = 0f))
+          ),
+          CircleShape
+        )
     )
     Image(
       painterResource(if (isInDarkTheme()) MR.images.logo_light else MR.images.logo),

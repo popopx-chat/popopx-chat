@@ -4,6 +4,8 @@ import androidx.work.WorkManager
 import chat.popopx.common.AppLock
 import chat.popopx.common.eco.PopopxEcoKeys
 import chat.popopx.common.eco.PopopxChannelKeyRotation
+import chat.popopx.common.localai.PopopxAIRuntime
+import chat.popopx.common.localai.PopopxMnnModels
 import chat.popopx.common.media.PopopxOutgoingMediaInterceptor
 import chat.popopx.common.mesh.PopopxMeshEngine
 import chat.popopx.common.mesh.PopopxMeshEventHub
@@ -76,7 +78,11 @@ class PopopxAppPanicWipeHostImpl(
       )
       // The mesh static key is a key this device holds, and iOS burns it in this step (`Engine:157-164`).
       val mesh = kotlinx.coroutines.runBlocking { PopopxMeshWipe.burnKeys(PopopxMeshEngine.current) }
-      if (mesh.isNotEmpty()) mesh.joinToString("; ") else null
+      // The on-device model key is a key too: `purge` erases the sealed weights, the working copy and
+      // the manifest, then burns the wrapping key, and each half alone already leaves nothing readable.
+      val ai = runCatching { PopopxAIRuntime.purge() }.exceptionOrNull()
+        ?.let { "local ai models: ${it.message ?: it.javaClass.simpleName}" }
+      listOfNotNull(mesh.takeIf { it.isNotEmpty() }, ai).joinToString("; ").ifEmpty { null }
     } catch (e: Throwable) {
       e.message ?: e.javaClass.simpleName
     }
@@ -115,6 +121,9 @@ class PopopxAppPanicWipeHostImpl(
       // nothing was written there it is absent and the sweep reports nothing, which is the truth, not a skip.
       PopopxMeshWipe.sandboxDirectory(tmpDir),
       coreTmpDir,
+      // The model root normally died in step 2 (`PopopxAIRuntime.purge`); naming it keeps the
+      // overwrite promise if a future change ever reorders the steps or leaves a stale root behind.
+      PopopxMnnModels.rootDirectory(),
     )
 
   override fun applicationDatabaseFile(): File? = null

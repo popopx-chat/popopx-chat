@@ -244,30 +244,36 @@ private fun CodeBlockCard(shape: Shape, color: Color, roundness: Float, copyText
       .clip(shape)
       .background(color)
   ) {
-    content(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 36.dp, top = 8.dp, bottom = 8.dp))
+    content(Modifier.horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 52.dp, top = 8.dp, bottom = 8.dp))
     // Always visible: a code card whose copy key appears only after a hover or a tap hides its one
     // action on the surface where it is most needed.
     Box(
       Modifier
         .align(Alignment.TopEnd)
         .padding(4.dp)
-        .size(28.dp)
-        .clip(RoundedCornerShape(8.dp * roundness))
-        .background(color)
+        .size(48.dp)
         .clickable {
           clipboard.setText(AnnotatedString(copyText))
           haptics.performHapticFeedback(HapticFeedbackType.LongPress)
           copied = true
           showToast(generalGetString(MR.strings.copied))
         },
-      contentAlignment = Alignment.Center
+      contentAlignment = Alignment.TopEnd
     ) {
-      Icon(
-        painterResource(if (copied) MR.images.ic_check_filled else MR.images.ic_content_copy),
-        stringResource(if (copied) MR.strings.copied else MR.strings.copy_code),
-        Modifier.size(18.dp),
-        tint = if (copied) PopopxSuccessInk else MaterialTheme.colors.primary
-      )
+      Box(
+        Modifier
+          .size(28.dp)
+          .clip(RoundedCornerShape(8.dp * roundness))
+          .background(color),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          painterResource(if (copied) MR.images.ic_check_filled else MR.images.ic_content_copy),
+          stringResource(if (copied) MR.strings.copied else MR.strings.copy_code),
+          Modifier.size(18.dp),
+          tint = if (copied) PopopxSuccessInk else MaterialTheme.colors.primary
+        )
+      }
     }
   }
 }

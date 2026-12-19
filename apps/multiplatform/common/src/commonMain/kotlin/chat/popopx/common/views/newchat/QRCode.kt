@@ -95,7 +95,9 @@ fun QRCode(
   onShare: (() -> Unit)? = null,
 ) {
   val scope = rememberCoroutineScope()
-  val logoSize = if (small) 0.21f else 0.16f
+  // iOS QRCode.swift:102-105: l = w * (small ? 0.195 : 0.16); addLogo draws it with the
+  // white ring of l + m around it.
+  val logoSize = if (small) 0.195f else 0.16f
   val errorLevel = if (small) QrCode.ErrorLevel.M else QrCode.ErrorLevel.L
   val fixedQRCode = LocalFixedQRCode.current
   val qr = remember(connReq, tintColor, withLogo) {

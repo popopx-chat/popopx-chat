@@ -40,6 +40,7 @@ internal class RecordingTransport(
   val deleted = mutableListOf<Deleted>()
   val contactsDeleted = mutableListOf<ContactDeleted>()
   val connected = mutableListOf<Connected>()
+  val connectionsDeleted = mutableListOf<Long>()
   val addContactIncognito = mutableListOf<Boolean>()
 
   override suspend fun send(chatId: Long, isGroup: Boolean, text: String, live: Boolean, ttlSeconds: Int?): Boolean {
@@ -64,6 +65,11 @@ internal class RecordingTransport(
 
   override suspend fun deleteContact(contactId: Long, notifyPeer: Boolean): Boolean {
     contactsDeleted += ContactDeleted(contactId, notifyPeer)
+    return true
+  }
+
+  override suspend fun deleteConnection(connId: Long): Boolean {
+    connectionsDeleted += connId
     return true
   }
 }

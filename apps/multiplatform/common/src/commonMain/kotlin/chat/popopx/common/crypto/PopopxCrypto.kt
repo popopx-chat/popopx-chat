@@ -27,7 +27,9 @@ import org.bouncycastle.crypto.signers.HMacDSAKCalculator
 import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.Cipher
 import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 private val secureRandom = SecureRandom()
@@ -49,6 +51,9 @@ fun sha256(data: ByteArray): ByteArray =
   MessageDigest.getInstance("SHA-256").digest(data)
 
 fun sha256Hex(data: ByteArray): String = hexEncode(sha256(data))
+
+fun sha512(data: ByteArray): ByteArray =
+  MessageDigest.getInstance("SHA-512").digest(data)
 
 fun hmacSha256(key: ByteArray, message: ByteArray): ByteArray? {
   if (key.isEmpty()) return null
@@ -204,6 +209,40 @@ fun ed25519Sign(privateKey: ByteArray, message: ByteArray): ByteArray? {
     signer.update(message, 0, message.size)
     signer.generateSignature()
   } catch (e: Exception) {
+    null
+  }
+}
+
+// MARK: - AES-GCM
+//
+// 12-byte nonce, 16-byte tag appended to the ciphertext (the JCE layout), AAD taken as given. One `doFinal`
+// over the whole buffer on both paths: JCE's `update()` returns nothing useful for either direction, and the
+// ChaCha20-Poly1305 pair above already processes one shot. Used by the Channels shard stream, where the
+// producer (Mac Node / iOS) seals each shard under the video's content key.
+
+fun aesGcmSeal(key: ByteArray, nonce: ByteArray, plaintext: ByteArray, aad: ByteArray): ByteArray? {
+  if (key.size != 16 && key.size != 24 && key.size != 32) return null
+  if (nonce.size != AEAD_NONCE_BYTES) return null
+  return try {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(AEAD_TAG_BYTES * 8, nonce))
+    cipher.updateAAD(aad)
+    cipher.doFinal(plaintext)
+  } catch (_: Exception) {
+    null
+  }
+}
+
+fun aesGcmOpen(key: ByteArray, nonce: ByteArray, sealed: ByteArray, aad: ByteArray): ByteArray? {
+  if (key.size != 16 && key.size != 24 && key.size != 32) return null
+  if (nonce.size != AEAD_NONCE_BYTES) return null
+  if (sealed.size < AEAD_TAG_BYTES) return null
+  return try {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(AEAD_TAG_BYTES * 8, nonce))
+    cipher.updateAAD(aad)
+    cipher.doFinal(sealed)
+  } catch (_: Exception) {
     null
   }
 }

@@ -74,10 +74,3 @@ fun DeveloperView(withAuth: (title: String, desc: String, block: () -> Unit) -> 
     SectionBottomSpacer()
   }
 }
-
-fun showInDevelopingAlert() {
-  AlertManager.shared.showAlertMsg(
-    title = generalGetString(MR.strings.in_developing_title),
-    text = generalGetString(MR.strings.in_developing_desc)
-  )
-}

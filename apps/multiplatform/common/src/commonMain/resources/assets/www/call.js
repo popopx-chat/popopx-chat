@@ -67,11 +67,35 @@ const allowSendScreenAudio = false;
 let afterCallInitializedCandidates = [];
 const stopTrackOnAndroid = false;
 const processCommand = (function () {
-    const defaultIceServers = [{ urls: ["stun:stun1.example.invalid:443"] }];
+    // Diagnostic lines are the only WebView console output the native side forwards into the platform
+    // log, and they carry server URLs only - never TURN credentials, SDP or keys.
+    const diagnosticPrefix = "POPOPX_CALL ";
+    function logToNative(line) {
+        console.log(diagnosticPrefix + line);
+    }
+    function iceServerUrls(server) {
+        return Array.isArray(server.urls) ? server.urls : [server.urls];
+    }
+    function describeIceServers(iceServers) {
+        return iceServers.map((server) => iceServerUrls(server).join(" ")).join(", ");
+    }
+    function hasTurnServer(iceServers) {
+        return iceServers.some((server) => iceServerUrls(server).some((url) => url.startsWith("turn:") || url.startsWith("turns:")));
+    }
     function getCallConfig(encodedInsertableStreams, iceServers, relay) {
+        // No silent placeholder STUN: a build without ICE configuration must fail the call explicitly
+        // (the native side turns "ice_servers_not_configured" into an alert), rather than gathering
+        // host candidates against a reserved domain while both parties wait for media that cannot come.
+        if (!Array.isArray(iceServers) || iceServers.length === 0) {
+            throw new Error("ice_servers_not_configured");
+        }
+        logToNative("ICE servers for this call: " + describeIceServers(iceServers) + (relay ? " (relay transport policy)" : ""));
+        if (relay && !hasTurnServer(iceServers)) {
+            logToNative("relay transport policy is on, but no TURN relay is among this call's ICE servers");
+        }
         return {
             peerConnectionConfig: {
-                iceServers: iceServers !== null && iceServers !== void 0 ? iceServers : defaultIceServers,
+                iceServers: iceServers,
                 // Chrome gathers no candidates on ICE restart when candidates pool is used
                 iceCandidatePoolSize: 0,
                 encodedInsertableStreams,
@@ -106,6 +130,7 @@ const processCommand = (function () {
             }, config.iceCandidates.delay);
             conn.onicecandidate = ({ candidate: c }) => c && candidates.push(c);
             conn.onicegatheringstatechange = () => {
+                logToNative("ICE gathering state=" + conn.iceGatheringState + " candidates=" + candidates.length);
                 if (conn.iceGatheringState == "complete") {
                     if (resolved) {
                         if (extrasInterval)
@@ -125,6 +150,7 @@ const processCommand = (function () {
                 resolved = true;
                 // console.log("resolveIceCandidates", JSON.stringify(candidates))
                 console.log("resolveIceCandidates");
+                logToNative("ICE candidates ready: " + candidates.length);
                 const iceCandidates = serialize(candidates);
                 candidates = [];
                 resolve(iceCandidates);
@@ -134,6 +160,7 @@ const processCommand = (function () {
                     return;
                 // console.log("sendIceCandidates", JSON.stringify(candidates))
                 console.log("sendIceCandidates");
+                logToNative("ICE candidates sent: " + candidates.length);
                 const iceCandidates = serialize(candidates);
                 candidates = [];
                 sendMessageToNative({ resp: { type: "ice", iceCandidates } });
@@ -247,6 +274,7 @@ const processCommand = (function () {
                     return;
                 }
             }
+            logToNative("ICE connection state=" + state + " (ice=" + pc.iceConnectionState + ", gathering=" + pc.iceGatheringState + ", signaling=" + pc.signalingState + ")");
             sendMessageToNative({
                 resp: {
                     type: "connection",
@@ -270,7 +298,7 @@ const processCommand = (function () {
                 if (activeCall) {
                     setTimeout(() => sendMessageToNative({ resp: { type: "ended" } }), 0);
                 }
-                endCall();
+                endCall("connection " + state);
             }
             else if (state == "connected") {
                 clearConnectionTimeout();
@@ -315,6 +343,7 @@ const processCommand = (function () {
         async function restartIce() {
             if (activeCall !== call || reconnectingTimeout === undefined)
                 return;
+            logToNative("ICE restart requested");
             iceRestartTimeout = setTimeout(restartIce, iceRestartInterval);
             // the previous restart offer is not answered yet
             if (pc.signalingState != "stable")
@@ -365,7 +394,7 @@ const processCommand = (function () {
                 case "capabilities":
                     console.log("starting outgoing call - capabilities");
                     if (activeCall)
-                        endCall();
+                        endCall("superseded by a new capabilities command");
                     // Stop a preview stream from an earlier pre-connect outgoing call being replaced (activeCall may be null here)
                     stopNotConnectedCall();
                     let localStream = null;
@@ -402,7 +431,7 @@ const processCommand = (function () {
                 case "start": {
                     console.log("starting incoming call - create webrtc session");
                     if (activeCall)
-                        endCall();
+                        endCall("superseded by a new start command");
                     // It can be already defined on Android when switching calls (if the previous call was outgoing)
                     // Stop its preview tracks before clearing, otherwise camera/mic stay live
                     stopNotConnectedCall();
@@ -607,7 +636,7 @@ const processCommand = (function () {
                     resp = { type: "ok" };
                     break;
                 case "end":
-                    endCall();
+                    endCall("end command from the native side");
                     resp = { type: "ok" };
                     break;
                 case "permission":
@@ -626,8 +655,9 @@ const processCommand = (function () {
         sendMessageToNative(apiResp);
         return apiResp;
     }
-    function endCall() {
+    function endCall(reason) {
         var _a;
+        logToNative("ending call: " + reason);
         shutdownCameraAndMic();
         try {
             (_a = activeCall === null || activeCall === void 0 ? void 0 : activeCall.connection) === null || _a === void 0 ? void 0 : _a.close();

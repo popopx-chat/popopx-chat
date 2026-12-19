@@ -134,7 +134,7 @@ fun GroupProfileLayout(
               )
               if (!isValidNewProfileName(displayName.value, groupProfile)) {
                 Spacer(Modifier.size(DEFAULT_PADDING_HALF))
-                IconButton({ showInvalidNameAlert(mkValidName(displayName.value), displayName) }, Modifier.size(20.dp)) {
+                IconButton({ showInvalidNameAlert(mkValidName(displayName.value), displayName) }, Modifier.size(48.dp)) {
                   Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
                 }
               }
@@ -161,7 +161,7 @@ fun GroupProfileLayout(
                 Spacer(Modifier.size(DEFAULT_PADDING_HALF))
                 IconButton(
                   onClick = { AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.group_descr_too_large)) },
-                  Modifier.size(20.dp)
+                  Modifier.size(48.dp)
                 ) {
                   Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
                 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
@@ -103,8 +104,12 @@ fun chatContactType(chat: Chat): ContactType {
   }
 }
 
-private fun filterContactTypes(c: List<Chat>, contactTypes: List<ContactType>): List<Chat> {
-  return c.filter { chat -> contactTypes.contains(chatContactType(chat)) }
+internal fun filterContactTypes(
+  c: List<Chat>,
+  contactTypes: List<ContactType>,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
+): List<Chat> {
+  return c.filter { chat -> !hidden(chat) && contactTypes.contains(chatContactType(chat)) }
 }
 
 @Composable
@@ -666,7 +671,7 @@ private fun contactTypesSearchTargets(baseContactTypes: List<ContactType>, searc
 }
 
 @Composable
-private fun ModalData.DeletedContactsView(rh: RemoteHostInfo?, closeDeletedChats: () -> Unit, close: () -> Unit) {
+fun ModalData.DeletedContactsView(rh: RemoteHostInfo?, closeDeletedChats: () -> Unit, close: () -> Unit) {
   val oneHandUI = remember { appPrefs.oneHandUI.state }
   Box {
     val listState = remember { appBarHandler.listState }

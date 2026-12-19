@@ -115,6 +115,11 @@ fun ChatInfoView(
           }
         }
       },
+      openChatSummary = {
+        ModalManager.end.showModalCloseable(cardScreen = true) { close ->
+          PopopxChatDigestSheet(chatsCtx, close)
+        }
+      },
       deleteContact = { deleteContactDialog(chat, chatModel, close) },
       clearChat = { clearChatDialog(chat, close) },
       switchContactAddress = {
@@ -534,6 +539,7 @@ fun ChatInfoLayout(
   developerTools: Boolean,
   onLocalAliasChanged: (String) -> Unit,
   openPreferences: () -> Unit,
+  openChatSummary: () -> Unit,
   deleteContact: () -> Unit,
   clearChat: () -> Unit,
   switchContactAddress: () -> Unit,
@@ -624,6 +630,15 @@ fun ChatInfoLayout(
       ChatTTLOption(chatItemTTL, setChatItemTTL, deletingItems)
     }
     SectionTextFooter(stringResource(MR.strings.chat_ttl_options_footer))
+    SectionDividerSpaced()
+
+    SectionView(stringResource(MR.strings.chat_summary_section_title)) {
+      SettingsActionItem(
+        painterResource(MR.images.ic_auto_awesome),
+        stringResource(MR.strings.chat_summary_open),
+        click = openChatSummary,
+      )
+    }
     SectionDividerSpaced()
 
     val conn = contact.activeConn
@@ -1160,10 +1175,12 @@ private fun ServerImage(subStatus: SubscriptionStatus) {
 
 @Composable
 fun PopopxServers(text: String, servers: List<String>) {
-  val info = servers.joinToString(separator = ", ") { it.substringAfter("@") }
+  val neutral = stringResource(MR.strings.popopx_relay_network_neutral)
+  fun display(server: String) = if (popopxIsOfficialRelay(server)) neutral else server.substringAfter("@")
+  val info = servers.joinToString(separator = ", ") { display(it) }
   val clipboardManager: ClipboardManager = LocalClipboardManager.current
   InfoRowEllipsis(text, info) {
-    clipboardManager.setText(AnnotatedString(servers.joinToString(separator = ",")))
+    clipboardManager.setText(AnnotatedString(servers.joinToString(separator = ",") { display(it) }))
     showToast(generalGetString(MR.strings.copied))
   }
 }
@@ -1548,6 +1565,7 @@ fun PreviewChatInfoLayout() {
       onLocalAliasChanged = {},
       customUserProfile = null,
       openPreferences = {},
+      openChatSummary = {},
       deleteContact = {},
       clearChat = {},
       switchContactAddress = {},

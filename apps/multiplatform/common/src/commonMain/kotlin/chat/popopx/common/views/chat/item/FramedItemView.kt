@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.*
@@ -20,8 +21,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import chat.popopx.common.eco.PopopxEcoMarker
 import chat.popopx.common.agent.PopopxAgentTaskWire
+import chat.popopx.common.commerce.PopopxMembershipAction
+import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.*
+import chat.popopx.common.location.PopopxLocationCardBubble
+import chat.popopx.common.location.PopopxLocationPayload
+import chat.popopx.common.profile.PopopxProfileCardMount
+import chat.popopx.common.profile.PopopxProfilePayload
+import chat.popopx.common.secure.PopopxSecureCardMount
+import chat.popopx.common.secure.PopopxSecurePayload
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.signal.PopopxSignalTarget
 import chat.popopx.common.views.agent.PopopxAgentTaskCardView
@@ -284,6 +293,19 @@ fun FramedItemView(
         sent -> sentColor
         else -> receivedColor
       }
+    )
+    .then(
+      // Glisse's specular fall-off on the bubble's top edge (the lit top of a glass surface).
+      // Bubbles are list content, so they take the wash and the rim's shine, never backdrop
+      // sampling; the desktop tree keeps its flat fill.
+      if (appPlatform.isAndroid && !transparentBackground && !terminal) {
+        Modifier.background(
+          Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (isInDarkTheme()) 0.05f else 0.10f),
+            0.55f to Color.White.copy(alpha = 0f),
+          )
+        )
+      } else Modifier
     )) {
     var metaColor = MaterialTheme.colors.secondary
     ItemWithMeta(
@@ -584,7 +606,35 @@ fun CIMarkdownText(
   val bookingCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
     remember(text) { PopopxBookingWire.parseVisibleCard(text) } else null
 
-  if (commerceFirst) {
+  // The location card is the FIRST takeover in iOS's `msgBody` order (location → secure → commerce…), and the only
+  // one that also covers groups and channels (`groupBody` parses it before its group-only guards); rendered for the
+  // sender's own copy too. It must outrank every branch below: the payload carries `popopx://loc`, which the plain
+  // text path would read as an invite link, so the row would never reach a card branch. The literal pre-check keeps
+  // ordinary messages from paying a URI parse.
+  val locationPayload = if (appPlatform.isAndroid && text.contains("popopx://loc?"))
+    remember(text) { PopopxLocationPayload.parse(text) } else null
+
+  // [top-secret view-once]: the second card in iOS's `msgBody` order (location → secure → commerce…), Direct only, and
+  // rendered for the sender's own copy too — the sender must see what they sent even though only the recipient can
+  // open it. The literal pre-check keeps ordinary messages from paying a URI parse; a token whose scheme or host is
+  // percent-encoded would not parse on iOS either, so the gate cannot lose a valid payload.
+  val securePayload = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct && text.contains("popopx://sec?"))
+    remember(text) { PopopxSecurePayload.parse(text) } else null
+
+  // [encrypted profile]: iOS's `msgBody` puts the profile card right after the secure card. No chat-kind gate —
+  // a profile can travel in a group as well; only the unlock receipt is Direct-only and the card decides that.
+  // The literal pre-check keeps ordinary messages from paying a URI parse, and a percent-encoded scheme/host
+  // would not parse on iOS either, so the gate cannot lose a valid payload.
+  val profilePayload = if (appPlatform.isAndroid && text.contains("popopx://profile?"))
+    remember(text) { PopopxProfilePayload.parse(text) } else null
+
+  if (locationPayload != null) {
+    PopopxLocationCardBubble(locationPayload)
+  } else if (securePayload != null) {
+    PopopxSecureCardMount(securePayload, chat, ci)
+  } else if (profilePayload != null) {
+    PopopxProfileCardMount(profilePayload, chat, ci)
+  } else if (commerceFirst) {
     PopopxCommerceCard(
       commerce!!,
       PopopxCommerceCardContext(
@@ -644,6 +694,7 @@ fun CIMarkdownText(
 }
 
 fun sendCommandMsg(chatsCtx: ChatModel.ChatsContext, chat: Chat, msg: String) {
+  if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return
   if (chat.chatInfo.sndReady) {
     withLongRunningApi(slow = 60_000) {
       val cInfo = chat.chatInfo

@@ -18,8 +18,26 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.embedded.PopopxDevicePairRequests
+import chat.popopx.common.health.PopopxHealthBriefRequests
+import chat.popopx.common.linking.PopopxLinkDeviceRequests
+import chat.popopx.common.linking.PopopxPhoneSync
+import chat.popopx.common.mesh.PopopxDirectMeshChat
+import chat.popopx.common.mesh.PopopxDirectMeshIngress
+import chat.popopx.common.mesh.PopopxMeshBridgeProduction
+import chat.popopx.common.mesh.PopopxMessageRouter
+import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.mesh.PopopxReverseMeshRuntime
+import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.views.antitheft.PopopxAppLockOverlayHost
+import chat.popopx.common.views.embedded.PopopxDevicePairSheet
+import chat.popopx.common.views.health.PopopxHealthImportSheet
 import chat.popopx.common.views.usersettings.SetDeliveryReceiptsView
+import chat.popopx.common.commerce.PopopxBadgeManager
+import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.commerce.PopopxStoreEntitlements
 import chat.popopx.common.commerce.popopxInstallCommerceLedger
+import chat.popopx.common.views.commerce.PopopxBadgePaywallHost
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
@@ -33,6 +51,7 @@ import chat.popopx.common.views.SplashView
 import chat.popopx.common.views.call.*
 import chat.popopx.common.views.chat.ChatView
 import chat.popopx.common.views.chatlist.*
+import chat.popopx.common.views.linking.PopopxLinkDeviceCard
 import chat.popopx.common.views.database.DatabaseErrorView
 import chat.popopx.common.views.eco.PopopxEcoHosts
 import chat.popopx.common.views.helpers.*
@@ -41,6 +60,8 @@ import chat.popopx.common.views.tabs.PopopxTabScaffold
 import chat.popopx.common.views.helpers.ModalManager.Companion.fromStartToEndTransition
 import chat.popopx.common.views.localauth.VerticalDivider
 import chat.popopx.common.views.newchat.*
+import chat.popopx.common.views.remote.DesktopSessionLockOverlay
+import chat.popopx.common.views.remote.PopopxDesktopSessionLock
 import chat.popopx.common.views.onboarding.*
 import chat.popopx.common.views.usersettings.*
 import chat.popopx.res.*
@@ -62,22 +83,36 @@ fun AppScreen() {
       val direction = LocalLayoutDirection.current
       val safePadding = WindowInsets.safeDrawing.asPaddingValues()
       val cutout = WindowInsets.displayCutout.asPaddingValues()
-      val cutoutStart = cutout.calculateStartPadding(direction)
-      val cutoutEnd = cutout.calculateEndPadding(direction)
-      val cutoutMax = maxOf(cutoutStart, cutoutEnd)
-      val paddingStartUntouched = safePadding.calculateStartPadding(direction)
-      val paddingStart = paddingStartUntouched - cutoutStart
-      val paddingEndUntouched = safePadding.calculateEndPadding(direction)
-      val paddingEnd = paddingEndUntouched - cutoutEnd
+      val waterfall = WindowInsets.waterfall.asPaddingValues()
+      val gestures = WindowInsets.mandatorySystemGestures.asPaddingValues()
+      // Android also merges the curved-edge (waterfall) band and the system back-gesture edge into
+      // the shell's horizontal padding, with a 12dp floor, so no page draws a bubble, timestamp,
+      // delivery check or card border against the physical curve or inside the swipe zone. Desktop
+      // passes zeroes for those bands and no floor, which is the pre-existing arithmetic verbatim.
+      val horizontal = popopxSafeHorizontalInsets(
+        safeStart = safePadding.calculateStartPadding(direction),
+        safeEnd = safePadding.calculateEndPadding(direction),
+        cutoutStart = cutout.calculateStartPadding(direction),
+        cutoutEnd = cutout.calculateEndPadding(direction),
+        waterfallStart = if (appPlatform.isAndroid) waterfall.calculateStartPadding(direction) else 0.dp,
+        waterfallEnd = if (appPlatform.isAndroid) waterfall.calculateEndPadding(direction) else 0.dp,
+        gestureStart = if (appPlatform.isAndroid) gestures.calculateStartPadding(direction) else 0.dp,
+        gestureEnd = if (appPlatform.isAndroid) gestures.calculateEndPadding(direction) else 0.dp,
+        floor = if (appPlatform.isAndroid) PopopxHorizontalSafetyFloor else 0.dp,
+      )
+      // Android consumed the merged total so pages never inset those bands a second time; desktop
+      // consumes only the safe drawing amount, as it always has.
+      val consumedStart = if (appPlatform.isAndroid) horizontal.start else safePadding.calculateStartPadding(direction)
+      val consumedEnd = if (appPlatform.isAndroid) horizontal.end else safePadding.calculateEndPadding(direction)
       // Such a strange layout is needed because the main content should be covered by solid color in order to hide overflow
       // of some elements that may have negative offset (so, can't use Row {}).
       // To check: go to developer settings of Android, choose Display cutout -> Punch hole, and rotate the phone to landscape, open any chat
       Box {
         val fullscreenGallery = remember { chatModel.fullscreenGalleryVisible }
-        Box(Modifier.padding(start = paddingStart + cutoutMax, end = paddingEnd + cutoutMax).consumeWindowInsets(PaddingValues(start = paddingStartUntouched, end = paddingEndUntouched))) {
+        Box(Modifier.padding(start = horizontal.start, end = horizontal.end).consumeWindowInsets(PaddingValues(start = consumedStart, end = consumedEnd))) {
           Box(Modifier.drawBehind {
             if (fullscreenGallery.value) {
-              drawRect(Color.Black,  topLeft = Offset(-(paddingStart + cutoutMax).toPx(), 0f), Size(size.width + (paddingStart + cutoutMax).toPx() + (paddingEnd + cutoutMax).toPx(), size.height))
+              drawRect(Color.Black,  topLeft = Offset(-horizontal.start.toPx(), 0f), Size(size.width + horizontal.start.toPx() + horizontal.end.toPx(), size.height))
             }
           }) {
             MainScreen()
@@ -89,6 +124,16 @@ fun AppScreen() {
             .statusBarsPadding()
             .padding(top = PopopxSpace.xs)
         )
+        // Root layer order: pages/tabs and their modal stack live inside MainScreen, the anti-theft
+        // shield covers all of that (and the toast), and the desktop session lock is the topmost,
+        // mutually exclusive surface above both.
+        if (appPlatform.isAndroid) {
+          PopopxAppLockOverlayHost()
+        }
+        val desktopSession = chatModel.remoteCtrlSession.value
+        if (desktopSession != null && PopopxDesktopSessionLock.isLocked(desktopSession)) {
+          DesktopSessionLockOverlay(desktopSession, chatModel.remoteCtrlAttemptedEndpoint.value)
+        }
       }
     }
     }
@@ -127,6 +172,30 @@ fun MainScreen() {
     if (chatModel.clearOverlays.value) {
       ModalManager.closeAllModalsEverywhere()
       chatModel.clearOverlays.value = false
+    }
+  }
+  LaunchedEffect(Unit) {
+    PopopxSharedMessageDeduplicator.shared.preload()
+    PopopxMeshBridgeProduction.installProduction()
+    PopopxDirectMeshIngress.shared.start()
+    PopopxReverseMeshRuntime.shared.startTicker()
+    runCatching { PopopxMeshKillSwitch.shared.restore() }
+    launch {
+      snapshotFlow {
+        PopopxDirectMeshChat.networkOnline(ChatModel.networkInfo.value)
+      }.distinctUntilChanged().collectLatest { online ->
+        if (online) {
+          try {
+            withContext(Dispatchers.IO) {
+              PopopxMessageRouter.shared.flushPendingMessagesOnNetworkRestore()
+            }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            Log.w("POPOPX_MESH", "offline_queue_flush_failed reason=${e::class.simpleName}")
+          }
+        }
+      }
     }
   }
 
@@ -204,8 +273,10 @@ fun MainScreen() {
               OnboardingStage.OnboardingComplete -> {}
               OnboardingStage.Step1_POPOPXInfo -> PopopxOnboardingWelcome(chatModel)
               OnboardingStage.Step2_CreateProfile -> PopopxOnboardingCreateProfile(chatModel) {}
-              OnboardingStage.LinkAMobile -> LinkAMobile()
+              // D-B: the four-stage flow has no "link a mobile" step — a persisted LinkAMobile
+              // stage (legacy install) resumes at the network step like any other in-progress flow.
               OnboardingStage.Step2_5_SetupDatabasePassphrase -> SetupDatabasePassphrase(chatModel)
+              OnboardingStage.LinkAMobile,
               OnboardingStage.Step3_ChooseServerOperators,
               OnboardingStage.Step3_CreatePOPOPXAddress,
               OnboardingStage.Step4_SetNotificationsMode -> PopopxOnboardingNetwork(chatModel)
@@ -220,6 +291,9 @@ fun MainScreen() {
         ModalManager.fullscreen.showInView()
       }
       SwitchingUsersView()
+      // One host for every 72-hour-gate paywall request; it draws nothing until a blocked action
+      // raises `PopopxMembershipGate.paywallRequested`.
+      PopopxBadgePaywallHost()
     }
 
     if (unauthorized.value) {
@@ -268,6 +342,41 @@ fun MainScreen() {
     val invitation = chatModel.activeCallInvitation.value
     if (invitation != null) IncomingCallAlertView(invitation, chatModel)
     AlertManager.shared.showInView()
+
+    // The scanner, the paste path and `popopx://link-device` VIEW intents all land on this bus;
+    // one card here means a deep link opens the same authorization gate from anywhere in the app.
+    PopopxLinkDeviceRequests.pending?.let { offer ->
+      PopopxLinkDeviceCard(
+        offer = offer,
+        phoneDisplayName = chatModel.currentUser.value?.displayName,
+        onDismiss = { PopopxLinkDeviceRequests.pending = null },
+      )
+    }
+    // The PECS pairing code (`popopx://device-pair`) lands on its own bus, from the camera, the
+    // clipboard or a VIEW intent alike; the authorization sheet is the only place a grant is signed.
+    PopopxDevicePairRequests.pending?.let { offer ->
+      PopopxDevicePairSheet(
+        offer = offer,
+        onDismiss = { PopopxDevicePairRequests.pending = null },
+      )
+    }
+    // A locally-pushed health briefing (VIEW link or a health-app share) lands on the import
+    // sheet; nothing is stored until the owner taps save.
+    PopopxHealthBriefRequests.pending?.let { brief ->
+      PopopxHealthImportSheet(
+        brief = brief,
+        onDismiss = { PopopxHealthBriefRequests.pending = null },
+      )
+    }
+    if (appPlatform.isAndroid) {
+      LaunchedEffect(Unit) {
+        // Reattaches the PPXSYNC1 listener for an already-linked phone; a no-op when unlinked.
+        PopopxPhoneSync.resume()
+        // Step 3 of the Mac's three-step gate: the held payload is released only when the
+        // `Use from desktop` session connects, never at bind time.
+        PopopxPhoneSync.installSessionObserver()
+      }
+    }
 
     LaunchedEffect(Unit) {
       delay(1000)
@@ -380,7 +489,17 @@ fun AndroidScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
     // The wallet is owned by the commerce layer, which neither eco nor discover may import, so the seam is
     // collapsed here at the entry rather than at the site that asks for money. Without this call every
     // `pay_credits` button on Android answers LEDGER.
-    LaunchedEffect(Unit) { popopxInstallCommerceLedger() }
+    LaunchedEffect(Unit) {
+      popopxInstallCommerceLedger()
+      // The 72-hour anchor is write-once per install; a purchase the store settled while the app was
+      // not running is applied here and its store transaction finished (iOS `finishOnboarding` maps
+      // the same two steps onto `PopopxMembershipGate` and `recoverUnfinishedReceipts`).
+      PopopxMembershipGate.shared.loadOrRecordFirstEnabledAt()
+      PopopxStoreEntitlements.shared.recoverUnfinished()
+      // The Play answer is cached in a volatile flag that a process restart clears; the subscription entitlement
+      // row is the durable half, so seed the flag from it before the first gated action reads the gate.
+      PopopxMembershipGate.shared.refreshSubscription(PopopxBadgeManager.shared.activeSubscription() != null)
+    }
     // Draws nothing itself: it turns the two one-shot requests the eco module raises — a signed service page
     // and a channel-key page — into screens. See views/eco/PopopxEcoHosts.kt for why the shell owns them.
     PopopxEcoHosts()
@@ -490,11 +609,13 @@ fun DesktopScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
   ModalManager.fullscreen.showInView()
 }
 
+private val popopxSwitchingUsersBarrierClick: () -> Unit = {}
+
 @Composable
 private fun SwitchingUsersView() {
   if (remember { chatModel.switchingUsersAndHosts }.value) {
     Box(
-      Modifier.fillMaxSize().clickable(enabled = false, onClick = {}),
+      Modifier.fillMaxSize().clickable(enabled = false, onClick = popopxSwitchingUsersBarrierClick),
       contentAlignment = Alignment.Center
     ) {
       ProgressIndicator()

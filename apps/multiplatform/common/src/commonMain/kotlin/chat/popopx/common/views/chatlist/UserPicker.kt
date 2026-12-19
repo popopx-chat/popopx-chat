@@ -26,11 +26,16 @@ import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatController.stopRemoteHostAndReloadHosts
 import chat.popopx.common.model.ChatModel.controller
+import chat.popopx.common.business.PopopxBusinessConnectSheet
+import chat.popopx.common.embedded.PopopxDevicePairRequests
+import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.CreateProfile
 import chat.popopx.common.views.localauth.VerticalDivider
+import chat.popopx.common.views.newchat.NewChatOption
+import chat.popopx.common.views.newchat.NewChatView
 import chat.popopx.common.views.remote.*
 import chat.popopx.common.views.usersettings.*
 import chat.popopx.common.views.usersettings.AppearanceScope.ColorModeSwitcher
@@ -383,7 +388,32 @@ private fun GlobalSettingsSection(
       text,
       click = {
         ModalManager.start.showCustomModal { close ->
-          ConnectDesktopView(close)
+          ConnectDesktopView(
+            close = close,
+            onScannedNonDesktopPayload = { payload ->
+              // Reverse fusion: the desktop page hands every code it does not own back here. Close it
+              // first (ModalManager supports close-then-show without losing the new view), hide this
+              // picker, then open whatever the classifier named.
+              close()
+              userPickerState.value = AnimatedViewState.HIDING
+              when (payload) {
+                is PopopxScannedPayload.DeviceLink -> PopopxLinkDeviceRequests.pending = payload.offer
+                is PopopxScannedPayload.PecsPairing -> PopopxDevicePairRequests.pending = payload.offer
+                is PopopxScannedPayload.HealthSync -> platform.androidPopopxRequestHealthSync()
+                is PopopxScannedPayload.BusinessLink -> {
+                  ModalManager.start.showModalCloseable(cardScreen = true) { closeBusiness ->
+                    PopopxBusinessConnectSheet(payload.link, closeBusiness)
+                  }
+                }
+                is PopopxScannedPayload.ChatLink, is PopopxScannedPayload.ContactName -> {
+                  ModalManager.start.showModalCloseable { closeNewChat ->
+                    NewChatView(chatModel.currentRemoteHost.value, NewChatOption.CONNECT, close = closeNewChat, initialScanText = payload.text)
+                  }
+                }
+                is PopopxScannedPayload.RemoteCtrl, PopopxScannedPayload.Invalid -> {}
+              }
+            }
+          )
         }
       },
       disabled = stopped
@@ -539,20 +569,18 @@ private fun DevicePickerRow(
         icon = painterResource(MR.images.ic_smartphone_300),
         text = activeHost.hostDeviceName,
         actionButtonVisible = activeHost.sessionState is RemoteHostSessionState.Connected,
-        onActionButtonClick = { onRemoteHostActionButtonClick(activeHost) }
-      ) {
-        onRemoteHostClick(activeHost, connecting)
-      }
+        onActionButtonClick = { onRemoteHostActionButtonClick(activeHost) },
+        onClick = { onRemoteHostClick(activeHost, connecting) }
+      )
     }
 
     DevicePill(
       active = localDeviceActive,
       icon = painterResource(MR.images.ic_desktop),
       text = stringResource(MR.strings.this_device),
-      actionButtonVisible = false
-    ) {
-      onLocalDeviceClick()
-    }
+      actionButtonVisible = false,
+      onClick = { onLocalDeviceClick() }
+    )
 
     remoteHosts.filter { h -> h.sessionState is RemoteHostSessionState.Connected && !h.activeHost }.forEach { h ->
       val connecting = rememberSaveable { mutableStateOf(false) }
@@ -562,10 +590,9 @@ private fun DevicePickerRow(
         icon = painterResource(MR.images.ic_smartphone_300),
         text = h.hostDeviceName,
         actionButtonVisible = h.sessionState is RemoteHostSessionState.Connected,
-        onActionButtonClick = { onRemoteHostActionButtonClick(h) }
-      ) {
-        onRemoteHostClick(h, connecting)
-      }
+        onActionButtonClick = { onRemoteHostActionButtonClick(h) },
+        onClick = { onRemoteHostClick(h, connecting) },
+      )
     }
   }
 }
@@ -592,7 +619,7 @@ fun DevicePill(
   text: String,
   actionButtonVisible: Boolean,
   onActionButtonClick: (() -> Unit)? = null,
-  onClick: () -> Unit) {
+  onClick: (() -> Unit)? = null) {
   Row(
     Modifier
       .clip(RoundedCornerShape(8.dp))
@@ -602,8 +629,8 @@ fun DevicePill(
       )
       .background(if (active) MaterialTheme.colors.secondaryVariant else Color.Transparent)
       .clickable(
-        enabled = !active,
-        onClick = onClick,
+        enabled = !active && onClick != null,
+        onClick = { onClick?.invoke() },
         interactionSource = remember { MutableInteractionSource() },
         indication = LocalIndication.current
       ),
@@ -649,7 +676,7 @@ fun DevicePill(
 fun HostDisconnectButton(onClick: (() -> Unit)?) {
   val interactionSource = remember { MutableInteractionSource() }
   val hovered = interactionSource.collectIsHoveredAsState().value
-  IconButton(onClick ?: {}, Modifier.requiredSize(20.dp * fontSizeSqrtMultiplier), enabled = onClick != null) {
+  IconButton(onClick ?: {}, Modifier.size(48.dp), enabled = onClick != null) {
     Icon(
       painterResource(if (onClick == null) MR.images.ic_desktop else if (hovered) MR.images.ic_wifi_off else MR.images.ic_wifi),
       null,

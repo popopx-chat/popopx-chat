@@ -32,6 +32,7 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import chat.popopx.common.eco.PopopxEcoStore
+import chat.popopx.common.mesh.PopopxBridgeIncomingStatus
 import chat.popopx.common.eco.popopxEcoSuppressesItem
 import chat.popopx.common.views.eco.PopopxEcoMenuBar
 import chat.popopx.common.views.eco.renderableEcoMenu
@@ -40,6 +41,8 @@ import chat.popopx.common.model.CIDirection.GroupRcv
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel.activeCall
 import chat.popopx.common.model.ChatModel.controller
+import chat.popopx.common.ui.glass.PopopxGlassTier
+import chat.popopx.common.ui.glass.style
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.call.*
 import chat.popopx.common.views.chat.group.*
@@ -150,6 +153,9 @@ fun ChatView(
       ModalManager.end.closeModals()
     }
   } else {
+    val popopxMeshBinding = rememberPopopxMeshChatBinding(chatInfo, chatModel)
+    val popopxMeshState = popopxMeshBinding.stateFor(chatInfo)
+    val popopxBridgeStatus = rememberPopopxBridgeIncomingStatus((chatInfo as? ChatInfo.Direct)?.contact?.contactId)
     val searchText = rememberSaveable { mutableStateOf("") }
     val useLinkPreviews = true
     val composeState = rememberSaveable(saver = ComposeState.saver()) {
@@ -164,6 +170,12 @@ fun ChatView(
       )
     }
     val attachmentOption = rememberSaveable { mutableStateOf<AttachmentOption?>(null) }
+    // The burn key lives out here because the "+" panel draws the same switch as the iOS composer:
+    // one value, two entry points (`PopopxInputBar.disappearingBlock`).
+    val popopxBurnSeconds = remember { mutableStateOf<Int?>(null) }
+    // The top-secret tier shares the same rule: the panel cell, the panel's secure block and the send
+    // key all read this one value (`PopopxInputBar.secureBlock` / `secureSwitch`).
+    val popopxSecureSeconds = remember { mutableStateOf<Int?>(null) }
     val attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden, skipHalfExpanded = true)
     val scope = rememberCoroutineScope()
     val selectedChatItems = rememberSaveable { mutableStateOf(null as Set<Long>?) }
@@ -314,13 +326,21 @@ fun ChatView(
                   if (appPlatform.isAndroid && connectInProgressText != null) {
                     ConnectInProgressView(connectInProgressText)
                   }
-                  val connectingText = connectingText(chatInfo)
+                  val connectingText = when {
+                    popopxMeshState.suppressConnectPrompt -> null
+                    popopxBridgeStatus == PopopxBridgeIncomingStatus.RelayReachable ->
+                      stringResource(MR.strings.bridge_reply_beacon_reachable)
+                    popopxBridgeStatus == PopopxBridgeIncomingStatus.BeaconExpired ->
+                      stringResource(MR.strings.bridge_reply_beacon_expired)
+                    popopxBridgeStatus == PopopxBridgeIncomingStatus.AwaitingBeacon -> null
+                    else -> connectingText(chatInfo)
+                  }
                   if (connectingText != null) {
                     Text(
                       connectingText,
                       Modifier.padding(top = 4.dp),
                       fontSize = 14.sp,
-                      color = MaterialTheme.colors.secondary
+                      color = if (popopxBridgeStatus == PopopxBridgeIncomingStatus.RelayReachable) PopopxBrand else MaterialTheme.colors.secondary
                     )
                   }
                   // The service account's two-level menu, mounted above the composer it belongs to, and only
@@ -338,9 +358,10 @@ fun ChatView(
                     PopopxEcoMenuBar(ecoContactId, onHideKeyboard = { ecoFocusManager.clearFocus() })
                   }
                   ComposeView(
-                    rhId = remoteHostId.value, chatModel, chatsCtx, Chat(remoteHostId = chatRh, chatInfo = chatInfo, chatItems = emptyList()), composeState, showCommandsMenu, attachmentOption,
+                    rhId = remoteHostId.value, chatModel, chatsCtx, Chat(remoteHostId = chatRh, chatInfo = chatInfo, chatItems = emptyList()), composeState, showCommandsMenu, attachmentOption, popopxBurnSeconds, popopxSecureSeconds,
                     showChooseAttachment = { scope.launch { attachmentBottomSheetState.show() } },
-                    focusRequester = focusRequester
+                    focusRequester = focusRequester,
+                    popopxMeshBinding = popopxMeshBinding
                   )
                 }
               } else {
@@ -412,6 +433,8 @@ fun ChatView(
             scrollToItemId,
             attachmentOption,
             attachmentBottomSheetState,
+            popopxBurnSeconds,
+            popopxSecureSeconds,
             searchText,
             useLinkPreviews = useLinkPreviews,
             linkMode = chatModel.popopxLinkMode.value,
@@ -651,12 +674,14 @@ fun ChatView(
             acceptCall = { contact ->
               hideKeyboard(view)
               withBGApi {
-                val invitation = chatModel.callInvitations.remove(contact.id)
+                val invitation = chatModel.callInvitations[contact.id]
                   ?: controller.apiGetCallInvitations(chatModel.remoteHostId()).firstOrNull { it.contact.id == contact.id }
                 if (invitation == null) {
                   AlertManager.shared.showAlertMsg(generalGetString(MR.strings.call_already_ended))
                 } else {
-                  chatModel.callManager.acceptIncomingCall(invitation = invitation)
+                  // The chat banner only opens the three-button incoming call sheet: accepting a call
+                  // must stay an explicit tap there, never the banner tap itself.
+                  chatModel.activeCallInvitation.value = invitation
                 }
               }
             },
@@ -876,7 +901,8 @@ fun ChatView(
             showCommandsMenu = showCommandsMenu,
             contentFilter = contentFilter,
             availableContent = availableContent,
-            searchPlaceholder = contentFilter.value?.searchPlaceholder?.let { generalGetString(it) }
+            searchPlaceholder = contentFilter.value?.searchPlaceholder?.let { generalGetString(it) },
+            popopxMeshBound = popopxMeshState.meshBound
           )
         }
       }
@@ -984,6 +1010,8 @@ fun ChatLayout(
   scrollToItemId: MutableState<Long?>,
   attachmentOption: MutableState<AttachmentOption?>,
   attachmentBottomSheetState: ModalBottomSheetState,
+  popopxBurnSeconds: MutableState<Int?>,
+  popopxSecureSeconds: MutableState<Int?>,
   searchValue: State<String>,
   useLinkPreviews: Boolean,
   linkMode: PopopxLinkMode,
@@ -1028,7 +1056,8 @@ fun ChatLayout(
   showCommandsMenu: MutableState<Boolean>,
   contentFilter: MutableState<ContentFilter?>,
   availableContent: State<List<ContentFilter>>,
-  searchPlaceholder: String?
+  searchPlaceholder: String?,
+  popopxMeshBound: Boolean = false
 ) {
   val chatInfo = remember { derivedStateOf { chat.value?.chatInfo } }
   val scope = rememberCoroutineScope()
@@ -1049,10 +1078,24 @@ fun ChatLayout(
     ModalBottomSheetLayout(
       scrimColor = Color.Black.copy(alpha = 0.12F),
       sheetElevation = 0.dp,
+      // Glisse Elevated on Android: the plus panel's sheet is the "floating card" stratum. It sits
+      // over live chat content with no backdrop blur, so the wash is settled on its frost - a raw
+      // 86% fill would leave the messages underneath legible through the panel's own copy. The
+      // desktop tree keeps the surface colour it was baselined with.
+      sheetBackgroundColor = if (appPlatform.isAndroid) PopopxGlassTier.Elevated.style().opaqueFill else MaterialTheme.colors.surface,
       sheetContent = {
         ChooseAttachmentView(
           attachmentOption,
-          hide = { scope.launch { attachmentBottomSheetState.hide() } }
+          hide = { scope.launch { attachmentBottomSheetState.hide() } },
+          burnSeconds = popopxBurnSeconds,
+          directChat = chat.value?.chatInfo is ChatInfo.Direct,
+          sendMsgEnabled = chat.value?.chatInfo?.sendMsgEnabled == true,
+          secureSeconds = popopxSecureSeconds,
+          secureRefusal = composeState.value.popopxSecureRefusal(),
+          carriesImage = composeState.value.preview.let { preview ->
+            preview is ComposePreview.MediaPreview && preview.content.isNotEmpty() &&
+              preview.content.all { PopopxSecureRoute.isImage(it) }
+          },
         )
       },
       sheetState = attachmentBottomSheetState,
@@ -1076,6 +1119,15 @@ fun ChatLayout(
               }
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+              // The message lane: capped and centered on wide windows (foldable-open, tablet,
+              // landscape) so bubbles and the structured commercial cards keep a readable measure;
+              // below the cap the lane is exactly the width it always was. Android only — the
+              // desktop tree and its snapshot baselines never see the extra box.
+              Box(
+                Modifier
+                  .then(if (appPlatform.isAndroid) Modifier.widthIn(max = PopopxContentMaxWidth) else Modifier)
+                  .fillMaxHeight()
+              ) {
               // disables scrolling to top of chat item on click inside the bubble
               CompositionLocalProvider(
                 LocalBringIntoViewSpec provides object : BringIntoViewSpec {
@@ -1088,7 +1140,9 @@ fun ChatLayout(
                   receiveFile, cancelFile, joinGroup, acceptCall, acceptFeature, openDirectChat, forwardItem,
                   updateContactStats, updateMemberStats, syncContactConnection, syncMemberConnection, findModelChat, findModelMember,
                   setReaction, showItemDetails, markItemsRead, markChatRead, closeSearch, remember { { onComposed(it) } }, developerTools, showViaProxy, contentFilter,
+                  popopxMeshBound = popopxMeshBound,
                 )
+              }
               }
               if (chatInfo is ChatInfo.Group && composeState.value.message.text.isNotEmpty()) {
                 Column(
@@ -1163,8 +1217,20 @@ fun ChatLayout(
                 .imePadding()
                 .navigationBarsPadding()
                 .then(if (oneHandUI.value && chatBottomBar.value) Modifier.padding(bottom = AppBarHeight * fontSizeSqrtMultiplier) else Modifier)
+                // `AdaptingBottomPaddingLayout` places its layoutId child itself at x=0, so
+                // `align(BottomCenter)` never centers it: span the full content width here and let
+                // the inner lane cap and center the composer (`widthIn` must be outermost, or the
+                // lane's own `fillMaxWidth` receives fixed constraints and defeats it).
+                .then(if (appPlatform.isAndroid) Modifier.fillMaxWidth() else Modifier),
+              contentAlignment = Alignment.BottomCenter
             ) {
-              composeView(composeViewFocusRequester)
+              if (appPlatform.isAndroid) {
+                Box(Modifier.widthIn(max = PopopxContentMaxWidth).fillMaxWidth()) {
+                  composeView(composeViewFocusRequester)
+                }
+              } else {
+                composeView(composeViewFocusRequester)
+              }
             }
           }
         }
@@ -1231,7 +1297,7 @@ fun ChatLayout(
                   }
                 }
               }
-              else -> TODO()
+              else -> Unit
             }
           }
           null -> {
@@ -1855,7 +1921,8 @@ fun BoxScope.ChatItemsList(
   onComposed: suspend (chatId: String) -> Unit,
   developerTools: Boolean,
   showViaProxy: Boolean,
-  contentFilter: State<ContentFilter?> = remember { mutableStateOf(null) }
+  contentFilter: State<ContentFilter?> = remember { mutableStateOf(null) },
+  popopxMeshBound: Boolean = false
 ) {
   val chatInfo = chat.chatInfo
   val loadingTopItems = remember { mutableStateOf(false) }
@@ -2361,6 +2428,9 @@ fun BoxScope.ChatItemsList(
     fun chatContext(): String? {
       return when (chatInfo) {
         is ChatInfo.Direct -> {
+          if (popopxMeshBound) {
+            generalGetString(MR.strings.embedded_transport_ble)
+          } else {
           val contact = chatInfo.contact
           val preparedLinkType = contact.preparedContact?.uiConnLinkType
           if (contact.nextConnectPrepared && preparedLinkType != null) {
@@ -2374,6 +2444,7 @@ fun BoxScope.ChatItemsList(
             generalGetString(MR.strings.chat_banner_bot)
           } else {
             generalGetString(MR.strings.chat_banner_your_contact)
+          }
           }
         }
 
@@ -2490,9 +2561,10 @@ fun BoxScope.ChatItemsList(
 
   val manager = LocalSelectionManager.current
   val modifier = if (appPlatform.isDesktop && manager != null) SelectionHandler(manager, listState, mergedItems, revealedItems, linkMode) else Modifier
+  val dismissIme = rememberPopopxChatImeDismiss()
 
   LazyColumnWithScrollBar(
-    modifier.align(Alignment.BottomCenter),
+    modifier.align(Alignment.BottomCenter).popopxChatImeDismissOnTap(dismissIme, enabled = appPlatform.isAndroid),
     state = listState.value,
     contentPadding = PaddingValues(
       top = topPaddingToContent,
@@ -2504,7 +2576,13 @@ fun BoxScope.ChatItemsList(
     chatBottomBar = remember { appPrefs.chatBottomBar.state }
   ) {
     val mergedItemsValue = mergedItems.value
-    itemsIndexed(mergedItemsValue.items, key = { _, merged -> keyForItem(merged.newest().item) }) { index, merged ->
+    itemsIndexed(
+      mergedItemsValue.items,
+      key = { _, merged -> keyForItem(merged.newest().item) },
+      // Two visual shapes share this list; splitting the reuse pools keeps a scrolled-off row slot
+      // reusable for the next row instead of being thrown away when a banner slot passed through.
+      contentType = { _, merged -> if (merged.newest().item.content is CIContent.ChatBanner) "chatBanner" else "chatMessage" },
+    ) { index, merged ->
       val listItem = merged.newest()
       val item = listItem.item
 
@@ -2630,8 +2708,7 @@ private fun lastItemsLoaded(chatsCtx: ChatModel.ChatsContext): Boolean {
   return chatState.splits.value.isEmpty() || chatState.splits.value.firstOrNull() != chatsCtx.chatItems.value.lastOrNull()?.id
 }
 
-// TODO: in extra rare case when after loading last items only 1 item is loaded, the view will jump like when receiving new message
-// can be reproduced by forwarding a message to notes that is (ChatPagination.INITIAL_COUNT - 1) away from bottom and going to that message
+// A single trailing page item can shift the viewport like an arriving message.
 @Composable
 private fun SmallScrollOnNewMessage(listState: State<LazyListState>, reversedChatItems: State<List<ChatItem>>) {
   val scrollDistance = with(LocalDensity.current) { -39.dp.toPx() }
@@ -3980,7 +4057,9 @@ fun PreviewChatLayout() = BubblePreview {
       scrollToItemId = remember { mutableStateOf(null) },
       attachmentOption = remember { mutableStateOf<AttachmentOption?>(null) },
       attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden),
-      searchValue,
+      popopxBurnSeconds = remember { mutableStateOf<Int?>(null) },
+      popopxSecureSeconds = remember { mutableStateOf<Int?>(null) },
+      searchValue = searchValue,
       useLinkPreviews = true,
       linkMode = PopopxLinkMode.DESCRIPTION,
       selectedChatItems = remember { mutableStateOf(null) },
@@ -4063,7 +4142,9 @@ fun PreviewGroupChatLayout() = BubblePreview {
       scrollToItemId = remember { mutableStateOf(null) },
       attachmentOption = remember { mutableStateOf<AttachmentOption?>(null) },
       attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden),
-      searchValue,
+      popopxBurnSeconds = remember { mutableStateOf<Int?>(null) },
+      popopxSecureSeconds = remember { mutableStateOf<Int?>(null) },
+      searchValue = searchValue,
       useLinkPreviews = true,
       linkMode = PopopxLinkMode.DESCRIPTION,
       selectedChatItems = remember { mutableStateOf(null) },

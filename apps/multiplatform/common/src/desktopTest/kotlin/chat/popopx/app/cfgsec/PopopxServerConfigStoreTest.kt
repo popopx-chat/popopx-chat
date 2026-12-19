@@ -7,6 +7,9 @@ import chat.popopx.common.cfgsec.PopopxServerConfigStagedFrame
 import chat.popopx.common.cfgsec.PopopxServerConfigStore
 import chat.popopx.common.cfgsec.PopopxServerConfigVault
 import chat.popopx.common.cfgsec.PopopxServerConfigVerdict
+import chat.popopx.common.cfgsec.PopopxSystemConfigChatId
+import chat.popopx.common.cfgsec.popopxSystemConfigChatHides
+import chat.popopx.common.model.ChatType
 import com.russhwolf.settings.Settings
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -108,7 +111,9 @@ class PopopxServerConfigStoreTest {
     assertEquals("serverConfigBrokenEntries", PopopxServerConfigStore.BROKEN_ENTRIES)
     assertEquals("serverConfigAckClaims", PopopxServerConfigStore.ACK_CLAIMS)
     assertEquals("serverConfigPendingAck", PopopxServerConfigStore.PENDING_ACK)
-    assertEquals("serverConfigOfficialSubscription", PopopxServerConfigStore.OFFICIAL_SUBSCRIPTION)
+    // Versioned past v1 on purpose (v1 marked before the join attempt) and past v2 as well (v2 could mark over a
+    // prepared-but-never-connected chat); the operator-comparability rule still applies to the name.
+    assertEquals("serverConfigOfficialSubscription.v3", PopopxServerConfigStore.OFFICIAL_SUBSCRIPTION)
     assertEquals("serverConfigSystemConfigChatIds", PopopxServerConfigStore.SYSTEM_CONFIG_CHAT_IDS)
     assertEquals("serverConfigRollback", PopopxServerConfigStore.SLOT_ROLLBACK)
     assertEquals("serverConfigStaged", PopopxServerConfigStore.SLOT_STAGED)
@@ -380,20 +385,76 @@ class PopopxServerConfigStoreTest {
   @Test
   fun hiddenChatIdsAreAdditivePerProfileAndIdempotent() {
     val cfg = Cfg()
-    cfg.store.addSystemConfigChatId(11L, 1L)
-    cfg.store.addSystemConfigChatId(11L, 1L)
-    cfg.store.addSystemConfigChatId(12L, 1L)
-    cfg.store.addSystemConfigChatId(13L, 2L)
-    assertEquals(listOf(11L, 12L), cfg.store.systemConfigChatIds(1L))
-    assertEquals(listOf(13L), cfg.store.systemConfigChatIds(2L))
+    cfg.store.addSystemConfigChatId(ChatType.Group, 11L, 1L)
+    cfg.store.addSystemConfigChatId(ChatType.Group, 11L, 1L)
+    cfg.store.addSystemConfigChatId(ChatType.Group, 12L, 1L)
+    cfg.store.addSystemConfigChatId(ChatType.Direct, 13L, 2L)
+    assertEquals(
+      listOf(
+        PopopxSystemConfigChatId(PopopxServerConfigSourceChat.GROUP, 11L),
+        PopopxSystemConfigChatId(PopopxServerConfigSourceChat.GROUP, 12L),
+      ),
+      cfg.store.systemConfigChatIds(1L)
+    )
+    assertEquals(
+      listOf(PopopxSystemConfigChatId(PopopxServerConfigSourceChat.DIRECT, 13L)),
+      cfg.store.systemConfigChatIds(2L)
+    )
     cfg.store.clearSystemConfigChatIds(2L)
     assertEquals(emptyList(), cfg.store.systemConfigChatIds(2L))
     // Clearing one profile leaves the other's list alone, and clearing an empty one is not a write.
-    assertEquals(listOf(11L, 12L), cfg.store.systemConfigChatIds(1L))
+    assertEquals(2, cfg.store.systemConfigChatIds(1L).size)
     cfg.store.clearSystemConfigChatIds(2L)
     cfg.store.clearSystemConfigChatIds(3L)
-    assertEquals(listOf(11L, 12L), cfg.store.systemConfigChatIds(1L))
+    assertEquals(2, cfg.store.systemConfigChatIds(1L).size)
     cfg.store.clearSystemConfigChatIds(1L)
     assertEquals(emptyList(), cfg.store.systemConfigChatIds(1L))
+  }
+
+  @Test
+  fun legacyBareIdsStayReadableAndHideOnlyJoinKinds() {
+    // Exactly the value earlier builds wrote on a fresh profile: the official channel's group 1 and the
+    // service account's contact 3, both as bare numbers. Decoding must not treat the upgrade as "nothing
+    // recorded" — that would put the two official rows back into every list.
+    val cfg = Cfg()
+    cfg.defaults.putString(PopopxServerConfigStore.SYSTEM_CONFIG_CHAT_IDS, """{"1":[1,3]}""")
+    val hidden = cfg.store.systemConfigChatIds(1L)
+    assertEquals(
+      listOf(PopopxSystemConfigChatId(null, 1L), PopopxSystemConfigChatId(null, 3L)),
+      hidden
+    )
+    // The rows the entries were written for stay hidden...
+    assertTrue(popopxSystemConfigChatHides(hidden, ChatType.Group, 1L))
+    assertTrue(popopxSystemConfigChatHides(hidden, ChatType.Direct, 3L))
+    // ...while the seeded note folder, whose id is 1 in its own namespace, is not a match: this is the
+    // regression that removed "Private notes" from Messages on every device that finished seeding.
+    assertFalse(popopxSystemConfigChatHides(hidden, ChatType.Local, 1L))
+    assertFalse(popopxSystemConfigChatHides(hidden, ChatType.ContactRequest, 1L))
+    assertFalse(popopxSystemConfigChatHides(hidden, ChatType.ContactConnection, 3L))
+    // Adding through the current writer upgrades the stored shape and keeps what the old one recorded.
+    cfg.store.addSystemConfigChatId(ChatType.Group, 5L, 1L)
+    assertEquals(
+      listOf(
+        PopopxSystemConfigChatId(null, 1L),
+        PopopxSystemConfigChatId(null, 3L),
+        PopopxSystemConfigChatId(PopopxServerConfigSourceChat.GROUP, 5L),
+      ),
+      cfg.store.systemConfigChatIds(1L)
+    )
+  }
+
+  @Test
+  fun typedIdsDoNotCrossKinds() {
+    val cfg = Cfg()
+    cfg.store.addSystemConfigChatId(ChatType.Group, 1L, 1L)
+    cfg.store.addSystemConfigChatId(ChatType.Direct, 3L, 1L)
+    val hidden = cfg.store.systemConfigChatIds(1L)
+    assertTrue(popopxSystemConfigChatHides(hidden, ChatType.Group, 1L))
+    assertTrue(popopxSystemConfigChatHides(hidden, ChatType.Direct, 3L))
+    // A user's own third group is also id 3 in the group namespace; the recorded contact 3 is not it, and
+    // the recorded group 1 does not hide a contact 1 either.
+    assertFalse(popopxSystemConfigChatHides(hidden, ChatType.Group, 3L))
+    assertFalse(popopxSystemConfigChatHides(hidden, ChatType.Direct, 1L))
+    assertFalse(popopxSystemConfigChatHides(hidden, ChatType.Local, 1L))
   }
 }

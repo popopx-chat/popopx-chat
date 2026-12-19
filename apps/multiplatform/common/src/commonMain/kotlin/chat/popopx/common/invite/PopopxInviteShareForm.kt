@@ -38,7 +38,8 @@ data class PopopxInviteShareForm(
       // the short one, so both forms go through popopxChatLink here: a shared value must be tappable
       // by whoever receives it.
       val full = popopxChatLink(link.popopxChatUri(short = false))
-      val chosen = popopxChatLink(link.popopxChatUri(short = short))
+      val base = if (short) popopxChatLink(link.popopxChatUri(short = true)) else full
+      val chosen = PopopxInviteMeshFingerprint.attach(to = base, meshFingerprintHex = PopopxInviteMeshAttachment.current())
       return PopopxInviteShareForm(
         opaque = PopopxInviteSealCache.linkFor(chosen),
         fallback = chosen,
@@ -56,7 +57,8 @@ data class PopopxInviteShareForm(
 fun popopxSharedLink(uri: String): String {
   val plain = popopxChatLink(uri)
   if (PopopxOpaqueInviteCodec.looksLikeOpaqueLink(plain)) return plain
-  return PopopxInviteSealCache.linkFor(plain) ?: plain
+  val annotated = PopopxInviteMeshFingerprint.attach(to = plain, meshFingerprintHex = PopopxInviteMeshAttachment.current())
+  return PopopxInviteSealCache.linkFor(annotated) ?: annotated
 }
 
 /**
@@ -105,7 +107,8 @@ fun looksLikePopopxInviteLink(value: String): Boolean =
 fun popopxInviteLinkURI(value: String): String? {
   if (!PopopxOpaqueInviteCodec.looksLikeOpaqueLink(value)) return null
   val opened = PopopxOpaqueInviteCodec.uriIfOpaqueLink(value) ?: return null
-  return opened.takeIf { isConnectableOpened(it) }
+  val clean = PopopxInviteMeshFingerprint.stripping(from = opened)
+  return clean.takeIf { isConnectableOpened(it) }
 }
 
 /** Whether an opened payload is something the connect path can act on: a connection address. A Mac Node
@@ -118,6 +121,46 @@ fun popopxInviteLinkURI(value: String): String? {
 private fun isConnectableOpened(text: String): Boolean =
   PopopxOpaqueInviteCodec.OPENABLE_SCHEMES.any { text.startsWith(it) }
 
+/** What a received string turned out to be when it entered the connection funnel. */
+sealed class PopopxReceivedLink {
+  /** Not one of our sealed shares (a plain / short link, a name, a Mac Node pairing offer...):
+   * handled exactly as before. */
+  data class Plain(val uri: String) : PopopxReceivedLink()
+  /** A sealed share that opened to a connectable connection address.
+   * [opened] is the legacy address with any optional `mesh_fp` extension stripped, while
+   * [meshFingerprint] carries that extension for the contact binding step. */
+  data class Opened(
+    val uri: String,
+    val opened: String,
+    val meshFingerprint: String? = null,
+  ) : PopopxReceivedLink()
+  /** A string with our sealed-share shape whose envelope does not verify. Unlike a stranger's URL,
+   * this one is provably ours-shaped, so the connect flow reports it as a damaged invitation
+   * immediately instead of waiting out the plan request (2026-12-13 cross-end defect D1). */
+  data class Unreadable(val uri: String) : PopopxReceivedLink()
+}
+
+/** Classifies a received string for the connect flow. A PPXNODE1 pairing offer that was sealed into
+ * an `/i/v1/` envelope opens but is not a connection address - it stays [PopopxReceivedLink.Plain]
+ * so it keeps failing like any other non-link, never as a damaged invitation (see
+ * [isConnectableOpened]). */
+fun classifyReceivedLink(value: String): PopopxReceivedLink {
+  val uri = value.trim()
+  if (!PopopxOpaqueInviteCodec.looksLikeOpaqueLink(uri)) return PopopxReceivedLink.Plain(uri)
+  val rawOpened = PopopxOpaqueInviteCodec.uriIfOpaqueLink(uri) ?: return PopopxReceivedLink.Unreadable(uri)
+  val extracted = PopopxInviteMeshFingerprint.extract(from = rawOpened)
+  val opened = extracted.cleanURI
+  val meshFingerprint = extracted.meshFingerprintHex
+  return when {
+    isConnectableOpened(opened) -> PopopxReceivedLink.Opened(uri, opened, meshFingerprint)
+    else -> PopopxReceivedLink.Plain(uri)
+  }
+}
+
 /** What the connection funnel hands to the classifier and to the core: the opened address for a
  * readable share, the string unchanged for everything else. */
-fun popopxConnectURI(value: String): String = popopxInviteLinkURI(value) ?: value
+fun popopxConnectURI(value: String): String = when (val received = classifyReceivedLink(value)) {
+  is PopopxReceivedLink.Opened -> received.opened
+  is PopopxReceivedLink.Plain -> received.uri
+  is PopopxReceivedLink.Unreadable -> received.uri
+}

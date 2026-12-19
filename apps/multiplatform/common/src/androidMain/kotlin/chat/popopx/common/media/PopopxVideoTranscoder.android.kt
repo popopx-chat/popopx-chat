@@ -113,13 +113,17 @@ private fun popopxRunTranscode(
   val info = MediaCodec.BufferInfo()
   var inputDone = false
   var outputDone = false
+  // The encrypted-profile cap: input past this instant is dropped and end-of-stream is queued in its place, so
+  // the tail flush re-encodes the frames held so far and both tracks end together at the cut.
+  val capUs = profile.maximumDurationMs?.takeIf { it > 0 }?.let { it * 1_000L }
 
   while (!outputDone) {
     if (!inputDone) {
       val inputIndex = decoder.dequeueInputBuffer(POPOPX_CODEC_TIMEOUT_US)
       if (inputIndex >= 0) {
         val input = decoder.getInputBuffer(inputIndex)
-        val size = if (input == null) -1 else extractor.readSampleData(input, 0)
+        val pastCap = capUs != null && extractor.sampleTime >= capUs
+        val size = if (input == null || pastCap) -1 else extractor.readSampleData(input, 0)
         if (size < 0) {
           decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
           inputDone = true
@@ -153,7 +157,7 @@ private fun popopxRunTranscode(
       return PopopxMediaEngineError.VIDEO_EXPORT_FAILED
     }
   }
-  if (audioIndex != null) popopxCopyAudioTrack(extractor, sink, audioIndex, videoIndex)?.let { return it }
+  if (audioIndex != null) popopxCopyAudioTrack(extractor, sink, audioIndex, videoIndex, capUs)?.let { return it }
   return null
 }
 
@@ -166,8 +170,9 @@ private fun popopxCopyAudioTrack(
   sink: PopopxEncoderSink,
   trackIndex: Int,
   videoIndex: Int,
+  capUs: Long?,
 ): PopopxMediaEngineError? = try {
-  popopxWalkAudioSamples(extractor, sink, trackIndex, videoIndex)
+  popopxWalkAudioSamples(extractor, sink, trackIndex, videoIndex, capUs)
 } catch (e: Exception) {
   PopopxMediaEngineError.VIDEO_EXPORT_FAILED
 }
@@ -178,6 +183,7 @@ private fun popopxWalkAudioSamples(
   sink: PopopxEncoderSink,
   trackIndex: Int,
   videoIndex: Int,
+  capUs: Long?,
 ): PopopxMediaEngineError? {
   val buffer = ByteBuffer.allocate(POPOPX_AUDIO_SAMPLE_BYTES)
   val info = MediaCodec.BufferInfo()
@@ -187,6 +193,7 @@ private fun popopxWalkAudioSamples(
   extractor.selectTrack(trackIndex)
   extractor.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
   while (true) {
+    if (capUs != null && extractor.sampleTime >= capUs) break
     buffer.clear()
     val size = extractor.readSampleData(buffer, 0)
     if (size < 0) break

@@ -7,6 +7,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import chat.popopx.common.model.ChatId
+import chat.popopx.common.commerce.PopopxBillingChannel
+import chat.popopx.common.commerce.PopopxBillingProduct
+import chat.popopx.common.commerce.PopopxBillingRestoreResult
+import chat.popopx.common.commerce.PopopxBillingResult
+import chat.popopx.common.commerce.PopopxBillingSku
 import chat.popopx.common.model.NotificationsMode
 import chat.popopx.common.ui.theme.CurrentColors
 import chat.popopx.common.views.badges.BadgeProduct
@@ -27,6 +32,12 @@ interface PlatformInterface {
   fun androidChatInitializedAndStarted() {}
   fun androidIsBackgroundCallAllowed(): Boolean = true
   fun androidSetNightModeIfSupported() {}
+  // Applies (or clears) FLAG_SECURE on the live window, so the screen-protection toggle takes effect
+  // the moment it is switched — iOS redacts immediately too, not on the next launch.
+  fun androidApplyScreenProtection(on: Boolean) {}
+  // The app's own display language; null follows the system. The Android activity saves the choice
+  // and recreates itself so the whole tree re-reads resources; other platforms keep this no-op.
+  fun androidApplyAppLanguage(languageCode: String?) {}
   fun androidSetStatusAndNavigationBarAppearance(isLightStatusBar: Boolean, isLightNavBar: Boolean, blackNavBar: Boolean = false, themeBackgroundColor: Color = CurrentColors.value.colors.background) {}
   fun androidStartCallActivity(acceptCall: Boolean, remoteHostId: Long? = null, chatId: ChatId? = null) {}
   fun androidPictureInPictureAllowed(): Boolean = true
@@ -36,9 +47,8 @@ interface PlatformInterface {
   fun androidIsXiaomiDevice(): Boolean = false
   // Requests the Google Play account country into [androidPlayStoreCountry]
   fun androidLoadPlayStoreCountry() {}
-  // Play Billing, only implemented in the google flavor
-  // TODO [badges] desktop and foss pay via Stripe/crypto - these defaults leave them without any
-  // product until that path is implemented
+  // Play Billing, only implemented in the play flavor
+  // Desktop and foss pay through the voucher/BTCPay lane instead of a platform store.
   val androidHasPlatformStore: Boolean get() = false
   suspend fun androidLoadBadgeProducts(oneTimeIds: List<BadgeStoreProductId>, subscriptionIds: List<BadgeStoreProductId>): List<BadgeProduct> {
     Log.w(TAG, "androidLoadBadgeProducts: no store on this platform")
@@ -49,6 +59,22 @@ interface PlatformInterface {
   suspend fun androidFinishBadgePurchase(receipt: BadgeStoreReceipt) {}
   suspend fun androidUnfinishedBadgePurchases(): List<BadgePurchaseOutcome> = emptyList()
   fun androidManageBadgeSubscription(productId: String) {}
+  // The POPOPX seven-SKU lane (D-C). The play flavor implements these over Play Billing; the foss flavor answers
+  // the voucher channel and sells nothing through a store, so every default here is its correct behaviour too.
+  val androidPopopxBillingChannel: PopopxBillingChannel get() = PopopxBillingChannel.VOUCHER
+  fun androidPopopxBillingReady(): Boolean = false
+  // The real availability handshake behind androidPopopxBillingReady (package + Play services + BillingClient).
+  suspend fun androidPopopxProbeStoreReadiness(): Boolean = false
+  suspend fun androidPopopxLoadCatalog(): List<PopopxBillingProduct> = emptyList()
+  suspend fun androidPopopxPurchase(sku: PopopxBillingSku): PopopxBillingResult = PopopxBillingResult.StoreUnavailable
+  suspend fun androidPopopxFinishPurchase(purchase: PopopxBillingResult.Purchased) {}
+  suspend fun androidPopopxUnfinishedPurchases(): List<PopopxBillingResult.Purchased> = emptyList()
+  suspend fun androidPopopxRestorePurchases(): PopopxBillingRestoreResult = PopopxBillingRestoreResult.StoreUnavailable
+  // The user-triggered on-device health sync (`popopx://health/sync`, the launcher shortcut, a
+  // scanned code). The Android lane performs ONE Health Connect read and saves it to the sealed
+  // ledger; the default answers false so desktop and any non-Android host stay no-ops. There is
+  // deliberately no background variant of this call — nothing may read health data on its own.
+  fun androidPopopxRequestHealthSync(): Boolean = false
   val androidApiLevel: Int? get() = null
   // The Cabin settings centre's "Open Settings" cell, shown only while Bluetooth is off or not allowed.
   // No-op off Android: there is no per-app settings page to open elsewhere.

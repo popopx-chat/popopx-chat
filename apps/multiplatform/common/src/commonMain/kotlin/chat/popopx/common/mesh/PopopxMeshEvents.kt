@@ -6,7 +6,10 @@ import kotlinx.coroutines.channels.Channel
  * The mesh's outward-facing values and its event fan-out — a port of
  * `apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Events/PopopxMeshEvents.swift`, so the app layers
  * above the engine (banner, Cabin list, timeline) consume the same five events on both platforms and
- * nothing in here imports the app.
+ * nothing in here imports the app. Two Android-only queue notices are added on top: a held
+ * broadcast states its live depth (`PendingForwardHeld`) and the queue states when it empties
+ * (`PendingForwardDrained`), so the 「待转发」 line a composer draws cannot outlive the queue it
+ * describes — iOS keeps that note on its plaza model until the next send.
  *
  * `Date` becomes epoch milliseconds, which is what every other mesh type in this port already uses.
  */
@@ -96,6 +99,29 @@ sealed class PopopxMeshBody {
   }
 }
 
+/** Optional SMP bridge attachment inside an envelope: target header plus opaque ciphertext. */
+class PopopxMeshSMPBridgeAttachment(
+  val smpHeader: PopopxMeshSMPDeliveryHeader,
+  val ciphertext: ByteArray,
+  val payloadKind: PopopxMeshBridgePayloadKind = PopopxMeshBridgePayloadKind.TEXT,
+  val recipientMeshFingerprint: String? = null,
+) {
+  override fun equals(other: Any?): Boolean =
+    other is PopopxMeshSMPBridgeAttachment &&
+      other.smpHeader == smpHeader &&
+      other.ciphertext.contentEquals(ciphertext) &&
+      other.payloadKind == payloadKind &&
+      other.recipientMeshFingerprint == recipientMeshFingerprint
+
+  override fun hashCode(): Int {
+    var result = smpHeader.hashCode()
+    result = 31 * result + ciphertext.contentHashCode()
+    result = 31 * result + payloadKind.hashCode()
+    result = 31 * result + (recipientMeshFingerprint?.hashCode() ?: 0)
+    return result
+  }
+}
+
 class PopopxMeshInbound(
   val messageId: String,
   val sender: PopopxMeshPeerID,
@@ -149,17 +175,25 @@ sealed class PopopxMeshSendFailure {
   object NoSessionWithPeer : PopopxMeshSendFailure()
   class RadioUnavailable(val state: PopopxBluetoothState) : PopopxMeshSendFailure()
 
+  /**
+   * Not a failure: the flood found no link and is held for the next one (`PopopxMeshSendFailure
+   * .pendingForward(queued:)`, `PopopxMeshEngine.swift:456-467`). The count is the queue depth.
+   */
+  class PendingForward(val queued: Int) : PopopxMeshSendFailure()
+
   override fun equals(other: Any?): Boolean =
     other is PopopxMeshSendFailure &&
       when {
         this is Oversized && other is Oversized -> payloadBytes == other.payloadBytes && limitBytes == other.limitBytes
         this is RadioUnavailable && other is RadioUnavailable -> state == other.state
+        this is PendingForward && other is PendingForward -> queued == other.queued
         else -> this::class == other::class
       }
 
   override fun hashCode(): Int = when (this) {
     is Oversized -> 31 * payloadBytes + limitBytes
     is RadioUnavailable -> state.hashCode()
+    is PendingForward -> 31 * queued + 1
     else -> this::class.hashCode()
   }
 
@@ -170,6 +204,7 @@ sealed class PopopxMeshSendFailure {
     is Oversized -> "oversized(payloadBytes=$payloadBytes, limitBytes=$limitBytes)"
     is NoSessionWithPeer -> "noSessionWithPeer"
     is RadioUnavailable -> "radioUnavailable($state)"
+    is PendingForward -> "pendingForward(queued=$queued)"
   }
 }
 
@@ -185,6 +220,19 @@ sealed class PopopxMeshEvent {
 
   /** The mesh could not put a message on the radio at all. A BLE ACK timeout is module 4's verdict, not this. */
   class SendFailed(val messageId: String, val peer: PopopxMeshPeerID?, val reason: PopopxMeshSendFailure) : PopopxMeshEvent()
+
+  /**
+   * A broadcast found no link and was held for the next one; [depth] is what the queue holds now.
+   * Deliberately not [SendFailed]: nothing failed, and the flush that carries the queue out publishes
+   * [PendingForwardDrained] to clear any line drawn from this.
+   */
+  class PendingForwardHeld(val depth: Int) : PopopxMeshEvent()
+
+  /** The held queue emptied — a link took every held send, or the radio died and dropped them. */
+  object PendingForwardDrained : PopopxMeshEvent()
+
+  /** A bridge node answered a source's bridgeable envelope: accepted or refused with a reason. */
+  class BridgedAck(val ack: PopopxMeshBridgedAck) : PopopxMeshEvent()
 }
 
 /**

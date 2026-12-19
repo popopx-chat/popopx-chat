@@ -154,7 +154,6 @@ fun DeviceNameField(
   initialValue: String,
   onChange: (String) -> Unit
 ) {
-  // TODO get user-defined device name
   val state = remember { mutableStateOf(TextFieldValue(initialValue)) }
   DefaultConfigurableTextField(
     state = state,

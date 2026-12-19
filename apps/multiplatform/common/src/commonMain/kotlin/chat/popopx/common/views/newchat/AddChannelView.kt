@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.commerce.PopopxMembershipAction
+import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.getUserServers
 import chat.popopx.common.platform.*
@@ -106,6 +108,7 @@ fun AddChannelView(chatModel: ChatModel, rh: RemoteHostInfo?, close: () -> Unit,
       view = view,
       close = close,
       createChannel = {
+        if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.CREATE_CHANNEL)) return@ProfileStepView
         hideKeyboard(view)
         val trimmedName = displayName.value.trim()
         displayName.value = trimmedName
@@ -304,7 +307,7 @@ private fun ProfileStepView(
           )
           if (!isValidDisplayName(displayName.value.trim())) {
             Spacer(Modifier.size(DEFAULT_PADDING_HALF))
-            IconButton({ showInvalidNameAlert(mkValidName(displayName.value.trim()), displayName) }, Modifier.size(20.dp)) {
+            IconButton({ showInvalidNameAlert(mkValidName(displayName.value.trim()), displayName) }, Modifier.size(48.dp)) {
               Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
             }
           }

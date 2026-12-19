@@ -3,6 +3,7 @@ package chat.popopx.common.views.cabin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
@@ -18,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -31,8 +33,11 @@ import chat.popopx.common.mesh.PopopxMeshPeer
 import chat.popopx.common.mesh.PopopxMeshSendError
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
+import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
+import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
+import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
@@ -91,6 +96,17 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
   val peers by store.peers.collectAsState()
   val posts by store.broadcasts.collectAsState()
   val nickname by fuse.nickname.collectAsState()
+  // The engine's live held-for-forwarding queue depth: the 「待转发」 line below states this, so the
+  // line clears itself when the flush empties the queue instead of outliving it.
+  val heldDepth by store.pendingForwardDepth.collectAsState()
+  // Same rule as the root screen: until a Cabin name is saved, the field carries the Messages profile's
+  // name, and a rename while the mesh runs re-announces this node under it.
+  val profileNickname = PopopxMeshNicknameStore.clamped(chatModel.currentUser.value?.displayName)
+  val shownNickname = nickname ?: profileNickname
+  LaunchedEffect(profileNickname) { fuse.followProfileName() }
+
+  // The same pre-flight-then-fuse funnel every other way on uses.
+  val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
 
   var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
   LaunchedEffect(Unit) {
@@ -103,30 +119,30 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
   val draft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
   var sending by remember { mutableStateOf(false) }
   var failure by remember { mutableStateOf<PopopxMeshSendFailure?>(null) }
-  val nicknameDraft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(nickname.orEmpty())) }
+  val nicknameDraft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(shownNickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME)) }
   // A save replaces the draft with the clamped value the fuse actually stored, so the field never shows a
   // name the mesh did not take.
-  LaunchedEffect(nickname) { nicknameDraft.value = TextFieldValue(nickname.orEmpty()) }
+  LaunchedEffect(shownNickname) { nicknameDraft.value = TextFieldValue(shownNickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME) }
 
   fun send() {
     val text = draft.value.text.trim()
     if (text.isEmpty() || sending) return
     val body = text.take(CABIN_MAX_DRAFT_CHARACTERS)
+    // iOS clears the draft before the await and the words stay on the post instead
+    // (`MeshPlazaView.broadcastDraft`); a refusal never destroys what the user typed.
+    draft.value = TextFieldValue("")
     sending = true
     uiScope.launch {
       try {
         val engine = fuse.engine()
-        // iOS keeps the draft until the send succeeds and only then clears it, so a failure never destroys
-        // the words; the row is added either way and marked when the radio refused it.
         val result = runCatching { requireNotNull(engine).sendBroadcast(body) }
-        val messageId = result.getOrNull() ?: UUID.randomUUID().toString().lowercase()
-        store.noteLocal(body, messageId, failed = result.isFailure)
-        if (result.isFailure) {
-          failure = (result.exceptionOrNull() as? PopopxMeshSendError)?.failure
-        } else {
-          draft.value = TextFieldValue("")
-          failure = null
-        }
+        val error = result.exceptionOrNull() as? PopopxMeshSendError
+        val messageId = result.getOrNull() ?: error?.messageId ?: UUID.randomUUID().toString().lowercase()
+        store.noteLocal(body, messageId)
+        // A held flood (`pendingForward`) is not a failure: the post stays a normal local bubble, and
+        // the footer's 「待转发」 line reads the store's live queue depth, so it clears itself the
+        // moment the flush empties the queue — not only on the next send, as iOS' lastFailure does.
+        failure = error?.failure?.takeUnless { it is PopopxMeshSendFailure.PendingForward }
       } finally {
         sending = false
       }
@@ -135,7 +151,16 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
 
   AppBarTitle(stringResource(MR.strings.cabin_hall_row))
   Column(Modifier.fillMaxSize().imePadding()) {
-    ColumnWithScrollBar(Modifier.weight(1f).fillMaxWidth()) {
+    // The same receipt rule as the room's timeline: a post that lands below the fold reads as lost,
+    // so every new line pulls the list to the newest one after layout.
+    val timelineScroll = rememberScrollState()
+    LaunchedEffect(posts.lastOrNull()?.id) {
+      if (posts.isNotEmpty()) {
+        withFrameNanos { }
+        timelineScroll.animateScrollTo(timelineScroll.maxValue)
+      }
+    }
+    ColumnWithScrollBar(state = timelineScroll, modifier = Modifier.weight(1f).fillMaxWidth()) {
       Column(
         Modifier
           .padding(horizontal = 16.dp)
@@ -149,7 +174,7 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
             enabled = enabled,
             nowMillis = nowMillis,
             onOpenChat = { peer -> openPeerChat(peer) },
-            onTurnOnFuse = { uiScope.launch { fuse.setEnabled(true) } },
+            onTurnOnFuse = requestTurnOn,
             onRescan = { uiScope.launch { fuse.engine()?.let { store.seed(it) } } },
           )
         }
@@ -213,7 +238,7 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
               text = stringResource(MR.strings.cabin_fuse_turn_on),
               icon = MR.images.ic_wifi_tethering,
               modifier = Modifier.fillMaxWidth(),
-              onClick = { uiScope.launch { fuse.setEnabled(true) } },
+              onClick = requestTurnOn,
             )
           }
         }
@@ -235,7 +260,9 @@ private fun PopopxCabinHallView(showsDiscovery: MutableState<Boolean>) {
             color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
           )
         }
+        // A real refusal outranks the held line; the held line itself lives only as long as the queue.
         val note = failure?.let { cabinFailureWords(it) }
+          ?: if (heldDepth > 0) cabinFailureWords(PopopxMeshSendFailure.PendingForward(heldDepth)) else null
         when {
           note != null -> Text(note, style = PopopxTypeScale.subheadline, color = MaterialTheme.colors.error)
           draft.value.text.length > CABIN_MAX_DRAFT_CHARACTERS ->
@@ -263,20 +290,47 @@ private fun openPeerChat(peer: PopopxMeshPeer) {
   cabinPeerKey(peer)?.let { showPopopxCabinPrivateChat(it) }
 }
 
+/**
+ * The broadcast timeline, shared by the hall screen and the Cabin tab's room. The default empty copy is
+ * the hall's own; the room passes the plaza's two sentences (`MeshPlazaView.timeline`, the same slot) and
+ * `emptyOnCard = true`, because the plaza's list rows — the empty sentence included — sit on white cards.
+ */
 @Composable
-private fun HallFeed(posts: List<PopopxCabinPost>, peers: List<PopopxMeshPeer>) {
+internal fun HallFeed(
+  posts: List<PopopxCabinPost>,
+  peers: List<PopopxMeshPeer>,
+  emptyHeadline: String = stringResource(MR.strings.cabin_hall_empty_headline),
+  emptyDetail: String = stringResource(MR.strings.cabin_hall_empty_detail),
+  emptyOnCard: Boolean = false,
+) {
   if (posts.isEmpty()) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text(
-        stringResource(MR.strings.cabin_hall_empty_headline),
-        style = PopopxTypeScale.subheadline,
-        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-      )
-      Text(
-        stringResource(MR.strings.cabin_hall_empty_detail),
-        style = PopopxTypeScale.caption,
-        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-      )
+    if (emptyOnCard) {
+      PopopxCard {
+        Text(
+          emptyHeadline,
+          style = PopopxTypeScale.headline,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+          emptyDetail,
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+      }
+    } else {
+      Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          emptyHeadline,
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+        Text(
+          emptyDetail,
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+      }
     }
     return
   }
@@ -319,9 +373,9 @@ private fun HallBubble(post: PopopxCabinPost, peers: List<PopopxMeshPeer>) {
           HallAuthorMenu(name) { showPopopxCabinPrivateChat(key) }
         }
         if (!post.mine) CabinHopBadge(post.hopCount)
-        if (post.failed) {
-          Text(stringResource(MR.strings.cabin_failed), style = PopopxTypeScale.overline, color = MaterialTheme.colors.error)
-        }
+        // The plaza draws no delivery badge on a post at all: iOS keeps the local bubble plain and
+        // states a refusal in the footer, and a held flood is not a failure. (`post.awaitingRelay`
+        // exists for the merged timeline; this room has no per-row state to show.)
       }
       Text(
         post.text,
@@ -349,7 +403,7 @@ private fun HallAuthorMenu(name: String, onOpenChat: () -> Unit) {
       style = PopopxTypeScale.subheadline,
       color = PopopxMeshInk,
       modifier = Modifier
-        .heightIn(min = PopopxSize.control)
+        .heightIn(min = PopopxSize.hitTarget)
         .clickable { expanded = true }
         .padding(horizontal = 4.dp, vertical = 12.dp)
         .semantics { contentDescription = hint },

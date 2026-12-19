@@ -283,7 +283,7 @@ fun PopopxGhostButton(
     Row(
       Modifier
         .fillMaxWidth()
-        .heightIn(min = PopopxSize.control)
+        .heightIn(min = PopopxSize.hitTarget)
         .padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.s),
       horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs, Alignment.CenterHorizontally),
       verticalAlignment = Alignment.CenterVertically
@@ -300,7 +300,7 @@ fun PopopxGhostButton(
   }
 }
 
-/** The paired action of a QR pass card: one primary, one outlined, both 44dp. */
+/** The paired action of a QR pass card: one primary, one outlined, both 48dp. */
 @Composable
 fun PopopxActionButton(
   text: String,
@@ -335,7 +335,7 @@ fun PopopxActionButton(
     Surface(
       modifier = Modifier
         .fillMaxWidth()
-        .heightIn(min = PopopxSize.control),
+        .heightIn(min = PopopxSize.hitTarget),
       shape = RoundedCornerShape(PopopxRadiusControl),
       color = if (primary) PopopxBrand.copy(alpha = if (enabled) 1f else PopopxAlpha.disabled) else PopopxSurface,
       border = if (primary) null else BorderStroke(PopopxSize.hairline, PopopxHairlineStrong),
@@ -343,7 +343,7 @@ fun PopopxActionButton(
       Row(
         Modifier
           .fillMaxWidth()
-          .heightIn(min = PopopxSize.control)
+          .heightIn(min = PopopxSize.hitTarget)
           .padding(horizontal = PopopxSpace.s, vertical = PopopxSpace.s),
         horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
@@ -364,7 +364,7 @@ fun PopopxActionButton(
 }
 
 /**
- * A filter chip: a 32dp visual inside a 44dp hit target, brand-filled when selected. The visual is
+ * A filter chip: a 32dp visual inside a 48dp hit target, brand-filled when selected. The visual is
  * the state; the semantics expose selected so TalkBack does not have to infer it from colour.
  */
 @Composable
@@ -379,7 +379,7 @@ fun PopopxChip(
   val shape = RoundedCornerShape(PopopxRadiusChip)
   Box(
     modifier
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .clip(RoundedCornerShape(PopopxRadiusControl))
       .selectable(
         selected = selected,
@@ -392,7 +392,7 @@ fun PopopxChip(
   ) {
     Row(
       Modifier
-        .height(PopopxSize.pill)
+        .heightIn(min = PopopxSize.pill)
         .clip(shape)
         .background(if (selected) PopopxBrand else PopopxSurface, shape)
         .border(PopopxSize.hairline, if (selected) Color.Transparent else PopopxHairlineStrong, shape)
@@ -447,7 +447,7 @@ fun PopopxStatusPill(
   val shape = if (text == null) CircleShape else RoundedCornerShape(PopopxSpace.l)
   Row(
     modifier = modifier
-      .then(if (text == null) Modifier.size(PopopxSize.pill) else Modifier.height(PopopxSize.hitTarget))
+      .then(if (text == null) Modifier.size(PopopxSize.pill) else Modifier.heightIn(min = PopopxSize.hitTarget))
       .clip(shape)
       .background(PopopxSurface, shape)
       .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
@@ -521,39 +521,72 @@ fun PopopxPickerRow(
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
   tint: Color = PopopxBrand,
+  stacked: Boolean = false,
+  solidIcon: Boolean = false,
+  note: String? = null,
 ) {
   Row(
     modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
       .padding(vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
-    PopopxIconBadge(icon, if (enabled) tint else PopopxLabelHint)
+    PopopxIconBadge(icon, if (enabled) tint else PopopxLabelHint, solid = solidIcon)
     Spacer(Modifier.width(PopopxSpace.s))
-    Text(
-      label,
-      style = PopopxTypeScale.body,
-      fontWeight = FontWeight.SemiBold,
-      color = MaterialTheme.colors.onSurface.copy(alpha = if (enabled) 1f else PopopxAlpha.secondary),
-      modifier = Modifier.weight(1f)
-    )
-    Spacer(Modifier.width(PopopxSpace.xs))
-    if (value != null) {
-      // Both cells weight-split the row and the value wraps to two lines, matching the iOS row
-      // (`lineLimit(2)` + layout priority). With the value unweighted it measured first at its full
-      // one-line width and pushed the label into a 5-line ribbon ("Erase offline mesh data now").
-      Text(
-        value,
-        style = PopopxTypeScale.subheadline,
-        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.End,
-        modifier = Modifier.weight(1f)
-      )
-      Spacer(Modifier.width(6.dp))
+    if (stacked) {
+      // iOS `stacked`: the title keeps the whole first line and the value sits under it, left-aligned;
+      // side by side a long title plus a long balance split the title into one word per line.
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          label,
+          style = PopopxTypeScale.body,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colors.onSurface.copy(alpha = if (enabled) 1f else PopopxAlpha.secondary)
+        )
+        if (value != null) {
+          Text(
+            value,
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+          )
+        }
+      }
+    } else {
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          label,
+          style = PopopxTypeScale.body,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colors.onSurface.copy(alpha = if (enabled) 1f else PopopxAlpha.secondary),
+        )
+        if (note != null) {
+          Text(
+            note,
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          )
+        }
+      }
+      Spacer(Modifier.width(PopopxSpace.xs))
+      if (value != null) {
+        // Both cells weight-split the row and the value wraps to two lines, matching the iOS row
+        // (`lineLimit(2)` + layout priority). With the value unweighted it measured first at its full
+        // one-line width and pushed the label into a 5-line ribbon ("Erase offline mesh data now").
+        Text(
+          value,
+          style = PopopxTypeScale.subheadline,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.End,
+          modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(6.dp))
+      }
     }
     AutoMirroredIcon(
       painterResource(MR.images.ic_chevron_right),
@@ -564,7 +597,7 @@ fun PopopxPickerRow(
   }
 }
 
-/** A labelled switch row. The row is the 44dp control; the switch itself is drawn, not a second target. */
+/** A labelled switch row. The row is the 48dp target; the switch itself is drawn, not a second target. */
 @Composable
 fun PopopxToggleRow(
   title: String,
@@ -575,12 +608,13 @@ fun PopopxToggleRow(
   icon: ImageResource? = null,
   tint: Color = PopopxBrand,
   enabled: Boolean = true,
+  solidIcon: Boolean = false,
 ) {
   val haptics = LocalHapticFeedback.current
   Row(
     modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .toggleable(
         value = checked,
         enabled = enabled,
@@ -594,7 +628,7 @@ fun PopopxToggleRow(
     verticalAlignment = Alignment.CenterVertically
   ) {
     if (icon != null) {
-      PopopxIconBadge(icon, if (enabled) tint else PopopxLabelHint)
+      PopopxIconBadge(icon, if (enabled) tint else PopopxLabelHint, solid = solidIcon)
       Spacer(Modifier.width(PopopxSpace.s))
     }
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -835,5 +869,49 @@ fun PopopxSlideToConfirm(
         tint = if (armed) ink else tint
       )
     }
+  }
+}
+
+/**
+ * One-shot latch (`PopopxScanLatch.swift:335-340`): the first [take] wins and every later call is
+ * refused. There is deliberately no reset — re-arming inside a dismiss window is exactly how a second
+ * accepted scan would start a second flow behind the closing sheet.
+ */
+class PopopxScanLatch {
+  var isSpent: Boolean = false
+    private set
+
+  fun take(): Boolean {
+    if (isSpent) return false
+    isSpent = true
+    return true
+  }
+}
+
+/**
+ * Camera-frame admission for one QR verification (`ScanCodeView.swift:20-75`): at most one verify in
+ * flight, at most one attempt per code, and a spent latch once a code verifies. The Android scanner
+ * re-hands every frame it did not accept, so without the per-code memory a wrong code would re-alert
+ * once a second behind the alert dialog.
+ */
+class PopopxScanGate {
+  var verifying by mutableStateOf(false)
+    private set
+  var attemptedCode by mutableStateOf<String?>(null)
+    private set
+  private val done = PopopxScanLatch()
+
+  /** True when this frame may start a verification; the code is recorded before the caller suspends. */
+  fun begin(text: String): Boolean {
+    if (verifying || done.isSpent || attemptedCode == text) return false
+    verifying = true
+    attemptedCode = text
+    return true
+  }
+
+  /** Settles the flight. A failed verdict re-arms the gate for a *different* code; success spends it. */
+  fun finish(success: Boolean) {
+    verifying = false
+    if (success) done.take()
   }
 }

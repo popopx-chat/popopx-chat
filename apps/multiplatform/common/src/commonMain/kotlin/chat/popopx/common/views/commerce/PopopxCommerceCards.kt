@@ -21,6 +21,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.commerce.PopopxBotActivation
+import chat.popopx.common.commerce.PopopxBotInvoice
+import chat.popopx.common.commerce.PopopxBotInvoiceStatus
+import chat.popopx.common.commerce.PopopxBotOrderToken
+import chat.popopx.common.commerce.PopopxBotOrders
+import chat.popopx.common.commerce.PopopxBotReceiptState
+import chat.popopx.common.commerce.PopopxBotReceiptToken
 import chat.popopx.common.commerce.PopopxChannelAccessPayload
 import chat.popopx.common.commerce.PopopxCreditGiftPayload
 import chat.popopx.common.commerce.PopopxCreditsManager
@@ -28,11 +35,15 @@ import chat.popopx.common.commerce.PopopxGiftCardPayload
 import chat.popopx.common.commerce.PopopxRedPacketPayload
 import chat.popopx.common.commerce.PopopxCommerceLimits
 import chat.popopx.common.commerce.PopopxBadgeCreditsError
+import chat.popopx.common.commerce.commerceNowMs
+import chat.popopx.common.commerce.status
 import chat.popopx.common.signal.PopopxRedemptionOutcome
 import chat.popopx.common.signal.PopopxSignalFailure
 import chat.popopx.common.signal.PopopxSignalTarget
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.theme.PopopxLabelHint
+import chat.popopx.common.ui.theme.PopopxSize
+import chat.popopx.common.ui.glass.CommerceSurface as PopopxGlisseCommerceSurface
 import chat.popopx.common.ui.theme.PopopxMeshInk
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.ui.theme.PopopxSuccessInk
@@ -90,9 +101,29 @@ sealed class PopopxCommerceContent {
   data class Packet(val payload: PopopxRedPacketPayload) : PopopxCommerceContent()
   data class Channel(val payload: PopopxChannelAccessPayload) : PopopxCommerceContent()
 
+  /**
+   * The payment bot's signed receipt. Appended after Channel: `btcpay` is a host of its own, so no existing
+   * branch can claim this line first, and the parser still refuses anything whose signature does not verify.
+   */
+  data class BotReceipt(val payload: PopopxBotReceiptToken) : PopopxCommerceContent()
+
+  /**
+   * The order line this device sent. `popopx://btcpay?kind=order&…` is protocol text, not a sentence, so the
+   * sender's own copy renders as the request it is; nothing here is money — the ledger and the bot's signed
+   * receipt are.
+   */
+  data class BotOrderRequest(val order: PopopxBotOrderToken) : PopopxCommerceContent()
+
+  /**
+   * The bot's prose order confirmation, parsed by the strict template walker. Unsigned by design (ruling A), so
+   * the ledger binding — not the text — is what makes it a money card: [PopopxBotOrders] re-derives the chat,
+   * sku and quantity match on every render.
+   */
+  data class BotInvoice(val invoice: PopopxBotInvoice) : PopopxCommerceContent()
+
   companion object {
     /**
-     * At most one parse can succeed, because the four hosts are disjoint, so the order is not a correctness
+     * At most one parse can succeed, because the hosts are disjoint, so the order is not a correctness
      * claim (Swift:68-69) — it is kept identical anyway so that a future host that DOES overlap behaves the
      * same on both platforms.
      */
@@ -102,6 +133,13 @@ sealed class PopopxCommerceContent {
       PopopxGiftCardPayload.parse(text)?.let { return Gift(it) }
       PopopxCreditGiftPayload.parse(text)?.let { return CreditGift(it) }
       PopopxChannelAccessPayload.parse(text)?.let { return Channel(it) }
+      PopopxBotReceiptToken.parse(text)?.let { return BotReceipt(it) }
+      // The sender's own order line: intercepted before it can draw as raw protocol text (see the card).
+      PopopxBotOrderToken.parse(text)?.let { return BotOrderRequest(it) }
+      // Preference order as above; the prefix check also keeps the template walker off ordinary messages.
+      if (text.startsWith(PopopxBotInvoice.PREFIX)) {
+        PopopxBotInvoice.parse(text)?.let { return BotInvoice(it) }
+      }
       return null
     }
   }
@@ -114,6 +152,9 @@ fun PopopxCommerceCard(content: PopopxCommerceContent, context: PopopxCommerceCa
     is PopopxCommerceContent.CreditGift -> PopopxCreditGiftCard(content.payload, context)
     is PopopxCommerceContent.Packet -> PopopxRedPacketCard(content.payload, context)
     is PopopxCommerceContent.Channel -> PopopxChannelAccessCard(content.payload, context)
+    is PopopxCommerceContent.BotReceipt -> PopopxBotReceiptCard(content.payload, context)
+    is PopopxCommerceContent.BotOrderRequest -> PopopxBotOrderRequestCard(content.order, context)
+    is PopopxCommerceContent.BotInvoice -> PopopxBotInvoiceCard(content.invoice, context)
   }
 }
 
@@ -246,6 +287,7 @@ private fun PopopxRedPacketCard(payload: PopopxRedPacketPayload, context: Popopx
   // Lives for the life of the process only, exactly as iOS says: "was the receipt delivered" has no locally
   // persistable criterion, so a restart stops prompting rather than pretending to know (Swift:23-26).
   var receiptStuck by remember(payload.packetId) { mutableStateOf(false) }
+  var resending by remember(payload.packetId) { mutableStateOf(false) }
   LaunchedEffect(Unit) { credits.loadIfNeeded() }
   val scope = rememberCoroutineScope()
 
@@ -285,14 +327,29 @@ private fun PopopxRedPacketCard(payload: PopopxRedPacketPayload, context: Popopx
           PopopxSuccessInk,
         )
         if (receiptStuck) {
-          TextButton(onClick = {
-            scope.launch {
-              val delivered = context.target?.let {
-                router.sendRedPacketReceipt(payload.packetId, it)
-              } == true
-              receiptStuck = !delivered
+          TextButton(
+            enabled = !resending,
+            onClick = {
+              // Claimed synchronously: a double tap would send the receipt twice before the
+              // first coroutine even starts (iOS round, bubble re-entry class).
+              if (resending) return@TextButton
+              resending = true
+              scope.launch {
+                try {
+                  val delivered = context.target?.let {
+                    router.sendRedPacketReceipt(payload.packetId, it)
+                  } == true
+                  receiptStuck = !delivered
+                } finally {
+                  resending = false
+                }
+              }
+            },
+          ) {
+            if (resending) {
+              CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colors.primary)
+              Spacer(Modifier.width(6.dp))
             }
-          }) {
             Text(stringResource(MR.strings.commerce_packet_resend_receipt), fontSize = 13.sp)
           }
         }
@@ -467,6 +524,246 @@ private fun PopopxChannelAccessCard(payload: PopopxChannelAccessPayload, context
   }
 }
 
+// MARK: - Payment-bot receipt
+
+/**
+ * The bot's signed receipt with the one money-moving button in this file that has no counterpart on iOS yet.
+ *
+ * The gate order is the ledger's own (`PopopxBotOrders.activate`): signature against the carried key first, then
+ * "did THIS device place an order with this nonce", then "is that order attached to THIS chat", then sku and
+ * quantity agreement, then still-open. The card merely renders [PopopxBotOrders.receiptState], so a forwarding
+ * or a second card of the same order can never build a live button in the wrong place.
+ *
+ * After activation the ledger row is the durable truth, and the card says exactly that on a later launch. What
+ * a launch cannot know is *which* entitlement the tap produced; [activation] remembers it for this sitting so the
+ * first tap can say "badge active until …" or "points credited, balance …" instead of only "already consumed".
+ */
+@Composable
+private fun PopopxBotReceiptCard(payload: PopopxBotReceiptToken, context: PopopxCommerceCardContext) {
+  val orders = PopopxBotOrders.shared
+  val creditsNote = stringResource(MR.strings.commerce_bot_ledger_note)
+  var activation by remember(payload.signature) { mutableStateOf<PopopxBotActivation?>(null) }
+  val contactId = (context.target as? PopopxSignalTarget.Contact)?.chatId
+  val state = orders.receiptState(payload, contactId)
+  val sku = payload.sku
+  val amountLine = when {
+    sku.isBadge -> stringResource(
+      MR.strings.commerce_badge_days_product,
+      (sku.period?.days ?: 0) * payload.quantity,
+      stringResource(MR.strings.commerce_badge_product_name),
+    )
+    else -> stringResource(MR.strings.commerce_credits_amount, (sku.creditsAmount ?: 0) * payload.quantity)
+  }
+
+  CommerceSurface {
+    CommerceHeader(MR.images.ic_redeem, stringResource(MR.strings.commerce_bot_receipt_title), amountLine, PopopxMeshInk)
+    // The reference the bot keeps: the one id a support conversation about this payment can be held against.
+    Text(
+      stringResource(MR.strings.commerce_bot_receipt_tx, payload.txId),
+      fontSize = 13.sp,
+      color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+    )
+    // Identity, not validity: this marks the official online signer's key. An unlisted key still verifies the old
+    // way (backward compatibility) and simply carries no marker; the note never appears over a failed signature.
+    if (payload.isTrustedIssuer && payload.isIssuerSignatureValid) {
+      CommerceNote(
+        MR.images.ic_check_circle_filled,
+        stringResource(MR.strings.commerce_bot_receipt_official, payload.issuerFingerprint ?: ""),
+        PopopxSuccessInk,
+      )
+    }
+    Divider(Modifier.fillMaxWidth(), thickness = 0.5.dp, color = PopopxSeparator)
+    when {
+      !context.incoming ->
+        CommerceNote(MR.images.ic_arrow_outward, stringResource(MR.strings.commerce_sent_by_you), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+      state is PopopxBotReceiptState.InvalidSignature ->
+        CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_bot_receipt_invalid), MaterialTheme.colors.error)
+      state is PopopxBotReceiptState.UnknownOrder ->
+        CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_bot_receipt_unknown), MaterialTheme.colors.error)
+      context.target == null ->
+        CommerceNote(MR.images.ic_visibility, stringResource(MR.strings.commerce_read_only), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+      state is PopopxBotReceiptState.WrongChat ->
+        CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_bot_receipt_wrong_chat), MaterialTheme.colors.error)
+      state is PopopxBotReceiptState.OrderMismatch ->
+        CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_rejected), MaterialTheme.colors.error)
+      state is PopopxBotReceiptState.AlreadyActivated -> when (val done = activation) {
+        is PopopxBotActivation.BadgeActivated -> CommerceNote(
+          MR.images.ic_check_circle_filled,
+          stringResource(MR.strings.commerce_bot_badge_activated_until, commerceDay(done.record.expiresAtMs)),
+          PopopxSuccessInk,
+        )
+        is PopopxBotActivation.CreditsCredited -> CommerceNote(
+          MR.images.ic_check_circle_filled,
+          stringResource(MR.strings.commerce_bot_credits_credited, done.creditedAmount, done.balance),
+          PopopxSuccessInk,
+        )
+        else -> CommerceNote(
+          MR.images.ic_check_circle_filled,
+          stringResource(MR.strings.commerce_bot_receipt_activated_at, commerceDay(state.activatedAtMs)),
+          PopopxSuccessInk,
+        )
+      }
+      else -> {
+        val id = contactId
+        if (id == null) {
+          // The order row is keyed by the direct chat it was placed in; a group or channel is never that chat.
+          CommerceNote(MR.images.ic_group, stringResource(MR.strings.commerce_group_unsupported), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+        } else {
+          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (activation is PopopxBotActivation.Failed) {
+              CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_gloss_generic), MaterialTheme.colors.error)
+            }
+            CommerceActionButton(stringResource(MR.strings.commerce_bot_activate), loading = false) {
+              activation = orders.activate(payload, id, creditsNote = creditsNote)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// MARK: - Payment-bot order request
+
+/**
+ * The order line this device sent, as the request it is: period name, quantity and the nonce short code,
+ * followed by the status the next bot message will complete. The wire string exists for the bot to parse,
+ * not for a person to read, so the chat draws this card in its place; the card itself can move nothing —
+ * the ledger and the signed receipt do that.
+ */
+@Composable
+private fun PopopxBotOrderRequestCard(order: PopopxBotOrderToken, context: PopopxCommerceCardContext) {
+  val title = when {
+    order.sku.isBadge -> stringResource(
+      MR.strings.commerce_badge_days_product,
+      order.sku.period?.days ?: 0,
+      stringResource(MR.strings.commerce_badge_product_name),
+    )
+    else -> stringResource(MR.strings.commerce_credits_amount, order.sku.creditsAmount ?: 0)
+  }
+  CommerceSurface {
+    CommerceHeader(MR.images.ic_send, title, stringResource(MR.strings.commerce_bot_order_request_title), PopopxMeshInk)
+    Text(
+      stringResource(MR.strings.commerce_bot_order_quantity, order.quantity),
+      fontSize = 13.sp,
+      color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+    )
+    Text(
+      stringResource(MR.strings.commerce_bot_order_ref, order.shortReference),
+      fontSize = 13.sp,
+      color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+    )
+    Divider(Modifier.fillMaxWidth(), thickness = 0.5.dp, color = PopopxSeparator)
+    if (context.incoming) {
+      // Never reached on the live path (the bot does not echo order lines); a pasted token is readable only.
+      CommerceNote(MR.images.ic_visibility, stringResource(MR.strings.commerce_read_only), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+    } else {
+      CommerceNote(
+        MR.images.ic_arrow_outward,
+        stringResource(MR.strings.commerce_bot_order_sent),
+        MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+      )
+    }
+  }
+}
+
+// MARK: - Payment-bot order invoice
+
+/**
+ * The bot's prose order confirmation as a native card. The text carries no signature, so the card's authority is
+ * the ledger row matched to it ([PopopxBotOrders.bindInvoice]: same chat, same sku and quantity, oldest unmatched,
+ * seven-day window); without a row it still shows the amount (that is BTCPay's quote, just unsigned) but offers
+ * only the checkout link, never the native pay sheet.
+ *
+ * Binding happens in the inbound observer before this composable first renders on the live path; the
+ * [LaunchedEffect] covers history cards that were never seen by the observer (app restart, chat re-open).
+ */
+@Composable
+private fun PopopxBotInvoiceCard(invoice: PopopxBotInvoice, context: PopopxCommerceCardContext) {
+  val orders = PopopxBotOrders.shared
+  val contactId = (context.target as? PopopxSignalTarget.Contact)?.chatId
+  if (context.incoming && contactId != null) {
+    LaunchedEffect(invoice.invoiceId, contactId) { orders.bindInvoice(invoice, contactId) }
+  }
+  val status = invoice.status(orders.orderForInvoice(invoice.invoiceId), commerceNowMs())
+  val title = when {
+    invoice.sku.isBadge -> stringResource(
+      MR.strings.commerce_badge_days_product,
+      (invoice.sku.period?.days ?: 0) * invoice.quantity,
+      stringResource(MR.strings.commerce_badge_product_name),
+    )
+    else -> stringResource(MR.strings.commerce_credits_amount, (invoice.sku.creditsAmount ?: 0) * invoice.quantity)
+  }
+  val sats = invoice.sats
+  val btcText = invoice.btcText
+
+  CommerceSurface {
+    CommerceHeader(MR.images.ic_redeem, title, stringResource(MR.strings.commerce_bot_invoice_order, invoice.invoiceId), PopopxMeshInk)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+      Text(
+        "${invoice.amountText} ${invoice.currency}",
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colors.onSurface,
+      )
+      if (sats != null && btcText != null) {
+        Text(
+          "$btcText BTC · ${stringResource(MR.strings.commerce_bot_pay_sats, sats.toString())}",
+          fontSize = 13.sp,
+          color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+        )
+      }
+    }
+    invoice.expiresAtMs?.let {
+      Text(
+        stringResource(MR.strings.commerce_bot_invoice_pay_before, commerceDay(it)),
+        fontSize = 13.sp,
+        color = MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+      )
+    }
+    Divider(Modifier.fillMaxWidth(), thickness = 0.5.dp, color = PopopxSeparator)
+    when {
+      !context.incoming ->
+        CommerceNote(MR.images.ic_arrow_outward, stringResource(MR.strings.commerce_sent_by_you), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+      status is PopopxBotInvoiceStatus.Activated -> CommerceNote(
+        MR.images.ic_check_circle_filled,
+        stringResource(
+          if (invoice.sku.isBadge) MR.strings.commerce_bot_invoice_paid else MR.strings.commerce_bot_invoice_paid_credits
+        ),
+        PopopxSuccessInk,
+      )
+      context.target == null ->
+        CommerceNote(MR.images.ic_visibility, stringResource(MR.strings.commerce_read_only), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+      contactId == null ->
+        CommerceNote(MR.images.ic_group, stringResource(MR.strings.commerce_group_unsupported), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+      status is PopopxBotInvoiceStatus.Expired ->
+        CommerceNote(MR.images.ic_error, stringResource(MR.strings.commerce_bot_invoice_expired), MaterialTheme.colors.onSurface.copy(alpha = 0.6f))
+      status is PopopxBotInvoiceStatus.Unbound -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        CommerceNote(
+          MR.images.ic_error,
+          stringResource(MR.strings.commerce_bot_invoice_unbound),
+          MaterialTheme.colors.onSurface.copy(alpha = 0.6f),
+        )
+        CommerceActionButton(stringResource(MR.strings.commerce_bot_pay_checkout), loading = false) {
+          showPopopxBotCheckoutSheet(invoice)
+        }
+      }
+      else -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (invoice.methods.isEmpty() && invoice.paymentChannels.isEmpty()) {
+          // No usable payment link or SHKeeper channel means the native sheet would hold only the checkout fallback.
+          CommerceActionButton(stringResource(MR.strings.commerce_bot_pay_checkout), loading = false, primary = true) {
+            showPopopxBotCheckoutSheet(invoice)
+          }
+        } else {
+          CommerceActionButton(stringResource(MR.strings.commerce_bot_invoice_pay), loading = false, primary = true) {
+            showPopopxBotPaymentSheet(invoice)
+          }
+        }
+      }
+    }
+  }
+}
+
 // MARK: - Shared surface
 
 /**
@@ -475,24 +772,14 @@ private fun PopopxChannelAccessCard(payload: PopopxChannelAccessPayload, context
  * stroke instead of swapping text colour with the sent/received side.
  */
 @Composable
-private fun CommerceSurface(content: @Composable ColumnScope.() -> Unit) {
-  // iOS's `PopopxCommerceCardSurface` (PopopxCommerceCards.swift:103-120): 16dp round, 0.5dp hairline,
-  // 16dp in, 12dp between the rows — the same plate the service card uses, because both are "a thing you tap".
-  val shape = RoundedCornerShape(16.dp)
-  Column(
-    Modifier
-      .fillMaxWidth()
-      .clip(shape)
-      .background(MaterialTheme.colors.surface)
-      .border(0.5.dp, PopopxSeparator, shape)
-      .padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-    content = content,
-  )
+internal fun CommerceSurface(content: @Composable ColumnScope.() -> Unit) {
+  // Every commerce plate now resolves through the shared Glisse glass material: 16dp corner, 1dp
+  // specular hairline, soft shadow on Android and the legacy surface constants on desktop.
+  PopopxGlisseCommerceSurface(modifier = Modifier.fillMaxWidth(), content = content)
 }
 
 @Composable
-private fun CommerceHeader(icon: ImageResource, title: String, caption: String, ink: Color) {
+internal fun CommerceHeader(icon: ImageResource, title: String, caption: String, ink: Color) {
   // iOS's header (PopopxCommerceCards.swift:122-146): a bare tinted glyph beside an emphasis title over a
   // footnote caption — no chip, because these cards are already a surface of their own.
   Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -506,7 +793,7 @@ private fun CommerceHeader(icon: ImageResource, title: String, caption: String, 
 
 /** The refused/settled line: one icon and one sentence, never a red block — "expired" is an ordinary state. */
 @Composable
-private fun CommerceNote(icon: ImageResource, text: String, ink: Color) {
+internal fun CommerceNote(icon: ImageResource, text: String, ink: Color) {
   Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     Icon(painterResource(icon), null, Modifier.size(14.dp), tint = ink)
     Text(text, fontSize = 13.sp, color = ink, modifier = Modifier.weight(1f))
@@ -530,7 +817,7 @@ private fun CommerceAmount(amount: Int) {
  * [loading] disables the button rather than hiding it, so the row cannot jump while the REQ is in flight.
  */
 @Composable
-private fun CommerceActionButton(label: String, loading: Boolean, primary: Boolean = false, onTap: suspend () -> Unit) {
+internal fun CommerceActionButton(label: String, loading: Boolean, primary: Boolean = false, onTap: suspend () -> Unit) {
   val scope = rememberCoroutineScope()
   // The claim is taken synchronously at the tap: `loading` is the caller's state and only flips
   // once the coroutine runs, so without this a same-frame second tap would spend or send twice.
@@ -539,16 +826,20 @@ private fun CommerceActionButton(label: String, loading: Boolean, primary: Boole
   val shape = RoundedCornerShape(12.dp)
   val fill = if (primary) MaterialTheme.colors.primary else MaterialTheme.colors.surface
   val ink = if (primary) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSurface
-  // iOS's `PopopxButton` secondary/primary roles (:100-117 of PopopxControls.swift): 12dp round, 44dp tall,
-  // emphasis label, and the secondary role outlined rather than a second filled bar.
+  // iOS's `PopopxButton` secondary/primary roles (:100-117 of PopopxControls.swift): 12dp round,
+  // 48dp minimum touch target on Android, emphasis label, secondary outlined rather than a second bar.
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = 44.dp)
+      .heightIn(min = PopopxSize.hitTarget)
       .clip(shape)
       .background(fill)
       .then(if (primary) Modifier else Modifier.border(1.dp, PopopxLabelHint, shape))
       .then(if (busy) Modifier else Modifier.clickable {
+        // Entry guard on the latch itself: two taps within one frame both see the clickable that
+        // the previous composition attached (`busy` is stale), and without this read the second
+        // tap would launch a second redeem that iOS's `guard !opening` refuses.
+        if (firing) return@clickable
         firing = true
         scope.launch {
           try {
@@ -595,7 +886,7 @@ private fun commerceGloss(reason: PopopxSignalFailure, credit: Boolean): String 
  * has no locale formatter that both targets compile, so the card prints an unambiguous ISO day instead — the
  * same string on every device, which is the property that matters for "when did this expire".
  */
-private fun commerceDay(epochMs: Long): String {
+internal fun commerceDay(epochMs: Long): String {
   val local = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(TimeZone.currentSystemDefault()).date
   return "%04d-%02d-%02d".format(local.year, local.monthNumber, local.dayOfMonth)
 }

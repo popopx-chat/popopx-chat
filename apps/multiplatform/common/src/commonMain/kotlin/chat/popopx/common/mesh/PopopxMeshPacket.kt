@@ -25,6 +25,10 @@ enum class PopopxMeshMessageType(val wireValue: Int) {
   PAIRING_REQUEST(0x30),
   PAIRING_ACK(0x31),
   DELIVERY_ACK(0x32),
+  BRIDGED_ACK(0x33),
+  REVERSE_BEACON_REGISTRATION(0x34),
+  REVERSE_BEACON_GRANT(0x35),
+  REVERSE_BEACON_NACK(0x36),
 
   /**
    * Creator-signed group state, directed, payload is a Noise frame. Bitchat carries the same thing
@@ -35,6 +39,7 @@ enum class PopopxMeshMessageType(val wireValue: Int) {
 
   /** Group traffic: flooded, outer layer deliberately unsigned. Bitchat's MessageType 0x25. */
   GROUP_MESSAGE(0x41),
+  MESH_BRIDGE(0x42),
   ;
 
   companion object {

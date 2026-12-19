@@ -58,9 +58,10 @@ fun UserAddressView(
   onboarding: Boolean = false,
   close: () -> Unit
 ) {
-  // TODO close when remote host changes
   val shareViaProfile = remember { mutableStateOf(shareViaProfile) }
   val progressIndicator = remember { mutableStateOf(false) }
+  // The live attempt counter the silent SMP failover reports while the address is minted.
+  val failoverProgress = remember { mutableStateOf<Pair<Int, Int>?>(null) }
   val user = remember { chatModel.currentUser }
   val clipboard = LocalClipboardManager.current
   KeyChangeEffect(user.value?.remoteHostId, user.value?.userId) {
@@ -87,7 +88,12 @@ fun UserAddressView(
   fun createAddress() {
     withBGApi {
       progressIndicator.value = true
-      val connReqContact = chatModel.controller.apiCreateUserAddress(user.value?.remoteHostId)
+      failoverProgress.value = null
+      val connReqContact = chatModel.controller.apiCreateUserAddress(
+        user.value?.remoteHostId,
+        onProgress = { index, total -> failoverProgress.value = index to total },
+      )
+      failoverProgress.value = null
       if (connReqContact != null) {
         val slDataSet = connReqContact.connShortLink != null
         chatModel.userAddress.value = UserContactLinkRec(
@@ -142,7 +148,7 @@ fun UserAddressView(
       onboarding = onboarding,
       createAddress = ::createAddress,
       showAddShortLinkAlert = { shareAddress: (() -> Unit)? ->
-        showAddShortLinkAlert(progressIndicator = progressIndicator, share = ::share, shareAddress = shareAddress)
+        showAddShortLinkAlert(progressIndicator = progressIndicator, failoverProgress = failoverProgress, share = ::share, shareAddress = shareAddress)
       },
       learnMore = {
         ModalManager.start.showModal {
@@ -155,7 +161,7 @@ fun UserAddressView(
         uriHandler.sendEmail(
           generalGetString(MR.strings.email_invite_subject),
           generalGetString(MR.strings.email_invite_body).format(
-            PopopxInviteShareForm.make(userAddress.connLinkContact, short = false).display
+            PopopxInviteShareForm.make(userAddress.connLinkContact, short = true).display
           )
         )
       },
@@ -204,25 +210,41 @@ fun UserAddressView(
       if (userAddress.value != null) {
         Surface(Modifier.size(50.dp), color = MaterialTheme.colors.background.copy(0.9f), contentColor = LocalContentColor.current, shape = RoundedCornerShape(50)){}
       }
-      CircularProgressIndicator(
-        Modifier
-          .padding(horizontal = 2.dp)
-          .size(30.dp),
-        color = MaterialTheme.colors.secondary,
-        strokeWidth = 3.dp
-      )
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        CircularProgressIndicator(
+          Modifier
+            .padding(horizontal = 2.dp)
+            .size(30.dp),
+          color = MaterialTheme.colors.secondary,
+          strokeWidth = 3.dp
+        )
+        failoverProgress.value?.let { (index, total) ->
+          Text(
+            stringResource(MR.strings.smp_failover_progress_format, index, total),
+            Modifier.padding(top = 8.dp),
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colors.secondary
+          )
+        }
+      }
     }
   }
 }
 
 private fun addShortLink(
   progressIndicator: MutableState<Boolean>,
+  failoverProgress: MutableState<Pair<Int, Int>?>,
   share: (String) -> Unit,
   shareOnCompletion: Boolean = false
 ) {
   withBGApi {
     progressIndicator.value = true
-    val userAddress = chatModel.controller.apiAddMyAddressShortLink(chatModel.currentUser.value?.remoteHostId)
+    failoverProgress.value = null
+    val userAddress = chatModel.controller.apiAddMyAddressShortLink(
+      chatModel.currentUser.value?.remoteHostId,
+      onProgress = { index, total -> failoverProgress.value = index to total },
+    )
+    failoverProgress.value = null
     if (userAddress != null) {
       chatModel.userAddress.value = userAddress
       if (shareOnCompletion) {
@@ -237,6 +259,7 @@ private fun addShortLink(
 
 fun showAddShortLinkAlert(
   progressIndicator: MutableState<Boolean>,
+  failoverProgress: MutableState<Pair<Int, Int>?>,
   share: (String) -> Unit,
   shareAddress: (() -> Unit)? = null
 ) {
@@ -247,7 +270,7 @@ fun showAddShortLinkAlert(
       Column {
         SectionItemView({
           AlertManager.shared.hideAlert()
-          addShortLink(progressIndicator = progressIndicator, share = share, shareOnCompletion = shareAddress != null)
+          addShortLink(progressIndicator = progressIndicator, failoverProgress = failoverProgress, share = share, shareOnCompletion = shareAddress != null)
         }) {
           Text(
             generalGetString(MR.strings.share_profile_via_link_alert_confirm),
@@ -339,8 +362,6 @@ private fun UserAddressLayout(
           }
         }
       } else {
-        val showShortLink = remember { mutableStateOf(true) }
-
         if (onboarding) {
           Text(
             stringResource(MR.strings.onboarding_post_address),
@@ -349,24 +370,74 @@ private fun UserAddressLayout(
           )
           // The printed line and the copy/share icons beside it carry the sealed code, not the
           // address: both forms of it name the SMP host in plaintext.
-          LinkTextView(PopopxInviteShareForm.make(userAddress.connLinkContact, short = showShortLink.value).display, true)
+          LinkTextView(PopopxInviteShareForm.make(userAddress.connLinkContact, short = true).display, true)
           Text(
             stringResource(MR.strings.onboarding_or_use_qr_code),
             Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
             style = MaterialTheme.typography.body1
           )
-          POPOPXCreatedLinkQRCode(userAddress.connLinkContact, short = showShortLink.value)
+          POPOPXCreatedLinkQRCode(userAddress.connLinkContact, short = true)
         } else {
           val addressSettingsState = remember { mutableStateOf(AddressSettingsState(settings = userAddress.addressSettings)) }
           val savedAddressSettingsState = remember { mutableStateOf(addressSettingsState.value) }
           // The single sealed form this card prints, encodes and shares; memoised by address, so the
           // plate's caption, its QR and both share rows carry one link.
-          val shareForm = PopopxInviteShareForm.make(userAddress.connLinkContact, short = showShortLink.value)
+          val shareForm = PopopxInviteShareForm.make(userAddress.connLinkContact, short = true)
 
-          SectionViewWithButton(
-            stringResource(MR.strings.for_social_media),
-            titleButton = if (userAddress.connLinkContact.connShortLink != null) {{ ToggleShortLinkButton(showShortLink) }} else null
-          ) {
+          if (appPlatform.isAndroid) {
+            // Module 3 ⑤: the pass-card QR (brand-gradient face, white plate, centred logo badge)
+            // replaces the legacy white plate, and two SimpleX-era surfaces are gone for good — the
+            // Business address toggle and the "Get POPOPX name (BETA)" row. Neither is ported
+            // behaviour: nothing in this client reads the business flag, and the address page's
+            // job is sharing, not an upsell.
+            val identityName = user?.displayName?.takeIf { it.isNotBlank() }
+              ?: stringResource(MR.strings.profile_qr_identity_fallback)
+            Row(
+              Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                stringResource(MR.strings.for_social_media),
+                style = MaterialTheme.typography.body2,
+                color = MaterialTheme.colors.secondary,
+                modifier = Modifier.weight(1f)
+              )
+            }
+            Column(
+              Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
+              verticalArrangement = Arrangement.spacedBy(DEFAULT_PADDING_HALF)
+            ) {
+              PopopxPassCard(identityName) { PopopxPassQRPlate(shareForm.display) }
+              PopopxCardActionRow(shareForm.display)
+              if (userAddress.shouldBeUpgraded) {
+                AddShortLinkButton(text = stringResource(MR.strings.add_short_link)) { showAddShortLinkAlert(null) }
+              }
+              PopopxPrimaryButton(
+                text = stringResource(MR.strings.share_invite),
+                onClick = {
+                  if (userAddress.shouldBeUpgraded) {
+                    showAddShortLinkAlert { share(shareForm.display) }
+                  } else {
+                    share(shareForm.display)
+                  }
+                },
+                icon = MR.images.ic_share_filled,
+              )
+              SectionView {
+                ShareViaChatButton {
+                  val shareViaChat = {
+                    chatModel.sharedContent.value = SharedContent.MyAddress
+                    chatModel.chatId.value = null
+                    ModalManager.closeAllModalsEverywhere()
+                  }
+                  if (userAddress.shouldBeUpgraded) showAddShortLinkAlert { shareViaChat() } else shareViaChat()
+                }
+                AddressSettingsButton(user, userAddress, shareViaProfile, setProfileAddress, saveAddressSettings)
+              }
+            }
+            SectionDividerSpaced()
+          } else {
+          SectionView(stringResource(MR.strings.for_social_media)) {
             PopopxQRPlate(shareForm.display)
             if (userAddress.shouldBeUpgraded) {
               AddShortLinkButton(text = stringResource(MR.strings.add_short_link)) { showAddShortLinkAlert(null) }
@@ -400,6 +471,9 @@ private fun UserAddressLayout(
           }
 
           SectionDividerSpaced()
+          // The POPOPX-name upsell is Android-gone too: on Android this whole branch is unreachable
+          // (the platform gate above), and the desktop snapshot builds keep their byte-identical
+          // legacy layout.
           val domain = user?.profile?.contactDomain?.domain
           SectionView(title = if (domain != null) generalGetString(MR.strings.your_popopx_name) else null) {
             SettingsActionItem(
@@ -433,6 +507,7 @@ private fun UserAddressLayout(
           }
 
           SectionDividerSpaced()
+          }
           SectionView(generalGetString(MR.strings.or_to_share_privately)) {
             CreateOneTimeLinkButton()
           }

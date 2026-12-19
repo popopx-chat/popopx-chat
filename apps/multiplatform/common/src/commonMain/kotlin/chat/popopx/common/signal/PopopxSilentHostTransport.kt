@@ -1,6 +1,9 @@
 package chat.popopx.common.signal
 
+import chat.popopx.common.model.API
+import chat.popopx.common.model.CC
 import chat.popopx.common.model.CIDeleteMode
+import chat.popopx.common.model.CR
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatDeleteMode
 import chat.popopx.common.model.ChatInfo
@@ -113,16 +116,41 @@ class PopopxSilentHostTransport : PopopxSilentTransport {
     // The stored wire is the full link; the short link is not kept in the pending table, so it is absent
     // here and `apiConnect` only reads `connFullLink` (PopopxAPI.kt:1697).
     val pcc = ChatModel.controller.apiConnect(rhId, incognito, CreatedConnLink(connFullLink, null)) ?: return null
+    // Masked BEFORE the row insert: an accepted redemption link is the one-time leg, and its pending
+    // row must never flash into the chat list while the row is `updateContactConnection`'d (the router
+    // masks the same id, but it only learns the id after this call returned).
+    PopopxSilentChatMask.maskConnection(pcc.pccConnId)
     ChatModel.chatsContext.updateContactConnection(rhId, pcc)
     return pcc.pccConnId
   }
 
   override suspend fun deleteContact(contactId: Long, notifyPeer: Boolean): Boolean {
     val rhId = ChatModel.currentUser.value?.remoteHostId
+    // Resolved BEFORE the deletion: after it the contact is gone, and the row to remove is this
+    // device's chat, whose local id only the current model row knows.
+    val chatInfoId = chatFor(contactId, isGroup = false)?.chatInfo?.id
     val contact = ChatModel.controller.apiDeleteContact(rhId, contactId, chatDeleteMode = chatDeleteMode(notifyPeer))
     if (contact == null) return false
-    ChatModel.chatsContext.updateContact(rhId, contact)
+    // REMOVE the chat row — never `updateContact(returnedContact)`. The returned contact has
+    // `contactStatus = Deleted`, and `updateContact` re-adds/keeps it with `addMissing =
+    // directOrUsed`, which is true exactly when `activeConn == null` (ChatModel.kt:1990). Pushing
+    // it back is how the finished redemption left a "deleted" conversation row in the home list.
+    // This mirrors the normal user path, `deleteChat()`: the core deleted the contact, and the
+    // model row goes with it.
+    chatInfoId?.let { ChatModel.chatsContext.removeChat(rhId, it) }
     return true
+  }
+
+  override suspend fun deleteConnection(connId: Long): Boolean {
+    val rhId = ChatModel.currentUser.value?.remoteHostId
+    // Straight to `sendCmd`, not `apiDeleteChat`: the pending row is usually already gone by the time a
+    // terminal leg cleans up (the accept event replaces it), and a cleanup must never pop an error alert
+    // for a row whose absence is the expected case. `notify = false` for the same reason as deleteContact.
+    val r = ChatModel.controller.sendCmd(
+      rhId,
+      CC.ApiDeleteChat(ChatType.ContactConnection, connId, chatDeleteMode(notifyPeer = false)),
+    )
+    return r is API.Result && r.res is CR.ContactConnectionDeleted
   }
 
   /** Kept out of the model file: the notify flag is the only difference the signalling layer cares about. */

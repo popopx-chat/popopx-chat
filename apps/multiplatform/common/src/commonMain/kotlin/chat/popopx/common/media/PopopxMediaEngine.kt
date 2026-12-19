@@ -78,7 +78,13 @@ sealed class PopopxUnpackResult {
 }
 
 /** The decoded geometry of a clip, as the platform reports it before any scaling decision. */
-class PopopxVideoSourceInfo(val width: Int, val height: Int, val rotationDegrees: Int, val frameRate: Float)
+class PopopxVideoSourceInfo(
+  val width: Int,
+  val height: Int,
+  val rotationDegrees: Int,
+  val frameRate: Float,
+  val durationMs: Long? = null,
+)
 
 /** The geometry an encoder is asked for. Produced only by [popopxVideoProfile], which is pure. */
 class PopopxVideoProfile(
@@ -87,6 +93,8 @@ class PopopxVideoProfile(
   val bitrateBps: Int,
   val keyframeInterval: Int,
   val rotationDegrees: Int,
+  /** When set, input past this point is dropped and end-of-stream is queued there. */
+  val maximumDurationMs: Long? = null,
 )
 
 // MARK: - Platform seam
@@ -120,12 +128,29 @@ internal const val POPOPX_VIDEO_MAX_DIMENSION = 1280
  * the encode keeps the *natural* edge lengths and carries the rotation as metadata, which is iOS's split
  * between `displayedSize` and `videoInput.transform`.
  */
-internal fun popopxVideoProfile(info: PopopxVideoSourceInfo): PopopxVideoProfile? {
+internal fun popopxVideoProfile(info: PopopxVideoSourceInfo): PopopxVideoProfile? =
+  popopxVideoProfileFitting(info, POPOPX_VIDEO_MAX_DIMENSION)
+
+/** Long edge of an encrypted-profile clip: iOS uses AVAssetExportPreset640x480 for the same trade. */
+internal const val POPOPX_PROFILE_VIDEO_MAX_DIMENSION = 640
+
+/** The encrypted-profile variant: smaller box, and the transcode stops at [maximumDurationMs]. */
+internal fun popopxProfileVideoProfile(
+  info: PopopxVideoSourceInfo,
+  maximumDurationMs: Long,
+): PopopxVideoProfile? =
+  popopxVideoProfileFitting(info, POPOPX_PROFILE_VIDEO_MAX_DIMENSION, maximumDurationMs)
+
+private fun popopxVideoProfileFitting(
+  info: PopopxVideoSourceInfo,
+  maxDimensionInPixels: Int,
+  maximumDurationMs: Long? = null,
+): PopopxVideoProfile? {
   if (info.width <= 0 || info.height <= 0) return null
   val swapped = info.rotationDegrees % 180 != 0
   val displayedWidth = if (swapped) info.height else info.width
   val displayedHeight = if (swapped) info.width else info.height
-  val scale = minOf(1.0, POPOPX_VIDEO_MAX_DIMENSION.toDouble() / maxOf(1, maxOf(displayedWidth, displayedHeight)))
+  val scale = minOf(1.0, maxDimensionInPixels.toDouble() / maxOf(1, maxOf(displayedWidth, displayedHeight)))
   val width = even((info.width * scale).toInt())
   val height = even((info.height * scale).toInt())
   if (width < 16 || height < 16) return null
@@ -135,6 +160,7 @@ internal fun popopxVideoProfile(info: PopopxVideoSourceInfo): PopopxVideoProfile
     bitrateBps = videoBitrate(width, height, info.frameRate),
     keyframeInterval = keyframeInterval(info.frameRate),
     rotationDegrees = ((info.rotationDegrees % 360) + 360) % 360,
+    maximumDurationMs = maximumDurationMs,
   )
 }
 

@@ -1,6 +1,5 @@
 package chat.popopx.common.mesh
 
-import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -33,6 +32,7 @@ import android.os.HandlerThread
 import android.os.ParcelUuid
 import android.os.SystemClock
 import chat.popopx.common.platform.AppContextProvider
+import chat.popopx.common.platform.Log
 import java.lang.ref.WeakReference
 import java.util.TreeMap
 import java.util.UUID
@@ -54,11 +54,10 @@ import java.util.UUID
  *   process kill drops every bearer; a pending-intent scan restores discoveries, never connections.
  * - `connect(linkID:)` is fire-and-forget because the contract returns Unit; iOS' continuation existed
  *   only for its `async` signature. The table's pending-handshake flag still records the attempt.
- * - No `canSendWriteWithoutResponse`: one ATT write may be outstanding per link, so the gate closes on
- *   every accepted write and `onCharacteristicWrite` is what reopens it (see [writeAsCentral]). That
- *   callback is a request to the vendor stack, not a guarantee, so [writeWatchdog] reopens a gate that
- *   was never answered — the one place this transport cannot stay a faithful port of iOS' logic, because
- *   CoreBluetooth does answer.
+ * - No `canSendWriteWithoutResponse`: Android API < 33 accepts a legacy write before the vendor stack
+ *   actually transmits it, so an accepted write keeps the gate shut until `onCharacteristicWrite`
+ *   settles it, while a refusal backs off exponentially and then redials instead of retrying forever
+ *   at a fixed delay (see [writeAsCentral] and [PopopxBLEWriteGatePolicy]).
  */
 private class PopopxBLETransportAndroid(
   private val context: Context?,
@@ -96,14 +95,66 @@ private class PopopxBLETransportAndroid(
   private var scanPhase = ScanPhase.PAUSED
   private var scanRunning = false
   private var advertisingRequested = false
+
+  /** When the current advertising run was started, so [tickMaintenance] can re-arm a suspended one. */
+  private var advertisingSinceMillis = 0L
+
+  /**
+   * Degradation ladders. Vendor stacks (EMUI in particular) reject the aggressive settings this transport
+   * prefers — `ADVERTISE_FAILED_FEATURE_UNSUPPORTED`, or an `IllegalArgumentException` out of
+   * `startAdvertising` — and on iOS the same parameters are always accepted. A switch that throws is a
+   * broken feature, so each refusal drops one rung instead: slower radio, still connected neighbours.
+   */
+  private val scanModes = listOf(ScanSettings.SCAN_MODE_LOW_LATENCY, ScanSettings.SCAN_MODE_BALANCED)
+  private var scanModeIndex = 0
+  private val advertiseProfiles =
+    listOf(
+      // The iOS-parity first choice: lowest latency, lowest TX.
+      AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY to AdvertiseSettings.ADVERTISE_TX_POWER_LOW,
+      AdvertiseSettings.ADVERTISE_MODE_BALANCED to AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM,
+      AdvertiseSettings.ADVERTISE_MODE_LOW_POWER to AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM,
+    )
+  private var advertiseProfileIndex = 0
+
+  /** Set by `ADVERTISE_FAILED_FEATURE_UNSUPPORTED`: no rung left, and retrying would just log noise. */
+  private var advertisingUnsupported = false
   private val connectDeadlines = HashMap<String, Runnable>()
   /**
-   * Frames the radio took and never answered. `onCharacteristicWrite` is the only thing that reopens a
-   * central link's write gate, and on the stacks that drop it when a peer vanishes the link would
-   * otherwise hold its whole queue shut for the rest of the connection.
+   * The wait between a completed subscription and handing the link over. The ATT MTU is requested at
+   * that moment, and frames flushed into a link still at the 23-byte default would be sized against
+   * a budget it is about to lose; the deadline covers a stack that never answers the request.
+   */
+  private val mtuSettleDeadlines = HashMap<String, Runnable>()
+  /**
+   * Server-side MTU reported before the central's first write or CCCD opened the link. The stack
+   * delivers it once, right after connecting; without keeping it a later `links.open` starts at the
+   * 23-byte default and skips every frame that would have fit the negotiated budget.
+   */
+  private val pendingServerMtu = HashMap<String, Int>()
+  /**
+   * Accepted legacy writes whose `onCharacteristicWrite` has not arrived yet. One frame per link is kept
+   * here so a late callback with a non-success status can requeue exactly the frame the stack took.
    */
   private val writeWatchdog = PopopxBLEWriteWatchdog(millisOf(config.bleAckTimeout))
+  private val writeGate =
+    PopopxBLEWriteGatePolicy(
+      initialBackoffMillis = WRITE_REFUSED_RETRY_MS,
+      maxBackoffMillis = WRITE_RETRY_MAX_BACKOFF_MS,
+      maxAttempts = WRITE_RETRY_MAX_ATTEMPTS,
+    )
+  private val retryDeadlines = HashMap<String, Long>()
+  private val awaitingCentralWrite = HashMap<String, ByteArray>()
   private val preparedWrites = HashMap<String, TreeMap<Int, ByteArray>>()
+  private val discoveryPolicy =
+    PopopxBLEServiceDiscoveryPolicy(
+      discoveryDelayMillis = SERVICE_DISCOVERY_DELAY_MS,
+      timeoutMillis = SERVICE_DISCOVERY_TIMEOUT_MS,
+      initialBackoffMillis = WRITE_REFUSED_RETRY_MS,
+      maxBackoffMillis = WRITE_RETRY_MAX_BACKOFF_MS,
+    )
+  private val discoveryDelays = HashMap<String, Runnable>()
+  private val discoveryWatchdogs = HashMap<String, Runnable>()
+  private val discoveryReconnects = HashMap<String, Runnable>()
 
   private var radioThread: HandlerThread? = null
   private var radioHandler: Handler? = null
@@ -154,6 +205,10 @@ private class PopopxBLETransportAndroid(
       guarded { advertiser()?.stopAdvertising(advertiseCallback) }
       scanRunning = false
       advertisingRequested = false
+      // A fresh session earns a fresh first rung: the refusal may have belonged to the previous adapter state.
+      scanModeIndex = 0
+      advertiseProfileIndex = 0
+      advertisingUnsupported = false
       dropAllLinks(null)
       for (handle in clientHandles.values) guarded { handle.close() }
       clientHandles.clear()
@@ -230,8 +285,29 @@ private class PopopxBLETransportAndroid(
     for (outcome in links.closeAll()) reportDropped(outcome, error)
     // Every link above was reported as closed, so nothing is owed to a timer anymore.
     writeWatchdog.clear()
+    writeGate.clear()
+    retryDeadlines.clear()
+    awaitingCentralWrite.clear()
+    clearDiscoveryWorkLocked()
     armWriteTick()
     preparedWrites.clear()
+  }
+
+  private fun clearDiscoveryWorkLocked() {
+    val handler = radioHandler
+    for (timer in discoveryDelays.values) handler?.removeCallbacks(timer)
+    for (timer in discoveryWatchdogs.values) handler?.removeCallbacks(timer)
+    for (timer in discoveryReconnects.values) handler?.removeCallbacks(timer)
+    discoveryDelays.clear()
+    discoveryWatchdogs.clear()
+    discoveryReconnects.clear()
+    discoveryPolicy.clear()
+  }
+
+  private fun cancelDiscoveryTimers(linkID: String) {
+    discoveryDelays.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    discoveryWatchdogs.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    discoveryReconnects.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
   }
 
   private fun reportDropped(outcome: PopopxBLELinkTable.CloseOutcome, error: Exception?) {
@@ -266,9 +342,16 @@ private class PopopxBLETransportAndroid(
     maintenance = null
     for (deadline in connectDeadlines.values) handler?.removeCallbacks(deadline)
     connectDeadlines.clear()
+    for (deadline in mtuSettleDeadlines.values) handler?.removeCallbacks(deadline)
+    mtuSettleDeadlines.clear()
+    pendingServerMtu.clear()
     writeTick?.let { handler?.removeCallbacks(it) }
     writeTick = null
     writeWatchdog.clear()
+    writeGate.clear()
+    retryDeadlines.clear()
+    awaitingCentralWrite.clear()
+    clearDiscoveryWorkLocked()
   }
 
   // MARK: - Duty cycle and maintenance
@@ -299,7 +382,11 @@ private class PopopxBLETransportAndroid(
         armScanDuty(millisOf(config.scanOffDuration))
       }
       ScanPhase.PAUSED -> {
-        scanRunning = guarded { runCatching { scanner.startScan(scanFilters(), scanSettings, scanCallback) }.isSuccess } ?: false
+        val started = guarded { runCatching { scanner.startScan(scanFilters(), scanSettings(), scanCallback) }.isSuccess } ?: false
+        scanRunning = started
+        // A start that threw on this rung (some stacks reject LOW_LATENCY outright) drops to the next one
+        // before the duty cycle is armed, so the retry after the rest period is on gentler settings.
+        if (!started && scanModeIndex < scanModes.lastIndex) scanModeIndex++
         scanPhase = ScanPhase.SCANNING
         armScanDuty(millisOf(config.scanOnDuration))
       }
@@ -331,9 +418,51 @@ private class PopopxBLETransportAndroid(
     if (!wantsToRun) return
     if (radioIsUsable()) {
       if (!scanRunning) startScanCycle()
-      if (servicePublished && !advertisingRequested) startAdvertising()
+      retireSilentLinks()
+      if (servicePublished) {
+        if (!advertisingRequested) {
+          startAdvertising()
+        } else if (nowMillis() - advertisingSinceMillis > ADVERTISE_REFRESH_MS) {
+          // A liveness re-arm, not a policy change: OEM managers (EMUI above all) stop advertising
+          // silently when the app leaves the foreground, with no callback and no error. Nothing else in
+          // this transport can notice that from the outside, and a neighbour that cannot hear us cannot
+          // reconnect. The blink of stop/start is cheaper than a node nobody can dial.
+          restartAdvertising()
+        }
+      }
     }
     startMaintenance()
+  }
+
+  /** Stops and re-starts the advertiser, so a silently-suspended one is actually running again. */
+  private fun restartAdvertising() {
+    advertisingRequested = false
+    guarded { advertiser()?.stopAdvertising(advertiseCallback) }
+    startAdvertising()
+  }
+
+  /**
+   * Retires central links that have gone inbound-silent while the stack still calls them up.
+   *
+   * This is the one failure CoreBluetooth reports and Android does not. When a peer rebuilds its GATT
+   * database — iOS does exactly that when Cabin's nickname is saved, because the switch restarts the
+   * whole engine and the peripheral re-publishes its service with a new characteristic object — the
+   * existing ATT bearer survives. Our subscription dies with the old characteristic: the peer can no
+   * longer notify us, nothing disconnects, nothing errors, and our own writes may still land, so the
+   * link reads as healthy and is a black hole in one direction. The peer's heartbeat (an announce every
+   * maintenance tick) is the only evidence the radio still gives, and its absence for
+   * [LINK_SILENCE_TIMEOUT_MS] is acted on here: the link is closed and the peer dialed afresh, which
+   * re-discovers the service and re-subscribes to the characteristic that exists now.
+   */
+  private fun retireSilentLinks() {
+    for (silent in links.silentCentralLinks(nowMillis(), LINK_SILENCE_TIMEOUT_MS)) {
+      val device = remoteDevice(silent.linkID)
+      closeLink(silent.linkID, PopopxBLETransportError.LinkNotFound(silent.linkID))
+      // Dial at once rather than waiting for the next discovery: the scan may be in its rest phase for
+      // `scanOffDuration`, and this peer is the one we just decided to keep. Without a resolvable device
+      // token the next scan result opens the link instead.
+      if (device != null && links.admitsCentralLink()) beginDial(silent.linkID, device)
+    }
   }
 
   private fun scanFilters(): List<ScanFilter> {
@@ -341,8 +470,8 @@ private class PopopxBLETransportAndroid(
     return listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(uuid)).build())
   }
 
-  private val scanSettings: ScanSettings =
-    ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+  private fun scanSettings(): ScanSettings =
+    ScanSettings.Builder().setScanMode(scanModes[scanModeIndex.coerceIn(0, scanModes.lastIndex)]).build()
 
   // MARK: - Peripheral role: the GATT database
 
@@ -360,21 +489,36 @@ private class PopopxBLETransportAndroid(
       return
     }
     val uuid = serviceUuid ?: return
-    val characteristic = BluetoothGattCharacteristic(
-      characteristicUuid ?: return,
-      // No READ property, as iOS: a readable characteristic we never answer looks to the peer like a dead
-      // link. Writes and notifications carry the whole protocol.
-      BluetoothGattCharacteristic.PROPERTY_NOTIFY or
-        BluetoothGattCharacteristic.PROPERTY_WRITE or
-        BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
-      BluetoothGattCharacteristic.PERMISSION_WRITE,
-    )
+    val characteristicUuid = characteristicUuid ?: return
+    val plan = PopopxBLEGattContract.servicePlan(uuid.toString(), characteristicUuid.toString())
     val service = BluetoothGattService(uuid, BluetoothGattService.SERVICE_TYPE_PRIMARY)
-    service.addCharacteristic(characteristic)
-    guarded { server?.addService(service) }
+    for (characteristicPlan in plan.characteristics) {
+      val characteristic =
+        BluetoothGattCharacteristic(
+          UUID.fromString(characteristicPlan.uuid),
+          characteristicPlan.properties,
+          characteristicPlan.permissions,
+        )
+      // A central (iOS CoreBluetooth included) subscribes by writing the CCCD. A characteristic that
+      // advertises NOTIFY without 0x2902 attached answers that write with ATT "attribute not found".
+      for (descriptorPlan in characteristicPlan.descriptors) {
+        val attached =
+          characteristic.addDescriptor(
+            BluetoothGattDescriptor(UUID.fromString(descriptorPlan.uuid), descriptorPlan.permissions),
+          )
+        if (!attached) {
+          Log.w("POPOPX_MESH", "ble_cccd_attach_failed characteristic=${characteristicUuid}")
+          return
+        }
+      }
+      service.addCharacteristic(characteristic)
+    }
+    val added = guarded { server?.addService(service) } ?: false
+    Log.i("POPOPX_MESH", "ble_service_add cccd=${plan.characteristics.sumOf { it.descriptors.size }} added=$added")
   }
 
   private fun startAdvertising() {
+    if (advertisingUnsupported) return
     val advertiser = advertiser() ?: return
     val uuid = serviceUuid ?: return
     // Service UUID and nothing else, as iOS: no device name, because the bytes are needed by the service
@@ -385,28 +529,60 @@ private class PopopxBLETransportAndroid(
         .setIncludeTxPowerLevel(false)
         .addServiceUuid(ParcelUuid(uuid))
         .build()
-    val settings =
-      AdvertiseSettings.Builder()
-        .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
-        .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_LOW)
-        .setConnectable(true)
-        .setTimeout(0)
-        .build()
-    advertisingRequested = guarded { runCatching { advertiser.startAdvertising(settings, data, advertiseCallback) }.isSuccess } ?: false
+    // Synchronous refusals (an `IllegalArgumentException` for a settings combination the stack does not
+    // implement) walk down the ladder inside this call; asynchronous ones land in `onStartFailure` and
+    // the maintenance pass re-enters here on the next rung.
+    val started =
+      guarded {
+        runCatching {
+          while (advertiseProfileIndex <= advertiseProfiles.lastIndex) {
+            val (mode, txPower) = advertiseProfiles[advertiseProfileIndex]
+            val settings =
+              AdvertiseSettings.Builder()
+                .setAdvertiseMode(mode)
+                .setTxPowerLevel(txPower)
+                .setConnectable(true)
+                .setTimeout(0)
+                .build()
+            if (runCatching { advertiser.startAdvertising(settings, data, advertiseCallback) }.isSuccess) return@runCatching true
+            advertiseProfileIndex++
+          }
+          false
+        }.getOrDefault(false)
+      } ?: false
+    advertisingRequested = started
+    if (started) advertisingSinceMillis = nowMillis()
   }
 
   private val advertiseCallback =
     object : AdvertiseCallback() {
       override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
-        synchronized(lock) { advertisingRequested = true }
+        synchronized(lock) {
+          advertisingRequested = true
+          if (advertisingSinceMillis == 0L) advertisingSinceMillis = nowMillis()
+        }
       }
 
       override fun onStartFailure(errorCode: Int) {
         synchronized(lock) {
-          // `ADVERTISE_FAILED_TOO_MANY_ADVERTISERS` is the OEM offload limit (plan deviation 8) and
-          // `ADVERTISE_FAILED_ALREADY_STARTED` is us losing track of a tick; neither is a radio failure,
-          // so the state keeps its meaning and the maintenance pass is what retries.
-          if (errorCode != AdvertiseCallback.ADVERTISE_FAILED_ALREADY_STARTED) advertisingRequested = false
+          when {
+            // We lost track of a tick; the advertiser is running, so the ledger should say so.
+            errorCode == AdvertiseCallback.ADVERTISE_FAILED_ALREADY_STARTED -> advertisingRequested = true
+            // Not an offload limit and not a transient error: this adapter cannot advertise at all in any
+            // mode, and the maintenance pass must stop re-entering the stack every interval.
+            errorCode == AdvertiseCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED -> {
+              advertisingUnsupported = true
+              advertisingRequested = false
+            }
+            // `ADVERTISE_FAILED_TOO_MANY_ADVERTISERS` is the OEM offload limit (plan deviation 8); it and
+            // INTERNAL_ERROR walk one rung down. The retry happens on the next maintenance tick rather
+            // than inside this binder callback, which can re-enter a stack still unwinding the failure.
+            advertiseProfileIndex < advertiseProfiles.lastIndex -> {
+              advertiseProfileIndex++
+              advertisingRequested = false
+            }
+            else -> advertisingRequested = false
+          }
         }
       }
     }
@@ -415,7 +591,14 @@ private class PopopxBLETransportAndroid(
 
   private fun beginDial(linkID: String, device: BluetoothDevice): Boolean {
     if (!radioIsUsable()) return false
-    if (links.link(linkID) == null) links.open(linkID, isCentralRole = true)
+    if (links.link(linkID) == null) {
+      cancelDiscoveryTimers(linkID)
+      retryDeadlines.remove(linkID)
+      awaitingCentralWrite.remove(linkID)
+      writeWatchdog.forget(linkID)
+      writeGate.onLinkClosed(linkID)
+      links.open(linkID, isCentralRole = true, nowMillis = nowMillis())
+    }
     links.markHandshakePending(linkID)
     // The deadline is armed whatever happens next: a bearer that connects but never delivers a
     // characteristic is as stuck as one that never connects, and it holds one of `maxCentralLinks` either way.
@@ -442,8 +625,13 @@ private class PopopxBLETransportAndroid(
       Runnable {
         synchronized(lock) {
           if (!wantsToRun || links.link(linkID) == null) return@synchronized
-          if (writeTargets[linkID] != null) return@synchronized
-          closeLink(linkID, PopopxBLETransportError.LinkNotFound(linkID))
+          // The link is live only once its ATT setup finished — CCCD subscribed, MTU settled. A bearer
+          // that connected (and even discovered our characteristic) but whose subscription callback never
+          // arrived is mute: writes to it go nowhere and nothing ever arrives from it. Checking
+          // `writeTargets` here was wrong in the one way that matters — the target exists as soon as
+          // discovery ends, which is *before* the CCCD completes, so the truly stuck case returned early
+          // and the discovery path never re-dialed the id. Retire it and let the next scan offer it again.
+          if (linkID in links.pendingHandshakeIDs) closeLink(linkID, PopopxBLETransportError.LinkNotFound(linkID))
         }
       }
     connectDeadlines[linkID] = deadline
@@ -473,7 +661,7 @@ private class PopopxBLETransportAndroid(
    * repeated for as long as the link lasts.
    */
   private fun armWriteTick() {
-    val due = writeWatchdog.nextDueAt()
+    val due = nextWriteWakeAt()
     if (due == null) {
       writeTick?.let { radioHandler?.removeCallbacks(it) }
       writeTick = null
@@ -484,38 +672,94 @@ private class PopopxBLETransportAndroid(
     writeTick = stepWriteTick
   }
 
+  private fun nextWriteWakeAt(): Long? {
+    val watchdogDue = writeWatchdog.nextDueAt()
+    val retryDue = retryDeadlines.values.minOrNull()
+    return when {
+      watchdogDue == null -> retryDue
+      retryDue == null -> watchdogDue
+      else -> minOf(watchdogDue, retryDue)
+    }
+  }
+
   private val stepWriteTick = Runnable { synchronized(lock) { tickWriteDeadlines() } }
 
   private fun tickWriteDeadlines() {
     writeTick = null
     if (!wantsToRun) return
     val now = nowMillis()
+    for (linkID in retryDeadlines.filterValues { it <= now }.keys.toList()) {
+      retryDeadlines.remove(linkID)
+      if (links.link(linkID) == null) continue
+      writeGate.onRetryDue(linkID)
+      // The backoff window elapsed: reopen the gate and try the head frame again. If the stack still
+      // refuses, `writeAsCentral` counts the failure and schedules the next (longer) window.
+      makeLinkWritable(linkID)
+      drain(linkID)
+    }
     for (stalled in writeWatchdog.expired(now)) {
       if (links.link(stalled.linkID) == null) continue
-      if (stalled.gaveUp) {
-        // Three unanswered offers means the peer is gone rather than slow. Reported with the same reason
-        // a refused write uses, because the contract has one failure for "the radio did not take this".
-        if (stalled.owed) {
-          links.abandonFrame(stalled.linkID)
+      writeWatchdog.settle(stalled.linkID)
+      if (stalled.owed) {
+        val pending = awaitingCentralWrite.remove(stalled.linkID)
+        if (pending != null && !pending.contentEquals(stalled.frame) && !links.returnFrame(pending, stalled.linkID)) {
+          fail(pending, stalled.linkID, PopopxBLETransportError.WriteQueueFull(stalled.linkID))
+        }
+        if (!links.returnFrame(stalled.frame, stalled.linkID)) {
           fail(stalled.frame, stalled.linkID, PopopxBLETransportError.WriteQueueFull(stalled.linkID))
         }
-      } else if (stalled.owed && !links.returnFrame(stalled.frame, stalled.linkID)) {
-        fail(stalled.frame, stalled.linkID, PopopxBLETransportError.WriteQueueFull(stalled.linkID))
       }
-      makeLinkWritable(stalled.linkID)
-      drain(stalled.linkID)
+      links.setCanSend(false, stalled.linkID)
+      Log.w("POPOPX_MESH", "ble_write_callback_timeout kind=${linkKind(stalled.linkID)} gave_up=${stalled.gaveUp}")
+      val outcome =
+        if (stalled.owed) writeGate.onCallbackTimeout(stalled.linkID) else writeGate.onWriteRefused(stalled.linkID)
+      applyWriteFailure(stalled.linkID, outcome)
     }
     armWriteTick()
   }
 
+  private fun applyWriteFailure(linkID: String, outcome: PopopxBLEWriteGatePolicy.FailureOutcome) {
+    when (outcome) {
+      is PopopxBLEWriteGatePolicy.FailureOutcome.Retry -> {
+        retryDeadlines[linkID] = nowMillis() + outcome.delayMillis
+        Log.i(
+          "POPOPX_MESH",
+          "ble_write_backoff kind=${linkKind(linkID)} attempt=${outcome.attempt} delay_ms=${outcome.delayMillis}",
+        )
+        armWriteTick()
+      }
+      is PopopxBLEWriteGatePolicy.FailureOutcome.Reconnect -> {
+        retryDeadlines.remove(linkID)
+        val link = links.link(linkID)
+        val device = if (link?.isCentralRole == true) remoteDevice(linkID) else null
+        Log.w("POPOPX_MESH", "ble_write_reconnect kind=${linkKind(linkID)} attempts=${outcome.attempts}")
+        // A refused write on a busy vendor stack can leave its mDeviceBusy flag latched forever. Tearing
+        // the bearer down clears that stack state (and reports queued frames through `didClose`), then a
+        // fresh dial rebuilds the GATT client instead of looping on the latched handle.
+        closeLink(linkID, PopopxBLETransportError.WriteQueueFull(linkID))
+        if (device != null && links.admitsCentralLink()) beginDial(linkID, device)
+      }
+    }
+  }
+
   // MARK: - Link events
 
-  private fun closeLink(linkID: String, error: Exception?) {
+  private fun closeLink(linkID: String, error: Exception?, keepDiscoveryBackoff: Boolean = false) {
     cancelConnectDeadline(linkID)
+    mtuSettleDeadlines.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    pendingServerMtu.remove(linkID)
+    cancelDiscoveryTimers(linkID)
+    if (!keepDiscoveryBackoff) discoveryPolicy.onLinkClosed(linkID)
     writeWatchdog.forget(linkID)
+    retryDeadlines.remove(linkID)
+    awaitingCentralWrite.remove(linkID)
+    writeGate.onLinkClosed(linkID)
     val handle = clientHandles.remove(linkID)
     if (handle != null) {
       writeTargets.remove(linkID)
+      // `close()` alone releases the client handle but can leave the physical link up until supervision
+      // timeout; the peer then holds a connection to a node that no longer lists it. Disconnect first.
+      guarded { handle.disconnect() }
       guarded { handle.close() }
     }
     subscribers.remove(linkID)
@@ -547,15 +791,38 @@ private class PopopxBLETransportAndroid(
     }
     val accepted = guarded { writeWithoutResponse(handle, target, frame) } ?: false
     if (!accepted) {
-      links.abandonFrame(linkID)
-      fail(frame, linkID, PopopxBLETransportError.WriteQueueFull(linkID))
-      return false
+      // The vendor stack refused the write (busy queue, detached handle, ...). Keep the frame at the
+      // head of the queue, shut the gate, and back off exponentially; repeated refusals eventually
+      // redial the link instead of hammering `writeCharacteristic` forever.
+      if (!links.returnFrame(frame, linkID)) {
+        fail(frame, linkID, PopopxBLETransportError.WriteQueueFull(linkID))
+        return false
+      }
+      links.setCanSend(false, linkID)
+      writeWatchdog.settle(linkID)
+      val outcome = writeGate.onWriteRefused(linkID)
+      applyWriteFailure(linkID, outcome)
+      armWriteTick()
+      return true
     }
-    links.setCanSend(false, linkID)
-    // The gate is shut from here, and only `onCharacteristicWrite` opens it. Watched, because on the
-    // stacks that drop that callback when a peer vanishes the link would park its whole queue.
-    writeWatchdog.track(linkID, frame, nowMillis())
-    armWriteTick()
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+      // Pre-33 `writeCharacteristic` only enqueues the request: the framework serializes legacy writes
+      // and reports completion through `onCharacteristicWrite`. Keep the frame in flight and the write
+      // gate shut until that callback arrives; treating "accepted" as "sent" let bursts pile into
+      // EMUI's mDeviceBusy latch and turned every later write into a local refusal loop.
+      awaitingCentralWrite[linkID] = frame
+      links.setCanSend(false, linkID)
+      writeGate.onWriteAccepted(linkID, awaitsCallback = true)
+      writeWatchdog.track(linkID, frame, nowMillis(), owedByRadio = true)
+      armWriteTick()
+      return true
+    }
+    // API 33+ answers with a status code from the write itself; no response write has no callback.
+    links.abandonFrame(linkID)
+    writeWatchdog.settle(linkID)
+    writeGate.onWriteAccepted(linkID, awaitsCallback = false)
+    retryDeadlines.remove(linkID)
+    makeLinkWritable(linkID)
     return true
   }
 
@@ -604,13 +871,14 @@ private class PopopxBLETransportAndroid(
     val accepted = guarded { notifyOne(device, characteristic, frame) } ?: false
     if (!accepted) {
       // Refused for a full local transmit queue. The frame keeps its place at the head of this link's
-      // queue and the gate shuts until `onNotificationSent`, so a flood is not offered to the same full
-      // buffer one frame at a time.
-      if (!links.returnFrame(frame, linkID)) fail(frame, linkID, PopopxBLETransportError.WriteQueueFull(linkID))
+      // queue and the gate shuts; backoff keeps a central that stops reading from spinning at 250ms.
+      if (!links.returnFrame(frame, linkID)) {
+        fail(frame, linkID, PopopxBLETransportError.WriteQueueFull(linkID))
+      }
       links.setCanSend(false, linkID)
-      // The bytes are back in the queue, so this stall is only the gate: watched so a central that stops
-      // reading — and never sends us the callback — cannot hold that link's queue shut indefinitely.
-      writeWatchdog.track(linkID, frame, nowMillis(), owedByRadio = false)
+      writeWatchdog.settle(linkID)
+      val outcome = writeGate.onWriteRefused(linkID)
+      applyWriteFailure(linkID, outcome)
       armWriteTick()
     }
     return true
@@ -626,7 +894,19 @@ private class PopopxBLETransportAndroid(
   }
 
   private fun receive(data: ByteArray, linkID: String) {
-    if (!wantsToRun || data.isEmpty() || links.link(linkID) == null) return
+    if (!wantsToRun || data.isEmpty() || links.link(linkID) == null) {
+      val reason =
+        when {
+          !wantsToRun -> "not_running"
+          data.isEmpty() -> "empty"
+          else -> "unknown_link"
+        }
+      Log.i("POPOPX_MESH", "ble_recv_drop reason=$reason link=$linkID bytes=${data.size}")
+      return
+    }
+    // The inbound clock is what [retireSilentLinks] measures a black hole against; every frame counts,
+    // from either role, or a busy link would read as silent.
+    links.recordInbound(linkID, nowMillis())
     delegate?.didReceive(data, linkID)
   }
 
@@ -709,13 +989,8 @@ private class PopopxBLETransportAndroid(
   /** Null when the radio may be used. Which permission is missing is the UI's message, not this class's. */
   private fun missingPermissions(): String? {
     val context = context ?: return null
-    val needed =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT)
-      } else {
-        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
-      }
-    return needed.firstOrNull { guarded { context.checkSelfPermission(it) } != PackageManager.PERMISSION_GRANTED }
+    return PopopxMeshPermissionPolicy.radioRequirements(Build.VERSION.SDK_INT)
+      .firstOrNull { guarded { context.checkSelfPermission(it) } != PackageManager.PERMISSION_GRANTED }
   }
 
   private fun scanner(): BluetoothLeScanner? = guarded { adapter?.bluetoothLeScanner }
@@ -742,6 +1017,8 @@ private class PopopxBLETransportAndroid(
 
   private fun isCentralLink(linkID: String): Boolean = linkID.startsWith(CENTRAL_PREFIX)
 
+  private fun linkKind(linkID: String): String = if (isCentralLink(linkID)) "central" else "peripheral"
+
   private fun remoteDevice(linkID: String): BluetoothDevice? {
     val address = linkID.removePrefix(CENTRAL_PREFIX).removePrefix(PERIPHERAL_PREFIX)
     return guarded { runCatching { adapter?.getRemoteDevice(address) }.getOrNull() }
@@ -756,14 +1033,21 @@ private class PopopxBLETransportAndroid(
         synchronized(lock) {
           if (!wantsToRun) return@synchronized
           if (newState == BluetoothProfile.STATE_CONNECTED) {
+            val existing = clientHandles[linkID]
+            if (existing != null && existing !== gatt) {
+              guarded { gatt.disconnect() }
+              guarded { gatt.close() }
+              return@synchronized
+            }
             clientHandles[linkID] = gatt
             if (links.link(linkID) == null) {
-              val link = links.open(linkID, isCentralRole = true)
+              val link = links.open(linkID, isCentralRole = true, nowMillis = nowMillis())
               delegate?.didOpen(link)
             }
-            guarded { gatt.discoverServices() }
+            scheduleServiceDiscovery(linkID, gatt)
             return@synchronized
           }
+          if (clientHandles[linkID] !== gatt) return@synchronized
           closeLink(linkID, PopopxBLETransportError.LinkNotFound(linkID))
         }
       }
@@ -772,6 +1056,7 @@ private class PopopxBLETransportAndroid(
         val linkID = linkIdOf(gatt) ?: return
         synchronized(lock) {
           if (!wantsToRun) return@synchronized
+          if (clientHandles[linkID] !== gatt) return@synchronized
           val serviceUuid = serviceUuid ?: return@synchronized
           val characteristicUuid = characteristicUuid ?: return@synchronized
           val target =
@@ -783,27 +1068,55 @@ private class PopopxBLETransportAndroid(
             closeLink(linkID, null)
             return@synchronized
           }
+          discoveryDelays.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+          discoveryWatchdogs.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+          discoveryPolicy.onServicesDiscovered(linkID)
           writeTargets[linkID] = target
-          subscribe(gatt, target)
+          subscribe(linkID, gatt, target)
         }
       }
 
       @Suppress("DEPRECATION")
-      private fun subscribe(gatt: BluetoothGatt, target: BluetoothGattCharacteristic) {
+      private fun subscribe(linkID: String, gatt: BluetoothGatt, target: BluetoothGattCharacteristic) {
         // Android has no subscription-only call: notifications need the CCC descriptor written, and the
         // stack will not deliver anything until it is.
         guarded { gatt.setCharacteristicNotification(target, true) }
-        val descriptor = target.getDescriptor(CLIENT_CHARACTERISTIC_CONFIG) ?: return
+        val descriptor = target.getDescriptor(CLIENT_CHARACTERISTIC_CONFIG)
+        if (descriptor == null) {
+          // A peripheral that advertises NOTIFY without 0x2902 cannot be subscribed. Close immediately
+          // instead of holding a mute link until the connect deadline.
+          Log.w("POPOPX_MESH", "ble_subscribe_no_cccd")
+          guarded { gatt.disconnect() }
+          closeLink(linkID, PopopxBLETransportError.LinkNotFound(linkID))
+          return
+        }
         descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-        guarded { gatt.writeDescriptor(descriptor) }
+        val requested = guarded { gatt.writeDescriptor(descriptor) } ?: false
+        if (!requested) Log.w("POPOPX_MESH", "ble_subscribe_write_refused")
       }
 
       override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
         val linkID = linkIdOf(gatt) ?: return
         synchronized(lock) {
           if (!wantsToRun) return@synchronized
-          makeLinkWritable(linkID)
-          drain(linkID)
+          if (clientHandles[linkID] !== gatt) return@synchronized
+          val pending = awaitingCentralWrite.remove(linkID) ?: return@synchronized
+          writeWatchdog.settle(linkID)
+          if (status == BluetoothGatt.GATT_SUCCESS) {
+            links.abandonFrame(linkID)
+            writeGate.onCallback(linkID, success = true)
+            retryDeadlines.remove(linkID)
+            makeLinkWritable(linkID)
+            drain(linkID)
+          } else {
+            if (!links.returnFrame(pending, linkID)) {
+              fail(pending, linkID, PopopxBLETransportError.WriteQueueFull(linkID))
+            }
+            links.setCanSend(false, linkID)
+            Log.w("POPOPX_MESH", "ble_write_callback_failed kind=${linkKind(linkID)} status=$status")
+            writeGate.onCallback(linkID, success = false)?.let { applyWriteFailure(linkID, it) }
+          }
+          armWriteTick()
         }
       }
 
@@ -811,32 +1124,73 @@ private class PopopxBLETransportAndroid(
         val linkID = linkIdOf(gatt) ?: return
         synchronized(lock) {
           if (!wantsToRun) return@synchronized
+          if (clientHandles[linkID] !== gatt) return@synchronized
           if (descriptor.uuid != CLIENT_CHARACTERISTIC_CONFIG || status != BluetoothGatt.GATT_SUCCESS) return@synchronized
-          // iOS re-reads the write budget here because subscription is when CoreBluetooth settles the MTU.
-          // Android has no budget to read (`BluetoothGatt` exposes no getter) and reports the same fact
-          // through `onMtuChanged`, which is already wired.
           links.completeHandshake(linkID)
           cancelConnectDeadline(linkID)
-          makeLinkWritable(linkID)
-          drain(linkID)
+          // ATT MTU negotiation belongs to the central, and the iOS side never asks: its stack only
+          // negotiates when it is the central itself. An Android central that stays silent leaves the
+          // link at the 23-byte default, where not even the smallest mesh frame fits and every send
+          // dies in the engine's framing gate instead of on the radio. Requested here, right after
+          // the CCCD write completed, so no other operation is in flight on this vendor stack.
+          val requested = guarded { gatt.requestMtu(config.maxMTU) } ?: false
+          if (!requested) {
+            makeLinkWritable(linkID)
+            drain(linkID)
+            return@synchronized
+          }
+          // The link is handed over only once the budget settles, so whatever the engine flushes into
+          // it is sized against the MTU it will actually have. The deadline covers a stack that never
+          // answers the request; the link is usable at the old budget either way.
+          mtuSettleDeadlines.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+          val settle =
+            Runnable {
+              synchronized(lock) {
+                mtuSettleDeadlines.remove(linkID)
+                if (!wantsToRun) return@synchronized
+                makeLinkWritable(linkID)
+                drain(linkID)
+              }
+            }
+          mtuSettleDeadlines[linkID] = settle
+          handler().postDelayed(settle, MTU_SETTLE_MS)
         }
       }
 
       override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
         val linkID = linkIdOf(gatt) ?: return
         synchronized(lock) {
-          if (!wantsToRun || status != BluetoothGatt.GATT_SUCCESS) return@synchronized
-          // Read-only, never requested: `requestMtu` would move the peer's payload budget out from under it
-          // (plan deviation 6).
-          links.recordMTU(mtu, linkID)
+          if (!wantsToRun) return@synchronized
+          if (clientHandles[linkID] !== gatt) return@synchronized
+          if (status == BluetoothGatt.GATT_SUCCESS) links.recordMTU(mtu, linkID)
+          // The answer — granted or refused — is what the pending flush was waiting for. A refused
+          // request hands the link over at the old budget anyway: a mute link is worse than a small one.
+          if (mtuSettleDeadlines.remove(linkID) != null) {
+            makeLinkWritable(linkID)
+            drain(linkID)
+          }
         }
       }
 
       @Suppress("DEPRECATION")
       override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
-        val linkID = linkIdOf(gatt) ?: return
-        val value = guarded { characteristic.value } ?: return
-        synchronized(lock) { receive(value, linkID) }
+        val linkID = linkIdOf(gatt)
+        if (linkID == null) {
+          Log.i("POPOPX_MESH", "ble_notify_drop reason=no_device_address")
+          return
+        }
+        val value = guarded { characteristic.value }
+        if (value == null) {
+          Log.i("POPOPX_MESH", "ble_notify_drop reason=no_value link=$linkID")
+          return
+        }
+        synchronized(lock) {
+          if (clientHandles[linkID] !== gatt) {
+            Log.i("POPOPX_MESH", "ble_notify_drop reason=stale_gatt link=$linkID bytes=${value.size}")
+            return@synchronized
+          }
+          receive(value, linkID)
+        }
       }
 
       // Both forms are overridden on purpose: 33 moved the bytes into the callback and stopped writing them
@@ -846,16 +1200,112 @@ private class PopopxBLETransportAndroid(
         characteristic: BluetoothGattCharacteristic,
         value: ByteArray,
       ) {
-        val linkID = linkIdOf(gatt) ?: return
-        if (value.isEmpty()) return
-        synchronized(lock) { receive(value, linkID) }
+        val linkID = linkIdOf(gatt)
+        if (linkID == null) {
+          Log.i("POPOPX_MESH", "ble_notify_drop reason=no_device_address bytes=${value.size}")
+          return
+        }
+        if (value.isEmpty()) {
+          Log.i("POPOPX_MESH", "ble_notify_drop reason=empty link=$linkID")
+          return
+        }
+        synchronized(lock) {
+          if (clientHandles[linkID] !== gatt) {
+            Log.i("POPOPX_MESH", "ble_notify_drop reason=stale_gatt link=$linkID bytes=${value.size}")
+            return@synchronized
+          }
+          receive(value, linkID)
+        }
       }
 
       private fun linkIdOf(gatt: BluetoothGatt): String? =
         guarded { runCatching { gatt.device?.address }.getOrNull() }?.let { centralLinkID(it) }
     }
 
+  /**
+   * Older Android stacks (EMUI / API 29) can drop `discoverServices()` issued in the `STATE_CONNECTED`
+   * callback frame, leaving the link connected but mute forever. Give the stack a short settle delay,
+   * then arm a watchdog that tears down the stale GATT handle and re-dials with backoff.
+   */
+  private fun scheduleServiceDiscovery(linkID: String, gatt: BluetoothGatt) {
+    discoveryDelays.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    discoveryWatchdogs.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    discoveryReconnects.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    val delayMillis = discoveryPolicy.onConnected(linkID)
+    val delayed =
+      Runnable {
+        synchronized(lock) {
+          discoveryDelays.remove(linkID)
+          if (!wantsToRun || clientHandles[linkID] !== gatt || links.link(linkID) == null) return@synchronized
+          startServiceDiscovery(linkID, gatt)
+        }
+      }
+    discoveryDelays[linkID] = delayed
+    handler().postDelayed(delayed, delayMillis)
+  }
+
+  private fun startServiceDiscovery(linkID: String, gatt: BluetoothGatt) {
+    val timeoutMillis = discoveryPolicy.onDiscovering(linkID)
+    val started = guarded { runCatching { gatt.discoverServices() }.getOrDefault(false) } ?: false
+    if (!started) {
+      handleServiceDiscoveryTimeout(linkID, gatt, reason = "refused")
+      return
+    }
+    discoveryWatchdogs.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    val watchdog =
+      Runnable {
+        synchronized(lock) {
+          discoveryWatchdogs.remove(linkID)
+          if (!wantsToRun || clientHandles[linkID] !== gatt || links.link(linkID) == null) return@synchronized
+          if (!discoveryPolicy.isAwaitingDiscovery(linkID)) return@synchronized
+          handleServiceDiscoveryTimeout(linkID, gatt, reason = "timeout")
+        }
+      }
+    discoveryWatchdogs[linkID] = watchdog
+    handler().postDelayed(watchdog, timeoutMillis)
+  }
+
+  private fun handleServiceDiscoveryTimeout(linkID: String, gatt: BluetoothGatt, reason: String) {
+    if (clientHandles[linkID] !== gatt) return
+    discoveryDelays.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    discoveryWatchdogs.remove(linkID)?.let { radioHandler?.removeCallbacks(it) }
+    val outcome = discoveryPolicy.onDiscoveryTimeout(linkID)
+    Log.w(
+      "POPOPX_MESH",
+      "ble_discover_services_timeout kind=${linkKind(linkID)} timeouts=${outcome.timeouts} " +
+        "reconnect_delay_ms=${outcome.delayMillis} reason=$reason",
+    )
+    val device = remoteDevice(linkID) ?: guarded { runCatching { gatt.device }.getOrNull() }
+    // `closeLink` actively calls disconnect() + close() on the stale handle before reporting the drop.
+    closeLink(linkID, PopopxBLETransportError.LinkNotFound(linkID), keepDiscoveryBackoff = true)
+    if (!outcome.reconnect || device == null) {
+      discoveryPolicy.onLinkClosed(linkID)
+      return
+    }
+    val reconnectTask =
+      Runnable {
+        synchronized(lock) {
+          discoveryReconnects.remove(linkID)
+          if (!wantsToRun || !radioIsUsable()) return@synchronized
+          if (links.link(linkID) != null) return@synchronized
+          if (!links.admitsCentralLink()) {
+            discoveryPolicy.onLinkClosed(linkID)
+            return@synchronized
+          }
+          val target = remoteDevice(linkID) ?: device
+          if (!beginDial(linkID, target)) discoveryPolicy.onLinkClosed(linkID)
+        }
+      }
+    discoveryReconnects[linkID] = reconnectTask
+    handler().postDelayed(reconnectTask, outcome.delayMillis)
+  }
+
   // MARK: - Peripheral-role callbacks
+
+  private fun openPeripheralLink(linkID: String): PopopxBLELink {
+    val opened = links.open(linkID, isCentralRole = false, canSend = false, nowMillis = nowMillis())
+    return pendingServerMtu.remove(linkID)?.let { links.recordMTU(it, linkID) } ?: opened
+  }
 
   private val serverCallback =
     object : BluetoothGattServerCallback() {
@@ -863,7 +1313,10 @@ private class PopopxBLETransportAndroid(
         val linkID = linkIdOf(device) ?: return
         synchronized(lock) {
           if (!wantsToRun) return@synchronized
-          if (newState == BluetoothProfile.STATE_CONNECTED) return@synchronized
+          if (newState == BluetoothProfile.STATE_CONNECTED) {
+            pendingServerMtu.remove(linkID)
+            return@synchronized
+          }
           // A connection without a subscription is not a link iOS would have opened either; only the
           // CCCD write below or an inbound write makes a peer real. This branch is the teardown of one.
           closeLink(linkID, PopopxBLETransportError.LinkNotFound(linkID))
@@ -872,7 +1325,16 @@ private class PopopxBLETransportAndroid(
 
       override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
         val linkID = linkIdOf(device) ?: return
-        synchronized(lock) { if (wantsToRun) links.recordMTU(mtu, linkID) }
+        synchronized(lock) {
+          if (!wantsToRun) return@synchronized
+          if (links.link(linkID) != null) {
+            links.recordMTU(mtu, linkID)
+          } else {
+            // The central negotiates the MTU right after connecting, before its first write or CCCD
+            // opens the link; hold it for whichever of the two opens the link below.
+            pendingServerMtu[linkID] = mtu
+          }
+        }
       }
 
       override fun onCharacteristicReadRequest(
@@ -895,23 +1357,47 @@ private class PopopxBLETransportAndroid(
         offset: Int,
         value: ByteArray?,
       ) {
-        val linkID = linkIdOf(device) ?: return
+        val linkID = linkIdOf(device)
+        if (linkID == null) {
+          Log.i(
+            "POPOPX_MESH",
+            "ble_write_req_drop reason=no_device_address bytes=${value?.size ?: 0} prepared=$preparedWrite",
+          )
+          return
+        }
         synchronized(lock) {
           // Answer ATT first: a request left hanging for a few milliseconds is a timeout at the peer,
           // whatever we end up doing with the bytes.
           if (responseNeeded) {
             guarded { runCatching { server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value) } }
           }
-          if (!wantsToRun || characteristic.uuid != characteristicUuid) return@synchronized
+          if (!wantsToRun || characteristic.uuid != characteristicUuid) {
+            Log.i(
+              "POPOPX_MESH",
+              "ble_write_req_drop reason=${if (!wantsToRun) "not_running" else "wrong_characteristic"} " +
+                "link=$linkID bytes=${value?.size ?: 0}",
+            )
+            return@synchronized
+          }
 
           val frame = if (preparedWrite) accumulatePrepared(linkID, offset, value) else value
-          if (frame == null || frame.isEmpty()) return@synchronized
+          if (frame == null) {
+            // A prepared-write chunk is held until the execute request; a final request with no chunks
+            // held is a drop.
+            if (value == null) {
+              Log.i("POPOPX_MESH", "ble_write_req_drop reason=prepared_empty link=$linkID")
+            }
+            return@synchronized
+          }
+          if (frame.isEmpty()) {
+            Log.i("POPOPX_MESH", "ble_write_req_drop reason=empty_frame link=$linkID")
+            return@synchronized
+          }
 
           if (links.link(linkID) == null) {
             // A central can write without ever subscribing. That makes it a live link we must be able to
             // attribute traffic to, but not a writable one: notifications need a subscription.
-            val link = links.open(linkID, isCentralRole = false, canSend = false)
-            delegate?.didOpen(link)
+            delegate?.didOpen(openPeripheralLink(linkID))
           }
           receive(frame, linkID)
         }
@@ -931,7 +1417,13 @@ private class PopopxBLETransportAndroid(
         }
         val linkID = linkIdOf(device) ?: return
         synchronized(lock) {
-          if (!wantsToRun || descriptor.uuid != CLIENT_CHARACTERISTIC_CONFIG) return@synchronized
+          if (!wantsToRun || descriptor.uuid != CLIENT_CHARACTERISTIC_CONFIG) {
+            Log.i(
+              "POPOPX_MESH",
+              "ble_cccd_drop reason=${if (!wantsToRun) "not_running" else "wrong_descriptor"} link=$linkID",
+            )
+            return@synchronized
+          }
           val enabled = value != null && (value.contentEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ||
             value.contentEquals(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE))
           if (!enabled) {
@@ -942,7 +1434,7 @@ private class PopopxBLETransportAndroid(
             return@synchronized
           }
           if (links.link(linkID) == null) {
-            val link = links.open(linkID, isCentralRole = false, canSend = false)
+            val link = openPeripheralLink(linkID)
             subscribers[linkID] = device
             delegate?.didOpen(link)
           }
@@ -969,8 +1461,11 @@ private class PopopxBLETransportAndroid(
           // one cannot be handed back to its sender the way iOS can refuse a frame up front. The gate opens
           // either way; a peer that stopped reading is closed by its own disconnect.
           writeWatchdog.settle(linkID)
+          writeGate.onNotificationSent(linkID)
+          retryDeadlines.remove(linkID)
           makeLinkWritable(linkID)
           drain(linkID)
+          armWriteTick()
         }
       }
 
@@ -1020,12 +1515,27 @@ private class PopopxBLETransportAndroid(
 
       override fun onScanFailed(errorCode: Int) {
         synchronized(lock) {
-          // `SCAN_FAILED_OUT_OF_HARDWARE` is the OEM's scans-per-window limit and
-          // `SCAN_FAILED_ALREADY_STARTED` a tick that overlapped; either way the next duty step is the
-          // repair, so the phase resets and the radio is left alone.
+          // A refused scan mode (`INTERNAL_ERROR`, `FEATURE_UNSUPPORTED`) is answered by asking for the
+          // gentler rung next cycle. `SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES` is NOT that: it is the
+          // platform's 5-scans-per-30-seconds throttle, thrown at a duty cycle that runs two roles at
+          // once. Demoting the mode there used to cost reception for no reason; what the throttle asks
+          // for is a rest long enough to leave its window. `ALREADY_STARTED` just means a tick
+          // overlapped ours.
+          when (errorCode) {
+            ScanCallback.SCAN_FAILED_INTERNAL_ERROR, ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED ->
+              if (scanModeIndex < scanModes.lastIndex) scanModeIndex++
+          }
           scanRunning = false
           scanPhase = ScanPhase.PAUSED
-          if (wantsToRun) armScanDuty(millisOf(config.scanOffDuration))
+          if (wantsToRun) {
+            val rest =
+              if (errorCode == ScanCallback.SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES) {
+                millisOf(config.scanOffDuration) * 3
+              } else {
+                millisOf(config.scanOffDuration)
+              }
+            armScanDuty(rest)
+          }
         }
       }
     }
@@ -1053,6 +1563,41 @@ private class PopopxBLETransportAndroid(
   companion object {
     private const val CENTRAL_PREFIX = "c:"
     private const val PERIPHERAL_PREFIX = "p:"
+
+    /**
+     * How long a link waits for the ATT MTU answer before it is handed over at the default budget.
+     * One ATT round trip is milliseconds; this is the bound for a stack that never answers at all.
+     */
+    private const val MTU_SETTLE_MS = 1_500L
+
+    /**
+     * The retry window for a write the stack refused (or a notification it would not take), before the
+     * backoff doubles. A full vendor queue drains in about a connection interval.
+     */
+    private const val WRITE_REFUSED_RETRY_MS = 250L
+
+    /** Ceiling for the exponential write-refusal backoff. */
+    private const val WRITE_RETRY_MAX_BACKOFF_MS = 4_000L
+
+    /** Consecutive write failures before the link is torn down and dialed again. */
+    private const val WRITE_RETRY_MAX_ATTEMPTS = 4
+
+    /** Settle time before `discoverServices()`, so old vendor stacks no longer see it in the connect callback frame. */
+    private const val SERVICE_DISCOVERY_DELAY_MS = 350L
+
+    /** Watchdog for `discoverServices()`; expiry tears down the stale handle and re-dials with backoff. */
+    private const val SERVICE_DISCOVERY_TIMEOUT_MS = 4_000L
+
+    /** How long one advertising run is trusted before maintenance re-arms it (see `tickMaintenance`). */
+    private const val ADVERTISE_REFRESH_MS = 120_000L
+
+    /**
+     * Inbound silence past which a central link is treated as black-holed and re-dialed. The engine
+     * announces every `announceInterval` (4 s) from its maintenance tick (5 s), so a healthy link hears
+     * from its peer at least that often; three missed heartbeats is well outside any jitter and still
+     * well inside a user noticing a dead conversation.
+     */
+    private const val LINK_SILENCE_TIMEOUT_MS = 15_000L
 
     /** The Client Characteristic Configuration descriptor — the one a central writes to subscribe. */
     private val CLIENT_CHARACTERISTIC_CONFIG: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
