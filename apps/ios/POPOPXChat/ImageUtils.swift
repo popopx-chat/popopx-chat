@@ -105,6 +105,7 @@ public func saveImage(_ uiImage: UIImage) -> CryptoFile? {
 }
 
 public func saveImageFile(_ url: URL) -> CryptoFile? {
+    ensureRTSReady()
     var cPath = url.path.cString(using: .utf8)!
     guard let data = Data(base64Encoded: fromCString(chat_resize_image_file(&cPath, Int32(MAX_IMAGE_SIZE), -1)!)), !data.isEmpty else { return nil }
     let ext = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "png" : "jpg"
@@ -112,6 +113,7 @@ public func saveImageFile(_ url: URL) -> CryptoFile? {
 }
 
 public func resizeImageFileToStrSize(_ url: URL, maxDataSize: Int64) -> String? {
+    ensureRTSReady()
     var cPath = url.path.cString(using: .utf8)!
     let str = fromCString(chat_resize_image_file_uri(&cPath, Int32(maxDataSize))!)
     return str.isEmpty ? nil : str
@@ -151,6 +153,7 @@ public func resizeImageToStrSize(_ image: UIImage, maxDataSize: Int64) async -> 
 }
 
 private func resizeImageWithCore(_ image: UIImage, hasAlpha: Bool, _ resize: (UnsafeMutablePointer<CChar>, Int32) -> UnsafeMutablePointer<CChar>?) -> String? {
+    ensureRTSReady()
     let bounds = CGRect(origin: .zero, size: image.size)
     let img = image.imageOrientation == .up ? image : resizeImage(image, newBounds: bounds, drawIn: bounds, hasAlpha: hasAlpha)
     guard var data = hasAlpha ? img.pngData() : img.jpegData(compressionQuality: 0.85) else { return nil }

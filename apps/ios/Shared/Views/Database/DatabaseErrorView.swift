@@ -9,6 +9,7 @@
 // Spec: spec/database.md
 
 import SwiftUI
+import UIKit
 import POPOPXChat
 
 struct DatabaseErrorView: View {
@@ -111,17 +112,21 @@ struct DatabaseErrorView: View {
                     titleText("Incompatible database version")
                     fileNameText(dbFile, font: .callout)
                     errorView(Text(mtrErrorDescription(mtrError)))
+                    retryButton()
                 }
             case let .errorSQL(dbFile, migrationSQLError):
                 titleText("Database error")
                 fileNameText(dbFile, font: .callout)
                 errorView(Text("Error: \(migrationSQLError)"))
+                retryButton()
             case .errorKeychain:
                 titleText("Keychain error")
                 errorView(Text("Cannot access keychain to save database password"))
+                retryButton()
             case .errorKeyGeneration:
                 titleText("Database error")
                 errorView(Text("Cannot generate random database passphrase"))
+                retryButton()
             case .invalidConfirmation:
                 // this can only happen if incorrect parameter is passed
                 titleText("Invalid migration confirmation")
@@ -130,6 +135,7 @@ struct DatabaseErrorView: View {
             case let .unknown(json):
                 titleText("Database error")
                 errorView(Text("Unknown database error: \(json)"))
+                retryButton()
             case .ok:
                 EmptyView()
             }
@@ -196,6 +202,13 @@ struct DatabaseErrorView: View {
         runChat()
     }
 
+    private func retryButton() -> some View {
+        Button("Retry") {
+            runChat()
+        }
+        .buttonStyle(OnboardingButtonStyle(isDisabled: false))
+    }
+
     private func runChat(confirmMigrations: MigrationConfirmation? = nil) {
         starting = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -238,7 +251,8 @@ struct DatabaseErrorView: View {
                 }
             }
         } catch let error {
-            logger.error("initializeChat \(responseError(error))")
+            m.chatInitError = responseError(error)
+            logger.error("initializeChat \(responseError(error)) — protectedDataAvailable: \(UIApplication.shared.isProtectedDataAvailable)")
         }
     }
 

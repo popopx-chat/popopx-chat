@@ -74,6 +74,7 @@ struct POPOPXInfo: View {
         .onAppear {
             setLastVersionDefault()
             startHalo()
+            recoverOnboardingStageIfNeeded()
         }
         .frame(maxHeight: .infinity)
         .navigationBarHidden(onboarding)
@@ -269,6 +270,22 @@ struct POPOPXInfo: View {
     /// Engine readiness for the first CTA: the same signal `ContentView` gates the whole app on.
     /// While the DB status is nil or not `.ok`, the button stays in its loading tier.
     private var engineReady: Bool { m.chatDbStatus == .ok }
+
+    /// A rebuilt navigation stack (iPad rotation, split-view resize) can land back on screen 1
+    /// even though the identity and a later persisted onboarding step already exist. Re-enter the
+    /// saved stage so the user does not have to redo earlier screens.
+    private func recoverOnboardingStageIfNeeded() {
+        guard onboarding, m.currentUser != nil, m.chatDbStatus == .ok else { return }
+        let saved = onboardingStageDefault.get()
+        switch saved {
+        case .step3_ChooseServerOperators, .step4_NetworkCommitments:
+            if m.onboardingStage != saved {
+                m.onboardingStage = saved
+            }
+        default:
+            break
+        }
+    }
 
     /// The backup-import entry: it only sets `migrationState` to "paste or scan a code",
     /// and the migration sheet binding at the top of the page presents it immediately (the same chain as the original version).

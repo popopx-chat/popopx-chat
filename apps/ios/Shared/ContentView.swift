@@ -51,6 +51,9 @@ struct ContentView: View {
     @State private var showChooseLAMode = false
     @State private var showSetPasscode = false
     @State private var waitingForOrPassedAuth = true
+    /// Raised by the initialization watchdog when the "Opening app…" state outlives its deadline,
+    /// so the spinner is replaced by an explanatory Retry button instead of spinning forever.
+    @State private var initStalled = false
     @State private var chatListUserPickerSheet: UserPickerSheet? = nil
     /// Held so this view re-renders when the eco router asks for a page; the router is a singleton, not owned here.
     /// For the same reason `BotMenuBarView.swift:81` holds `PopopxEcoStore.shared`.
@@ -126,7 +129,7 @@ struct ContentView: View {
                     showSetPasscode = false
                     alertManager.showAlert(laPasscodeNotSetAlert())
                 }
-            } else if chatModel.chatDbStatus == nil && AppChatState.shared.value != .stopped && waitingForOrPassedAuth {
+            } else if chatModel.chatDbStatus == nil && chatModel.chatInitError == nil && AppChatState.shared.value != .stopped && waitingForOrPassedAuth {
                 initializationView()
             }
 
@@ -227,6 +230,8 @@ struct ContentView: View {
     @ViewBuilder private func contentView() -> some View {
         if let status = chatModel.chatDbStatus, status != .ok {
             DatabaseErrorView(status: status)
+        } else if let error = chatModel.chatInitError {
+            chatInitRecoveryView(error)
         } else if !chatModel.v3DBMigration.startChat {
             MigrateToAppGroupView()
         } else if let step = chatModel.onboardingStage {
@@ -298,16 +303,71 @@ struct ContentView: View {
     }
 
     private func initializationView() -> some View {
-        VStack {
+        VStack(spacing: 16) {
             ProgressView().scaleEffect(2)
             Text("Opening app…")
                 .padding()
+            if initStalled {
+                Button("Retry") {
+                    initStalled = false
+                    chatModel.chatInitError = nil
+                    initChatAndMigrate()
+                }
+                .buttonStyle(OnboardingButtonStyle(isDisabled: false))
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity )
         .background(
             Rectangle()
                 .fill(PopopxPalette.base)
         )
+        // Hard deadline for the "Opening app…" spinner: if the database status is still unknown
+        // when the watchdog fires, surface Retry instead of loading forever. A slow-but-healthy
+        // open returns early on the first poll and never trips this.
+        .task(id: initStalled) {
+            guard !initStalled else { return }
+            let started = ContinuousClock.now
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                if Task.isCancelled { return }
+                if chatModel.chatDbStatus != nil || chatModel.chatInitError != nil { return }
+                if ContinuousClock.now - started >= PopopxOnboardingWatchdog.stepTimeout {
+                    let state = AppChatState.shared.value
+                    let stage = chatModel.onboardingStage.map { "\($0)" } ?? "nil"
+                    let seconds = Int(PopopxOnboardingWatchdog.stepTimeout.components.seconds)
+                    logger.error("initializationView: still waiting after \(seconds) s — appState=\(state.rawValue), protectedDataAvailable=\(UIApplication.shared.isProtectedDataAvailable), appPasswordSet=\(kcAppPassword.get() != nil), selfDestructPasswordSet=\(kcSelfDestructPassword.get() != nil), chatInitialized=\(chatModel.chatInitialized), ctrlInitInProgress=\(chatModel.ctrlInitInProgress), onboardingStage=\(stage)")
+                    initStalled = true
+                    return
+                }
+            }
+        }
+    }
+
+    private func chatInitRecoveryView(_ error: String) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 44, weight: .semibold))
+                .foregroundStyle(PopopxPalette.warningInk)
+            Text("Error opening chat")
+                .font(PopopxType.title)
+                .foregroundStyle(PopopxPalette.label)
+            Text(error)
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .multilineTextAlignment(.center)
+            Button("Retry") {
+                chatModel.chatInitError = nil
+                initChatAndMigrate()
+            }
+            .buttonStyle(OnboardingButtonStyle(isDisabled: false))
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PopopxPalette.base)
     }
 
     private func mainView() -> some View {
@@ -315,6 +375,13 @@ struct ContentView: View {
             MainTabView()
                 .redacted(reason: appSheetState.redactionReasons(protectScreen))
             .onAppear {
+                // Onboarding's start chain runs off the navigation path; if it failed or was
+                // skipped, retry it once the main UI is on screen instead of leaving chat stopped.
+                // Only when this session already attempted an onboarding start: a chat the user
+                // explicitly left stopped must not be started behind their back.
+                if chatModel.chatRunning != true && PopopxOnboardingRuntime.shared.hasAttempted {
+                    PopopxOnboardingRuntime.shared.startIfNeeded()
+                }
                 // Connect only after the notifications prompt is resolved: the system prompt suspends
                 // the app (scene .inactive), which kills an in-flight connect and makes
                 // getTopViewController() nil. Deferring keeps the URL until the app is active again.

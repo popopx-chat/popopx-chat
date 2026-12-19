@@ -475,10 +475,10 @@ struct CreateFirstProfile: View {
             .modifier(ThemedBackground())
     }
 
-    // A-1 (device 0x8BADF00D watchdog): `apiCreateActiveUser` goes through synchronous FFI, and when the server does not answer the main thread hangs the whole time,
-    // and the system declares it unresponsive and kills the process outright — the crash when tapping "Next" on onboarding screen 2 was exactly this. Here only the one call that takes the return value
-    // is put on a background queue, while `startChat(onboarding:)` writes ChatModel / NtfManager and drives animations, so it must stay on the main thread;
-    // the function is marked `@MainActor`, so the continuation always returns to the main thread and "mutating models in the background" cannot happen.
+    // Identity creation is local: the user row is written to the local database and the screen
+    // advances immediately. Chat start (network config, server connections, notification token)
+    // runs afterwards off the navigation path via PopopxOnboardingRuntime. Each attempt is raced
+    // against the 8 s watchdog so a stuck FFI call can never hold the spinner forever.
     @MainActor
     private func createProfile() async {
         guard !isCreatingProfile else { return }
@@ -492,19 +492,44 @@ struct CreateFirstProfile: View {
             image: profileImage
         )
         let m = ChatModel.shared
-        do {
-            AppChatState.shared.set(.active)
-            let created = await Task.detached(priority: .userInitiated) { () -> Result<User, Error> in
-                Result { try apiCreateActiveUser(profile) }
-            }.value
-            m.currentUser = try created.get()
+        AppChatState.shared.set(.active)
+        let outcome = await PopopxOnboardingWatchdog.run { () -> Result<User, Error> in
+            do {
+                let user = try await apiCreateActiveUserAsync(profile)
+                return .success(user)
+            } catch let error as ChatError {
+                // A timed-out first attempt may still have created the user in Core; a retry then
+                // gets userExists and the existing active user is the success we came for.
+                if case .error(.userExists) = error, let existing = try? await apiGetActiveUserAsync() {
+                    return .success(existing)
+                }
+                return .failure(error)
+            } catch {
+                return .failure(error)
+            }
+        } onAttempt: { attempt, attemptOutcome in
+            switch attemptOutcome {
+            case .success: logger.debug("createProfile: attempt \(attempt) succeeded")
+            case let .failed(error): logger.error("createProfile: attempt \(attempt) failed: \(responseError(error))")
+            case .timedOut: logger.error("createProfile: attempt \(attempt) timed out after \(Int(PopopxOnboardingWatchdog.stepTimeout.components.seconds)) s")
+            }
+        }
+        switch outcome {
+        case let .success(user):
+            m.currentUser = user
             // new users don't need the local file encryption indicator (all files are encrypted); existing users keep it on
             UserDefaults.standard.set(false, forKey: DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION)
-            try startChat(onboarding: true)
             onboardingStageDefault.set(.step3_ChooseServerOperators)
             nextStepNavLinkActive = true
-        } catch let error {
+            PopopxOnboardingRuntime.shared.startIfNeeded()
+        case let .failed(error):
             showCreateProfileAlert(showAlert: showAlert, error)
+        case .timedOut:
+            let timeout = PopopxOnboardingTimeoutError(
+                step: "createProfile",
+                seconds: Int(PopopxOnboardingWatchdog.stepTimeout.components.seconds)
+            )
+            showCreateProfileAlert(showAlert: showAlert, timeout)
         }
     }
 }
@@ -593,6 +618,7 @@ func validDisplayName(_ name: String) -> Bool {
 }
 
 func mkValidName(_ s: String) -> String {
+    HaskellFFIExecutor.shared.ensureInitializedSync()
     var c = s.cString(using: .utf8)!
     return fromCString(chat_valid_name(&c)!)
 }

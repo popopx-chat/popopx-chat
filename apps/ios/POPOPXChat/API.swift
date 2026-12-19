@@ -9,6 +9,19 @@
 
 import Foundation
 
+/// Set by the app process (`POPOPXApp.init`) to wait for the Haskell RTS before any direct C
+/// export runs; extensions leave it nil (they have their own synchronous init).
+///
+/// The app process starts `haskell_init()` asynchronously, so a direct `chat_*` export reached
+/// before the RTS is ready enters `_rts_lock` and can wedge the calling thread for good
+/// (`chatMigrateInit` on the main thread was one such path on first launch).
+public var popopxRTSPreflight: (() -> Void)?
+
+@inline(__always)
+func ensureRTSReady() {
+    popopxRTSPreflight?()
+}
+
 private var chatController: chat_ctrl?
 
 private var migrationResult: (Bool, DBMigrationResult)?
@@ -24,6 +37,7 @@ public func getChatCtrl() -> chat_ctrl {
 
 public func chatMigrateInit(_ useKey: String? = nil, confirmMigrations: MigrationConfirmation? = nil, backgroundMode: Bool = false) -> (Bool, DBMigrationResult) {
     if let res = migrationResult { return res }
+    ensureRTSReady()
     let dbPath = getAppDatabasePath().path
     var dbKey = ""
     let useKeychain = storeDBPassphraseGroupDefault.get()
@@ -61,6 +75,7 @@ public func chatMigrateInit(_ useKey: String? = nil, confirmMigrations: Migratio
 }
 
 public func chatInitTemporaryDatabase(url: URL, key: String? = nil, confirmation: MigrationConfirmation = .error) -> (DBMigrationResult, chat_ctrl?) {
+    ensureRTSReady()
     let dbPath = url.path
     guard let dbKey = key ?? randomDatabasePassword() else { return (.errorKeyGeneration, nil) }
     logger.debug("chatInitTemporaryDatabase path: \(dbPath)")
@@ -73,6 +88,7 @@ public func chatInitTemporaryDatabase(url: URL, key: String? = nil, confirmation
 }
 
 public func chatInitControllerRemovingDatabases() throws {
+    ensureRTSReady()
     let dbPath = getAppDatabasePath().path
     let fm = FileManager.default
     // Remove previous databases, otherwise, can be .errorNotADatabase with nil controller
@@ -98,6 +114,7 @@ public func chatCloseStore() {
         logger.error("chatCloseStore: already closed, chatCtrl is nil")
         return
     }
+    ensureRTSReady()
     let err = fromCString(chat_close_store(getChatCtrl()))
     if err != "" {
         logger.error("chatCloseStore error: \(err)")
@@ -105,6 +122,7 @@ public func chatCloseStore() {
 }
 
 public func chatReopenStore() {
+    ensureRTSReady()
     let err = fromCString(chat_reopen_store(getChatCtrl()))
     if err != "" {
         logger.error("chatReopenStore error: \(err)")
@@ -128,6 +146,7 @@ public func sendPOPOPXCmd<R: ChatAPIResult>(_ cmd: ChatCmdProtocol, _ ctrl: chat
 
 @inline(__always)
 public func sendPOPOPXCmdStr(_ cmd: String, _ ctrl: chat_ctrl? = nil, retryNum: Int32) -> Data? {
+    ensureRTSReady()
     var c = cmd.cString(using: .utf8)!
     return if let cjson = chat_send_cmd_retry(ctrl ?? getChatCtrl(), &c, retryNum) {
         dataFromCString(cjson)
@@ -141,11 +160,12 @@ public let MESSAGE_TIMEOUT: Int32 = 15_000_000
 
 @inline(__always)
 public func recvPOPOPXMsg<R: ChatAPIResult>(_ ctrl: chat_ctrl? = nil, messageTimeout: Int32 = MESSAGE_TIMEOUT) -> APIResult<R>? {
+    ensureRTSReady()
     if let cjson = chat_recv_msg_wait(ctrl ?? getChatCtrl(), messageTimeout),
        let d = dataFromCString(cjson) {
-        decodeAPIResult(d)
+        return decodeAPIResult(d)
     } else {
-        nil
+        return nil
     }
 }
 
@@ -154,6 +174,7 @@ public func parsePOPOPXMarkdown(_ s: String) -> [FormattedText]? {
 }
 
 public func parsePOPOPXMarkdownText(_ s: String) -> ParsedMarkdown? {
+    ensureRTSReady()
     var c = s.cString(using: .utf8)!
     if let cjson = chat_parse_markdown(&c) {
         if let d = dataFromCString(cjson) {
@@ -168,6 +189,7 @@ public func parsePOPOPXMarkdownText(_ s: String) -> ParsedMarkdown? {
 }
 
 public func chatJsonLength(_ s: String) -> Int {
+    ensureRTSReady()
     var c = s.cString(using: .utf8)!
     return Int(chat_json_length(&c))
 }
@@ -175,6 +197,7 @@ public func chatJsonLength(_ s: String) -> Int {
 // the code in core's canonical form (prefix and 20 characters, no separators), or nil when core rejects it.
 // The check character is verified by core via FFI, not re-implemented here, so the two cannot disagree.
 public func parseBadgeCode(_ s: String) -> String? {
+    ensureRTSReady()
     var c = s.cString(using: .utf8)!
     let canonical = fromCString(chat_parse_badge_code(&c)!)
     return canonical.isEmpty ? nil : canonical
@@ -186,6 +209,7 @@ public struct ParsedMarkdown: Decodable {
 }
 
 public func parseServerAddress(_ s: String) -> ServerAddress? {
+    ensureRTSReady()
     var c = s.cString(using: .utf8)!
     if let cjson = chat_parse_server(&c) {
          if let d = dataFromCString(cjson) {
@@ -206,6 +230,7 @@ struct ParsedServerAddress: Decodable {
 }
 
 public func parseSanitizeUri(_ s: String, safe: Bool) -> ParsedUri? {
+    ensureRTSReady()
     var c = s.cString(using: .utf8)!
     if let cjson = chat_parse_uri(&c, safe ? 1 : 0) {
          if let d = dataFromCString(cjson) {

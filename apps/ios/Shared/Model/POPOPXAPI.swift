@@ -346,6 +346,23 @@ func apiCreateActiveUser(_ p: Profile?, pastTimestamp: Bool = false, ctrl: chat_
     throw r.unexpected
 }
 
+func apiGetActiveUserAsync(ctrl: chat_ctrl? = nil) async throws -> User? {
+    let r: APIResult<ChatResponse0> = await chatApiSendCmd(.showActiveUser, ctrl: ctrl)
+    switch r {
+    case let .result(.activeUser(user)): return user
+    case .error(.error(.noActiveUser)): return nil
+    default: throw r.unexpected
+    }
+}
+
+func apiCreateActiveUserAsync(_ p: Profile?, pastTimestamp: Bool = false, ctrl: chat_ctrl? = nil) async throws -> User {
+    let r: APIResult<ChatResponse0> = await chatApiSendCmd(.createActiveUser(profile: p, pastTimestamp: pastTimestamp), ctrl: ctrl)
+    switch r {
+    case let .result(.activeUser(user)): return user
+    default: throw r.unexpected
+    }
+}
+
 func listUsers() throws -> [UserInfo] {
     return try listUsersResponse(chatSendCmdSync(.listUsers))
 }
@@ -430,6 +447,24 @@ func apiStartChat(ctrl: chat_ctrl? = nil) throws -> Bool {
 
 func apiCheckChatRunning() throws -> Bool {
     let r: ChatResponse0 = try chatSendCmdSync(.checkChatRunning)
+    switch r {
+    case .chatRunning: return true
+    case .chatStopped: return false
+    default: throw r.unexpected
+    }
+}
+
+func apiStartChatAsync(ctrl: chat_ctrl? = nil) async throws -> Bool {
+    let r: ChatResponse0 = try await chatSendCmd(.startChat(mainApp: true, enableSndFiles: true), ctrl: ctrl)
+    switch r {
+    case .chatStarted: return true
+    case .chatRunning: return false
+    default: throw r.unexpected
+    }
+}
+
+func apiCheckChatRunningAsync() async throws -> Bool {
+    let r: ChatResponse0 = try await chatSendCmd(.checkChatRunning)
     switch r {
     case .chatRunning: return true
     case .chatStopped: return false
@@ -853,6 +888,24 @@ func apiGetNtfToken() -> (DeviceToken?, NtfTknStatus?, NotificationsMode, String
     case .error(.errorAgent(.CMD(.PROHIBITED, _))): return (nil, nil, .off, nil)
     default:
         logger.debug("apiGetNtfToken response: \(String(describing: r))")
+        return (nil, nil, .off, nil)
+    }
+}
+
+func apiGetNtfTokenAsync() async -> (DeviceToken?, NtfTknStatus?, NotificationsMode, String?) {
+    do {
+        let r: ChatResponse2 = try await chatSendCmd(.apiGetNtfToken)
+        if case let .ntfToken(token, status, ntfMode, ntfServer) = r {
+            return (token, status, ntfMode, ntfServer)
+        }
+        logger.debug("apiGetNtfTokenAsync response: \(String(describing: r))")
+        return (nil, nil, .off, nil)
+    } catch let error as ChatError {
+        if case .errorAgent(.CMD(.PROHIBITED, _)) = error { return (nil, nil, .off, nil) }
+        logger.debug("apiGetNtfTokenAsync error: \(String(describing: error))")
+        return (nil, nil, .off, nil)
+    } catch {
+        logger.debug("apiGetNtfTokenAsync error: \(String(describing: error))")
         return (nil, nil, .off, nil)
     }
 }
@@ -2674,13 +2727,18 @@ private func currentUserId(_ funcName: String) throws -> Int64 {
 func initializeChat(start: Bool, confirmStart: Bool = false, dbKey: String? = nil, refreshInvitations: Bool = true, confirmMigrations: MigrationConfirmation? = nil) throws {
     logger.debug("initializeChat")
     let m = ChatModel.shared
+    if m.ctrlInitInProgress { return }
     m.ctrlInitInProgress = true
+    m.chatInitError = nil
     defer { m.ctrlInitInProgress = false }
+    let openStarted = Date.now
     (m.chatDbEncrypted, m.chatDbStatus) = PopopxDatabaseOpenRetry.open(
         migrate: { chatMigrateInit(dbKey, confirmMigrations: confirmMigrations) },
         reset: { resetChatCtrl() }
     )
     if  m.chatDbStatus != .ok {
+        let openMs = Int(Date.now.timeIntervalSince(openStarted) * 1000)
+        logger.error("initializeChat: database open failed in \(openMs) ms, status: \(String(describing: m.chatDbStatus)), protectedDataAvailable: \(UIApplication.shared.isProtectedDataAvailable)")
         PopopxChatFlushGate.shared.storeClosed()
         return
     }
@@ -2690,35 +2748,44 @@ func initializeChat(start: Bool, confirmStart: Bool = false, dbKey: String? = ni
     if encryptionStartedDefault.get() {
         encryptionStartedDefault.set(false)
     }
-    try apiSetAppFilePaths(filesFolder: getAppFilesDirectory().path, tempFolder: getTempFilesDirectory().path, assetsFolder: getWallpaperDirectory().deletingLastPathComponent().path)
-    try apiSetEncryptLocalFiles(privacyEncryptLocalFilesGroupDefault.get())
-    m.chatInitialized = true
-    m.currentUser = try apiGetActiveUser()
-    m.conditions = try getServerOperatorsSync()
-    if shouldImportAppSettingsDefault.get() {
-        do {
-            let appSettings = try apiGetAppSettings(settings: AppSettings.current.prepareForExport())
-            appSettings.importIntoApp()
-            shouldImportAppSettingsDefault.set(false)
-        } catch {
-            logger.error("Error while importing app settings: \(error)")
-        }
-    }
-    if m.currentUser == nil {
-        onboardingStageDefault.set(.step1_POPOPXInfo)
-        privacyDeliveryReceiptsSet.set(true)
-        m.onboardingStage = .step1_POPOPXInfo
-    } else if confirmStart {
-        showStartChatAfterRestartAlert { start in
+    do {
+        try apiSetAppFilePaths(filesFolder: getAppFilesDirectory().path, tempFolder: getTempFilesDirectory().path, assetsFolder: getWallpaperDirectory().deletingLastPathComponent().path)
+        try apiSetEncryptLocalFiles(privacyEncryptLocalFilesGroupDefault.get())
+        m.chatInitialized = true
+        m.currentUser = try apiGetActiveUser()
+        m.conditions = try getServerOperatorsSync()
+        if shouldImportAppSettingsDefault.get() {
             do {
-                if start { AppChatState.shared.set(.active) }
-                try chatInitialized(start: start, refreshInvitations: refreshInvitations)
-            } catch let error {
-                logger.error("ChatInitialized error: \(error)")
+                let appSettings = try apiGetAppSettings(settings: AppSettings.current.prepareForExport())
+                appSettings.importIntoApp()
+                shouldImportAppSettingsDefault.set(false)
+            } catch {
+                logger.error("Error while importing app settings: \(error)")
             }
         }
-    } else {
-        try chatInitialized(start: start, refreshInvitations: refreshInvitations)
+        if m.currentUser == nil {
+            onboardingStageDefault.set(.step1_POPOPXInfo)
+            privacyDeliveryReceiptsSet.set(true)
+            m.onboardingStage = .step1_POPOPXInfo
+        } else if confirmStart {
+            showStartChatAfterRestartAlert { start in
+                do {
+                    if start { AppChatState.shared.set(.active) }
+                    try chatInitialized(start: start, refreshInvitations: refreshInvitations)
+                } catch let error {
+                    ChatModel.shared.chatInitialized = false
+                    ChatModel.shared.chatInitError = responseError(error)
+                    logger.error("ChatInitialized error: \(error)")
+                }
+            }
+        } else {
+            try chatInitialized(start: start, refreshInvitations: refreshInvitations)
+        }
+    } catch let error {
+        m.chatInitialized = false
+        m.chatInitError = responseError(error)
+        logger.error("initializeChat: post-open init failed: \(responseError(error))")
+        throw error
     }
 }
 
@@ -2843,6 +2910,62 @@ func startChat(refreshInvitations: Bool = true, onboarding: Bool = false) throws
     if shouldDeleteDatabaseBackupsDefault.get() {
         deleteDatabaseBackups()
         shouldDeleteDatabaseBackupsDefault.set(false)
+    }
+}
+
+/// Non-blocking twin of `startChat(onboarding: true)` for first-launch onboarding.
+///
+/// Every FFI call goes through the fenced async command lane instead of the main thread,
+/// so screen 2 can push screen 3 as soon as the local identity exists. Returns `false`
+/// (and logs) instead of throwing: a failed start must not hold onboarding on a spinner.
+@discardableResult
+func startChatForOnboardingAsync() async -> Bool {
+    logger.debug("startChatForOnboardingAsync")
+    let m = ChatModel.shared
+    do {
+        try await sendCommandOkResp(.apiSetNetworkConfig(networkConfig: getNetCfg()))
+        let chatRunning = try await apiCheckChatRunningAsync()
+        let users = try await listUsersAsync()
+        await MainActor.run { m.users = users }
+        if !chatRunning {
+            try await getUserChatDataAsync(keepingChatId: nil)
+            await MainActor.run { NtfManager.shared.setNtfBadgeCount(m.totalUnreadCountForAllUsers()) }
+            Task {
+                do {
+                    try await refreshCallInvitations()
+                } catch let error {
+                    logger.error("startChatForOnboardingAsync refreshCallInvitations error: \(responseError(error))")
+                }
+            }
+            let (savedToken, tokenStatus, notificationMode, notificationServer) = await apiGetNtfTokenAsync()
+            _ = try await apiStartChatAsync()
+            let deviceToken = await MainActor.run { m.deviceToken }
+            await MainActor.run {
+                m.savedToken = savedToken
+                m.tokenStatus = tokenStatus
+                m.notificationMode = notificationMode
+                m.notificationServer = notificationServer
+            }
+            if let token = deviceToken {
+                registerToken(token: token)
+            }
+        }
+        await MainActor.run {
+            ChatReceiver.shared.start()
+            m.chatRunning = true
+        }
+        chatLastStartGroupDefault.set(Date.now)
+        PopopxChatFlushGate.shared.storeOpened()
+        popopxResumeOutboundQueueFlushIfNeeded()
+        Task { await BadgeStore.shared.presentUnfinished() }
+        if shouldDeleteDatabaseBackupsDefault.get() {
+            deleteDatabaseBackups()
+            shouldDeleteDatabaseBackupsDefault.set(false)
+        }
+        return true
+    } catch let error {
+        logger.error("startChatForOnboardingAsync error: \(responseError(error))")
+        return false
     }
 }
 

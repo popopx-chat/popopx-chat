@@ -70,6 +70,7 @@ struct OnboardingConditionsView: View {
     @State private var biometricAvailable = false
     @State private var document: PopopxLegalDocumentSheet.Document? = nil
     @State private var toast = PopopxToastModel()
+    @State private var isFinishing = false
 
     private static let toastHold: Duration = .seconds(1.3)
     private static let toastPair: Duration = .seconds(2.6)
@@ -436,11 +437,12 @@ struct OnboardingConditionsView: View {
     private var enterButton: some View {
         PopopxButton(
             commitmentsMet ? PopopxOnboardingCopy.agreeAndEnter : PopopxOnboardingCopy.commitmentsPrompt,
-            systemImage: commitmentsMet ? "lock.shield.fill" : "exclamationmark.circle"
+            systemImage: commitmentsMet ? "lock.shield.fill" : "exclamationmark.circle",
+            isLoading: isFinishing
         ) {
             await finishOnboarding()
         }
-        .disabled(!canEnter)
+        .disabled(!canEnter || isFinishing)
         .popopxAnimation(PopopxSpring.snappy, value: canEnter, reduceMotion: reduceMotion)
         .popopxAnimation(PopopxSpring.snappy, value: commitmentsMet, reduceMotion: reduceMotion)
     }
@@ -448,18 +450,53 @@ struct OnboardingConditionsView: View {
     // MARK: - Completion chain
 
     @MainActor private func finishOnboarding() async {
-        do {
-            let conditionsId = m.conditions.currentConditions.conditionsId
-            let r = try await acceptConditions(conditionsId: conditionsId, operatorIds: operatorIdsToSubmit)
-            m.conditions = r
-            if let enabledOps = enabledOperators(r.serverOperators) {
-                m.conditions = try await setServerOperators(operators: enabledOps)
+        guard !isFinishing, PopopxOnboardingRuntime.shared.beginFinish() else { return }
+        isFinishing = true
+        defer {
+            isFinishing = false
+            PopopxOnboardingRuntime.shared.endFinish()
+        }
+
+        // The chat start runs off the navigation path; give it a bounded chance to land before
+        // the conditions calls, but never hold the button on it.
+        let started = await PopopxOnboardingRuntime.shared.waitStarted()
+        if !started {
+            logger.error("finishOnboarding: chat start did not finish within the watchdog window; continuing with conditions")
+        }
+
+        let conditionsId = m.conditions.currentConditions.conditionsId
+        let operatorIds = operatorIdsToSubmit
+        let outcome = await PopopxOnboardingWatchdog.run { [m] () -> Result<Void, Error> in
+            do {
+                let accepted = try await acceptConditions(conditionsId: conditionsId, operatorIds: operatorIds)
+                await MainActor.run { m.conditions = accepted }
+                if let enabledOps = await MainActor.run(body: { self.enabledOperators(accepted.serverOperators) }) {
+                    let updated = try await setServerOperators(operators: enabledOps)
+                    await MainActor.run { m.conditions = updated }
+                }
+                return .success(())
+            } catch {
+                return .failure(error)
             }
-        } catch let error {
-            showAlert(
-                NSLocalizedString("Error accepting conditions", comment: "alert title"),
-                message: responseError(error)
+        } onAttempt: { attempt, attemptOutcome in
+            switch attemptOutcome {
+            case .success: logger.debug("finishOnboarding: conditions attempt \(attempt) succeeded")
+            case let .failed(error): logger.error("finishOnboarding: conditions attempt \(attempt) failed: \(responseError(error))")
+            case .timedOut: logger.error("finishOnboarding: conditions attempt \(attempt) timed out after \(Int(PopopxOnboardingWatchdog.stepTimeout.components.seconds)) s")
+            }
+        }
+        switch outcome {
+        case .success:
+            break
+        case let .failed(error):
+            showFinishFailedAlert(responseError(error))
+            return
+        case .timedOut:
+            let timeout = PopopxOnboardingTimeoutError(
+                step: "acceptConditions",
+                seconds: Int(PopopxOnboardingWatchdog.stepTimeout.components.seconds)
             )
+            showFinishFailedAlert(timeout.errorDescription ?? responseError(timeout))
             return
         }
 
@@ -469,7 +506,12 @@ struct OnboardingConditionsView: View {
 
         // Idempotent: `PopopxBadgeManager` persists `.trialGuard` before the badge, so a repeated call only returns nil,
         // and therefore this chain on the fourth screen never burns a second 72 hours (ruling 2).
-        _ = await PopopxBadgeManager.shared.issuePioneerTrialIfNeeded()
+        let badgeOutcome = await PopopxOnboardingWatchdog.race(timeout: PopopxOnboardingWatchdog.stepTimeout) {
+            await PopopxBadgeManager.shared.issuePioneerTrialIfNeeded()
+        }
+        if case .timedOut = badgeOutcome {
+            logger.error("finishOnboarding: issuePioneerTrialIfNeeded timed out after \(Int(PopopxOnboardingWatchdog.stepTimeout.components.seconds)) s")
+        }
 
         toast.show(PopopxToastMessage(text: PopopxOnboardingCopy.readyToast, kind: .encrypted, duration: Self.toastHold))
         toast.show(PopopxToastMessage(text: PopopxOnboardingCopy.badgeToast, kind: .mesh, duration: Self.toastHold))
@@ -478,27 +520,50 @@ struct OnboardingConditionsView: View {
         completeOnboarding()
     }
 
+    /// Conditions acceptance failed or timed out: the local identity already exists, so Retry
+    /// runs the chain again and Continue enters the app offline instead of trapping the user.
+    @MainActor private func showFinishFailedAlert(_ message: String) {
+        logger.error("finishOnboarding failed: \(message)")
+        AlertManager.shared.showAlert(Alert(
+            title: Text("Error accepting conditions"),
+            message: Text(message),
+            primaryButton: .default(Text("Retry")) {
+                Task { await finishOnboarding() }
+            },
+            secondaryButton: .cancel(Text("Continue")) {
+                PopopxOnboardingRuntime.shared.startIfNeeded()
+                completeOnboarding()
+            }
+        ))
+    }
+
     /// The same contract as `ContentView.initialEnableLA()` (ContentView.swift:429):
     /// mode goes back to `.system` -> system biometric attestation -> only on success are `prefPerformLA` and the app group mirror written.
-    /// Failure or unavailability always writes false back, never leaving "the switch is on but was never proven".
+    /// Failure, unavailability or a watchdog timeout always writes false back, never leaving "the switch is on but was never proven".
     @MainActor private func enableLaunchLock() async {
         privacyLocalAuthModeDefault.set(.system)
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            authenticate(reason: NSLocalizedString("Enable POPOPX Lock", comment: "authentication reason")) { laResult in
-                switch laResult {
-                case .success:
-                    m.contentViewAccessAuthenticated = true
-                    prefPerformLA = true
-                    appLocalAuthEnabledGroupDefault.set(true)
-                case .failed:
-                    prefPerformLA = false
-                    appLocalAuthEnabledGroupDefault.set(false)
-                case .unavailable:
-                    prefPerformLA = false
-                    appLocalAuthEnabledGroupDefault.set(false)
+        let outcome = await PopopxOnboardingWatchdog.race(timeout: PopopxOnboardingWatchdog.stepTimeout) { () -> LAResult in
+            await withCheckedContinuation { (continuation: CheckedContinuation<LAResult, Never>) in
+                authenticate(reason: NSLocalizedString("Enable POPOPX Lock", comment: "authentication reason")) { laResult in
+                    continuation.resume(returning: laResult)
                 }
-                continuation.resume()
             }
+        }
+        switch outcome {
+        case let .success(laResult):
+            switch laResult {
+            case .success:
+                m.contentViewAccessAuthenticated = true
+                prefPerformLA = true
+                appLocalAuthEnabledGroupDefault.set(true)
+            case .failed, .unavailable:
+                prefPerformLA = false
+                appLocalAuthEnabledGroupDefault.set(false)
+            }
+        case .failed, .timedOut:
+            logger.error("enableLaunchLock: authentication did not answer within the watchdog window; leaving app lock off")
+            prefPerformLA = false
+            appLocalAuthEnabledGroupDefault.set(false)
         }
     }
 

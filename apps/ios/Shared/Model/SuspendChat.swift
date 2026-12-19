@@ -124,6 +124,7 @@ func activateChat(appState: AppState = .active) {
 
 func initChatAndMigrate(refreshInvitations: Bool = true) {
     let m = ChatModel.shared
+    if m.ctrlInitInProgress || m.chatInitError != nil { return }
     if (!m.chatInitialized) {
         m.v3DBMigration = v3DBMigrationDefault.get()
         if AppChatState.shared.value == .stopped && storeDBPassphraseGroupDefault.get() && kcDatabasePassword.get() != nil {
@@ -137,10 +138,10 @@ func initChatAndMigrate(refreshInvitations: Bool = true) {
         do {
             try initializeChat(start: m.v3DBMigration.startChat && start, confirmStart: m.v3DBMigration.startChat && confirmStart, refreshInvitations: refreshInvitations)
         } catch let error {
-            AlertManager.shared.showAlertMsg(
-                title: start ? "Error starting chat" : "Error opening chat",
-                message: "Please contact developers.\nError: \(responseError(error))"
-            )
+            logger.error("initChatAndMigrate: \(start ? "Error starting chat" : "Error opening chat"): \(responseError(error))")
+            if m.chatInitError == nil {
+                m.chatInitError = responseError(error)
+            }
         }
     }
 }

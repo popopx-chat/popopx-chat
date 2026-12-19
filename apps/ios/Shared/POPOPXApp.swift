@@ -39,6 +39,10 @@ struct POPOPXApp: App {
         // the first frame waited for the RTS even when no chat-core call was about to happen.
         // Start it here and let the FFI lanes await readiness at their first use.
         HaskellFFIExecutor.shared.beginInitialization()
+        // Every direct C export in POPOPXChat goes through this preflight, so none of them can
+        // enter the RTS before `haskell_init()` has returned (cold start runs it on a background
+        // task; the first DB open arrives on the main thread ~150 ms later).
+        POPOPXChat.popopxRTSPreflight = { HaskellFFIExecutor.shared.ensureInitializedSync() }
         UserDefaults.standard.register(defaults: appDefaults)
         setGroupDefaults()
         registerGroupDefaults()

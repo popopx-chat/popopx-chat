@@ -808,6 +808,7 @@ private class MigrationChatReceiver {
         receiveMessages = false
         receiveLoop?.cancel()
         receiveLoop = nil
+        HaskellFFIExecutor.shared.ensureInitializedSync()
         chat_close_store(ctrl)
         try? FileManager.default.removeItem(atPath: "\(databaseUrl.path)_chat.db")
         try? FileManager.default.removeItem(atPath: "\(databaseUrl.path)_agent.db")

@@ -17,6 +17,7 @@ enum WriteFileResult: Decodable {
 
 // Spec: spec/services/files.md#writeCryptoFile
 public func writeCryptoFile(path: String, data: Data) throws -> CryptoFileArgs {
+    ensureRTSReady()
     let ptr: UnsafeMutableRawPointer = malloc(data.count)
     memcpy(ptr, (data as NSData).bytes, data.count)
     var cPath = path.cString(using: .utf8)!
@@ -30,6 +31,7 @@ public func writeCryptoFile(path: String, data: Data) throws -> CryptoFileArgs {
 
 // Spec: spec/services/files.md#readCryptoFile
 public func readCryptoFile(path: String, cryptoArgs: CryptoFileArgs) throws -> Data {
+    ensureRTSReady()
     var cPath = path.cString(using: .utf8)!
     var cKey = cryptoArgs.fileKey.cString(using: .utf8)!
     var cNonce = cryptoArgs.fileNonce.cString(using: .utf8)!
@@ -53,6 +55,7 @@ public func readCryptoFile(path: String, cryptoArgs: CryptoFileArgs) throws -> D
 
 // Spec: spec/services/files.md#encryptCryptoFile
 public func encryptCryptoFile(fromPath: String, toPath: String) throws -> CryptoFileArgs {
+    ensureRTSReady()
     var cFromPath = fromPath.cString(using: .utf8)!
     var cToPath = toPath.cString(using: .utf8)!
     let cjson = chat_encrypt_file(getChatCtrl(), &cFromPath, &cToPath)!
@@ -65,6 +68,7 @@ public func encryptCryptoFile(fromPath: String, toPath: String) throws -> Crypto
 
 // Spec: spec/services/files.md#decryptCryptoFile
 public func decryptCryptoFile(fromPath: String, cryptoArgs: CryptoFileArgs, toPath: String) throws {
+    ensureRTSReady()
     var cFromPath = fromPath.cString(using: .utf8)!
     var cKey = cryptoArgs.fileKey.cString(using: .utf8)!
     var cNonce = cryptoArgs.fileNonce.cString(using: .utf8)!

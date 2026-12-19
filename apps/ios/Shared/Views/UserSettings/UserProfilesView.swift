@@ -445,6 +445,7 @@ struct UserProfilesView: View {
 }
 
 public func chatPasswordHash(_ pwd: String, _ salt: String) -> String {
+    HaskellFFIExecutor.shared.ensureInitializedSync()
     var cPwd = pwd.cString(using: .utf8)!
     var cSalt = salt.cString(using: .utf8)!
     let cHash  = chat_password_hash(&cPwd, &cSalt)!
