@@ -35,13 +35,26 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
 
     private func dismissSpringboardAlerts() {
         let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let labels = ["Allow", "允许", "OK", "好", "Continue", "继续", "Allow Paste", "允许粘贴"]
+        // The wireless-data consent prompt a fresh install shows before any network use offers
+        // "WLAN & Cellular" / "WLAN Only" / "Don't Allow" — grant the first option.
+        let labels = ["Allow", "允许", "OK", "好", "Continue", "继续", "Allow Paste", "允许粘贴",
+                      "WLAN & Cellular", "无线局域网与蜂窝网络", "WLAN Only", "仅限无线局域网"]
         for _ in 0..<2 {
             var tapped = false
-            for label in labels where sb.buttons[label].exists {
-                sb.buttons[label].firstMatch.tap()
-                tapped = true
-                usleep(300_000)
+            for label in labels {
+                let b = sb.buttons[label]
+                if b.exists {
+                    b.firstMatch.tap()
+                    tapped = true
+                    usleep(300_000)
+                    continue
+                }
+                let a = sb.alerts.buttons[label]
+                if a.exists {
+                    a.firstMatch.tap()
+                    tapped = true
+                    usleep(300_000)
+                }
             }
             if !tapped { break }
         }
@@ -50,7 +63,8 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
     /// Dismiss the allow-type alerts either process can put on screen: the system paste prompt
     /// ("Allow Paste") belongs to SpringBoard, while a SwiftUI alert belongs to the app itself.
     private func dismissAnyAlerts() {
-        let allow = ["Allow Paste", "允许粘贴", "Allow", "允许", "OK", "好", "Continue", "继续"]
+        let allow = ["WLAN & Cellular", "无线局域网与蜂窝网络", "WLAN Only", "仅限无线局域网",
+                     "Allow Paste", "允许粘贴", "Allow", "允许", "OK", "好", "Continue", "继续"]
         let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for _ in 0..<3 {
             var tapped = false
