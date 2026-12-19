@@ -110,6 +110,60 @@ private actor BlindRelayFabric: PopopxAnonymousSMPDelivering {
     func count() -> Int { deliveries.count }
 }
 
+private actor BlindRelaySilentHostFake: PopopxBlindRelaySilentHost {
+    struct DeliveryCall: Sendable, Equatable {
+        let text: String
+        let link: String
+        let routeId: String
+        let timeout: TimeInterval
+    }
+
+    private(set) var deliveries: [DeliveryCall] = []
+    private(set) var destroyed: [PopopxBlindRelayHiddenRoute] = []
+    private(set) var mintRequests: [String] = []
+    private let outcome: Result<PopopxBlindRelayDelivery, PopopxBlindRelaySilentError>
+    private let routes: PopopxBlindRelayHiddenRoutes?
+    private let bindContactId: Int64?
+    private let bindConnectionId: Int64?
+
+    init(
+        outcome: Result<PopopxBlindRelayDelivery, PopopxBlindRelaySilentError>,
+        routes: PopopxBlindRelayHiddenRoutes? = nil,
+        bindContactId: Int64? = nil,
+        bindConnectionId: Int64? = nil
+    ) {
+        self.outcome = outcome
+        self.routes = routes
+        self.bindContactId = bindContactId
+        self.bindConnectionId = bindConnectionId
+    }
+
+    func deliverSilently(
+        _ text: String,
+        to link: String,
+        routeId: String,
+        timeout: TimeInterval
+    ) async -> Result<PopopxBlindRelayDelivery, PopopxBlindRelaySilentError> {
+        deliveries.append(DeliveryCall(text: text, link: link, routeId: routeId, timeout: timeout))
+        if let routes, let bindContactId {
+            _ = routes.bindContact(routeId: routeId, contactId: bindContactId)
+        }
+        if let routes, let bindConnectionId {
+            _ = routes.bindConnection(routeId: routeId, connectionId: bindConnectionId)
+        }
+        return outcome
+    }
+
+    func destroySilently(_ route: PopopxBlindRelayHiddenRoute) async {
+        destroyed.append(route)
+    }
+
+    func mintReturnLink(routeId: String) async -> Result<PopopxBlindRelayMintedLink, PopopxBlindRelaySilentError> {
+        mintRequests.append(routeId)
+        return .failure(.mintFailed)
+    }
+}
+
 private func blindRelayBase64URLEncode(_ data: Data) -> String {
     data.base64EncodedString()
         .replacingOccurrences(of: "+", with: "-")
@@ -1360,5 +1414,535 @@ struct PopopxMeshBlindRelayTests {
         #expect(decoded.outboundStatus == nil)
         #expect(decoded.targetContactId == 9_000_000_001)
         #expect(decoded.senderMeshPublicKeyHex == key.popopxHex)
+    }
+
+    @Test("blind relay link deriver accepts connectable invitation links and rejects everything else")
+    func blindRelayLinkDeriverAcceptsConnectableLinks() throws {
+        let key = String(repeating: "A", count: 43)
+        let shortLink = "https://relay.popopx.chat/a#\(key)"
+        let popopxLink = "popopx:/c#\(String(repeating: "B", count: 43))?h=relay.popopx.chat%2Cbackup.popopx.chat"
+        let fullLink = "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.popopx.chat%2Fqueue-target"
+
+        let shortHeader = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: shortLink))
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: shortHeader) == shortLink)
+        let popopxHeader = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: popopxLink))
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: popopxHeader) == popopxLink)
+        let fullHeader = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: fullLink))
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: fullHeader) == fullLink)
+
+        // Surrounding whitespace is trimmed before the link is returned.
+        let paddedHeader = PopopxMeshSMPDeliveryHeader(
+            relayAddress: "smp://relay.popopx.chat",
+            recipientKey: "  \(shortLink)\n",
+            queueID: shortLink
+        )
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: paddedHeader) == shortLink)
+
+        // A bare queue key, an invalid short link, a wrong scheme and an oversized key are rejected.
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: bridgeHeader) == nil)
+        let badShort = PopopxMeshSMPDeliveryHeader(
+            relayAddress: "smp://relay.popopx.chat",
+            recipientKey: "https://relay.popopx.chat/a#short",
+            queueID: nil
+        )
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: badShort) == nil)
+        let httpLink = PopopxMeshSMPDeliveryHeader(
+            relayAddress: "smp://relay.popopx.chat",
+            recipientKey: "http://relay.popopx.chat/a#\(key)",
+            queueID: nil
+        )
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: httpLink) == nil)
+        let oversized = PopopxMeshSMPDeliveryHeader(
+            relayAddress: "smp://relay.popopx.chat",
+            recipientKey: "https://relay.popopx.chat/a#"
+                + String(repeating: "A", count: PopopxMeshBridgeLimits.maxHeaderFieldBytes),
+            queueID: nil
+        )
+        #expect(!oversized.isValid)
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: oversized) == nil)
+        let invalidHeader = PopopxMeshSMPDeliveryHeader(
+            relayAddress: "http://relay.popopx.chat",
+            recipientKey: shortLink,
+            queueID: nil
+        )
+        #expect(!invalidHeader.isValid)
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: invalidHeader) == nil)
+    }
+
+    @Test("minted one-time return link becomes the grant beacon's reply header and resolves back to the same link")
+    func mintedReturnLinkRoundTripsThroughGrant() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let clock = BlindRelayClock(now)
+        let key = String(repeating: "C", count: 43)
+        let mintedLink = "https://relay.popopx.chat/r#\(key)"
+        let mintedHeader = try #require(PopopxBlindRelayReturnHeader.header(forMintedLink: mintedLink))
+        #expect(mintedHeader.relayAddress == "smp://relay.popopx.chat")
+        #expect(mintedHeader.recipientKey == mintedLink)
+        #expect(mintedHeader.queueID == mintedLink)
+        #expect(mintedHeader.isValid)
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: mintedHeader) == mintedLink)
+        let paddedHeader = try #require(PopopxBlindRelayReturnHeader.header(forMintedLink: "  \(mintedLink)\n"))
+        #expect(paddedHeader == mintedHeader)
+
+        let fullLink = "popopx:/contact#/?v=2&smp=smp%3A%2F%2FtargetKey%40relay.popopx.chat%2Fqueue-target"
+        let fullHeader = try #require(PopopxBlindRelayReturnHeader.header(forMintedLink: fullLink))
+        #expect(fullHeader.relayAddress == "smp://targetKey@relay.popopx.chat/queue-target")
+        #expect(fullHeader.recipientKey == fullLink)
+        #expect(fullHeader.queueID == fullLink)
+        #expect(fullHeader.isValid)
+
+        #expect(PopopxBlindRelayReturnHeader.header(forMintedLink: "") == nil)
+        #expect(PopopxBlindRelayReturnHeader.header(forMintedLink: "   ") == nil)
+        #expect(PopopxBlindRelayReturnHeader.header(forMintedLink: "queue-bridge") == nil)
+        #expect(PopopxBlindRelayReturnHeader.header(forMintedLink: "https://relay.popopx.chat/a#short") == nil)
+        #expect(PopopxBlindRelayReturnHeader.header(forMintedLink: "http://relay.popopx.chat/a#\(key)") == nil)
+
+        // The bridge resolves the minted link as the beacon's queue id and hands the island the
+        // same link back as the reply header's recipient key.
+        let ledger = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: { clock.now },
+            beaconIDProvider: { "beacon-minted-0001" },
+            nonceProvider: { Data(repeating: 0x73, count: 16) }
+        )
+        let bundle = try await ledger.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            islandIdentity: island,
+            ttlSec: 600,
+            now: now
+        ).get()
+        let table = PopopxMeshReverseBeaconTable(trustedProvider: { _ in true }, now: { clock.now })
+        let blindBridge = PopopxMeshBlindRelayBridge(table: table, now: { clock.now })
+        let grant = try await blindBridge.registerIsland(
+            frameText: bundle.registrationText,
+            sourceMeshPublicKeyHex: island.meshPublicKeyHex,
+            returnHeader: mintedHeader,
+            now: now
+        ).get()
+        #expect(grant.replyBeacon.queueId == mintedLink)
+        #expect(grant.replyBeacon.relayAddress == "smp://relay.popopx.chat")
+        let replyHeader = try #require(grant.replyBeacon.deliveryHeader)
+        #expect(replyHeader == mintedHeader)
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: replyHeader) == mintedLink)
+    }
+
+    @Test("hidden route registry hides bound contacts and connections, tombstones settled ids and sweeps expired routes")
+    func hiddenRoutesLifecycleAndCaps() throws {
+        let clock = BlindRelayClock(Date(timeIntervalSince1970: 1_800_000_000))
+        let baseMs = PopopxMeshReverseClock.millis(clock.now)
+        let routes = PopopxBlindRelayHiddenRoutes(nowMs: { PopopxMeshReverseClock.millis(clock.now) })
+        defer { routes.reset() }
+
+        #expect(routes.register(routeId: "", link: "x", expiresAtMs: baseMs + 1000) == nil)
+        #expect(routes.register(routeId: "r0", link: "   ", expiresAtMs: baseMs + 1000) == nil)
+        #expect(routes.register(routeId: "r0", link: "x", expiresAtMs: baseMs) == nil)
+        #expect(routes.register(routeId: String(repeating: "r", count: 129), link: "x", expiresAtMs: baseMs + 1000) == nil)
+
+        let expires = baseMs + 60_000
+        let link = "https://relay.popopx.chat/a#key"
+        let registered = try #require(routes.register(
+            routeId: " route-1 ",
+            link: " \(link) ",
+            beaconId: "beacon-1",
+            expiresAtMs: expires
+        ))
+        #expect(registered.routeId == "route-1")
+        #expect(registered.link == link)
+        #expect(registered.contactId == nil)
+        #expect(registered.beaconId == "beacon-1")
+        #expect(registered.createdAtMs == baseMs)
+        #expect(registered.expiresAtMs == expires)
+        #expect(routes.count == 1)
+        #expect(!routes.hides(contactId: 11))
+        #expect(!routes.hides(connectionId: 21))
+
+        // A registration can fill in the connection and beacon; only live routes answer lookups.
+        let filled = try #require(routes.register(
+            routeId: "route-1",
+            link: link,
+            connectionId: 21,
+            beaconId: "beacon-2",
+            expiresAtMs: expires
+        ))
+        #expect(filled.connectionId == 21)
+        #expect(filled.beaconId == "beacon-2")
+        #expect(routes.route(routeId: "route-1") == filled)
+        #expect(routes.route(forConnectionId: 21) == filled)
+        #expect(routes.route(forLink: link) == filled)
+        #expect(routes.route(forLink: "https://relay.popopx.chat/a#other") == nil)
+        #expect(routes.route(routeId: "missing") == nil)
+        #expect(routes.activeRoutes() == [filled])
+        #expect(routes.hides(connectionId: 21))
+
+        // claimConnection adopts the contact id of a bound connection; late duplicates stay hidden.
+        #expect(routes.claimConnection(21, contactId: 11))
+        #expect(routes.claimConnection(21, contactId: 12))
+        #expect(routes.hides(contactId: 11))
+        #expect(!routes.hides(contactId: 12))
+        #expect(routes.route(forContactId: 11)?.contactId == 11)
+        #expect(routes.route(forContactId: 12) == nil)
+        #expect(!routes.claimConnection(99, contactId: 14))
+        #expect(routes.bindContact(routeId: "route-1", contactId: 11))
+        #expect(!routes.bindContact(routeId: "route-1", contactId: 12))
+        #expect(!routes.bindContact(routeId: "missing", contactId: 13))
+        #expect(!routes.bindConnection(routeId: "route-1", connectionId: 22))
+        #expect(!routes.bindConnection(routeId: "missing", connectionId: 22))
+        #expect(!routes.bindBeacon(routeId: "route-1", beaconId: "   ", expiresAtMs: expires))
+        #expect(!routes.bindBeacon(routeId: "missing", beaconId: "beacon-x", expiresAtMs: expires))
+        #expect(routes.bindBeacon(routeId: "route-1", beaconId: "beacon-3", expiresAtMs: expires + 5_000))
+        #expect(routes.route(routeId: "route-1")?.expiresAtMs == expires + 5_000)
+        #expect(routes.route(routeId: "route-1")?.beaconId == "beacon-3")
+
+        // finish: record-bound ids win over the passed ids, and both become tombstones.
+        let retired = try #require(routes.finish(routeId: "route-1", contactId: 99, connectionId: 98))
+        #expect(retired.contactId == 11)
+        #expect(retired.connectionId == 21)
+        #expect(routes.count == 0)
+        #expect(routes.route(routeId: "route-1") == nil)
+        #expect(routes.hides(contactId: 11))
+        #expect(routes.hides(connectionId: 21))
+        #expect(!routes.hides(contactId: 99))
+        #expect(routes.claimConnection(21, contactId: 15))
+        #expect(routes.tombstoneCount == 1)
+        #expect(routes.finish(routeId: "route-1") == nil)
+        #expect(routes.finish(routeId: "missing", contactId: 60, connectionId: 61) == nil)
+        #expect(!routes.hides(contactId: 60))
+        #expect(!routes.hides(connectionId: 61))
+
+        // abandon tombstones only what was already bound.
+        let abandonUnbound = try #require(routes.register(routeId: "route-2", link: "link-2", expiresAtMs: expires))
+        #expect(abandonUnbound.contactId == nil)
+        #expect(routes.abandon(routeId: "route-2")?.routeId == "route-2")
+        #expect(routes.count == 0)
+        #expect(routes.tombstoneCount == 1)
+        _ = try #require(routes.register(routeId: "route-3", link: "link-3", connectionId: 31, expiresAtMs: expires))
+        #expect(routes.bindContact(routeId: "route-3", contactId: 32))
+        let abandonedBound = try #require(routes.abandon(routeId: "route-3"))
+        #expect(abandonedBound.contactId == 32)
+        #expect(abandonedBound.connectionId == 31)
+        #expect(routes.hides(contactId: 32))
+        #expect(routes.hides(connectionId: 31))
+
+        // Expired routes stop answering link lookups but stay hidden until pruned.
+        let expiry = baseMs + 2_000
+        _ = try #require(routes.register(routeId: "route-4", link: "link-4", connectionId: 41, expiresAtMs: expiry))
+        #expect(routes.bindContact(routeId: "route-4", contactId: 42))
+        clock.advance(3)
+        #expect(routes.route(forLink: "link-4") == nil)
+        #expect(routes.route(routeId: "route-4") != nil)
+        #expect(routes.activeRoutes().isEmpty)
+        #expect(routes.hides(contactId: 42))
+        let purged = routes.pruneExpired()
+        #expect(purged.map(\.routeId) == ["route-4"])
+        #expect(purged.first == PopopxBlindRelayHiddenRoute(
+            routeId: "route-4",
+            link: "link-4",
+            contactId: 42,
+            connectionId: 41,
+            beaconId: nil,
+            createdAtMs: baseMs,
+            expiresAtMs: expiry
+        ))
+        #expect(routes.hides(contactId: 42))
+        #expect(routes.hides(connectionId: 41))
+        #expect(routes.pruneExpired().isEmpty)
+
+        // drainAll returns the remaining routes in id order and clears the registry.
+        _ = try #require(routes.register(routeId: "route-6", link: "link-6", expiresAtMs: expires))
+        _ = try #require(routes.register(routeId: "route-5", link: "link-5", connectionId: 51, expiresAtMs: expires))
+        #expect(routes.bindContact(routeId: "route-5", contactId: 52))
+        let drained = routes.drainAll()
+        #expect(drained.map(\.routeId) == ["route-5", "route-6"])
+        #expect(drained.first?.contactId == 52)
+        #expect(routes.count == 0)
+        #expect(routes.drainAll().isEmpty)
+
+        // Tombstones expire after the TTL (strictly greater) and then hide nothing.
+        clock.advance(3_600)
+        #expect(routes.tombstoneCount >= 1)
+        #expect(routes.hides(contactId: 52))
+        clock.advance(1)
+        #expect(routes.tombstoneCount == 0)
+        #expect(!routes.hides(contactId: 52))
+        #expect(!routes.hides(connectionId: 51))
+
+        // Capacity: the 65th live route is refused while updating an existing route still works.
+        let capped = PopopxBlindRelayHiddenRoutes(nowMs: { baseMs })
+        defer { capped.reset() }
+        for index in 0..<PopopxBlindRelayHiddenRoutes.maximumActive {
+            #expect(capped.register(routeId: "cap-\(index)", link: "link-\(index)", expiresAtMs: baseMs + 10_000) != nil)
+        }
+        #expect(capped.count == PopopxBlindRelayHiddenRoutes.maximumActive)
+        #expect(capped.register(routeId: "cap-overflow", link: "link-overflow", expiresAtMs: baseMs + 10_000) == nil)
+        let updated = capped.register(routeId: "cap-0", link: "link-0-updated", expiresAtMs: baseMs + 20_000)
+        #expect(updated?.link == "link-0-updated")
+        #expect(capped.count == PopopxBlindRelayHiddenRoutes.maximumActive)
+
+        // Tombstone capacity keeps the newest entries and evicts the oldest.
+        let tombClock = BlindRelayClock(Date(timeIntervalSince1970: 1_800_000_000))
+        let manyTombstones = PopopxBlindRelayHiddenRoutes(nowMs: { PopopxMeshReverseClock.millis(tombClock.now) })
+        defer { manyTombstones.reset() }
+        let tombstoneTotal = PopopxBlindRelayHiddenRoutes.maximumTombstones + 4
+        for index in 0..<tombstoneTotal {
+            let routeId = "tomb-\(index)"
+            _ = manyTombstones.register(routeId: routeId, link: "link-\(index)", expiresAtMs: baseMs + 10_000)
+            #expect(manyTombstones.bindContact(routeId: routeId, contactId: Int64(index + 1)))
+            _ = manyTombstones.finish(routeId: routeId)
+            tombClock.advance(0.001)
+        }
+        #expect(manyTombstones.count == 0)
+        #expect(manyTombstones.tombstoneCount == PopopxBlindRelayHiddenRoutes.maximumTombstones)
+        #expect(!manyTombstones.hides(contactId: 1))
+        #expect(!manyTombstones.hides(contactId: 4))
+        #expect(manyTombstones.hides(contactId: 5))
+        #expect(manyTombstones.hides(contactId: Int64(tombstoneTotal)))
+
+        capped.reset()
+        #expect(capped.count == 0 && capped.tombstoneCount == 0)
+    }
+
+    @Test("production handler runs the hidden-route closed loop: register, silent deliver, settle and destroy")
+    func productionHandlerClosedLoopSettlesAndDestroys() async throws {
+        let nowMs: Int64 = 1_800_000_000_000
+        let key = String(repeating: "A", count: 43)
+        let link = "https://relay.popopx.chat/a#\(key)"
+        let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: link))
+
+        // Temporary delivery: the registered route settles into tombstones and the host destroys it once.
+        let routes = PopopxBlindRelayHiddenRoutes(nowMs: { nowMs })
+        defer { routes.reset() }
+        let host = BlindRelaySilentHostFake(
+            outcome: .success(PopopxBlindRelayDelivery(
+                contactId: 501,
+                connectionId: 77,
+                temporary: true,
+                sentItemIds: [11]
+            ))
+        )
+        let sequence = BlindRelayIDSequence(["route-1", "route-2"])
+        let handler = PopopxBlindRelayProductionHandler(
+            host: host,
+            routes: routes,
+            timeout: 12,
+            nowMs: { nowMs },
+            routeIDProvider: { sequence.next() }
+        )
+        let delivered = await handler.deliverAnonymousText("  PPXBRG1:payload  ", to: header)
+        let reference = try delivered.get()
+        #expect(reference == "smp-anon-route-1")
+        let calls = await host.deliveries
+        #expect(calls == [
+            BlindRelaySilentHostFake.DeliveryCall(
+                text: "PPXBRG1:payload",
+                link: link,
+                routeId: "route-1",
+                timeout: 12
+            )
+        ])
+        let destroyed = await host.destroyed
+        #expect(destroyed.count == 1)
+        #expect(destroyed.first?.routeId == "route-1")
+        #expect(destroyed.first?.link == link)
+        #expect(destroyed.first?.contactId == 501)
+        #expect(destroyed.first?.connectionId == 77)
+        #expect(routes.count == 0)
+        #expect(routes.hides(contactId: 501))
+        #expect(routes.hides(connectionId: 77))
+        #expect(routes.tombstoneCount == 1)
+        let mintedDuringDelivery = await host.mintRequests
+        #expect(mintedDuringDelivery.isEmpty)
+
+        // Bound ids win over the delivery's ids and only the bound ids are tombstoned.
+        let boundRoutes = PopopxBlindRelayHiddenRoutes(nowMs: { nowMs })
+        defer { boundRoutes.reset() }
+        let bindingHost = BlindRelaySilentHostFake(
+            outcome: .success(PopopxBlindRelayDelivery(
+                contactId: 901,
+                connectionId: 89,
+                temporary: true,
+                sentItemIds: []
+            )),
+            routes: boundRoutes,
+            bindContactId: 900,
+            bindConnectionId: 88
+        )
+        let boundHandler = PopopxBlindRelayProductionHandler(
+            host: bindingHost,
+            routes: boundRoutes,
+            nowMs: { nowMs },
+            routeIDProvider: { "route-bound" }
+        )
+        let boundResult = await boundHandler.deliverAnonymousText("PPXBRG1:payload", to: header)
+        let boundReference = try boundResult.get()
+        #expect(boundReference == "smp-anon-route-bound")
+        #expect(boundRoutes.count == 0)
+        #expect(boundRoutes.hides(contactId: 900))
+        #expect(boundRoutes.hides(connectionId: 88))
+        #expect(!boundRoutes.hides(contactId: 901))
+        #expect(!boundRoutes.hides(connectionId: 89))
+        let boundDestroyed = await bindingHost.destroyed
+        #expect(boundDestroyed.count == 1)
+        #expect(boundDestroyed.first?.contactId == 900)
+        #expect(boundDestroyed.first?.connectionId == 88)
+
+        // Direct (pre-existing) contact delivery: nothing to destroy and no tombstone.
+        let directRoutes = PopopxBlindRelayHiddenRoutes(nowMs: { nowMs })
+        defer { directRoutes.reset() }
+        let directHost = BlindRelaySilentHostFake(
+            outcome: .success(PopopxBlindRelayDelivery(
+                contactId: 601,
+                connectionId: 71,
+                temporary: false,
+                sentItemIds: [5]
+            ))
+        )
+        let directHandler = PopopxBlindRelayProductionHandler(
+            host: directHost,
+            routes: directRoutes,
+            nowMs: { nowMs },
+            routeIDProvider: { "route-direct" }
+        )
+        let directResult = await directHandler.deliverAnonymousText("PPXBRG1:payload", to: header)
+        let directReference = try directResult.get()
+        #expect(directReference == "smp-anon-route-direct")
+        #expect(directRoutes.count == 0)
+        #expect(directRoutes.tombstoneCount == 0)
+        #expect(!directRoutes.hides(contactId: 601))
+        #expect(!directRoutes.hides(connectionId: 71))
+        let directDestroyed = await directHost.destroyed
+        #expect(directDestroyed.isEmpty)
+
+        // Failure after binding still destroys the temporary contact/connection and reports the code.
+        let failRoutes = PopopxBlindRelayHiddenRoutes(nowMs: { nowMs })
+        defer { failRoutes.reset() }
+        let failHost = BlindRelaySilentHostFake(
+            outcome: .failure(.sendTimedOut),
+            routes: failRoutes,
+            bindContactId: 701,
+            bindConnectionId: 72
+        )
+        let failHandler = PopopxBlindRelayProductionHandler(
+            host: failHost,
+            routes: failRoutes,
+            nowMs: { nowMs },
+            routeIDProvider: { "route-fail" }
+        )
+        let failed = await failHandler.deliverAnonymousText("PPXBRG1:payload", to: header)
+        #expect(failureError(failed) == .deliveryRejected(code: "send_timed_out"))
+        #expect(failRoutes.count == 0)
+        #expect(failRoutes.hides(contactId: 701))
+        #expect(failRoutes.hides(connectionId: 72))
+        let failDestroyed = await failHost.destroyed
+        #expect(failDestroyed.count == 1)
+        #expect(failDestroyed.first?.contactId == 701)
+        #expect(failDestroyed.first?.connectionId == 72)
+
+        // Failure before any bind: no destroy call and no tombstone.
+        let unboundRoutes = PopopxBlindRelayHiddenRoutes(nowMs: { nowMs })
+        defer { unboundRoutes.reset() }
+        let unboundHost = BlindRelaySilentHostFake(outcome: .failure(.connectFailed))
+        let unboundHandler = PopopxBlindRelayProductionHandler(
+            host: unboundHost,
+            routes: unboundRoutes,
+            nowMs: { nowMs },
+            routeIDProvider: { "route-unbound" }
+        )
+        let connectFailed = await unboundHandler.deliverAnonymousText("PPXBRG1:payload", to: header)
+        #expect(failureError(connectFailed) == .deliveryRejected(code: "connect_failed"))
+        #expect(unboundRoutes.count == 0)
+        #expect(unboundRoutes.tombstoneCount == 0)
+        let unboundDestroyed = await unboundHost.destroyed
+        #expect(unboundDestroyed.isEmpty)
+
+        // Invalid text and non-connectable or invalid headers are rejected before registering a route.
+        let noLink = await unboundHandler.deliverAnonymousText("PPXBRG1:payload", to: bridgeHeader)
+        #expect(failureError(noLink) == .deliveryRejected(code: "no_connectable_link"))
+        let invalidHeader = PopopxMeshSMPDeliveryHeader(
+            relayAddress: "http://insecure.invalid",
+            recipientKey: link,
+            queueID: nil
+        )
+        let invalidHeaderResult = await unboundHandler.deliverAnonymousText("PPXBRG1:payload", to: invalidHeader)
+        #expect(failureError(invalidHeaderResult) == .deliveryRejected(code: "no_connectable_link"))
+        let emptyText = await unboundHandler.deliverAnonymousText("   ", to: header)
+        #expect(failureError(emptyText) == .invalidEnvelope)
+        let oversizedText = await unboundHandler.deliverAnonymousText(
+            String(repeating: "A", count: PopopxMeshReverseLimits.maxCarrierTextBytes + 1),
+            to: header
+        )
+        #expect(failureError(oversizedText) == .invalidEnvelope)
+        let rejectedCalls = await unboundHost.deliveries
+        #expect(rejectedCalls.map(\.routeId) == ["route-unbound"])
+        #expect(unboundRoutes.count == 0)
+
+        // A full hidden-route registry refuses new deliveries without calling the host.
+        let fullRoutes = PopopxBlindRelayHiddenRoutes(nowMs: { nowMs })
+        defer { fullRoutes.reset() }
+        for index in 0..<PopopxBlindRelayHiddenRoutes.maximumActive {
+            #expect(fullRoutes.register(
+                routeId: "full-\(index)",
+                link: "link-\(index)",
+                expiresAtMs: nowMs + 60_000
+            ) != nil)
+        }
+        let fullHost = BlindRelaySilentHostFake(
+            outcome: .success(PopopxBlindRelayDelivery(contactId: 1, connectionId: 1, temporary: true, sentItemIds: []))
+        )
+        let fullHandler = PopopxBlindRelayProductionHandler(
+            host: fullHost,
+            routes: fullRoutes,
+            nowMs: { nowMs },
+            routeIDProvider: { "route-overflow" }
+        )
+        let fullResult = await fullHandler.deliverAnonymousText("PPXBRG1:payload", to: header)
+        #expect(failureError(fullResult) == .deliveryRejected(code: "hidden_routes_full"))
+        #expect(fullRoutes.count == PopopxBlindRelayHiddenRoutes.maximumActive)
+        let fullCalls = await fullHost.deliveries
+        #expect(fullCalls.isEmpty)
+    }
+
+    @Test("registered production handler completes the hidden route lifecycle through the anonymous SMP transport")
+    func anonymousTransportWithProductionHandlerClosedLoop() async throws {
+        let nowMs: Int64 = 1_800_000_000_000
+        let key = String(repeating: "A", count: 43)
+        let link = "https://relay.popopx.chat/a#\(key)"
+        let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: link))
+        let routes = PopopxBlindRelayHiddenRoutes(nowMs: { nowMs })
+        defer { routes.reset() }
+        let host = BlindRelaySilentHostFake(
+            outcome: .success(PopopxBlindRelayDelivery(
+                contactId: 801,
+                connectionId: 81,
+                temporary: true,
+                sentItemIds: [1]
+            ))
+        )
+        let transport = PopopxAnonymousSMPTransport()
+        transport.register(
+            PopopxBlindRelayProductionHandler(
+                host: host,
+                routes: routes,
+                nowMs: { nowMs },
+                routeIDProvider: { "route-transport" }
+            )
+        )
+        defer { transport.register(nil) }
+
+        #expect(transport.currentHandler() != nil)
+        let result = await transport.deliver("  PPXBRG1:payload  ", to: header)
+        let reference = try result.get()
+        #expect(reference == "smp-anon-route-transport")
+        let deliveries = await host.deliveries
+        #expect(deliveries.map(\.routeId) == ["route-transport"])
+        #expect(deliveries.map(\.link) == [link])
+        #expect(deliveries.map(\.text) == ["PPXBRG1:payload"])
+        #expect(deliveries.map(\.timeout) == [30])
+        let destroyed = await host.destroyed
+        #expect(destroyed.map(\.routeId) == ["route-transport"])
+        #expect(destroyed.first?.contactId == 801)
+        #expect(destroyed.first?.connectionId == 81)
+        #expect(routes.count == 0)
+        #expect(routes.hides(contactId: 801))
+        #expect(routes.hides(connectionId: 81))
     }
 }

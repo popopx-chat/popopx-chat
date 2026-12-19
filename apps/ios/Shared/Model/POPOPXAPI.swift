@@ -3038,19 +3038,26 @@ func processReceivedMsg(_ res: ChatEvent) async {
             }
         }
     case let .contactConnected(user, contact, _):
+        // A blind-relay temporary route or a minted one-time return connection: the core still
+        // creates the contact, but everything that would surface it, bind it to discovery or start
+        // background traffic for it stays off; the chat row is hidden by `PopopxSystemChatFilter`.
+        let hidden = contact.directOrUsed && PopopxBlindRelaySilentHostDriver.claimsHidden(contact)
         if active(user) && contact.directOrUsed {
-            await PopopxMeshInviteFingerprintBinder.shared.bindPending(
-                contactId: contact.contactId,
-                connId: contact.activeConn?.connId,
-                links: [contact.contactLink].compactMap { $0 },
-                nickname: contact.profile.displayName
-            )
+            if !hidden {
+                await PopopxMeshInviteFingerprintBinder.shared.bindPending(
+                    contactId: contact.contactId,
+                    connId: contact.activeConn?.connId,
+                    links: [contact.contactLink].compactMap { $0 },
+                    nickname: contact.profile.displayName
+                )
+            }
             await MainActor.run {
                 // A redemption's one-time connection: register the temporary contact BEFORE `updateContact`
                 // inserts its chat row, so the row is hidden from birth (`PopopxSystemChatFilter` consults the
                 // registry). The pending REQ is what marks the connection as ephemeral; once consumed here it
                 // no longer does, hence the same guard also reads true during `.contactConnecting` below.
-                if let connId = contact.activeConn?.connId,
+                if !hidden,
+                   let connId = contact.activeConn?.connId,
                    PopopxSilentSignalingRouter.shared.claimsEphemeralConnection(connId) {
                     PopopxEphemeralChatRegistry.register(contactId: contact.contactId)
                 }
@@ -3059,42 +3066,46 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     m.replaceConnReqView(conn.id, contact.id)
                     m.removeChat(conn.id)
                 }
-                if contact.id == m.chatId, let conn = contact.activeConn {
+                if !hidden, contact.id == m.chatId, let conn = contact.activeConn {
                     m.chatAgentConnId = conn.agentConnId
                     m.chatSubStatus = .active
                 }
             }
-            // The read-only bypass of module 6: it changes nothing, delays nothing, reorders nothing, swallows none of the lines above it -- while the fuse is off it does not even produce a single
-            // `Task` (`PopopxMeshRuntime.feedSessionEvent`).
-            PopopxMeshRuntime.feedSessionEvent(kind: .contactConnected, user: user, contact: contact)
-            // Trigger source A of the encrypted personal profile (the automatic push after a QR scan builds the connection). Also a bypass: the hop to the main thread is handed to a Task,
-            // and the message loop does not wait for it. Only `contactId` is carried across, not the whole `contact` (`Contact` is not Sendable,
-            // and capturing it in a closure would run into the strict concurrency warning). When unarmed it returns on its first line, reading no disk and sending nothing,
-            // so an ordinary add-friend flow cannot pick up a profile page as a side effect of this business card's QR code.
-            let autoProfileContactId = contact.contactId
-            Task { await ProfileAutoSender.shared.handleContactConnected(contactId: autoProfileContactId) }
-            // Mount point 1 of the badge redemption signaling: only once that one-time link has built a connection is the accumulating `EXT_REDEEM_REQ` sent out.
-            // Likewise a bypass, carrying only two scalars. The identity of the key is proven by the live code itself: the line above, `replaceConnReqView(conn.id, ...)`,
-            // takes `Connection.id` (`":\(connId)"`) to compare against `pcc.id` (`":\(pccConnId)"`), and only when the two are equal is there any question of "replacing that screen"
-            // (ChatModel.swift:1303-1310), so the `connId` passed here is exactly the one `startExternalRedeem` stored.
-            // When there is no queued REQ it looks the table up on its first line and returns, reading no disk and sending nothing.
-            if let connectionId = contact.activeConn?.connId {
-                Task { @MainActor in
-                    PopopxSilentSignalingRouter.shared.contactConnected(connectionId: connectionId,
-                                                                        contactId: autoProfileContactId)
+            if !hidden {
+                // The read-only bypass of module 6: it changes nothing, delays nothing, reorders nothing, swallows none of the lines above it -- while the fuse is off it does not even produce a single
+                // `Task` (`PopopxMeshRuntime.feedSessionEvent`).
+                PopopxMeshRuntime.feedSessionEvent(kind: .contactConnected, user: user, contact: contact)
+                // Trigger source A of the encrypted personal profile (the automatic push after a QR scan builds the connection). Also a bypass: the hop to the main thread is handed to a Task,
+                // and the message loop does not wait for it. Only `contactId` is carried across, not the whole `contact` (`Contact` is not Sendable,
+                // and capturing it in a closure would run into the strict concurrency warning). When unarmed it returns on its first line, reading no disk and sending nothing,
+                // so an ordinary add-friend flow cannot pick up a profile page as a side effect of this business card's QR code.
+                let autoProfileContactId = contact.contactId
+                Task { await ProfileAutoSender.shared.handleContactConnected(contactId: autoProfileContactId) }
+                // Mount point 1 of the badge redemption signaling: only once that one-time link has built a connection is the accumulating `EXT_REDEEM_REQ` sent out.
+                // Likewise a bypass, carrying only two scalars. The identity of the key is proven by the live code itself: the line above, `replaceConnReqView(conn.id, ...)`,
+                // takes `Connection.id` (`":\(connId)"`) to compare against `pcc.id` (`":\(pccConnId)"`), and only when the two are equal is there any question of "replacing that screen"
+                // (ChatModel.swift:1303-1310), so the `connId` passed here is exactly the one `startExternalRedeem` stored.
+                // When there is no queued REQ it looks the table up on its first line and returns, reading no disk and sending nothing.
+                if let connectionId = contact.activeConn?.connId {
+                    Task { @MainActor in
+                        PopopxSilentSignalingRouter.shared.contactConnected(connectionId: connectionId,
+                                                                            contactId: autoProfileContactId)
+                    }
                 }
             }
         }
-        if contact.directOrUsed {
+        if contact.directOrUsed && !hidden {
             NtfManager.shared.notifyContactConnected(user, contact)
         }
     case let .contactConnecting(user, contact):
+        let hidden = contact.directOrUsed && PopopxBlindRelaySilentHostDriver.claimsHidden(contact)
         if active(user) && contact.directOrUsed {
             await MainActor.run {
                 // The same birth-time registration as `.contactConnected`: a redemption connection usually
                 // announces itself while still connecting, and whichever branch inserts the row first must
                 // find the id already in the registry (consumption happens only in the router's Task).
-                if let connId = contact.activeConn?.connId,
+                if !hidden,
+                   let connId = contact.activeConn?.connId,
                    PopopxSilentSignalingRouter.shared.claimsEphemeralConnection(connId) {
                     PopopxEphemeralChatRegistry.register(contactId: contact.contactId)
                 }
@@ -3106,13 +3117,16 @@ func processReceivedMsg(_ res: ChatEvent) async {
             }
         }
     case let .contactSndReady(user, contact):
+        let hidden = contact.directOrUsed && PopopxBlindRelaySilentHostDriver.claimsHidden(contact)
         if active(user) && contact.directOrUsed {
-            await PopopxMeshInviteFingerprintBinder.shared.bindPending(
-                contactId: contact.contactId,
-                connId: contact.activeConn?.connId,
-                links: [contact.contactLink].compactMap { $0 },
-                nickname: contact.profile.displayName
-            )
+            if !hidden {
+                await PopopxMeshInviteFingerprintBinder.shared.bindPending(
+                    contactId: contact.contactId,
+                    connId: contact.activeConn?.connId,
+                    links: [contact.contactLink].compactMap { $0 },
+                    nickname: contact.profile.displayName
+                )
+            }
             await MainActor.run {
                 m.updateContact(contact)
                 if let conn = contact.activeConn {
@@ -3120,14 +3134,16 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     m.removeChat(conn.id)
                 }
             }
-            // The bond just became able to carry a message: node-directed lines queued while it
-            // could not leave now (the QA D3 fix — nothing used to flush them, on either side).
-            let readyContactId = contact.contactId
-            Task { @MainActor in
-                PopopxSilentSignalingRouter.shared.flushQueuedNodeWires(contactId: readyContactId)
+            if !hidden {
+                // The bond just became able to carry a message: node-directed lines queued while it
+                // could not leave now (the QA D3 fix — nothing used to flush them, on either side).
+                let readyContactId = contact.contactId
+                Task { @MainActor in
+                    PopopxSilentSignalingRouter.shared.flushQueuedNodeWires(contactId: readyContactId)
+                }
+                // The second edge of module 6: the first message landing on the public network = this offline pairing is already a real contact.
+                PopopxMeshRuntime.feedSessionEvent(kind: .contactSndReady, user: user, contact: contact)
             }
-            // The second edge of module 6: the first message landing on the public network = this offline pairing is already a real contact.
-            PopopxMeshRuntime.feedSessionEvent(kind: .contactSndReady, user: user, contact: contact)
         }
     case let .receivedContactRequest(user, contactRequest, chat_):
         if active(user) {
@@ -3183,6 +3199,17 @@ func processReceivedMsg(_ res: ChatEvent) async {
         for chatItem in chatItems {
             let cInfo = chatItem.chatInfo
             var cItem = chatItem.chatItem
+            if cInfo.chatType == .direct, cItem.chatDir.sent,
+               PopopxBlindRelayHiddenRoutes.shared.hides(contactId: cInfo.apiId) {
+                // The echo of our own carrier send on a hidden temporary route: it is the only
+                // event that names the sent item id, so the silent-delivery watch takes it before
+                // the row is dropped from the model (the route's contact is deleted on settle).
+                PopopxBlindRelaySilentHostDriver.shared.noteHiddenSentItem(
+                    contactId: cInfo.apiId,
+                    itemId: cItem.id
+                )
+                continue
+            }
             if cInfo.chatType == .direct,
                let rawText = cItem.content.msgContent?.text,
                rawText.hasPrefix(PopopxMeshReverseBeaconRegistration.wirePrefix) {
@@ -3482,6 +3509,17 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     )
                 }
             }
+            if cInfo.chatType == .direct,
+               PopopxBlindRelayHiddenRoutes.shared.hides(contactId: cInfo.apiId) {
+                // A blind-relay temporary route (outbound) or a minted one-time return connection
+                // (inbound) never renders: the protocol branches above already consumed the carriers
+                // they know, and anything left is dropped from the timeline and the database.
+                let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(cInfo, itemIds: [cItem.id])
+                PopopxMeshLog.bridge.notice(
+                    "PopopxBlindRelay: hidden row dropped contact=\(cInfo.apiId, privacy: .public) item=\(cItem.id, privacy: .public) cleaned=\(cleaned ? 1 : 0, privacy: .public)"
+                )
+                continue
+            }
             if !cItem.chatDir.sent {
                 let rawSharedMsgId = cItem.meta.itemSharedMsgId?
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3652,6 +3690,14 @@ func processReceivedMsg(_ res: ChatEvent) async {
         for chatItem in chatItems {
             let cInfo = chatItem.chatInfo
             let cItem = chatItem.chatItem
+            if cInfo.chatType == .direct {
+                PopopxBlindRelaySilentHostDriver.shared.noteStatus(
+                    contactId: cInfo.apiId,
+                    itemId: cItem.id,
+                    status: cItem.meta.itemStatus
+                )
+                if PopopxBlindRelayHiddenRoutes.shared.hides(contactId: cInfo.apiId) { continue }
+            }
             if !cItem.isDeletedContent && active(user) {
                 _ = await MainActor.run { m.upsertChatItem(cInfo, cItem) }
             }
@@ -4202,6 +4248,14 @@ func chatItemSimpleUpdate(_ user: any UserLike, _ aChatItem: AChatItem) async {
     let m = ChatModel.shared
     let cInfo = aChatItem.chatInfo
     let cItem = aChatItem.chatItem
+    if cInfo.chatType == .direct {
+        PopopxBlindRelaySilentHostDriver.shared.noteStatus(
+            contactId: cInfo.apiId,
+            itemId: cItem.id,
+            status: cItem.meta.itemStatus
+        )
+        if PopopxBlindRelayHiddenRoutes.shared.hides(contactId: cInfo.apiId) { return }
+    }
     if active(user) {
         if await MainActor.run(body: { m.upsertChatItem(cInfo, cItem) }) {
             if cItem.showNotification {
@@ -5240,9 +5294,429 @@ enum PopopxMeshBridgeProductionDelivery {
                       header: header
                   )
             else { continue }
+            if PopopxBlindRelayHiddenRoutes.shared.hides(contactId: contact.contactId) { continue }
+            if let connId = contact.activeConn?.connId,
+               PopopxBlindRelayHiddenRoutes.shared.hides(connectionId: connId) { continue }
             return contact.contactId
         }
         return nil
+    }
+}
+
+// MARK: - Blind relay silent host driver
+
+/// The app side of `PopopxBlindRelayProductionHandler`: it reuses the ordinary connect/send/delete
+/// API calls without a dialog, a sheet or a chat-list entry. A stranger's delivery header names a
+/// contact-address or invitation link; the driver plans it silently, creates the contact and sends
+/// the carrier through it (or sends straight to an already-known contact), and the handler destroys
+/// the temporary contact/connection the moment the delivery settles. An island's beacon
+/// registration mints a fresh one-time invitation connection whose link becomes its return header.
+final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unchecked Sendable {
+    static let shared = PopopxBlindRelaySilentHostDriver()
+
+    private enum WatchOutcome {
+        case acked
+        case failed
+        case timedOut
+    }
+
+    private let routes = PopopxBlindRelayHiddenRoutes.shared
+    private let lock = NSLock()
+    private var watchItems: [Int64: Set<Int64>] = [:]
+    private var ackedContacts: Set<Int64> = []
+    private var failedContacts: Set<Int64> = []
+    private let pollInterval: TimeInterval = 0.025
+
+    private init() {}
+
+    // MARK: Event-side hooks
+
+    /// Called from `.contactConnecting`/`.contactConnected`/`.contactSndReady`: claims the temporary
+    /// contact for the route that owns its connection. A tombstoned connection still answers true so
+    /// a late duplicate event never escapes the hidden set.
+    static func claimsHidden(_ contact: Contact) -> Bool {
+        let routes = PopopxBlindRelayHiddenRoutes.shared
+        if routes.hides(contactId: contact.contactId) { return true }
+        guard let connId = contact.activeConn?.connId else { return false }
+        return routes.claimConnection(connId, contactId: contact.contactId)
+    }
+
+    /// Called from `.newChatItems` for the sent echo on a hidden contact: records the item id the
+    /// core assigned so status updates for it can settle the silent delivery.
+    func noteHiddenSentItem(contactId: Int64, itemId: Int64) {
+        lock.lock()
+        if watchItems[contactId] != nil {
+            watchItems[contactId, default: []].insert(itemId)
+        }
+        lock.unlock()
+    }
+
+    /// Called from `.chatItemsStatusesUpdated` and `chatItemSimpleUpdate`: `.sndSent`/`.sndRcvd`
+    /// settle the watch as delivered, transport errors as failed; anything else is still in flight.
+    func noteStatus(contactId: Int64, itemId: Int64, status: CIStatus) {
+        let signal: WatchOutcome?
+        switch status {
+        case .sndSent, .sndRcvd: signal = .acked
+        case .sndError, .sndErrorAuth, .invalid: signal = .failed
+        default: signal = nil
+        }
+        guard let signal else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let items = watchItems[contactId] else { return }
+        if !items.isEmpty && !items.contains(itemId) { return }
+        switch signal {
+        case .acked: ackedContacts.insert(contactId)
+        case .failed: failedContacts.insert(contactId)
+        case .timedOut: ()
+        }
+    }
+
+    // MARK: PopopxBlindRelaySilentHost
+
+    func deliverSilently(
+        _ text: String,
+        to link: String,
+        routeId: String,
+        timeout: TimeInterval
+    ) async -> Result<PopopxBlindRelayDelivery, PopopxBlindRelaySilentError> {
+        let trimmedLink = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedLink.isEmpty else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: silent delivery refused route=\(routeId, privacy: .public) reason=no_link"
+            )
+            return .failure(.connectFailed)
+        }
+        guard let userId = ChatModel.shared.currentUser?.userId else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: silent delivery refused route=\(routeId, privacy: .public) reason=no_active_user"
+            )
+            return .failure(.connectFailed)
+        }
+        let response: ChatResponse1
+        do {
+            response = try await chatSendCmd(
+                .apiConnectPlan(userId: userId, connLink: trimmedLink, resolveMode: .unknown, linkOwnerSig: nil),
+                bgTask: false
+            )
+        } catch {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: connect plan failed route=\(routeId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+            )
+            return .failure(.connectFailed)
+        }
+        guard case let .connectionPlan(_, connLink, _, _, plan) = response else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: connect plan unexpected route=\(routeId, privacy: .public) response=\(response.responseType, privacy: .public)"
+            )
+            return .failure(.connectFailed)
+        }
+        switch plan {
+        case let .invitationLink(invitationLinkPlan):
+            switch invitationLinkPlan {
+            case let .ok(contactSLinkData_, _):
+                guard let data = contactSLinkData_ else {
+                    PopopxMeshLog.bridge.warning(
+                        "PopopxBlindRelay: connect plan route=\(routeId, privacy: .public) outcome=invitation_no_data"
+                    )
+                    return .failure(.connectFailed)
+                }
+                return await deliverTemporarily(
+                    text,
+                    connLink: connLink,
+                    linkData: data,
+                    routeId: routeId,
+                    timeout: timeout
+                )
+            case let .known(contact):
+                return await sendDirectly(text, contact: contact, routeId: routeId)
+            case .ownLink, .connecting:
+                PopopxMeshLog.bridge.warning(
+                    "PopopxBlindRelay: connect plan route=\(routeId, privacy: .public) outcome=invitation_not_connectable"
+                )
+                return .failure(.connectFailed)
+            }
+        case let .contactAddress(contactAddressPlan):
+            switch contactAddressPlan {
+            case let .ok(contactSLinkData_, _):
+                guard let data = contactSLinkData_ else {
+                    PopopxMeshLog.bridge.warning(
+                        "PopopxBlindRelay: connect plan route=\(routeId, privacy: .public) outcome=address_no_data"
+                    )
+                    return .failure(.connectFailed)
+                }
+                return await deliverTemporarily(
+                    text,
+                    connLink: connLink,
+                    linkData: data,
+                    routeId: routeId,
+                    timeout: timeout
+                )
+            case let .known(contact):
+                return await sendDirectly(text, contact: contact, routeId: routeId)
+            case let .contactViaAddress(contact):
+                return await sendDirectly(text, contact: contact, routeId: routeId)
+            case .ownLink, .connectingConfirmReconnect, .connectingProhibit:
+                PopopxMeshLog.bridge.warning(
+                    "PopopxBlindRelay: connect plan route=\(routeId, privacy: .public) outcome=address_not_connectable"
+                )
+                return .failure(.connectFailed)
+            }
+        case .groupLink, .error:
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: connect plan route=\(routeId, privacy: .public) outcome=not_a_contact_link"
+            )
+            return .failure(.connectFailed)
+        }
+    }
+
+    func destroySilently(_ route: PopopxBlindRelayHiddenRoute) async {
+        if let contactId = route.contactId {
+            endWatch(contactId: contactId)
+        }
+        var deleted = false
+        if let contactId = route.contactId {
+            do {
+                _ = try await apiDeleteContact(id: contactId, chatDeleteMode: .full(notify: false))
+                deleted = true
+            } catch {
+                PopopxMeshLog.bridge.warning(
+                    "PopopxBlindRelay: hidden contact delete failed route=\(route.routeId, privacy: .public) contact=\(contactId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+                )
+            }
+            await MainActor.run { ChatModel.shared.removeChat("@\(contactId)") }
+        }
+        if !deleted, let connectionId = route.connectionId {
+            do {
+                try await apiDeleteChat(type: .contactConnection, id: connectionId, chatDeleteMode: .full(notify: false))
+            } catch {
+                PopopxMeshLog.bridge.warning(
+                    "PopopxBlindRelay: hidden connection delete failed route=\(route.routeId, privacy: .public) connection=\(connectionId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+                )
+            }
+            await MainActor.run { ChatModel.shared.removeChat(":\(connectionId)") }
+        }
+        PopopxMeshLog.bridge.notice(
+            "PopopxBlindRelay: hidden route destroyed route=\(route.routeId, privacy: .public) contact=\(route.contactId ?? 0, privacy: .public) connection=\(route.connectionId ?? 0, privacy: .public) deleted=\(deleted ? 1 : 0, privacy: .public)"
+        )
+    }
+
+    func mintReturnLink(routeId: String) async -> Result<PopopxBlindRelayMintedLink, PopopxBlindRelaySilentError> {
+        guard let userId = ChatModel.shared.currentUser?.userId else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: return link mint refused route=\(routeId, privacy: .public) reason=no_active_user"
+            )
+            return .failure(.mintFailed)
+        }
+        let r: APIResult<ChatResponse1> = await PopopxCreationFailover.runCommand(
+            .apiAddContact(userId: userId, incognito: true),
+            bgTask: false
+        )
+        guard case let .result(.invitation(_, connLinkInvitation, connection)) = r else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: return link mint failed route=\(routeId, privacy: .public) response=\(r.responseType, privacy: .public)"
+            )
+            return .failure(.mintFailed)
+        }
+        let candidates: [String] = [connLinkInvitation.connShortLink, connLinkInvitation.connFullLink]
+            .compactMap { $0 }
+        guard let chosen = candidates.compactMap({ raw -> (String, PopopxMeshSMPDeliveryHeader)? in
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let header = PopopxBlindRelayReturnHeader.header(forMintedLink: trimmed) else { return nil }
+            return (trimmed, header)
+        }).first else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: minted link not connectable route=\(routeId, privacy: .public) connection=\(connection.pccConnId, privacy: .public)"
+            )
+            await discardMintedConnection(connection.pccConnId, routeId: routeId)
+            return .failure(.mintFailed)
+        }
+        let expiresAtMs = PopopxMeshReverseClock.millis(Date())
+            + Int64(PopopxMeshReverseLimits.defaultTTLSeconds) * 1_000
+        guard routes.register(
+            routeId: routeId,
+            link: chosen.0,
+            connectionId: connection.pccConnId,
+            expiresAtMs: expiresAtMs
+        ) != nil else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: return link route register failed route=\(routeId, privacy: .public)"
+            )
+            await discardMintedConnection(connection.pccConnId, routeId: routeId)
+            return .failure(.mintFailed)
+        }
+        PopopxMeshLog.bridge.notice(
+            "PopopxBlindRelay: minted one-time return link route=\(routeId, privacy: .public) connection=\(connection.pccConnId, privacy: .public)"
+        )
+        return .success(PopopxBlindRelayMintedLink(
+            routeId: routeId,
+            link: chosen.0,
+            header: chosen.1,
+            connectionId: connection.pccConnId
+        ))
+    }
+
+    // MARK: Silent delivery paths
+
+    private func deliverTemporarily(
+        _ text: String,
+        connLink: CreatedConnLink,
+        linkData: ContactShortLinkData,
+        routeId: String,
+        timeout: TimeInterval
+    ) async -> Result<PopopxBlindRelayDelivery, PopopxBlindRelaySilentError> {
+        let chat: ChatData
+        do {
+            chat = try await apiPrepareContact(connLink: connLink, contactShortLinkData: linkData)
+        } catch {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: prepare contact failed route=\(routeId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+            )
+            return .failure(.connectFailed)
+        }
+        let contactId = chat.chatInfo.apiId
+        guard routes.bindContact(routeId: routeId, contactId: contactId) else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: hidden route bind contact failed route=\(routeId, privacy: .public) contact=\(contactId, privacy: .public)"
+            )
+            return .failure(.connectFailed)
+        }
+        beginWatch(contactId: contactId)
+        let response: ChatResponse1
+        do {
+            response = try await chatSendCmd(
+                .apiConnectPreparedContact(contactId: contactId, incognito: true, msg: .text(text)),
+                bgTask: false
+            )
+        } catch {
+            endWatch(contactId: contactId)
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: prepared connect failed route=\(routeId, privacy: .public) contact=\(contactId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+            )
+            return .failure(.sendFailed)
+        }
+        guard case let .startedConnectionToContact(_, contact) = response,
+              contact.contactId == contactId else {
+            endWatch(contactId: contactId)
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: prepared connect unexpected route=\(routeId, privacy: .public) contact=\(contactId, privacy: .public) response=\(response.responseType, privacy: .public)"
+            )
+            return .failure(.connectFailed)
+        }
+        let connectionId = contact.activeConn?.connId
+        if let connectionId, !routes.bindConnection(routeId: routeId, connectionId: connectionId) {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: hidden route bind connection failed route=\(routeId, privacy: .public) connection=\(connectionId, privacy: .public)"
+            )
+        }
+        let outcome = await waitForTerminalStatus(contactId: contactId, timeout: timeout)
+        endWatch(contactId: contactId)
+        switch outcome {
+        case .acked:
+            PopopxMeshLog.bridge.notice(
+                "PopopxBlindRelay: silent delivery acked route=\(routeId, privacy: .public) contact=\(contactId, privacy: .public) connection=\(connectionId ?? 0, privacy: .public)"
+            )
+            return .success(PopopxBlindRelayDelivery(
+                contactId: contactId,
+                connectionId: connectionId,
+                temporary: true,
+                sentItemIds: []
+            ))
+        case .failed:
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: silent delivery failed route=\(routeId, privacy: .public) contact=\(contactId, privacy: .public)"
+            )
+            return .failure(.sendFailed)
+        case .timedOut:
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: silent delivery timed out route=\(routeId, privacy: .public) contact=\(contactId, privacy: .public)"
+            )
+            return .failure(.sendTimedOut)
+        }
+    }
+
+    private func sendDirectly(
+        _ text: String,
+        contact: Contact,
+        routeId: String
+    ) async -> Result<PopopxBlindRelayDelivery, PopopxBlindRelaySilentError> {
+        let command: ChatCommand = .apiSendMessages(
+            type: .direct,
+            id: contact.contactId,
+            scope: nil,
+            sendAsGroup: false,
+            live: false,
+            ttl: nil,
+            sign: false,
+            composedMessages: [ComposedMessage(msgContent: .text(text))]
+        )
+        let response: APIResult<ChatResponse1> = await chatApiSendCmd(command, bgTask: false)
+        guard case let .result(.newChatItems(_, sentItems)) = response else {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: direct send failed route=\(routeId, privacy: .public) contact=\(contact.contactId, privacy: .public)"
+            )
+            return .failure(.sendFailed)
+        }
+        let itemIds = sentItems.map(\.chatItem.id)
+        _ = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
+            contactId: contact.contactId,
+            itemIds: itemIds
+        )
+        PopopxMeshLog.bridge.notice(
+            "PopopxBlindRelay: direct send delivered route=\(routeId, privacy: .public) contact=\(contact.contactId, privacy: .public) items=\(itemIds.count, privacy: .public)"
+        )
+        return .success(PopopxBlindRelayDelivery(
+            contactId: contact.contactId,
+            connectionId: contact.activeConn?.connId,
+            temporary: false,
+            sentItemIds: itemIds
+        ))
+    }
+
+    private func discardMintedConnection(_ connectionId: Int64, routeId: String) async {
+        do {
+            try await apiDeleteChat(type: .contactConnection, id: connectionId, chatDeleteMode: .full(notify: false))
+        } catch {
+            PopopxMeshLog.bridge.warning(
+                "PopopxBlindRelay: minted connection delete failed route=\(routeId, privacy: .public) connection=\(connectionId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+            )
+        }
+        await MainActor.run { ChatModel.shared.removeChat(":\(connectionId)") }
+    }
+
+    // MARK: Status watch
+
+    private func beginWatch(contactId: Int64) {
+        lock.lock()
+        watchItems[contactId] = []
+        ackedContacts.remove(contactId)
+        failedContacts.remove(contactId)
+        lock.unlock()
+    }
+
+    private func endWatch(contactId: Int64) {
+        lock.lock()
+        watchItems.removeValue(forKey: contactId)
+        ackedContacts.remove(contactId)
+        failedContacts.remove(contactId)
+        lock.unlock()
+    }
+
+    private func waitForTerminalStatus(contactId: Int64, timeout: TimeInterval) async -> WatchOutcome {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            lock.lock()
+            let failed = failedContacts.contains(contactId)
+            let acked = ackedContacts.contains(contactId)
+            let watching = watchItems[contactId] != nil
+            lock.unlock()
+            if failed { return .failed }
+            if acked { return .acked }
+            // The route was torn down underneath the wait (host stop / sweep): stop waiting.
+            if !watching { return .failed }
+            if Task.isCancelled || Date() >= deadline { return .timedOut }
+            try? await Task.sleep(nanoseconds: UInt64(pollInterval * 1_000_000_000))
+        }
     }
 }
 
@@ -6111,6 +6585,9 @@ actor PopopxMeshReverseHost {
         await remoteResponder.cache.removeAll()
         await blindIsland.reset()
         await blindBridge.reset()
+        for route in PopopxBlindRelayHiddenRoutes.shared.drainAll() {
+            await PopopxBlindRelaySilentHostDriver.shared.destroySilently(route)
+        }
     }
 
     func outboundReplyBeacon(peerMeshPublicKeyHex: String) async -> PopopxMeshReplyBeacon? {
@@ -6422,32 +6899,52 @@ actor PopopxMeshReverseHost {
 
     /// An island without a friend link registers to this device as a blind relay candidate: the
     /// bounded beacon table accepts it (when anonymous bridging and the blind relay are enabled),
-    /// and the answer is a `PPXREV1_REG_ACK:` grant carrying this device's own return delivery
-    /// header. No contact or chat is written on either side.
+    /// and the answer is a `PPXREV1_REG_ACK:` grant whose return header is a freshly minted
+    /// one-time invitation link — every beacon gets its own physically isolated return queue. A
+    /// link that cannot be minted fails closed (no grant, the island retries on a later tick) and
+    /// any route or pending connection half-made along the way is discarded.
     private func handleAnonymousRegistration(
         frameText: String,
         islandMeshPublicKeyHex: String
     ) async {
-        guard let returnHeader = await PopopxMeshReverseHost.ownReturnHeader() else {
+        let routeId = UUID().uuidString.lowercased()
+        let minted: PopopxBlindRelayMintedLink
+        switch await PopopxBlindRelaySilentHostDriver.shared.mintReturnLink(routeId: routeId) {
+        case let .failure(error):
             PopopxMeshLog.bridge.warning(
-                "PPXREV1_REG: grant skipped island=\(islandMeshPublicKeyHex.prefix(8), privacy: .public) reason=no_return_header"
+                "PPXREV1_REG: return link mint failed island=\(islandMeshPublicKeyHex.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
             )
             return
+        case let .success(link):
+            minted = link
         }
         switch await blindBridge.registerIsland(
             frameText: frameText,
             sourceMeshPublicKeyHex: islandMeshPublicKeyHex,
-            returnHeader: returnHeader
+            returnHeader: minted.header
         ) {
         case let .failure(error):
             PopopxMeshLog.bridge.warning(
                 "PPXREV1_REG: rejected island=\(islandMeshPublicKeyHex.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
             )
+            await abandonMintedReturnLink(routeId: minted.routeId)
         case let .success(grant):
             guard let payload = grant.encodedPayload() else {
                 PopopxMeshLog.bridge.warning(
                     "PPXREV1_REG: grant encode failed beacon=\(grant.beaconId.prefix(8), privacy: .public)"
                 )
+                await abandonMintedReturnLink(routeId: minted.routeId)
+                return
+            }
+            guard PopopxBlindRelayHiddenRoutes.shared.bindBeacon(
+                routeId: minted.routeId,
+                beaconId: grant.beaconId,
+                expiresAtMs: grant.replyBeacon.expiresAt
+            ) else {
+                PopopxMeshLog.bridge.warning(
+                    "PPXREV1_REG: return route bind failed route=\(minted.routeId.prefix(8), privacy: .public)"
+                )
+                await abandonMintedReturnLink(routeId: minted.routeId)
                 return
             }
             let backend = await PopopxMeshReverseHost.mountedBackend()
@@ -6457,14 +6954,20 @@ actor PopopxMeshReverseHost {
                     to: islandMeshPublicKeyHex
                 )
                 PopopxMeshLog.bridge.notice(
-                    "PPXREV1_REG: anonymous grant beacon=\(grant.beaconId.prefix(8), privacy: .public) island=\(islandMeshPublicKeyHex.prefix(8), privacy: .public) expires_at=\(grant.replyBeacon.expiresAt, privacy: .public)"
+                    "PPXREV1_REG: anonymous grant beacon=\(grant.beaconId.prefix(8), privacy: .public) island=\(islandMeshPublicKeyHex.prefix(8), privacy: .public) expires_at=\(grant.replyBeacon.expiresAt, privacy: .public) route=\(minted.routeId.prefix(8), privacy: .public) connection=\(minted.connectionId, privacy: .public)"
                 )
             } catch {
                 PopopxMeshLog.bridge.warning(
                     "PPXREV1_REG: grant send failed beacon=\(grant.beaconId.prefix(8), privacy: .public) island=\(islandMeshPublicKeyHex.prefix(8), privacy: .public) reason=\(String(describing: error.failure), privacy: .public)"
                 )
+                await abandonMintedReturnLink(routeId: minted.routeId)
             }
         }
+    }
+
+    private func abandonMintedReturnLink(routeId: String) async {
+        guard let retired = PopopxBlindRelayHiddenRoutes.shared.abandon(routeId: routeId) else { return }
+        await PopopxBlindRelaySilentHostDriver.shared.destroySilently(retired)
     }
 
     private func handleIslandReverseCarrier(
@@ -6535,6 +7038,12 @@ actor PopopxMeshReverseHost {
 
     private func registrationTick() async {
         guard PopopxMeshFuse.isOn else { return }
+        for route in PopopxBlindRelayHiddenRoutes.shared.pruneExpired() {
+            await PopopxBlindRelaySilentHostDriver.shared.destroySilently(route)
+            PopopxMeshLog.bridge.notice(
+                "PopopxBlindRelay: swept expired route=\(route.routeId, privacy: .public) contact=\(route.contactId ?? 0, privacy: .public) connection=\(route.connectionId ?? 0, privacy: .public)"
+            )
+        }
         guard !(await NetworkStateMonitor.shared.isConnectedNow()) else { return }
         let backend = await PopopxMeshReverseHost.mountedBackend()
         guard let identity = await backend.meshIdentityIfMounted() else { return }
@@ -6631,21 +7140,6 @@ actor PopopxMeshReverseHost {
                 )
             }
         }
-    }
-
-    private static func ownReturnHeader() async -> PopopxMeshSMPDeliveryHeader? {
-        let cached = await MainActor.run { () -> String? in
-            ChatModel.shared.userAddress?.connLinkContact.connFullLink
-        }
-        if let cached, let header = PopopxMeshBridgeHeaderBuilder.header(forContactLink: cached) {
-            return header
-        }
-        guard let fresh = try? await apiGetUserAddressAsync(),
-              let header = PopopxMeshBridgeHeaderBuilder.header(
-                  forContactLink: fresh.connLinkContact.connFullLink
-              )
-        else { return nil }
-        return header
     }
 
     private static func mountedBackend() async -> PopopxMeshEngineBackend {
@@ -7060,16 +7554,16 @@ final class PopopxMeshRuntime: ObservableObject {
         PopopxMeshAppBridgeDeliverer.shared.register { envelope in
             await PopopxMeshBridgeProductionDelivery.deliver(envelope)
         }
-        // Stranger SMP delivery seam: the app's core only sends through contact/group chats, so a
-        // raw queue send for a total stranger cannot be issued yet. The handler stays fail-closed
-        // (the bridge answers `bridged_ack=false`, the island keeps its `.queued` bubble) and
-        // leaves the seam ready for a core-level raw SMP send command.
-        PopopxAnonymousSMPTransport.shared.register(PopopxAnonymousSMPHandler { text, header in
-            PopopxMeshLog.bridge.warning(
-                "PopopxAnonymousSMPTransport unavailable bytes=\(text.utf8.count, privacy: .public) relay=\(header.relayAddress.prefix(16), privacy: .public) reason=no_raw_smp_send"
+        // Stranger SMP delivery seam: the registered production handler derives the connectable
+        // link from the delivery header, hides the temporary contact/connection it opens and
+        // destroys it once the delivery settles (`PopopxBlindRelaySilentHostDriver`).
+        PopopxAnonymousSMPTransport.shared.register(
+            PopopxBlindRelayProductionHandler(
+                host: PopopxBlindRelaySilentHostDriver.shared,
+                routes: PopopxBlindRelayHiddenRoutes.shared
             )
-            return .failure(.deliveryUnavailable)
-        })
+        )
+        PopopxMeshLog.bridge.notice("PopopxAnonymousSMPTransport blind relay handler registered")
 
         if PopopxMeshKillSwitch.enabledDefaultsKey != PopopxMeshFuse.defaultsKey {
             PopopxMeshLog.store.error(

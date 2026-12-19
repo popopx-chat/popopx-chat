@@ -12,6 +12,7 @@ import Foundation
 import UserNotifications
 import UIKit
 import POPOPXChat
+import PopopxMeshKit
 
 let ntfActionAcceptContact = "NTF_ACT_ACCEPT_CONTACT"
 let ntfActionAcceptCall = "NTF_ACT_ACCEPT_CALL"
@@ -251,6 +252,11 @@ class NtfManager: NSObject, UNUserNotificationCenterDelegate, ObservableObject {
         // hidden by `PopopxEphemeralChatRegistry`, and a "contact connected" banner for a stranger the user
         // never added would be the same leak in notification form.
         if PopopxEphemeralChatRegistry.contains(contactId: contact.contactId) { return }
+        // A blind-relay temporary route or a minted one-time return connection is background
+        // machinery: its contact is hidden everywhere and deleted on settle, so it never banners.
+        if PopopxBlindRelayHiddenRoutes.shared.hides(contactId: contact.contactId) { return }
+        if let connId = contact.activeConn?.connId,
+           PopopxBlindRelayHiddenRoutes.shared.hides(connectionId: connId) { return }
         addNotification(createContactConnectedNtf(user, contact, 0))
     }
 

@@ -49,6 +49,7 @@ import os
 // `:72`), not of this target, so the file that reads the shared suite needs the same import every other
 // App Group consumer in `Shared/` carries.
 import POPOPXChat
+import PopopxMeshKit
 
 // MARK: - Values
 
@@ -262,6 +263,20 @@ enum PopopxSystemChatFilter {
         // (`PopopxEphemeralChatRegistry`): the redemption runs in the background and its only visible
         // surface is the result, so the row never renders, in any list or counter, from birth to delete.
         if case let .direct(contact) = info, PopopxEphemeralChatRegistry.contains(contactId: contact.contactId) {
+            return true
+        }
+        // Blind-relay temporary routes and minted one-time return connections: a stranger's carrier
+        // is written through an ordinary contact/connection the core creates, and neither it nor the
+        // chat row it would insert may surface in any list, counter or banner.
+        if case let .direct(contact) = info {
+            if PopopxBlindRelayHiddenRoutes.shared.hides(contactId: contact.contactId) { return true }
+            if let connId = contact.activeConn?.connId,
+               PopopxBlindRelayHiddenRoutes.shared.hides(connectionId: connId) {
+                return true
+            }
+        }
+        if case let .contactConnection(connection) = info,
+           PopopxBlindRelayHiddenRoutes.shared.hides(connectionId: connection.pccConnId) {
             return true
         }
         guard let ref = PopopxSystemChatRef(chatType: info.chatType, apiId: info.apiId) else { return false }
