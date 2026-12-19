@@ -230,6 +230,106 @@ class PopopxMeshReverseBeaconGrant private constructor(
   }
 }
 
+class PopopxReverseMeshBeaconNack private constructor(
+  val v: Int,
+  val beaconId: String,
+  val reason: String,
+) {
+  val isStructurallyValid: Boolean
+    get() = v == SCHEMA_VERSION &&
+      PopopxReverseMeshBridgeCodec.isValidBeaconId(beaconId) &&
+      REASON_REGEX.matches(reason)
+
+  fun encodedPayload(): String? {
+    if (!isStructurallyValid) return null
+    val json = buildString {
+      append("{\"beacon_id\":")
+      append(PopopxMeshEnvelope.jsonString(beaconId))
+      append(",\"reason\":")
+      append(PopopxMeshEnvelope.jsonString(reason))
+      append(",\"v\":")
+      append(SCHEMA_VERSION)
+      append('}')
+    }.encodeToByteArray()
+    return PopopxReverseMeshBridgeCodec.encodeBase64Url(json)
+  }
+
+  fun encodedText(): String? {
+    val payload = encodedPayload() ?: return null
+    val text = WIRE_PREFIX + payload
+    return text.takeIf { it.encodeToByteArray().size <= PopopxReverseMeshBridgeLimits.MAX_NACK_TEXT_BYTES }
+  }
+
+  override fun equals(other: Any?): Boolean =
+    other is PopopxReverseMeshBeaconNack &&
+      other.v == v &&
+      other.beaconId == beaconId &&
+      other.reason == reason
+
+  override fun hashCode(): Int {
+    var result = v
+    result = 31 * result + beaconId.hashCode()
+    result = 31 * result + reason.hashCode()
+    return result
+  }
+
+  override fun toString(): String =
+    "PopopxReverseMeshBeaconNack(v=$v, beaconId=$beaconId, reason=$reason)"
+
+  companion object {
+    const val WIRE_PREFIX: String = PopopxReverseMeshBridgeWire.NACK_PREFIX
+    const val SCHEMA_VERSION: Int = 1
+    private val REASON_REGEX = Regex("^[a-z0-9_]{1,64}$")
+    private val KNOWN_KEYS: Set<String> = setOf("beacon_id", "reason", "v")
+
+    fun of(beaconId: String, reason: String): PopopxReverseMeshBeaconNack? {
+      if (!PopopxReverseMeshBridgeCodec.isValidBeaconId(beaconId)) return null
+      if (!REASON_REGEX.matches(reason)) return null
+      return PopopxReverseMeshBeaconNack(SCHEMA_VERSION, beaconId, reason)
+    }
+
+    fun parse(text: String): Result<PopopxReverseMeshBeaconNack> {
+      if (text.encodeToByteArray().size > PopopxReverseMeshBridgeLimits.MAX_NACK_TEXT_BYTES ||
+        !text.startsWith(WIRE_PREFIX)
+      ) return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+      val encoded = text.substring(WIRE_PREFIX.length)
+      val data = PopopxReverseMeshBridgeCodec.decodeBase64UrlStrict(encoded)
+        ?: return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+      if (PopopxReverseMeshBridgeCodec.encodeBase64Url(data) != encoded) {
+        return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+      }
+      val json = decodeBridgeUtf8Strict(data) ?: return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+      val fields = JsonFlatReader(json, rejectDuplicateKeys = true).readObject()
+        ?: return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+      if (fields.keys.any { it !in KNOWN_KEYS }) return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+      val version = when (val value = fields["v"]) {
+        null, is JsonValue.Null -> return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+        is JsonValue.Num -> PopopxMeshEnvelope.signedInt(value.literal)
+          ?: return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+        else -> return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+      }
+      if (version != SCHEMA_VERSION) return PopopxMeshReverseError.INVALID_VERSION.fail()
+      val beaconId = when (val value = fields["beacon_id"]) {
+        null, is JsonValue.Null -> return PopopxMeshReverseError.INVALID_BEACON_ID.fail()
+        is JsonValue.Str -> value.text
+        else -> return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+      }
+      if (!PopopxReverseMeshBridgeCodec.isValidBeaconId(beaconId)) {
+        return PopopxMeshReverseError.INVALID_BEACON_ID.fail()
+      }
+      val reason = when (val value = fields["reason"]) {
+        null, is JsonValue.Null -> return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+        is JsonValue.Str -> value.text
+        else -> return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+      }
+      val nack = of(beaconId, reason) ?: return PopopxMeshReverseError.INVALID_PAYLOAD.fail()
+      return Result.success(nack)
+    }
+
+    fun decode(text: String): PopopxReverseMeshBeaconNack? = parse(text).getOrNull()
+  }
+}
+
 data class PopopxMeshBlindRelayRegistration(
   val registration: PopopxReverseRegistration,
   val registrationPayload: String,
@@ -448,6 +548,40 @@ class PopopxMeshBlindRelayIsland(
       entry.replyBeacon = grant.replyBeacon.copy(islandPub = grant.replyBeacon.islandPub.copyOf())
       pruneLocked(nowMs)
       return Result.success(grant.replyBeacon)
+    }
+  }
+
+  fun acceptNack(
+    text: String,
+    fromBridgeMeshPublicKeyHex: String,
+    now: Long? = null,
+  ): Result<PopopxReverseMeshBeaconNack> {
+    val bridgeKey = PopopxReverseMeshBridgeCodec.canonicalMeshPublicKeyHex(fromBridgeMeshPublicKeyHex)
+      ?: return PopopxMeshReverseError.UNAUTHORIZED_SENDER.fail()
+    synchronized(lock) {
+      if (!admissionProvider(bridgeKey)) {
+        return PopopxMeshReverseError.UNAUTHORIZED_SENDER.fail()
+      }
+      val nack = PopopxReverseMeshBeaconNack.parse(text).getOrElse {
+        val error = (it as? PopopxMeshReverseException)?.error
+          ?: PopopxMeshReverseError.INVALID_PAYLOAD
+        return error.fail()
+      }
+      pruneLocked(now ?: nowMillis())
+      val entry = entries[nack.beaconId]
+        ?: return PopopxMeshReverseError.UNKNOWN_BEACON.fail()
+      if (entry.bridgeMeshPublicKeyHex != bridgeKey) {
+        return PopopxMeshReverseError.BEACON_OWNED_BY_OTHER_PEER.fail()
+      }
+      entries.remove(nack.beaconId)
+      if (latestByBridge[bridgeKey] == nack.beaconId) {
+        latestByBridge.remove(bridgeKey)
+        entries.values
+          .filter { it.bridgeMeshPublicKeyHex == bridgeKey }
+          .maxWithOrNull(compareBy<Entry>({ it.issuedAtMs }, { it.expiresAtMs }))
+          ?.let { latestByBridge[bridgeKey] = it.beaconId }
+      }
+      return Result.success(nack)
     }
   }
 

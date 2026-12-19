@@ -3404,14 +3404,17 @@ object ChatController {
             val isReverseAck = rawText.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)
             val isReverseRegistration = rawText.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
             val isReverseGrant = rawText.startsWith(PopopxReverseMeshBridgeWire.GRANT_PREFIX)
+            val isReverseNack = rawText.startsWith(PopopxReverseMeshBridgeWire.NACK_PREFIX)
             val isReverseCarrier = rawText.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
             val isBridgeAck = rawText.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
-            if (isReverseAck || isReverseRegistration || isReverseGrant || isReverseCarrier || isBridgeAck) {
+            if (isReverseAck || isReverseRegistration || isReverseGrant || isReverseNack ||
+              isReverseCarrier || isBridgeAck
+            ) {
               val discarded = PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
               val directContactId = (cInfo as? ChatInfo.Direct)?.contact?.contactId ?: 0L
               val runtime = PopopxReverseMeshRuntime.shared
               val handled = when {
-                isReverseRegistration || isReverseGrant -> {
+                isReverseRegistration || isReverseGrant || isReverseNack -> {
                   Log.w(
                     "POPOPX_MESH",
                     "reverse_registration_rejected reason=smp_unexpected chat=${cInfo.apiId}",
@@ -3425,6 +3428,7 @@ object ChatController {
               val kind = when {
                 isReverseRegistration -> "registration"
                 isReverseGrant -> "grant"
+                isReverseNack -> "nack"
                 isBridgeAck -> "bridge_ack"
                 isReverseAck -> "ack"
                 else -> "carrier"

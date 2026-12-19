@@ -106,6 +106,7 @@ object PopopxSysMarker {
     "PPXREV1_ACK:",
     "PPXREV1_REG:",
     "PPXREV1_REG_ACK:",
+    "PPXREV1_REG_NACK:",
   )
 }
 

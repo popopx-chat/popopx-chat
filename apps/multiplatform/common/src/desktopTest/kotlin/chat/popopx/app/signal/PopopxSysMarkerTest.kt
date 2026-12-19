@@ -167,6 +167,19 @@ class PopopxSysMarkerTest {
   }
 
   @Test
+  fun reverseBeaconNackPrefixIsSuppressedFromEveryChatSurface() {
+    val frame =
+      "PPXREV1_REG_NACK:eyJiZWFjb25faWQiOiJiZWFjb24tbmFjay0wMDAxIiwicmVhc29uIjoibWludF91bmF2YWlsYWJsZSIsInYiOjF9"
+    assertTrue(PopopxSysMarker.isSignalText(frame))
+    assertTrue(PopopxSysMarker.isSignalText(" \t\n$frame\r\n"))
+    assertTrue(PopopxSysMarker.isSignalText("PPXREV1_REG_NACK:"))
+    assertNull(PopopxSysMarker.parse(frame))
+    assertTrue(popopxSysSignalSuppression().suppresses(frame))
+    assertTrue(popopxSysSignalSuppression { false }.suppresses(" \n$frame"))
+    assertFalse(PopopxSysMarker.isSignalText("quoted PPXREV1_REG_NACK:$frame mid-sentence"))
+  }
+
+  @Test
   fun requestAndGroupFlagsAreTheMeasuredTables() {
     // Models:1131-1133 and :1142-1149, listed rather than inferred.
     val inGroup = PopopxSignalKind.entries.filter { it.acceptedInGroup }.map { it.raw }.sorted()

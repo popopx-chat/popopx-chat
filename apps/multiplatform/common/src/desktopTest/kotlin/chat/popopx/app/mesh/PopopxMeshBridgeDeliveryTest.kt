@@ -10,10 +10,12 @@ import chat.popopx.common.mesh.PopopxMeshBridgeEnvelope
 import chat.popopx.common.mesh.PopopxMeshBridgeError
 import chat.popopx.common.mesh.PopopxMeshBridgeHeaderBuilder
 import chat.popopx.common.mesh.PopopxMeshBridgeLimits
+import chat.popopx.common.mesh.PopopxMeshFullInvitationLink
 import chat.popopx.common.mesh.PopopxMeshBridgePayloadKind
 import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
 import chat.popopx.common.mesh.PopopxMeshBridgeContact
 import chat.popopx.common.mesh.PopopxMeshIdentity
+import chat.popopx.common.mesh.PopopxReverseMeshBridgeCodec
 import chat.popopx.common.mesh.PopopxMeshSMPDeliveryHeader
 import chat.popopx.common.mesh.decodeBridgeUtf8Strict
 import chat.popopx.common.model.ChatType
@@ -692,4 +694,71 @@ class PopopxMeshBridgeDeliveryTest {
     PopopxMeshAdvancedSettings.setLocalMeshOnly(true, 44L, defaults)
     assertTrue(PopopxMeshAdvancedSettings.localMeshOnly(44L, defaults))
   }
+
+  @Test
+  fun bridgeHeaderBuilderAcceptsCoreFullInvitationLinks() {
+    val link = coreAnonymousInvitationLink()
+    val linkBytes = link.encodeToByteArray().size
+    assertTrue(linkBytes > PopopxMeshBridgeLimits.maxHeaderFieldBytes)
+    assertTrue(linkBytes <= PopopxMeshBridgeLimits.maxFullInvitationLinkBytes)
+    assertTrue(PopopxMeshFullInvitationLink.looksLikeLink(link))
+    val parsed = assertNotNull(PopopxMeshFullInvitationLink.parse(link))
+    assertTrue(parsed.relayAddress.startsWith("smp://1234-w==@smp.example.invalid:5223/3456-w==#/?"))
+    assertTrue(parsed.relayAddress.contains("dh="))
+    assertEquals("3456-w==", parsed.queueId)
+    val header = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(link))
+    assertEquals(link, header.recipientKey)
+    assertEquals(parsed.relayAddress, header.relayAddress)
+    assertEquals("3456-w==", header.queueID)
+    assertTrue(header.isValid)
+    assertEquals(parsed.relayAddress, PopopxMeshBridgeHeaderBuilder.smpRelayAddress(link))
+    assertEquals("3456-w==", PopopxMeshBridgeHeaderBuilder.queueID(parsed.relayAddress))
+    assertTrue(
+      PopopxReverseMeshBridgeCodec.isValidFullInvitationLink(
+        link,
+        header.relayAddress,
+        assertNotNull(header.queueID),
+      ),
+    )
+
+    val httpsLink = coreAnonymousInvitationLink(base = "https://popopx.chat/")
+    assertTrue(PopopxMeshFullInvitationLink.looksLikeLink(httpsLink))
+    val httpsHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(httpsLink))
+    assertEquals(httpsLink, httpsHeader.recipientKey)
+    assertEquals(parsed.relayAddress, httpsHeader.relayAddress)
+    assertEquals("3456-w==", httpsHeader.queueID)
+    assertTrue(httpsHeader.isValid)
+
+    val contactHeader = assertNotNull(
+      PopopxMeshBridgeHeaderBuilder.header(coreAnonymousInvitationLink(mode = "contact")),
+    )
+    assertEquals(parsed.relayAddress, contactHeader.relayAddress)
+    assertEquals("3456-w==", contactHeader.queueID)
+    assertTrue(contactHeader.isValid)
+
+    val direct = PopopxMeshSMPDeliveryHeader(parsed.relayAddress, link, parsed.queueId)
+    assertTrue(direct.isValid)
+    assertFalse(
+      direct.copy(
+        recipientKey = link + "A".repeat(PopopxMeshBridgeLimits.maxFullInvitationLinkBytes),
+      ).isValid,
+    )
+
+    val malformed = listOf(
+      link.substringBefore("&e2e="),
+      link + "&x=1",
+      link + "&v=2",
+      link + "&rk=%ZZ",
+      coreAnonymousInvitationLink(kemKey = ""),
+      link.replace("%26kem_key%3D", "%26kem_ct%3D"),
+      coreAnonymousInvitationLink(mode = "bogus"),
+      coreAnonymousInvitationLink(base = "http://popopx.chat/"),
+      link + "&data=" + "A".repeat(500),
+    )
+    for (bad in malformed) {
+      assertNull(PopopxMeshFullInvitationLink.parse(bad), "full link parser must reject: $bad")
+      assertNull(PopopxMeshBridgeHeaderBuilder.header(bad), "header builder must reject: $bad")
+    }
+  }
+
 }

@@ -1292,6 +1292,7 @@ class PopopxMeshEngine(
       PopopxMeshMessageType.DELIVERY_ACK,
       PopopxMeshMessageType.REVERSE_BEACON_REGISTRATION,
       PopopxMeshMessageType.REVERSE_BEACON_GRANT,
+      PopopxMeshMessageType.REVERSE_BEACON_NACK,
       -> {
         Log.i(
           "POPOPX_MESH",
@@ -1591,6 +1592,7 @@ class PopopxMeshEngine(
         it.onReverseRegistration(meshHex, envelope.body, hopCount)
       }
       Log.i("POPOPX_MESH", "reverse_registration_recv sender=${meshHex.take(8)} accepted=$accepted")
+      acknowledge(envelope.id, meshHex)
       return true
     }
     if (envelope.kind == PopopxMeshEnvelope.Kind.CONTROL &&
@@ -1600,6 +1602,17 @@ class PopopxMeshEngine(
         it.onReverseBeaconGrant(meshHex, envelope.body, hopCount)
       }
       Log.i("POPOPX_MESH", "reverse_registration_grant_recv sender=${meshHex.take(8)} accepted=$accepted")
+      acknowledge(envelope.id, meshHex)
+      return true
+    }
+    if (envelope.kind == PopopxMeshEnvelope.Kind.CONTROL &&
+      envelope.body.startsWith(PopopxReverseMeshBridgeWire.NACK_PREFIX)
+    ) {
+      val accepted = notifyReverseListener("registration_nack") {
+        it.onReverseBeaconNack(meshHex, envelope.body, hopCount)
+      }
+      Log.i("POPOPX_MESH", "reverse_registration_nack_recv sender=${meshHex.take(8)} accepted=$accepted")
+      acknowledge(envelope.id, meshHex)
       return true
     }
     if (envelope.kind == PopopxMeshEnvelope.Kind.TEXT &&
@@ -1669,6 +1682,7 @@ class PopopxMeshEngine(
         is PopopxMeshControlFrame.BridgedAck -> {}
         is PopopxMeshControlFrame.ReverseBeaconRegistration -> {}
         is PopopxMeshControlFrame.ReverseBeaconGrant -> {}
+        is PopopxMeshControlFrame.ReverseBeaconNack -> {}
       }
     }
     publish(

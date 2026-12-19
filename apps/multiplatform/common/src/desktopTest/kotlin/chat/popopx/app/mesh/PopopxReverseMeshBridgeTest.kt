@@ -59,6 +59,9 @@ import chat.popopx.common.mesh.PopopxMeshEnvelope
 import chat.popopx.common.mesh.PopopxMeshEvent
 import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshIdentity
+import chat.popopx.common.mesh.PopopxMeshMessageType
+import chat.popopx.common.mesh.PopopxReverseMeshBeaconNack
+import chat.popopx.common.mesh.PopopxReverseMeshEngineListener
 import chat.popopx.common.mesh.PopopxMeshInbound
 import chat.popopx.common.mesh.PopopxMeshPeerID
 import chat.popopx.common.mesh.PopopxMeshSMPDeliveryHeader
@@ -1028,6 +1031,7 @@ class PopopxReverseMeshBridgeTest {
       PopopxReverseMeshBridgeWire.ACK_PREFIX,
       PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX,
       PopopxReverseMeshBridgeWire.GRANT_PREFIX,
+      PopopxReverseMeshBridgeWire.NACK_PREFIX,
       PopopxMeshBridgeAck.WIRE_PREFIX,
     )
     assertEquals(expectedPrefixes, PopopxMeshCarrierStore.REVERSE_PREFIXES)
@@ -1036,6 +1040,7 @@ class PopopxReverseMeshBridgeTest {
       "505058524556315F41434B3A",
       "505058524556315F5245473A",
       "505058524556315F5245475F41434B3A",
+      "505058524556315F5245475F4E41434B3A",
       "505058425247315F41434B3A",
     )
     assertEquals(expectedPrefixes.map { hex(it) }.toSet(), prefixHexes.toSet())
@@ -4655,8 +4660,8 @@ class PopopxReverseMeshBridgeTest {
     try {
       islandRuntime.attach(islandEngine)
       bridgeRuntime.attach(bridgeEngine)
-      islandEngine.start("Island")
       bridgeEngine.start("Bridge")
+      islandEngine.start("Island")
       bridgeEngine.beginHandshake(islandEngine.localMeshPublicKeyHex)
       withTimeout(5_000) {
         while (
@@ -6464,6 +6469,372 @@ class PopopxReverseMeshBridgeTest {
     assertEquals(listOf(now), seamPruned.toList())
     seamRuntime.clearTransient()
     assertEquals(1, seamClears)
+  }
+
+
+  @Test
+  fun blindRelayHostMintsReplyQueueFromCoreAnonymousInvitationLink() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val fullLink = coreAnonymousInvitationLink()
+      assertTrue(fullLink.encodeToByteArray().size > 512)
+      val shortLink = "https://relay.example/c#${"A".repeat(43)}"
+      val otherLink = relayFullLink("o")
+      val backend = FakeBlindRelayBackend()
+      backend.invitations.add(PopopxBlindRelayInvitation(fullLink, shortLink, 83L))
+      val host = PopopxBlindRelayProductionHost(
+        backend = backend,
+        nowMillis = { now },
+        deliveryTtlMillis = 1_000L,
+        contactReadyTimeoutMillis = 500L,
+      )
+      val minted = assertNotNull(host.mintReplyQueue("beacon-core-link-0001", now + 600_000L))
+      assertFalse(minted.reused)
+      assertEquals("beacon-core-link-0001", minted.beaconId)
+      assertEquals(fullLink, minted.fullInvitationLink)
+      assertEquals(now + 600_000L, minted.expiresAtMillis)
+      val expectedHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(fullLink))
+      assertEquals(expectedHeader, minted.deliveryHeader)
+      assertEquals("3456-w==", minted.deliveryHeader.queueID)
+      assertTrue(minted.deliveryHeader.isValid)
+      assertEquals(1, backend.createInvitationCalls)
+      assertEquals(listOf(83L), backend.published.toList())
+      assertTrue(backend.deletedConnections.isEmpty())
+      assertTrue(PopopxSilentChatMask.hidesConnection(83L))
+      assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(fullLink))
+      assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(popopxChatLink(fullLink)))
+      assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(minted.deliveryHeader.relayAddress))
+      assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute("3456-w=="))
+      assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(shortLink))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(otherLink))
+      val direct = ChatInfo.Direct(
+        Contact.sampleData.copy(
+          contactId = 83L,
+          profile = LocalProfile.sampleData.copy(contactLink = fullLink),
+        ),
+      )
+      assertTrue(popopxHidesSilentChat(direct))
+      val pending = PendingContactConnection(
+        pccConnId = 83L,
+        pccAgentConnId = "agent-83",
+        pccConnStatus = ConnStatus.Prepared,
+        viaContactUri = false,
+        connLinkInv = CreatedConnLink(fullLink, shortLink),
+        localAlias = "",
+        createdAt = Instant.fromEpochMilliseconds(now),
+        updatedAt = Instant.fromEpochMilliseconds(now),
+      )
+      assertTrue(popopxHidesSilentChat(ChatInfo.ContactConnection(pending)))
+      val otherDirect = ChatInfo.Direct(
+        Contact.sampleData.copy(
+          contactId = 84L,
+          profile = LocalProfile.sampleData.copy(contactLink = otherLink),
+        ),
+      )
+      assertFalse(popopxHidesSilentChat(otherDirect))
+
+      assertTrue(host.releaseReplyQueue("beacon-core-link-0001"))
+      assertEquals(0, host.activeReplyQueueCount())
+      assertEquals(listOf(83L), backend.deletedConnections.toList())
+      assertEquals(BlindLegCleanup(fullLink, shortLink, 83L, null), backend.cleanedLegs.single())
+      assertFalse(PopopxSilentChatMask.hidesConnection(83L))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(fullLink))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(popopxChatLink(fullLink)))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(minted.deliveryHeader.relayAddress))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute("3456-w=="))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(shortLink))
+      assertFalse(popopxHidesSilentChat(direct))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun reverseBeaconNackCodecControlFrameAndIslandLedgerAreStrict() {
+    val nack = assertNotNull(PopopxReverseMeshBeaconNack.of("beacon-nack-0001", "mint_unavailable"))
+    assertTrue(nack.isStructurallyValid)
+    assertEquals(1, nack.v)
+    assertEquals("beacon-nack-0001", nack.beaconId)
+    assertEquals("mint_unavailable", nack.reason)
+    val payload = assertNotNull(nack.encodedPayload())
+    val text = assertNotNull(nack.encodedText())
+    assertEquals("PPXREV1_REG_NACK:", PopopxReverseMeshBeaconNack.WIRE_PREFIX)
+    assertEquals(PopopxReverseMeshBeaconNack.WIRE_PREFIX + payload, text)
+    assertTrue(text.encodeToByteArray().size <= PopopxReverseMeshBridgeLimits.MAX_NACK_TEXT_BYTES)
+    val rawJson = Base64.getUrlDecoder().decode(payload).decodeToString()
+    val positions = listOf("\"beacon_id\"", "\"reason\"", "\"v\"").map { rawJson.indexOf(it) }
+    assertTrue(positions.all { it >= 0 })
+    assertEquals(positions.sorted(), positions, "nack JSON keys must stay sorted")
+    assertEquals(nack, PopopxReverseMeshBeaconNack.parse(text).getOrNull())
+    assertEquals(nack, PopopxReverseMeshBeaconNack.decode(text))
+    val frame = PopopxMeshControlFrame.ReverseBeaconNack(payload)
+    assertEquals(text, frame.text)
+    assertEquals(frame, PopopxMeshControlFrame.of(text))
+    assertEquals(PopopxMeshMessageType.REVERSE_BEACON_NACK, frame.messageType)
+    assertTrue(PopopxSysMarker.isSignalText(text))
+    assertTrue(PopopxSysMarker.isSignalText(" \t$text\r\n"))
+    assertNull(PopopxMeshControlFrame.of(PopopxMeshControlFrame.REVERSE_BEACON_NACK_PREFIX))
+    assertNull(
+      PopopxMeshControlFrame.of(
+        PopopxMeshControlFrame.REVERSE_BEACON_NACK_PREFIX +
+          "A".repeat(PopopxMeshControlFrame.MAX_REVERSE_NACK_ARGUMENT_LENGTH + 1),
+      ),
+    )
+
+    assertNull(PopopxReverseMeshBeaconNack.of("short", "mint_unavailable"))
+    assertNull(PopopxReverseMeshBeaconNack.of("beacon-nack-0001", "Bad Reason"))
+    assertNull(PopopxReverseMeshBeaconNack.of("beacon-nack-0001", "x".repeat(65)))
+    assertNull(PopopxReverseMeshBeaconNack.of("beacon-nack-0001", ""))
+    assertEquals(
+      PopopxMeshReverseError.INVALID_PAYLOAD,
+      reverseErrorOf(PopopxReverseMeshBeaconNack.parse("nope")),
+    )
+    assertEquals(
+      PopopxMeshReverseError.INVALID_PAYLOAD,
+      reverseErrorOf(PopopxReverseMeshBeaconNack.parse(PopopxReverseMeshBeaconNack.WIRE_PREFIX + "!!not-base64!!")),
+    )
+    assertEquals(
+      PopopxMeshReverseError.INVALID_PAYLOAD,
+      reverseErrorOf(
+        PopopxReverseMeshBeaconNack.parse(
+          PopopxReverseMeshBeaconNack.WIRE_PREFIX + "A".repeat(PopopxReverseMeshBridgeLimits.MAX_NACK_TEXT_BYTES),
+        ),
+      ),
+    )
+    assertEquals(
+      PopopxMeshReverseError.INVALID_PAYLOAD,
+      reverseErrorOf(PopopxReverseMeshBeaconNack.parse(text + "=")),
+    )
+    assertEquals(
+      PopopxMeshReverseError.INVALID_PAYLOAD,
+      reverseErrorOf(
+        PopopxReverseMeshBeaconNack.parse(
+          PopopxReverseMeshBeaconNack.WIRE_PREFIX +
+            b64url("""{"beacon_id":"beacon-nack-0001","reason":"mint_unavailable","v":1,"x":1}"""),
+        ),
+      ),
+    )
+    assertEquals(
+      PopopxMeshReverseError.INVALID_PAYLOAD,
+      reverseErrorOf(
+        PopopxReverseMeshBeaconNack.parse(
+          PopopxReverseMeshBeaconNack.WIRE_PREFIX +
+            b64url("""{"beacon_id":"beacon-nack-0001","reason":"mint_unavailable","v":1,"v":1}"""),
+        ),
+      ),
+    )
+    assertEquals(
+      PopopxMeshReverseError.INVALID_VERSION,
+      reverseErrorOf(
+        PopopxReverseMeshBeaconNack.parse(
+          PopopxReverseMeshBeaconNack.WIRE_PREFIX +
+            b64url("""{"beacon_id":"beacon-nack-0001","reason":"mint_unavailable","v":2}"""),
+        ),
+      ),
+    )
+    assertEquals(
+      PopopxMeshReverseError.INVALID_BEACON_ID,
+      reverseErrorOf(
+        PopopxReverseMeshBeaconNack.parse(
+          PopopxReverseMeshBeaconNack.WIRE_PREFIX +
+            b64url("""{"beacon_id":"short","reason":"mint_unavailable","v":1}"""),
+        ),
+      ),
+    )
+    assertEquals(
+      PopopxMeshReverseError.INVALID_PAYLOAD,
+      reverseErrorOf(
+        PopopxReverseMeshBeaconNack.parse(
+          PopopxReverseMeshBeaconNack.WIRE_PREFIX +
+            b64url("""{"beacon_id":"beacon-nack-0001","reason":"Bad Reason","v":1}"""),
+        ),
+      ),
+    )
+    assertEquals(
+      PopopxMeshReverseError.INVALID_PAYLOAD,
+      reverseErrorOf(
+        PopopxReverseMeshBeaconNack.parse(
+          PopopxReverseMeshBeaconNack.WIRE_PREFIX +
+            b64url("""{"beacon_id":"beacon-nack-0001","reason":"mint_unavailable"}"""),
+        ),
+      ),
+    )
+
+    val now = 1_800_000_000_000L
+    val island = identitySeed(101)
+    val bridge = identitySeed(201)
+    val otherBridge = identitySeed(251)
+    val beaconIds = ArrayDeque(listOf("beacon-nack-0001", "beacon-nack-0002"))
+    var nonceCounter = 77
+    val ledger = PopopxMeshBlindRelayIsland(
+      admissionProvider = { true },
+      nowMillis = { now },
+      beaconIDProvider = { beaconIds.removeFirst() },
+      nonceProvider = { nonce(nonceCounter++) },
+      ttlSeconds = 600,
+    )
+    val first = assertNotNull(
+      ledger.prepareAnonymousRegistration(bridge.meshPublicKeyHex, island, now = now).getOrNull(),
+    )
+    val second = assertNotNull(
+      ledger.prepareAnonymousRegistration(bridge.meshPublicKeyHex, island, now = now + 1_000L).getOrNull(),
+    )
+    assertEquals(2, ledger.count(now + 1_000L))
+    val firstNack = assertNotNull(
+      assertNotNull(PopopxReverseMeshBeaconNack.of(first.beaconId, "mint_unavailable")).encodedText(),
+    )
+    val secondNack = assertNotNull(
+      assertNotNull(PopopxReverseMeshBeaconNack.of(second.beaconId, "mint_unavailable")).encodedText(),
+    )
+    val unknownNack = assertNotNull(
+      assertNotNull(PopopxReverseMeshBeaconNack.of("beacon-nack-9999", "mint_unavailable")).encodedText(),
+    )
+    assertEquals(
+      PopopxMeshReverseError.UNAUTHORIZED_SENDER,
+      reverseErrorOf(ledger.acceptNack(firstNack, "zz", now + 2_000L)),
+    )
+    assertEquals(
+      PopopxMeshReverseError.BEACON_OWNED_BY_OTHER_PEER,
+      reverseErrorOf(ledger.acceptNack(firstNack, otherBridge.meshPublicKeyHex, now + 2_000L)),
+    )
+    assertEquals(2, ledger.count(now + 2_000L))
+    assertEquals(
+      PopopxMeshReverseError.UNKNOWN_BEACON,
+      reverseErrorOf(ledger.acceptNack(unknownNack, bridge.meshPublicKeyHex, now + 2_000L)),
+    )
+    assertEquals(
+      PopopxMeshReverseError.INVALID_PAYLOAD,
+      reverseErrorOf(ledger.acceptNack("PPXREV1_REG_NACK:!!", bridge.meshPublicKeyHex, now + 2_000L)),
+    )
+    val acceptedSecond = assertNotNull(
+      ledger.acceptNack(secondNack, bridge.meshPublicKeyHex.uppercase(), now + 2_000L).getOrNull(),
+    )
+    assertEquals(second.beaconId, acceptedSecond.beaconId)
+    assertEquals("mint_unavailable", acceptedSecond.reason)
+    assertEquals(1, ledger.count(now + 2_000L))
+    assertFalse(ledger.shouldRegisterOrRefresh(bridge.meshPublicKeyHex, now + 2_000L))
+    assertNotNull(ledger.acceptNack(firstNack, bridge.meshPublicKeyHex, now + 3_000L).getOrNull())
+    assertEquals(0, ledger.count(now + 3_000L))
+    assertTrue(ledger.shouldRegisterOrRefresh(bridge.meshPublicKeyHex, now + 3_000L))
+  }
+
+  @Test
+  fun reverseRuntimeSendsTypedNackWhenMintUnavailable() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    val islandIdentity = identitySeed(101)
+    val bridgeIdentity = identitySeed(201)
+    val islandSeed = ByteArray(32) { ((101 + it) and 0xFF).toByte() }
+    val bridgeSeed = ByteArray(32) { ((201 + it) and 0xFF).toByte() }
+    val islandHex = islandIdentity.meshPublicKeyHex
+    val bridgeHex = bridgeIdentity.meshPublicKeyHex
+    val wireBridge = DuplexMeshWire(mtu = 4096)
+    val wireIsland = DuplexMeshWire(mtu = 4096)
+    wireBridge.peer = wireIsland
+    wireIsland.peer = wireBridge
+    val bridgeEngine = newEngine(fixedSecrets(hexEncode(bridgeSeed)), wireBridge, { now })
+    val islandEngine = newEngine(fixedSecrets(hexEncode(islandSeed)), wireIsland, { now })
+    assertEquals(bridgeHex, bridgeEngine.localMeshPublicKeyHex)
+    assertEquals(islandHex, islandEngine.localMeshPublicKeyHex)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val islandAdvanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties()))
+    islandAdvanced.setAllowAnonymousBridge(true)
+    val islandLedger = PopopxMeshBlindRelayIsland(
+      admissionProvider = { true },
+      nowMillis = { now },
+      beaconIDProvider = { "beacon-nack-e2e-0001" },
+      nonceProvider = { nonce(91) },
+      ttlSeconds = 600,
+    )
+    val islandRuntime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      advanced = islandAdvanced,
+      nowMillis = { now },
+      engineProvider = { islandEngine },
+      scope = scope,
+      blindIsland = islandLedger,
+    )
+    val bridgeRuntime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { true }, nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      engineProvider = { bridgeEngine },
+      scope = scope,
+      mintReplyQueue = { _, _ -> null },
+    )
+    val receivedNacks = CopyOnWriteArrayList<Triple<String, String, Boolean>>()
+    val listener = object : PopopxReverseMeshEngineListener {
+      override suspend fun onReverseRegistration(
+        senderMeshPublicKeyHex: String,
+        frameText: String,
+        hopCount: Int,
+      ): Boolean = islandRuntime.onReverseRegistration(senderMeshPublicKeyHex, frameText, hopCount)
+
+      override suspend fun onReverseCarrier(
+        senderMeshPublicKeyHex: String,
+        envelopeId: String,
+        carrierText: String,
+        hopCount: Int,
+      ): Boolean = islandRuntime.onReverseCarrier(senderMeshPublicKeyHex, envelopeId, carrierText, hopCount)
+
+      override suspend fun onReverseDeliveryAck(senderMeshPublicKeyHex: String, messageId: String) {
+        islandRuntime.onReverseDeliveryAck(senderMeshPublicKeyHex, messageId)
+      }
+
+      override suspend fun onReverseBeaconNack(
+        senderMeshPublicKeyHex: String,
+        frameText: String,
+        hopCount: Int,
+      ): Boolean {
+        val accepted = islandRuntime.onReverseBeaconNack(senderMeshPublicKeyHex, frameText, hopCount)
+        receivedNacks += Triple(senderMeshPublicKeyHex, frameText, accepted)
+        return accepted
+      }
+    }
+    try {
+      bridgeRuntime.attach(bridgeEngine)
+      islandEngine.setReverseBridgeListener(listener)
+      islandEngine.start("Island")
+      bridgeEngine.start("Bridge")
+      bridgeEngine.beginHandshake(islandEngine.localMeshPublicKeyHex)
+      withTimeout(5_000) {
+        while (
+          bridgeEngine.meshPublicKeyHexForFingerprint(islandEngine.localMeshFingerprintHex) == null ||
+          islandEngine.meshPublicKeyHexForFingerprint(bridgeEngine.localMeshFingerprintHex) == null
+        ) {
+          delay(10)
+        }
+      }
+      val bundle = assertNotNull(
+        islandLedger.prepareAnonymousRegistration(
+          bridgeMeshPublicKeyHex = bridgeHex,
+          islandIdentity = islandIdentity,
+          ttlSec = 600,
+          now = now,
+        ).getOrNull(),
+      )
+      assertEquals(1, islandLedger.count(now))
+      assertFalse(bridgeRuntime.onReverseRegistration(islandHex, bundle.registrationText, 1))
+      withTimeout(5_000) {
+        while (receivedNacks.isEmpty()) delay(10)
+      }
+      val (sender, frameText, accepted) = receivedNacks.single()
+      assertEquals(bridgeHex, sender)
+      assertTrue(frameText.startsWith(PopopxReverseMeshBeaconNack.WIRE_PREFIX))
+      assertTrue(accepted)
+      val decoded = assertNotNull(PopopxReverseMeshBeaconNack.parse(frameText).getOrNull())
+      assertEquals("beacon-nack-e2e-0001", decoded.beaconId)
+      assertEquals("mint_unavailable", decoded.reason)
+      assertEquals(0, islandLedger.count(now))
+      assertTrue(islandLedger.shouldRegisterOrRefresh(bridgeHex, now))
+      assertTrue(PopopxSysMarker.isSignalText(frameText))
+    } finally {
+      runCatching { bridgeEngine.stop() }
+      runCatching { islandEngine.stop() }
+      bridgeEngine.shutdown()
+      islandEngine.shutdown()
+      scope.cancel()
+    }
   }
 
 }

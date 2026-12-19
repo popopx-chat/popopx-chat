@@ -281,6 +281,239 @@ internal fun decodeBridgeUtf8Strict(bytes: ByteArray): String? = try {
   null
 }
 
+/**
+ * Strict parser for Core's current full invitation/contact links:
+ * `<scheme>/<invitation|contact>#/?<query>` where `smp` is a percent-escaped SMPQueueUri and
+ * `e2e` is a nested ratchet query. Kept non-recursive so header validation can trust it without
+ * routing back through the generic 512-byte `smp=` shortcut.
+ */
+object PopopxMeshFullInvitationLink {
+  private val invitationModes: Set<String> = setOf("invitation", "contact")
+  private val outerKeys: Set<String> = setOf("v", "smp", "e2e", "rk", "data")
+  private val smpFragmentKeys: Set<String> = setOf("v", "dh", "q", "k", "srv")
+  private val e2eKeys: Set<String> = setOf("v", "x3dh", "kem_key", "kem_ct")
+
+  data class Parsed(val relayAddress: String, val queueId: String)
+
+  fun looksLikeLink(link: String): Boolean {
+    val trimmed = link.trim()
+    if (trimmed.isEmpty()) return false
+    if (trimmed.startsWith("popopx:/")) {
+      return pathIsInvitationMode(trimmed.removePrefix("popopx:/"))
+    }
+    if (trimmed.startsWith("https://")) {
+      val afterScheme = trimmed.removePrefix("https://")
+      val slash = afterScheme.indexOf('/')
+      if (slash <= 0 || slash == afterScheme.length - 1) return false
+      return pathIsInvitationMode(afterScheme.substring(slash + 1))
+    }
+    return false
+  }
+
+  private fun pathIsInvitationMode(rest: String): Boolean {
+    val hash = rest.indexOf('#')
+    val beforeHash = if (hash < 0) rest else rest.substring(0, hash)
+    val path = beforeHash.removeSuffix("/")
+    if (path in invitationModes) return true
+    return invitationModes.any { path.endsWith("/$it") }
+  }
+
+  fun parse(rawLink: String): Parsed? {
+    val link = rawLink.trim()
+    if (link.isEmpty() ||
+      link.encodeToByteArray().size > PopopxMeshBridgeLimits.maxFullInvitationLinkBytes
+    ) return null
+    if (link.any { it.code !in 0x21..0x7E }) return null
+    val body = when {
+      link.startsWith("popopx:/") -> link.removePrefix("popopx:/")
+      link.startsWith("https://") -> {
+        val afterScheme = link.removePrefix("https://")
+        val slash = afterScheme.indexOf('/')
+        if (slash <= 0 || slash == afterScheme.length - 1) return null
+        val authority = afterScheme.substring(0, slash)
+        if (!isValidHttpsAuthority(authority)) return null
+        afterScheme.substring(slash + 1)
+      }
+      else -> return null
+    }
+    val hash = body.indexOf('#')
+    if (hash <= 0) return null
+    val modePath = body.substring(0, hash).removeSuffix("/")
+    val mode = when {
+      modePath == "invitation" || modePath.endsWith("/invitation") -> "invitation"
+      modePath == "contact" || modePath.endsWith("/contact") -> "contact"
+      else -> return null
+    }
+    val fragment = body.substring(hash + 1)
+    if (!fragment.startsWith("/?")) return null
+    val outerQuery = fragment.substring(2)
+    if (outerQuery.isEmpty()) return null
+    val values = parseQuery(outerQuery, outerKeys) ?: return null
+    values["v"]?.let { if (!isValidVersionRange(it)) return null }
+    val smpRaw = values["smp"] ?: return null
+    if (';' in smpRaw) return null
+    val smp = parseSmpUri(smpRaw) ?: return null
+    val e2e = values["e2e"]
+    if (mode == "invitation" && e2e == null) return null
+    if (e2e != null && !isValidE2e(e2e)) return null
+    values["rk"]?.let { if (!isBase64UrlToken(it, PopopxMeshBridgeLimits.maxHeaderFieldBytes)) return null }
+    values["data"]?.let { if (!isValidData(it)) return null }
+    return smp
+  }
+
+  private fun isValidHttpsAuthority(authority: String): Boolean {
+    if (authority.isEmpty() || authority.length > 255) return false
+    return authority.all { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' ||
+      it == '.' || it == '-' || it == ':' || it == '[' || it == ']' || it == '_'
+    }
+  }
+
+  private fun parseSmpUri(uri: String): Parsed? {
+    if (uri.isEmpty() || uri.length > PopopxMeshBridgeLimits.maxHeaderFieldBytes) return null
+    if (uri.any { it.code !in 0x21..0x7E } || !uri.startsWith("smp://")) return null
+    val body = uri.removePrefix("smp://")
+    val slash = body.indexOf('/')
+    if (slash <= 0) return null
+    val authority = body.substring(0, slash)
+    val at = authority.indexOf('@')
+    if (at <= 0 || at != authority.lastIndexOf('@') || at == authority.length - 1) return null
+    if (!isValidSmpUser(authority.substring(0, at))) return null
+    if (!isValidSmpHostList(authority.substring(at + 1))) return null
+    val rest = body.substring(slash + 1)
+    val hash = rest.indexOf('#')
+    val path = if (hash < 0) rest else rest.substring(0, hash)
+    val fragment = if (hash < 0) null else rest.substring(hash + 1)
+    if (path.isEmpty() || '?' in path) return null
+    val pathDecoded = PopopxMeshBridgeHeaderBuilder.percentDecodeStrict(path) ?: return null
+    if (pathDecoded.any { it.code < 0x20 || it.code == 0x7F }) return null
+    val queueSegment = path.split('/').lastOrNull { it.isNotEmpty() } ?: return null
+    val queueId = PopopxMeshBridgeHeaderBuilder.percentDecodeStrict(queueSegment)?.trim().orEmpty()
+    if (queueId.isEmpty() || queueId.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) {
+      return null
+    }
+    if (queueId.any { it.code !in 0x21..0x7E }) return null
+    if (!isValidSmpFragment(fragment)) return null
+    return Parsed(uri, queueId)
+  }
+
+  private fun isValidSmpUser(user: String): Boolean {
+    if (user.isEmpty() || user.length > 256) return false
+    return user.all { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' ||
+      it == '-' || it == '_' || it == '=' || it == ':'
+    }
+  }
+
+  private fun isValidSmpHostList(hostList: String): Boolean {
+    if (hostList.isEmpty() || hostList.length > 255) return false
+    val hosts = hostList.split(',')
+    if (hosts.any { it.isEmpty() }) return false
+    return hosts.all { host ->
+      host.all { it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z' ||
+        it == '.' || it == '-' || it == ':' || it == '[' || it == ']' || it == '_'
+      }
+    }
+  }
+
+  private fun isValidSmpFragment(fragment: String?): Boolean {
+    if (fragment == null) return true
+    if (fragment.isEmpty()) return false
+    val queryRaw: String
+    val queryMarker = fragment.indexOf("/?")
+    if (fragment.startsWith("/?")) {
+      queryRaw = fragment.substring(2)
+    } else if (queryMarker > 0) {
+      if (!isBase64UrlToken(fragment.substring(0, queryMarker), PopopxMeshBridgeLimits.maxHeaderFieldBytes)) {
+        return false
+      }
+      queryRaw = fragment.substring(queryMarker + 2)
+    } else {
+      return isBase64UrlToken(fragment, PopopxMeshBridgeLimits.maxHeaderFieldBytes)
+    }
+    if (queryRaw.isEmpty()) return false
+    val values = parseQuery(queryRaw, smpFragmentKeys) ?: return false
+    values["v"]?.let { if (!isValidVersionRange(it)) return false }
+    values["dh"]?.let { if (!isBase64UrlToken(it, PopopxMeshBridgeLimits.maxHeaderFieldBytes)) return false }
+    values["q"]?.let { if (it != "m" && it != "c") return false }
+    values["k"]?.let { if (it != "s") return false }
+    values["srv"]?.let { if (it.any { c -> c.code !in 0x21..0x7E }) return false }
+    return true
+  }
+
+  private fun isValidE2e(decoded: String): Boolean {
+    if (decoded.isEmpty() ||
+      decoded.length > PopopxMeshBridgeLimits.maxFullInvitationLinkBytes ||
+      decoded.any { it.code !in 0x21..0x7E }
+    ) return false
+    val values = parseQuery(decoded, e2eKeys) ?: return false
+    val version = values["v"] ?: return false
+    if (!isValidVersionRange(version)) return false
+    val x3dh = values["x3dh"] ?: return false
+    val keys = x3dh.split(',')
+    if (keys.size != 2 || keys.any { !isBase64UrlToken(it, 1_024) }) return false
+    val kemKey = values["kem_key"]
+    if (kemKey != null && !isBase64UrlToken(kemKey, 2_048)) return false
+    val kemCt = values["kem_ct"]
+    if (kemCt != null) {
+      if (kemKey == null || !isBase64UrlToken(kemCt, 2_048)) return false
+    }
+    return true
+  }
+
+  private fun isValidData(value: String): Boolean {
+    if (value.isEmpty() || value.encodeToByteArray().size > 1_024) return false
+    return value.all { it.code >= 0x20 && it.code != 0x7F }
+  }
+
+  private fun parseQuery(raw: String, allowedKeys: Set<String>): Map<String, String>? {
+    if (raw.isEmpty()) return null
+    val values = LinkedHashMap<String, String>()
+    for (pair in raw.split('&')) {
+      if (pair.isEmpty()) return null
+      val equals = pair.indexOf('=')
+      if (equals <= 0) return null
+      val key = pair.substring(0, equals)
+      if (key !in allowedKeys || values.containsKey(key)) return null
+      val rawValue = pair.substring(equals + 1)
+      if (rawValue.isEmpty()) return null
+      val decoded = PopopxMeshBridgeHeaderBuilder.percentDecodeStrict(rawValue) ?: return null
+      if (decoded.isEmpty()) return null
+      values[key] = decoded
+    }
+    return values
+  }
+
+  private fun isValidVersionRange(value: String): Boolean {
+    if (value.isEmpty()) return false
+    val dash = value.indexOf('-')
+    if (dash < 0) return parseVersion(value) != null
+    if (value.indexOf('-', dash + 1) >= 0) return false
+    val low = parseVersion(value.substring(0, dash)) ?: return false
+    val high = parseVersion(value.substring(dash + 1)) ?: return false
+    return low <= high
+  }
+
+  private fun parseVersion(value: String): Int? {
+    if (value.isEmpty() || value.length > 5 || value.any { it !in '0'..'9' }) return null
+    val parsed = value.toIntOrNull() ?: return null
+    return parsed.takeIf { it <= 65_535 }
+  }
+
+  private fun isBase64UrlToken(value: String, maxBytes: Int): Boolean {
+    if (value.isEmpty() || value.length > maxBytes) return false
+    var end = value.length
+    var padding = 0
+    while (end > 0 && value[end - 1] == '=') {
+      end--
+      padding++
+    }
+    if (padding > 2 || end == 0) return false
+    return (0 until end).all { index ->
+      val char = value[index]
+      char in '0'..'9' || char in 'A'..'Z' || char in 'a'..'z' || char == '-' || char == '_'
+    }
+  }
+}
+
 /** Parses a contact link into the minimal SMP delivery header iOS' `PopopxMeshBridgeHeaderBuilder` builds. */
 object PopopxMeshBridgeHeaderBuilder {
   private const val SHORT_LINK_KEY_LENGTH: Int = 43
@@ -288,7 +521,17 @@ object PopopxMeshBridgeHeaderBuilder {
 
   fun header(forContactLink: String?): PopopxMeshSMPDeliveryHeader? {
     val link = forContactLink?.trim().orEmpty()
-    if (link.isEmpty() || link.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) return null
+    if (link.isEmpty()) return null
+    if (PopopxMeshFullInvitationLink.looksLikeLink(link)) {
+      if (link.encodeToByteArray().size > PopopxMeshBridgeLimits.maxFullInvitationLinkBytes) return null
+      val parsed = PopopxMeshFullInvitationLink.parse(link) ?: return null
+      return PopopxMeshSMPDeliveryHeader(
+        relayAddress = parsed.relayAddress,
+        recipientKey = link,
+        queueID = parsed.queueId,
+      ).takeIf { it.isValid }
+    }
+    if (link.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) return null
     smpRelayAddress(link)?.let { relay ->
       val header = PopopxMeshSMPDeliveryHeader(
         relayAddress = relay,
@@ -407,7 +650,7 @@ object PopopxMeshBridgeHeaderBuilder {
   }
 
   /** Swift's `removingPercentEncoding`: `+` stays `+`, malformed escapes or UTF-8 return nil. */
-  private fun percentDecodeStrict(value: String): String? {
+  internal fun percentDecodeStrict(value: String): String? {
     if ('%' !in value) return value
     val out = java.io.ByteArrayOutputStream(value.length)
     var index = 0

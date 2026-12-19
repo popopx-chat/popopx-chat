@@ -7,6 +7,7 @@ import chat.popopx.common.mesh.PopopxBluetoothState
 import chat.popopx.common.mesh.PopopxMeshEvent
 import chat.popopx.common.mesh.PopopxMeshPacket
 import chat.popopx.common.mesh.PopopxMeshSecretStoring
+import java.util.Base64
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeout
 
@@ -58,6 +59,47 @@ internal class FakeMeshTransport(
   /** The frames this transport was handed, decoded back into packets. */
   fun packets(): List<PopopxMeshPacket> =
     sent.mapNotNull { PopopxMeshPacket.decode(it.first) }
+}
+
+internal const val CORE_ANONYMOUS_DH_KEY: String =
+  "MEIwBQYDK2VvAzkAmKuSYeQ_m0SixPDS8Wq8VBaTS1cW-Lp0n0h4Diu-kUpR-qXx4SDJ32YGEFoGFGSbGPry5Ychr6U="
+
+internal fun coreQueryEscape(value: String): String {
+  val out = StringBuilder(value.length * 2)
+  val hexDigits = "0123456789ABCDEF"
+  for (byte in value.encodeToByteArray()) {
+    val code = byte.toInt() and 0xFF
+    val char = code.toChar()
+    if (code in 0x30..0x39 || code in 0x41..0x5A || code in 0x61..0x7A ||
+      char == '-' || char == '.' || char == '_' || char == '~'
+    ) {
+      out.append(char)
+    } else {
+      out.append('%')
+      out.append(hexDigits[code ushr 4])
+      out.append(hexDigits[code and 0x0F])
+    }
+  }
+  return out.toString()
+}
+
+internal fun coreAnonymousKemKey(): String {
+  val bytes = ByteArray(1158) { index -> ((index * 31 + 7) and 0xFF).toByte() }
+  return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+}
+
+internal fun coreAnonymousInvitationLink(
+  base: String = "popopx:/",
+  mode: String = "invitation",
+  queueId: String = "3456-w==",
+  dhKey: String = CORE_ANONYMOUS_DH_KEY,
+  kemKey: String = coreAnonymousKemKey(),
+  extraOuter: String = "",
+): String {
+  val innerSmp =
+    "smp://1234-w==@smp.example.invalid:5223/$queueId#/?v=2-4&dh=${coreQueryEscape(dhKey)}&q=m&k=s"
+  val e2e = "v=2-7&x3dh=$dhKey,$dhKey&kem_key=$kemKey"
+  return "${base}${mode}#/?v=2-7&smp=${coreQueryEscape(innerSmp)}&e2e=${coreQueryEscape(e2e)}$extraOuter"
 }
 
 internal fun meshLink(id: String, central: Boolean = true, writable: Boolean = true, mtu: Int = 512): PopopxBLELink =

@@ -23,6 +23,10 @@ sealed class PopopxMeshControlFrame(val text: String) {
   class ReverseBeaconGrant(val grantPayload: String) :
     PopopxMeshControlFrame(REVERSE_BEACON_GRANT_PREFIX + grantPayload)
 
+  /** Bridge refusal of an anonymous registration (`PPXREV1_REG_NACK:`). */
+  class ReverseBeaconNack(val nackPayload: String) :
+    PopopxMeshControlFrame(REVERSE_BEACON_NACK_PREFIX + nackPayload)
+
   val messageType: PopopxMeshMessageType
     get() = when (this) {
       is PairingRequest -> PopopxMeshMessageType.PAIRING_REQUEST
@@ -31,6 +35,7 @@ sealed class PopopxMeshControlFrame(val text: String) {
       is BridgedAck -> PopopxMeshMessageType.BRIDGED_ACK
       is ReverseBeaconRegistration -> PopopxMeshMessageType.REVERSE_BEACON_REGISTRATION
       is ReverseBeaconGrant -> PopopxMeshMessageType.REVERSE_BEACON_GRANT
+      is ReverseBeaconNack -> PopopxMeshMessageType.REVERSE_BEACON_NACK
     }
 
   val payload: ByteArray get() = text.encodeToByteArray()
@@ -52,6 +57,8 @@ sealed class PopopxMeshControlFrame(val text: String) {
       PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX
     const val REVERSE_BEACON_GRANT_PREFIX: String =
       PopopxReverseMeshBridgeWire.GRANT_PREFIX
+    const val REVERSE_BEACON_NACK_PREFIX: String =
+      PopopxReverseMeshBridgeWire.NACK_PREFIX
 
     /**
      * An ACK id is ours (`PopopxMessageID`) and never longer, so this caps an attacker's string
@@ -62,6 +69,8 @@ sealed class PopopxMeshControlFrame(val text: String) {
       PopopxReverseMeshBridgeLimits.MAX_REGISTRATION_TEXT_BYTES
     const val MAX_REVERSE_GRANT_ARGUMENT_LENGTH: Int =
       PopopxReverseMeshBridgeLimits.MAX_GRANT_TEXT_BYTES
+    const val MAX_REVERSE_NACK_ARGUMENT_LENGTH: Int =
+      PopopxReverseMeshBridgeLimits.MAX_NACK_TEXT_BYTES
 
     /** nil for anything that is not one of the three frames, or whose argument is unusable. */
     fun of(text: String): PopopxMeshControlFrame? = when {
@@ -97,6 +106,13 @@ sealed class PopopxMeshControlFrame(val text: String) {
         if (payload.isEmpty() ||
           payload.encodeToByteArray().size > MAX_REVERSE_GRANT_ARGUMENT_LENGTH
         ) null else ReverseBeaconGrant(payload)
+      }
+
+      text.startsWith(REVERSE_BEACON_NACK_PREFIX) -> {
+        val payload = text.substring(REVERSE_BEACON_NACK_PREFIX.length)
+        if (payload.isEmpty() ||
+          payload.encodeToByteArray().size > MAX_REVERSE_NACK_ARGUMENT_LENGTH
+        ) null else ReverseBeaconNack(payload)
       }
 
       else -> null

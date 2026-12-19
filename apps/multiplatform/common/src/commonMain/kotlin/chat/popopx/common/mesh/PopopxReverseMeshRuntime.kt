@@ -672,7 +672,7 @@ class PopopxReverseMeshRuntime(
       islandIdentity = identity,
       now = now,
     ).getOrElse { error ->
-      val reason = (error as? PopopxMeshReverseException)?.error?.code ?: error::class.simpleName
+      val reason = (error as? PopopxMeshReverseException)?.error?.code ?: error::class.simpleName ?: "internal_error"
       Log.w(
         "POPOPX_MESH",
         "PPXREV1_REG: anonymous beacon issue failed bridge=${bridgeHex.take(8)} reason=$reason",
@@ -744,9 +744,11 @@ class PopopxReverseMeshRuntime(
                 "PPXREV1_REG: grant send failed beacon=${grant.beaconId} island=${senderKey.take(8)} " +
                   "reason=${e::class.simpleName}",
               )
+              sendRegistrationNack(senderKey, grant.beaconId, "grant_send_failed")
             }
           } else {
             Log.w("POPOPX_MESH", "PPXREV1_REG: grant skipped beacon=${grant.beaconId} reason=no_return_header")
+            sendRegistrationNack(senderMeshPublicKeyHex, grant.beaconId, "grant_unavailable")
           }
           Log.i(
             "POPOPX_MESH",
@@ -756,11 +758,12 @@ class PopopxReverseMeshRuntime(
           true
         },
         onFailure = { error ->
-          val reason = (error as? PopopxMeshReverseException)?.error?.code ?: error::class.simpleName
+          val reason = (error as? PopopxMeshReverseException)?.error?.code ?: error::class.simpleName ?: "internal_error"
           Log.w(
             "POPOPX_MESH",
             "reverse_registration_rejected sender=${senderMeshPublicKeyHex.take(8)} reason=$reason",
           )
+          sendRegistrationNack(senderMeshPublicKeyHex, registrationBeaconIdForNack(frameText), reason)
           false
         },
       )
@@ -780,6 +783,7 @@ class PopopxReverseMeshRuntime(
           "POPOPX_MESH",
           "reverse_registration_rejected sender=${senderMeshPublicKeyHex.take(8)} reason=${outcome.reason}",
         )
+        sendRegistrationNack(senderMeshPublicKeyHex, registrationBeaconIdForNack(frameText), outcome.reason)
         false
       }
     }
@@ -802,6 +806,7 @@ class PopopxReverseMeshRuntime(
     val registration = PopopxReverseMeshBridgeCodec.decodeRegistration(frameText)
     if (registration == null) {
       Log.w("POPOPX_MESH", "reverse_registration_rejected sender=${senderKey.take(8)} reason=invalid_registration")
+      sendRegistrationNack(senderKey, registrationBeaconIdForNack(frameText), "invalid_registration")
       return false
     }
     val now = nowMillis()
@@ -815,14 +820,17 @@ class PopopxReverseMeshRuntime(
         "reverse_registration_rejected sender=${senderKey.take(8)} beacon=${registration.beaconId} " +
           "reason=stale_issued_at",
       )
+      sendRegistrationNack(senderKey, registration.beaconId, "stale_issued_at")
       return false
     }
     val expiresAt = saturatingExpiresAt(now, registration.ttlSec.toLong() * 1000L)
+    var mintThrew = false
     val minted = try {
       mint(registration.beaconId, expiresAt)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Throwable) {
+      mintThrew = true
       Log.w(
         "POPOPX_MESH",
         "reverse_registration_rejected sender=${senderKey.take(8)} beacon=${registration.beaconId} " +
@@ -835,6 +843,11 @@ class PopopxReverseMeshRuntime(
         "POPOPX_MESH",
         "reverse_registration_rejected sender=${senderKey.take(8)} beacon=${registration.beaconId} " +
           "reason=mint_unavailable",
+      )
+      sendRegistrationNack(
+        senderKey,
+        registration.beaconId,
+        if (mintThrew) "mint_failed" else "mint_unavailable",
       )
       return false
     }
@@ -858,6 +871,7 @@ class PopopxReverseMeshRuntime(
           "reverse_registration_rejected sender=${senderKey.take(8)} beacon=${registration.beaconId} " +
             "reason=invalid_minted_queue",
         )
+        sendRegistrationNack(senderKey, registration.beaconId, "invalid_minted_queue")
         return false
       }
       val result = blindBridge.registerIsland(
@@ -869,12 +883,13 @@ class PopopxReverseMeshRuntime(
       )
       val grant = result.getOrElse { error ->
         releaseMintedQueueIfOwned(minted.reused, registration.beaconId)
-        val reason = (error as? PopopxMeshReverseException)?.error?.code ?: error::class.simpleName
+        val reason = (error as? PopopxMeshReverseException)?.error?.code ?: error::class.simpleName ?: "internal_error"
         Log.w(
           "POPOPX_MESH",
           "reverse_registration_rejected sender=${senderKey.take(8)} beacon=${registration.beaconId} " +
             "reason=$reason",
         )
+        sendRegistrationNack(senderKey, registration.beaconId, reason)
         return false
       }
       val payload = grant.encodedPayload()
@@ -886,6 +901,7 @@ class PopopxReverseMeshRuntime(
           "reverse_registration_rejected sender=${senderKey.take(8)} beacon=${grant.beaconId} " +
             "reason=grant_unavailable",
         )
+        sendRegistrationNack(senderKey, grant.beaconId, "grant_unavailable")
         return false
       }
       try {
@@ -899,6 +915,7 @@ class PopopxReverseMeshRuntime(
           "PPXREV1_REG: grant send failed beacon=${grant.beaconId} island=${senderKey.take(8)} " +
             "reason=${e::class.simpleName}",
         )
+        sendRegistrationNack(senderKey, grant.beaconId, "grant_send_failed")
         return false
       }
       Log.i(
@@ -915,6 +932,67 @@ class PopopxReverseMeshRuntime(
     } catch (e: CancellationException) {
       releaseMintedQueueIfOwned(minted.reused, registration.beaconId)
       throw e
+    } catch (e: Throwable) {
+      releaseMintedQueueIfOwned(minted.reused, registration.beaconId)
+      Log.w(
+        "POPOPX_MESH",
+        "reverse_registration_rejected sender=${senderKey.take(8)} beacon=${registration.beaconId} " +
+          "reason=${e::class.simpleName}",
+      )
+      sendRegistrationNack(senderKey, registration.beaconId, e::class.simpleName ?: "internal_error")
+      return false
+    }
+  }
+
+  private fun registrationBeaconIdForNack(frameText: String): String? {
+    PopopxReverseMeshBridgeCodec.decodeRegistration(frameText)?.beaconId?.let { return it }
+    if (frameText.encodeToByteArray().size > PopopxReverseMeshBridgeLimits.MAX_REGISTRATION_TEXT_BYTES) return null
+    if (!frameText.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)) return null
+    val payload = frameText.removePrefix(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
+    val jsonBytes = PopopxReverseMeshBridgeCodec.decodeBase64UrlStrict(payload) ?: return null
+    val json = decodeBridgeUtf8Strict(jsonBytes) ?: return null
+    val fields = JsonFlatReader(json, rejectDuplicateKeys = true).readObject() ?: return null
+    val beaconId = (fields["beacon_id"] as? JsonValue.Str)?.text ?: return null
+    return beaconId.takeIf { PopopxReverseMeshBridgeCodec.isValidBeaconId(it) }
+  }
+
+  private fun sanitizeNackReason(raw: String?): String? {
+    val lowered = raw?.trim()?.lowercase().orEmpty()
+    if (lowered.isEmpty()) return null
+    val out = buildString {
+      for (char in lowered) {
+        if (length >= 64) break
+        append(if (char in 'a'..'z' || char in '0'..'9' || char == '_') char else '_')
+      }
+    }
+    return out.takeIf { value -> value.any { it in 'a'..'z' || it in '0'..'9' } }
+  }
+
+  private suspend fun sendRegistrationNack(
+    senderMeshPublicKeyHex: String,
+    beaconId: String?,
+    reason: String,
+  ) {
+    val senderKey = PopopxReverseMeshBridgeCodec.canonicalMeshPublicKeyHex(senderMeshPublicKeyHex) ?: return
+    val beacon = beaconId?.trim()?.takeIf { PopopxReverseMeshBridgeCodec.isValidBeaconId(it) } ?: return
+    val cleanReason = sanitizeNackReason(reason) ?: return
+    val nack = PopopxReverseMeshBeaconNack.of(beacon, cleanReason) ?: return
+    val payload = nack.encodedPayload() ?: return
+    val engine = engineProvider() ?: return
+    try {
+      engine.sendControl(PopopxMeshControlFrame.ReverseBeaconNack(payload), senderKey)
+      Log.i(
+        "POPOPX_MESH",
+        "PPXREV1_REG: anonymous nack sent beacon=$beacon island=${senderKey.take(8)} reason=$cleanReason",
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "PPXREV1_REG: anonymous nack send failed beacon=$beacon island=${senderKey.take(8)} " +
+          "reason=${e::class.simpleName}",
+      )
     }
   }
 
@@ -955,10 +1033,37 @@ class PopopxReverseMeshRuntime(
         true
       },
       onFailure = { error ->
-        val reason = (error as? PopopxMeshReverseException)?.error?.code ?: error::class.simpleName
+        val reason = (error as? PopopxMeshReverseException)?.error?.code ?: error::class.simpleName ?: "internal_error"
         Log.w(
           "POPOPX_MESH",
           "PPXREV1_REG: anonymous grant rejected bridge=${senderMeshPublicKeyHex.trim().lowercase().take(8)} " +
+            "reason=$reason",
+        )
+        false
+      },
+    )
+  }
+
+  override suspend fun onReverseBeaconNack(
+    senderMeshPublicKeyHex: String,
+    frameText: String,
+    hopCount: Int,
+  ): Boolean {
+    val result = blindIsland.acceptNack(frameText, senderMeshPublicKeyHex, nowMillis())
+    return result.fold(
+      onSuccess = { nack ->
+        Log.i(
+          "POPOPX_MESH",
+          "PPXREV1_REG: anonymous nack accepted beacon=${nack.beaconId} " +
+            "bridge=${senderMeshPublicKeyHex.trim().lowercase().take(8)} reason=${nack.reason} hops=$hopCount",
+        )
+        true
+      },
+      onFailure = { error ->
+        val reason = (error as? PopopxMeshReverseException)?.error?.code ?: error::class.simpleName ?: "internal_error"
+        Log.w(
+          "POPOPX_MESH",
+          "PPXREV1_REG: anonymous nack rejected bridge=${senderMeshPublicKeyHex.trim().lowercase().take(8)} " +
             "reason=$reason",
         )
         false

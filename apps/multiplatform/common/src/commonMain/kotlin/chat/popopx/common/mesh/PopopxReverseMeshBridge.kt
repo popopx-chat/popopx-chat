@@ -23,6 +23,7 @@ object PopopxReverseMeshBridgeLimits {
   const val MAX_ACK_TEXT_BYTES: Int = 1024
   const val MAX_REGISTRATION_TEXT_BYTES: Int = 8192
   const val MAX_GRANT_TEXT_BYTES: Int = 4096
+  const val MAX_NACK_TEXT_BYTES: Int = 1024
   const val REFRESH_LEAD_SECONDS: Int = 300
   const val MAX_CIPHERTEXT_BYTES: Int = 4096
   const val MAX_PLAINTEXT_BYTES: Int = 4035
@@ -30,7 +31,7 @@ object PopopxReverseMeshBridgeLimits {
   const val MAX_PACKET_ID_BYTES: Int = 128
   const val MAX_RELAY_ADDRESS_BYTES: Int = 512
   const val MAX_QUEUE_ID_BYTES: Int = 512
-  const val MAX_FULL_LINK_BYTES: Int = 512
+  const val MAX_FULL_LINK_BYTES: Int = 2_400
   const val MESH_HOP_TTL: Int = 5
   const val BEACON_NONCE_BYTES: Int = 16
   const val PUBLIC_KEY_BYTES: Int = 32
@@ -102,6 +103,12 @@ interface PopopxReverseMeshEngineListener {
     frameText: String,
     hopCount: Int,
   ): Boolean = false
+
+  suspend fun onReverseBeaconNack(
+    senderMeshPublicKeyHex: String,
+    frameText: String,
+    hopCount: Int,
+  ): Boolean = false
 }
 
 object PopopxReverseMeshBridgeWire {
@@ -109,6 +116,7 @@ object PopopxReverseMeshBridgeWire {
   const val CARRIER_PREFIX: String = "PPXREV1:"
   const val ACK_PREFIX: String = "PPXREV1_ACK:"
   const val GRANT_PREFIX: String = "PPXREV1_REG_ACK:"
+  const val NACK_PREFIX: String = "PPXREV1_REG_NACK:"
   const val REGISTRATION_KEY: String = PopopxMeshAdvancedSettings.TRUSTED_REVERSE_BRIDGE_KEY_PREFIX
   const val ALLOW_PEER_KEY: String = PopopxMeshAdvancedSettings.ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX
 }

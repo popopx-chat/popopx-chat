@@ -16,6 +16,7 @@ object PopopxMeshBridgeLimits {
   const val maxMessageIdBytes: Int = 128
   const val maxPacketIdBytes: Int = 128
   const val maxHeaderFieldBytes: Int = 512
+  const val maxFullInvitationLinkBytes: Int = 2_400
   const val maxDeliveriesPerWindow: Int = 20
   const val rateWindowMillis: Long = 60_000L
   const val maxRememberedDeliveries: Int = 512
@@ -92,7 +93,13 @@ data class PopopxMeshSMPDeliveryHeader(
       val relayBytes = relay.encodeToByteArray().size
       if (relayBytes > PopopxMeshBridgeLimits.maxHeaderFieldBytes || relayBytes <= "smp://".length) return false
       val key = recipientKey.trim()
-      if (key.isEmpty() || key.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) return false
+      if (key.isEmpty()) return false
+      if (PopopxMeshFullInvitationLink.looksLikeLink(key)) {
+        if (key.encodeToByteArray().size > PopopxMeshBridgeLimits.maxFullInvitationLinkBytes) return false
+        if (PopopxMeshFullInvitationLink.parse(key) == null) return false
+      } else if (key.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) {
+        return false
+      }
       if (queueID != null) {
         val trimmed = queueID.trim()
         if (trimmed.isEmpty() || trimmed.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) {
