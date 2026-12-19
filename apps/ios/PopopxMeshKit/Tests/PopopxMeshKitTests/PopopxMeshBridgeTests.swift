@@ -988,6 +988,39 @@ struct PopopxMeshBridgeCryptoAndCarrierTests {
         #expect(PopopxMeshBridgeHeaderBuilder.header(forContactLink: "popopx:/a#\(key)") == nil)
     }
 
+    @Test("Header builder accepts Core invitation short links /i#<linkId>/<key>")
+    func headerBuilderParsesInvitationShortLink() throws {
+        let key = String(repeating: "B", count: 43)
+        let linkId = "Wu_NH3_F5YphQrIMSCSfWhvqz7tjpZsu"
+        let httpsLink = "https://relay.example.invalid/i#\(linkId)/\(key)"
+        let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: httpsLink))
+        #expect(header.relayAddress == "smp://relay.example.invalid")
+        #expect(header.recipientKey == httpsLink)
+        #expect(header.queueID == nil)
+        #expect(header.isValid)
+        #expect(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(fromContactLink: httpsLink) == "smp://relay.example.invalid")
+        #expect(PopopxMeshBridgeHeaderBuilder.normalizedShortLinkKey(httpsLink) == "smp://relay.example.invalid#\(linkId)/\(key)")
+        #expect(PopopxBlindRelayLinkDeriver.connectableLink(for: header) == httpsLink)
+
+        let popopxLink = "popopx:/i#\(linkId)/\(key)?h=relay.example.invalid%2Cbackup.example.invalid"
+        let popopxHeader = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: popopxLink))
+        #expect(popopxHeader.relayAddress == "smp://relay.example.invalid")
+        #expect(popopxHeader.recipientKey == popopxLink)
+        #expect(popopxHeader.queueID == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(fromContactLink: popopxLink) == "smp://relay.example.invalid")
+        #expect(PopopxBlindRelayReturnHeader.header(forMintedLink: popopxLink)?.queueID == popopxLink)
+        #expect(PopopxBlindRelayReturnHeader.header(forMintedLink: httpsLink)?.recipientKey == httpsLink)
+
+        #expect(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(fromContactLink: "https://relay.example.invalid/i#\(key)") == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(fromContactLink: "https://relay.example.invalid/i#/\(key)") == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(fromContactLink: "https://relay.example.invalid/i#\(linkId)/") == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(fromContactLink: "https://relay.example.invalid/i#\(linkId)/\(key)/extra") == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(fromContactLink: "https://relay.example.invalid/i#\(linkId)/\(key.dropLast())") == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(fromContactLink: "https://relay.example.invalid/i#\(linkId)=/\(key)") == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(fromContactLink: "https://relay.example.invalid/i#\(linkId)/\(key)==") == nil)
+        #expect(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(fromContactLink: "popopx:/i#\(linkId)/\(key)") == nil)
+    }
+
     @Test("Seal/open round-trips only for the bound message id and recipient; tamper and oversize fail")
     func cryptoRoundTripAndRejections() throws {
         let sender = PopopxMeshIdentity.generate()

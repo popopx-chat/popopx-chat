@@ -182,6 +182,7 @@ public enum PopopxMeshBridgeCrypto {
 
 public enum PopopxMeshBridgeHeaderBuilder {
     private static let shortLinkTypes: Set<Character> = ["a", "c", "g", "r"]
+    private static let shortInvitationType: Character = "i"
     private static let shortLinkKeyLength = 43
 
     public static func header(forContactLink rawLink: String) -> PopopxMeshSMPDeliveryHeader? {
@@ -264,16 +265,34 @@ public enum PopopxMeshBridgeHeaderBuilder {
     ) -> (type: Character, key: String, query: String?)? {
         guard let hash = body.firstIndex(of: "#") else { return nil }
         let typePart = body[..<hash]
-        guard typePart.count == 1, let type = typePart.first, shortLinkTypes.contains(type) else {
+        guard typePart.count == 1, let type = typePart.first else {
             return nil
         }
         let afterHash = body[body.index(after: hash)...]
         let parts = afterHash.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
-        let key = String(parts[0])
+        let keyPart = parts[0]
+        let query = parts.count > 1 ? String(parts[1]) : nil
+        if type == shortInvitationType {
+            // Core invitation short links are `<linkId>/<key>` (Protocol.hs CSLInvitation); both
+            // segments are unpadded base64url and the link id must be non-empty.
+            guard let slash = keyPart.firstIndex(of: "/"),
+                  slash != keyPart.startIndex,
+                  keyPart.index(after: slash) != keyPart.endIndex
+            else { return nil }
+            let linkId = keyPart[..<slash]
+            let key = keyPart[keyPart.index(after: slash)...]
+            guard !key.contains("/"),
+                  linkId.utf8.allSatisfy(isBase64URLByte),
+                  key.utf8.count == shortLinkKeyLength,
+                  key.utf8.allSatisfy(isBase64URLByte)
+            else { return nil }
+            return (type, String(key), query)
+        }
+        guard shortLinkTypes.contains(type) else { return nil }
+        let key = String(keyPart)
         guard key.utf8.count == shortLinkKeyLength,
               key.utf8.allSatisfy(isBase64URLByte)
         else { return nil }
-        let query = parts.count > 1 ? String(parts[1]) : nil
         return (type, key, query)
     }
 
