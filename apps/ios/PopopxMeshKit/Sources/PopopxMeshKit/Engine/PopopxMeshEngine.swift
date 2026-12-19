@@ -945,7 +945,8 @@ public actor PopopxMeshEngine {
             return await consumeBridgedAck(packet)
         case .meshBridge:
             return await consumeMeshBridge(packet, hopCount: hopCount, linkID: linkID)
-        case .pairingRequest, .pairingAck, .deliveryAck, .reverseBeaconRegistration, .reverseBeaconGrant:
+        case .pairingRequest, .pairingAck, .deliveryAck, .reverseBeaconRegistration, .reverseBeaconGrant,
+             .reverseBeaconNack:
             // These ride `.noiseEncrypted`; a bare one on the wire is not ours to trust.
             PopopxMeshLog.pairing.debug("🚫 unencrypted control frame type \(packet.type, privacy: .public) ignored")
             return true

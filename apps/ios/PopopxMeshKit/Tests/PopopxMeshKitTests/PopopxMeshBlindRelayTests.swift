@@ -198,6 +198,18 @@ private func mutatedGrantText(
     return PopopxMeshReverseBeaconGrant.wirePrefix + blindRelayBase64URLEncode(mutated)
 }
 
+private func mutatedNackText(
+    _ nack: PopopxMeshReverseBeaconNack,
+    mutate: (inout [String: Any]) -> Void
+) throws -> String {
+    let data = try JSONEncoder().encode(nack)
+    let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var dictionary = object
+    mutate(&dictionary)
+    let mutated = try JSONSerialization.data(withJSONObject: dictionary)
+    return PopopxMeshReverseBeaconNack.wirePrefix + blindRelayBase64URLEncode(mutated)
+}
+
 struct PopopxMeshBlindRelayTests {
     private let island = PopopxMeshIdentity(privateSeed: blindRelaySeed(101...132))!
     private let remote = PopopxMeshIdentity(privateSeed: blindRelaySeed(151...182))!
@@ -406,6 +418,225 @@ struct PopopxMeshBlindRelayTests {
         #expect(failureError(PopopxMeshReverseBeaconGrant.parse(zeroIssuedAt)) == .invalidPayload)
         let missingIssuedAt = try mutatedGrantText(grant) { $0.removeValue(forKey: "issued_at") }
         #expect(failureError(PopopxMeshReverseBeaconGrant.parse(missingIssuedAt)) == .invalidPayload)
+    }
+
+    @Test("blind relay NACK round-trips PPXREV1_REG_NACK on the wire and rejects tampered payloads")
+    func nackWireRoundTripAndNegativeCases() throws {
+        let nack = try #require(PopopxMeshReverseBeaconNack(
+            beaconId: "beacon-nack-0001",
+            reason: "mint_unavailable"
+        ))
+        #expect(PopopxMeshReverseBeaconNack.wirePrefix == "PPXREV1_REG_NACK:")
+        #expect(PopopxMeshReverseBeaconNack.schemaVersion == 1)
+        let text = try #require(nack.encodedText())
+        #expect(text.hasPrefix(PopopxMeshReverseBeaconNack.wirePrefix))
+        #expect(PopopxMeshWireText.isCarrierText(text))
+
+        let payload = try #require(nack.encodedPayload())
+        let rawData = try #require(blindRelayBase64URLDecode(payload))
+        #expect(
+            String(data: rawData, encoding: .utf8)
+                == "{\"beacon_id\":\"beacon-nack-0001\",\"reason\":\"mint_unavailable\",\"v\":1}"
+        )
+
+        let roundTrip = try PopopxMeshReverseBeaconNack.parse(text).get()
+        #expect(roundTrip == nack)
+        #expect(PopopxMeshReverseBeaconNack.decode(text) == nack)
+        #expect(roundTrip.isStructurallyValid)
+
+        let frame = PopopxMeshControlFrame.reverseBeaconNack(payload: payload)
+        #expect(frame.text == text)
+        #expect(frame.messageType == .reverseBeaconNack)
+        let reparsedFrame = try #require(PopopxMeshControlFrame(frame.text))
+        #expect(reparsedFrame == frame)
+        let prefix = PopopxMeshControlFrame.reverseBeaconNackPrefix
+        #expect(PopopxMeshControlFrame(
+            prefix + String(repeating: "A", count: PopopxMeshReverseLimits.maxNackTextBytes)
+        ) != nil)
+        #expect(PopopxMeshControlFrame(
+            prefix + String(repeating: "A", count: PopopxMeshReverseLimits.maxNackTextBytes + 1)
+        ) == nil)
+        #expect(PopopxMeshControlFrame(prefix) == nil)
+
+        // Constructor guards: invalid beacon id or reason shape.
+        #expect(PopopxMeshReverseBeaconNack(beaconId: "short", reason: "mint_unavailable") == nil)
+        #expect(PopopxMeshReverseBeaconNack(beaconId: "beacon-nack-0001", reason: "Mint") == nil)
+        #expect(PopopxMeshReverseBeaconNack(beaconId: "beacon-nack-0001", reason: "") == nil)
+        #expect(PopopxMeshReverseBeaconNack(
+            beaconId: "beacon-nack-0001",
+            reason: String(repeating: "a", count: 65)
+        ) == nil)
+
+        // Parse negatives: prefix, encoding, version, beacon id, reason, canonical form, size.
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse("nope")) == .invalidPayload)
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(
+            PopopxMeshReverseBeaconNack.wirePrefix + "!!not-base64!!"
+        )) == .invalidPayload)
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(
+            PopopxMeshReverseBeaconNack.wirePrefix + blindRelayBase64URLEncode(Data("{}".utf8))
+        )) == .invalidPayload)
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(
+            PopopxMeshReverseBeaconNack.wirePrefix
+                + String(repeating: "A", count: PopopxMeshReverseLimits.maxNackTextBytes)
+        )) == .invalidPayload)
+        let wrongVersion = try mutatedNackText(nack) { $0["v"] = 2 }
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(wrongVersion)) == .invalidVersion)
+        let missingVersion = try mutatedNackText(nack) { $0.removeValue(forKey: "v") }
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(missingVersion)) == .invalidPayload)
+        let shortBeaconId = try mutatedNackText(nack) { $0["beacon_id"] = "short" }
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(shortBeaconId)) == .invalidBeaconId)
+        let badReason = try mutatedNackText(nack) { $0["reason"] = "Mint Unavailable" }
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(badReason)) == .invalidPayload)
+        let missingReason = try mutatedNackText(nack) { $0.removeValue(forKey: "reason") }
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(missingReason)) == .invalidPayload)
+        // Unknown keys, duplicate keys and non-canonical ordering all fail the canonical round-trip.
+        let extraKey = PopopxMeshReverseBeaconNack.wirePrefix + blindRelayBase64URLEncode(Data(
+            "{\"beacon_id\":\"beacon-nack-0001\",\"extra\":1,\"reason\":\"mint_unavailable\",\"v\":1}".utf8
+        ))
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(extraKey)) == .invalidPayload)
+        let duplicateKey = PopopxMeshReverseBeaconNack.wirePrefix + blindRelayBase64URLEncode(Data(
+            "{\"beacon_id\":\"beacon-nack-0001\",\"reason\":\"mint_unavailable\",\"reason\":\"mint_failed\",\"v\":1}".utf8
+        ))
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(duplicateKey)) == .invalidPayload)
+        let reordered = PopopxMeshReverseBeaconNack.wirePrefix + blindRelayBase64URLEncode(Data(
+            "{\"v\":1,\"beacon_id\":\"beacon-nack-0001\",\"reason\":\"mint_unavailable\"}".utf8
+        ))
+        #expect(failureError(PopopxMeshReverseBeaconNack.parse(reordered)) == .invalidPayload)
+    }
+
+    @Test("blind island drops only its own beacon on a PPXREV1_REG_NACK from the bridge that owns it")
+    func blindIslandAcceptNackDiscardsOwnBeacon() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let startMs = PopopxMeshReverseClock.millis(start)
+        let clock = BlindRelayClock(start)
+        let ledger = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: { clock.now },
+            beaconIDProvider: BlindRelayIDSequence(["beacon-nack-0001", "beacon-nack-0002"]).next,
+            nonceProvider: { Data(repeating: 0x36, count: 16) },
+            ttlSeconds: 600
+        )
+        let first = try await ledger.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            islandIdentity: island,
+            ttlSec: 600,
+            now: start
+        ).get()
+        let otherBundle = try await ledger.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: otherBridge.meshPublicKeyHex,
+            islandIdentity: island,
+            ttlSec: 600,
+            now: start
+        ).get()
+        let nack = try #require(PopopxMeshReverseBeaconNack(
+            beaconId: first.beaconId,
+            reason: "mint_unavailable"
+        ))
+        let nackText = try #require(nack.encodedText())
+
+        // Wrong bridge: the refusal names a beacon another key owns, so nothing is dropped.
+        let crossBridge = await ledger.acceptNack(
+            nackText,
+            fromBridgeMeshPublicKeyHex: otherBridge.meshPublicKeyHex,
+            now: start
+        )
+        #expect(failureError(crossBridge) == .unknownBeacon)
+        let countAfterCross = await ledger.count(now: start)
+        #expect(countAfterCross == 2)
+        // Unknown beacon id is refused for the rightful bridge.
+        let unknownNack = try #require(PopopxMeshReverseBeaconNack(
+            beaconId: "beacon-nack-9999",
+            reason: "mint_unavailable"
+        ))
+        let unknown = await ledger.acceptNack(
+            try #require(unknownNack.encodedText()),
+            fromBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: start
+        )
+        #expect(failureError(unknown) == .unknownBeacon)
+        // Malformed frame is refused without touching the ledger.
+        let malformed = await ledger.acceptNack(
+            "PPXREV1_REG_NACK:!!not-base64!!",
+            fromBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: start
+        )
+        #expect(failureError(malformed) == .invalidPayload)
+
+        // The rightful bridge's refusal drops the entry and flips the refresh decision back on.
+        let applied = try await ledger.acceptNack(
+            nackText,
+            fromBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: start
+        ).get()
+        #expect(applied == nack)
+        let countAfterNack = await ledger.count(now: start)
+        #expect(countAfterNack == 1)
+        let refreshAfterNack = await ledger.shouldRegisterOrRefresh(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: start
+        )
+        #expect(refreshAfterNack)
+        let otherStillLive = await ledger.shouldRegisterOrRefresh(
+            bridgeMeshPublicKeyHex: otherBridge.meshPublicKeyHex,
+            now: start
+        )
+        #expect(!otherStillLive)
+        let leftoverBeacon = await ledger.replyBeacon(
+            forBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: start
+        )
+        #expect(leftoverBeacon == nil)
+
+        // A granted beacon that is then refused stops answering outbound demands immediately.
+        let beacon = try #require(PopopxMeshReplyBeacon(
+            beaconId: otherBundle.beaconId,
+            relayAddress: bridgeHeader.relayAddress,
+            queueId: "queue-bridge",
+            islandPublicKey: island.publicKey,
+            expiresAt: startMs + 600_000
+        ))
+        let grant = try #require(PopopxMeshReverseBeaconGrant(
+            beaconId: otherBundle.beaconId,
+            islandPublicKey: island.publicKey,
+            replyBeacon: beacon,
+            issuedAt: startMs
+        ))
+        let accepted = try await ledger.acceptGrant(
+            try #require(grant.encodedText()),
+            fromBridgeMeshPublicKeyHex: otherBridge.meshPublicKeyHex,
+            now: start
+        ).get()
+        #expect(accepted == beacon)
+        let grantedBefore = await ledger.grantedCount(now: start)
+        #expect(grantedBefore == 1)
+        let otherNack = try #require(PopopxMeshReverseBeaconNack(
+            beaconId: otherBundle.beaconId,
+            reason: "mint_failed"
+        ))
+        let appliedOther = try await ledger.acceptNack(
+            try #require(otherNack.encodedText()),
+            fromBridgeMeshPublicKeyHex: otherBridge.meshPublicKeyHex,
+            now: start
+        ).get()
+        #expect(appliedOther == otherNack)
+        let grantedAfter = await ledger.grantedCount(now: start)
+        #expect(grantedAfter == 0)
+        let latestAfter = await ledger.latestReplyBeacon(now: start)
+        #expect(latestAfter == nil)
+
+        // Admission is required for acceptNack too.
+        let closed = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in false },
+            now: { clock.now },
+            beaconIDProvider: { "beacon-closed-0001" },
+            nonceProvider: { Data(repeating: 0x37, count: 16) }
+        )
+        let closedNack = await closed.acceptNack(
+            nackText,
+            fromBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: start
+        )
+        #expect(failureError(closedNack) == .unauthorizedSender)
     }
 
     @Test("blind island ledger registers, refreshes, accepts the bridge grant, bounds its table and expires")

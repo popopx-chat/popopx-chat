@@ -527,6 +527,7 @@ struct PopopxMeshSyntheticInboxTests {
         #expect(PopopxMeshBridgeDeliveryAck.wirePrefix == "PPXBRG1_ACK:")
         #expect(PopopxMeshReverseCarrier.wirePrefix == "PPXREV1:")
         #expect(PopopxMeshReverseBeaconRegistration.wirePrefix == "PPXREV1_REG:")
+        #expect(PopopxMeshReverseBeaconNack.wirePrefix == "PPXREV1_REG_NACK:")
         #expect(PopopxMeshReverseAck.wirePrefix == "PPXREV1_ACK:")
 
         let carriers = [
@@ -535,6 +536,7 @@ struct PopopxMeshSyntheticInboxTests {
             "PPXREV1: beacon=23ebddcf payload=AAAA",
             "PPXREV1_REG: beacon=23ebddcf hops=0",
             "PPXREV1_ACK: msg=AAAA",
+            PopopxMeshControlFrame.reverseBeaconNackPrefix + " e30",
             PopopxMeshControlFrame.pairingRequestPrefix + " x",
             PopopxMeshControlFrame.pairingAckPrefix + " x",
             PopopxMeshControlFrame.deliveryAckPrefix + " x",

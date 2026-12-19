@@ -39,6 +39,10 @@ public enum PopopxMeshMessageType: UInt8, Sendable {
     /// Response to a reverse bridge beacon registration (`PPXREV1_REG_ACK:`): the anonymous one-time
     /// `reply_beacon` the bridge minted for a stranger island. Additive: an older peer ignores it.
     case reverseBeaconGrant = 0x35
+    /// Refusal of a reverse bridge beacon registration (`PPXREV1_REG_NACK:`): the anonymous bridge
+    /// declined the beacon and names the reason so the island can drop its ledger entry. Additive:
+    /// an older peer ignores the unknown type.
+    case reverseBeaconNack = 0x36
 
     // MARK: Private groups (0x40 and up are this package's own space)
 
@@ -98,6 +102,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
     public static let bridgedAckPrefix = "BRIDGED_ACK:"
     public static let reverseBeaconRegistrationPrefix = "PPXREV1_REG:"
     public static let reverseBeaconGrantPrefix = "PPXREV1_REG_ACK:"
+    public static let reverseBeaconNackPrefix = "PPXREV1_REG_NACK:"
 
     case pairingRequest(inviteLink: String)
     case pairingAck(meshPublicKey: String)
@@ -105,6 +110,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
     case bridgedAck(messageId: String)
     case reverseBeaconRegistration(payload: String)
     case reverseBeaconGrant(payload: String)
+    case reverseBeaconNack(payload: String)
 
     /// nil for anything that is not one of the three frames, or whose argument is unusable.
     public init?(_ text: String) {
@@ -136,6 +142,12 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
                   payload.utf8.count <= PopopxMeshControlFrame.maxReverseGrantArgumentLength
             else { return nil }
             self = .reverseBeaconGrant(payload: payload)
+        } else if text.hasPrefix(Self.reverseBeaconNackPrefix) {
+            let payload = String(text.dropFirst(Self.reverseBeaconNackPrefix.count))
+            guard !payload.isEmpty,
+                  payload.utf8.count <= PopopxMeshControlFrame.maxReverseNackArgumentLength
+            else { return nil }
+            self = .reverseBeaconNack(payload: payload)
         } else {
             return nil
         }
@@ -150,6 +162,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
     public static let maxArgumentLength = 128
     public static let maxReverseRegistrationArgumentLength = PopopxMeshReverseLimits.maxRegistrationTextBytes
     public static let maxReverseGrantArgumentLength = PopopxMeshReverseLimits.maxGrantTextBytes
+    public static let maxReverseNackArgumentLength = PopopxMeshReverseLimits.maxNackTextBytes
 
     public var text: String {
         switch self {
@@ -159,6 +172,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
         case let .bridgedAck(id): Self.bridgedAckPrefix + id
         case let .reverseBeaconRegistration(payload): Self.reverseBeaconRegistrationPrefix + payload
         case let .reverseBeaconGrant(payload): Self.reverseBeaconGrantPrefix + payload
+        case let .reverseBeaconNack(payload): Self.reverseBeaconNackPrefix + payload
         }
     }
 
@@ -170,6 +184,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
         case .bridgedAck: .bridgedAck
         case .reverseBeaconRegistration: .reverseBeaconRegistration
         case .reverseBeaconGrant: .reverseBeaconGrant
+        case .reverseBeaconNack: .reverseBeaconNack
         }
     }
 

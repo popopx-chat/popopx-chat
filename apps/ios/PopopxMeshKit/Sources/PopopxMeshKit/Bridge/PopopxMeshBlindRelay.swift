@@ -245,6 +245,115 @@ public struct PopopxMeshReverseBeaconGrant: Codable, Hashable, Sendable {
     }
 }
 
+/// The bridge node's refusal of an anonymous beacon registration: the beacon it declined plus the
+/// bridge's machine-readable reason token. The island drops the ledger entry so the next uplink
+/// attempt mints a fresh beacon instead of waiting for the refused one to expire.
+public struct PopopxMeshReverseBeaconNack: Codable, Hashable, Sendable {
+    public static let wirePrefix = "PPXREV1_REG_NACK:"
+    public static let schemaVersion = 1
+
+    public let v: Int
+    public let beaconId: String
+    public let reason: String
+
+    enum CodingKeys: String, CodingKey {
+        case v
+        case beaconId = "beacon_id"
+        case reason
+    }
+
+    public init?(beaconId: String, reason: String) {
+        guard PopopxMeshReverseCodec.isValidBeaconId(beaconId),
+              PopopxMeshReverseCodec.isValidNackReason(reason)
+        else { return nil }
+        self.v = Self.schemaVersion
+        self.beaconId = beaconId
+        self.reason = reason
+    }
+
+    private init?(version: Int, beaconId: String, reason: String) {
+        guard version == Self.schemaVersion,
+              let validated = PopopxMeshReverseBeaconNack(beaconId: beaconId, reason: reason)
+        else { return nil }
+        self = validated
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try container.decodeIfPresent(Int.self, forKey: .v) ?? 0
+        let beaconId = try container.decode(String.self, forKey: .beaconId)
+        let reason = try container.decode(String.self, forKey: .reason)
+        guard let validated = PopopxMeshReverseBeaconNack(
+            version: version,
+            beaconId: beaconId,
+            reason: reason
+        ) else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "invalid nack")
+            )
+        }
+        self = validated
+    }
+
+    public var isStructurallyValid: Bool {
+        v == Self.schemaVersion
+            && PopopxMeshReverseCodec.isValidBeaconId(beaconId)
+            && PopopxMeshReverseCodec.isValidNackReason(reason)
+    }
+
+    public func encodedPayload() -> String? {
+        guard let data = PopopxMeshReverseCodec.encodeSorted(self) else { return nil }
+        return PopopxMeshReverseCodec.base64URL(data)
+    }
+
+    public func encodedText() -> String? {
+        guard let payload = encodedPayload() else { return nil }
+        let text = Self.wirePrefix + payload
+        guard text.utf8.count <= PopopxMeshReverseLimits.maxNackTextBytes else { return nil }
+        return text
+    }
+
+    private struct RawNack: Decodable {
+        let v: Int?
+        let beaconId: String?
+        let reason: String?
+
+        enum CodingKeys: String, CodingKey {
+            case v
+            case beaconId = "beacon_id"
+            case reason
+        }
+    }
+
+    public static func parse(_ text: String) -> Result<PopopxMeshReverseBeaconNack, PopopxMeshReverseError> {
+        guard text.utf8.count <= PopopxMeshReverseLimits.maxNackTextBytes,
+              text.hasPrefix(wirePrefix)
+        else { return .failure(.invalidPayload) }
+        let encoded = String(text.dropFirst(wirePrefix.count))
+        guard let data = PopopxMeshReverseCodec.decodeBase64URL(encoded),
+              let raw = try? JSONDecoder().decode(RawNack.self, from: data)
+        else { return .failure(.invalidPayload) }
+        guard let version = raw.v else { return .failure(.invalidPayload) }
+        guard version == schemaVersion else { return .failure(.invalidVersion) }
+        guard let beaconId = raw.beaconId,
+              PopopxMeshReverseCodec.isValidBeaconId(beaconId)
+        else { return .failure(.invalidBeaconId) }
+        guard let reason = raw.reason,
+              PopopxMeshReverseCodec.isValidNackReason(reason)
+        else { return .failure(.invalidPayload) }
+        // Canonical round-trip: catches reordered keys, duplicate keys, unknown keys and any
+        // non-canonical encoding of the same object Android would have rejected.
+        guard let nack = PopopxMeshReverseBeaconNack(beaconId: beaconId, reason: reason),
+              nack.encodedPayload() == encoded
+        else { return .failure(.invalidPayload) }
+        return .success(nack)
+    }
+
+    public static func decode(_ text: String) -> PopopxMeshReverseBeaconNack? {
+        try? parse(text).get()
+    }
+}
+
 /// Result of minting an anonymous registration on the island: the payload to send in a
 /// `PPXREV1_REG:` control frame plus the local ledger coordinates for the eventual grant.
 public struct PopopxMeshBlindRelayRegistration: Hashable, Sendable {
@@ -447,6 +556,30 @@ public actor PopopxMeshBlindRelayIsland {
         entries[grant.beaconId] = entry
         prune(nowMs: nowMs)
         return .success(grant.replyBeacon)
+    }
+
+    /// Apply the bridge's typed refusal: only the bridge that owns the beacon may discard it, and
+    /// only the beacon named in the frame goes. `latestByBridge` is recomputed so the next uplink
+    /// decision stops pointing at the dead entry.
+    public func acceptNack(
+        _ text: String,
+        fromBridgeMeshPublicKeyHex rawBridge: String,
+        now: Date? = nil
+    ) -> Result<PopopxMeshReverseBeaconNack, PopopxMeshReverseError> {
+        guard let bridgeKey = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(rawBridge),
+              admissionProvider(bridgeKey)
+        else { return .failure(.unauthorizedSender) }
+        let nack: PopopxMeshReverseBeaconNack
+        switch PopopxMeshReverseBeaconNack.parse(text) {
+        case let .success(value): nack = value
+        case let .failure(error): return .failure(error)
+        }
+        prune(nowMs: PopopxMeshReverseClock.millis(now ?? nowProvider()))
+        guard let entry = entries[nack.beaconId],
+              entry.bridgeMeshPublicKeyHex == bridgeKey
+        else { return .failure(.unknownBeacon) }
+        discardBeacon(beaconId: nack.beaconId)
+        return .success(nack)
     }
 
     public func shouldRegisterOrRefresh(

@@ -6868,6 +6868,22 @@ actor PopopxMeshReverseHost {
                         "PPXREV1_REG: anonymous grant rejected bridge=\(senderHex.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
                     )
                 }
+            case let .reverseBeaconNack(payload):
+                _ = payload
+                let refused = await blindIsland.acceptNack(
+                    frame.text,
+                    fromBridgeMeshPublicKeyHex: senderHex
+                )
+                switch refused {
+                case let .success(nack):
+                    PopopxMeshLog.bridge.notice(
+                        "PPXREV1_REG_NACK: anonymous registration refused beacon=\(nack.beaconId.prefix(8), privacy: .public) bridge=\(senderHex.prefix(8), privacy: .public) reason=\(nack.reason, privacy: .public)"
+                    )
+                case let .failure(error):
+                    PopopxMeshLog.bridge.warning(
+                        "PPXREV1_REG_NACK: anonymous refusal rejected bridge=\(senderHex.prefix(8), privacy: .public) reason=\(error.code, privacy: .public)"
+                    )
+                }
             case let .deliveryAck(messageId):
                 await handleIslandDeliveryAck(messageId: messageId, islandMeshPublicKeyHex: senderHex)
             default:

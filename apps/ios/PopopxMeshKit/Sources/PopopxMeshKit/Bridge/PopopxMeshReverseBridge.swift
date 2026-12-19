@@ -25,6 +25,9 @@ public enum PopopxMeshReverseLimits {
     // Android considers valid and the two platforms would disagree about the same wire.
     public static let maxRegistrationTextBytes = 8_192
     public static let maxGrantTextBytes = 4_096
+    // Byte-identical to Android's NACK cap: the refusal is a tiny fixed-shape JSON object, so anything
+    // past this is a malformed or hostile frame rather than a bridge's answer.
+    public static let maxNackTextBytes = 1_024
     public static let minBeaconIdBytes = 8
     public static let maxBeaconIdBytes = 64
     public static let defaultTTLSeconds = 1_800
@@ -153,6 +156,19 @@ public enum PopopxMeshReverseCodec {
         return bytes.allSatisfy { byte in
             switch byte {
             case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x5F, 0x2D: return true
+            default: return false
+            }
+        }
+    }
+
+    /// A NACK reason token as Android emits it: `^[a-z0-9_]{1,64}$`. Anything outside this shape is
+    /// malformed rather than a bridge's refusal code.
+    public static func isValidNackReason(_ candidate: String) -> Bool {
+        let bytes = Array(candidate.utf8)
+        guard (1...64).contains(bytes.count) else { return false }
+        return bytes.allSatisfy { byte in
+            switch byte {
+            case 0x30...0x39, 0x61...0x7A, 0x5F: return true
             default: return false
             }
         }
