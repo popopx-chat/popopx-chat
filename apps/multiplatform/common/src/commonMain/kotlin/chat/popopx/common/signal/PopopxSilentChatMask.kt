@@ -32,6 +32,7 @@ object PopopxSilentChatMask {
   private val contacts = MutableStateFlow<Set<Long>>(emptySet())
   private val retiredConnections = MutableStateFlow<Set<Long>>(emptySet())
   private val retiredContacts = MutableStateFlow<Set<Long>>(emptySet())
+  private val blindRelayRoutes = MutableStateFlow<Set<String>>(emptySet())
 
   fun maskConnection(connId: Long) {
     connections.value = connections.value + connId
@@ -66,25 +67,86 @@ object PopopxSilentChatMask {
   fun hidesContact(contactId: Long): Boolean =
     contactId in contacts.value || contactId in retiredContacts.value
 
+  /**
+   * Route tokens (full link, short link, queue id, or a relay address that carries a queue) of a
+   * blind relay connection. Never add a bare host-only short-link relay address: that would hide
+   * unrelated rows sharing the same host. Memory-only live masks; the owner replaces the union
+   * while leases are active so two concurrent legs cannot unmask each other.
+   */
+  fun addBlindRelayRoutes(routes: Iterable<String?>) {
+    val normalized = routes.mapNotNull { normalizeBlindRelayRoute(it) }.toSet()
+    if (normalized.isEmpty()) return
+    blindRelayRoutes.value = blindRelayRoutes.value + normalized
+  }
+
+  fun replaceBlindRelayRoutes(routes: Iterable<String?>) {
+    blindRelayRoutes.value = routes.mapNotNull { normalizeBlindRelayRoute(it) }.toSet()
+  }
+
+  fun addBlindRelayRoute(route: String?) {
+    val normalized = normalizeBlindRelayRoute(route) ?: return
+    blindRelayRoutes.value = blindRelayRoutes.value + normalized
+  }
+
+  fun removeBlindRelayRoutes(routes: Iterable<String?>) {
+    val normalized = routes.mapNotNull { normalizeBlindRelayRoute(it) }.toSet()
+    if (normalized.isEmpty()) return
+    blindRelayRoutes.value = blindRelayRoutes.value - normalized
+  }
+
+  fun removeBlindRelayRoute(route: String?) {
+    val normalized = normalizeBlindRelayRoute(route) ?: return
+    blindRelayRoutes.value = blindRelayRoutes.value - normalized
+  }
+
+  fun clearBlindRelayRoutes() {
+    blindRelayRoutes.value = emptySet()
+  }
+
+  fun hidesBlindRelayRoute(route: String?): Boolean {
+    val normalized = normalizeBlindRelayRoute(route) ?: return false
+    return normalized in blindRelayRoutes.value
+  }
+
   /** Test/`PanicWipe`-style reset. Memory only: the persisted table is the router's to wipe. */
   fun clear() {
     connections.value = emptySet()
     contacts.value = emptySet()
     retiredConnections.value = emptySet()
     retiredContacts.value = emptySet()
+    blindRelayRoutes.value = emptySet()
   }
+
+  private fun normalizeBlindRelayRoute(route: String?): String? =
+    route?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+private fun contactLinkMatchesBlindRoute(link: String?): Boolean {
+  if (link.isNullOrBlank()) return false
+  if (PopopxSilentChatMask.hidesBlindRelayRoute(link)) return true
+  val normalized = link.trim()
+  val separator = normalized.indexOf('#')
+  if (separator > 0 && PopopxSilentChatMask.hidesBlindRelayRoute(normalized.substring(0, separator))) return true
+  return false
 }
 
 /**
  * Whether this chat row must be invisible. The [ChatInfo.ContactConnection] row of the accepted
  * one-time link is keyed by its `pccConnId`; the [ChatInfo.Direct] row of the temp contact is keyed
  * by its contact id, with the active connection id as the second chance on both branches (the row
- * can arrive before the contact is).
+ * can arrive before the contact is). Blind-relay temp legs additionally hide by route token because
+ * their contact/connection rows can arrive under ids the host has not observed yet.
  */
 fun popopxHidesSilentChat(cInfo: ChatInfo): Boolean = when (cInfo) {
-  is ChatInfo.ContactConnection -> PopopxSilentChatMask.hidesConnection(cInfo.contactConnection.pccConnId)
+  is ChatInfo.ContactConnection ->
+    PopopxSilentChatMask.hidesConnection(cInfo.contactConnection.pccConnId) ||
+      contactLinkMatchesBlindRoute(cInfo.contactConnection.connLinkInv?.connFullLink) ||
+      contactLinkMatchesBlindRoute(cInfo.contactConnection.connLinkInv?.connShortLink)
   is ChatInfo.Direct ->
     PopopxSilentChatMask.hidesContact(cInfo.contact.contactId) ||
-      cInfo.contact.activeConn?.connId?.let { PopopxSilentChatMask.hidesConnection(it) } == true
+      cInfo.contact.activeConn?.connId?.let { PopopxSilentChatMask.hidesConnection(it) } == true ||
+      contactLinkMatchesBlindRoute(cInfo.contact.contactLink)
+  is ChatInfo.ContactRequest ->
+    contactLinkMatchesBlindRoute(cInfo.contactRequest.profile.contactLink)
   else -> false
 }

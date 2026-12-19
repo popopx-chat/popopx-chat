@@ -464,19 +464,20 @@ object PopopxMeshBridgeProduction {
     }
   }
 
+  /** Registers the silent blind-relay deliverer unless a manual/test handler already owns the seam. */
+  fun installAnonymousHandler(
+    transport: PopopxAnonymousSMPTransport = PopopxAnonymousSMPTransport.shared,
+    host: PopopxBlindRelayProductionHost = PopopxBlindRelayProductionHost.shared,
+  ) {
+    if (transport.currentHandler() == null) {
+      transport.register(host.handler())
+    }
+  }
+
   /** Registers the real `PPXBRG1:` SMP carrier deliverer used in production. */
   fun installProduction() {
     registerQueueSender(PopopxMeshBridgeProductionDelivery.shared)
-    if (PopopxAnonymousSMPTransport.shared.currentHandler() == null) {
-      PopopxAnonymousSMPTransport.shared.register(PopopxAnonymousSMPHandler { text, header ->
-        Log.w(
-          "POPOPX_MESH",
-          "PopopxAnonymousSMPTransport unavailable bytes=${text.encodeToByteArray().size} " +
-            "relay=${header.relayAddress.take(16)} reason=no_raw_smp_send",
-        )
-        Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
-      })
-    }
+    installAnonymousHandler()
   }
 
   fun isInstalled(): Boolean = installed

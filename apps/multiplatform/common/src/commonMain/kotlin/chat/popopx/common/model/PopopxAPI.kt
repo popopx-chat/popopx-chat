@@ -1,5 +1,6 @@
 package chat.popopx.common.model
 
+import chat.popopx.common.mesh.PopopxBlindRelayProductionHost
 import chat.popopx.common.mesh.PopopxBridgeRelaySource
 import chat.popopx.common.mesh.PopopxMeshBridgeAck
 import chat.popopx.common.mesh.PopopxMeshBridgeCarrier
@@ -1383,7 +1384,7 @@ object ChatController {
       return PopopxSendOutcome.Failed(contactNotReady = false, membershipRefused = true, responseType = "membership")
     }
     val cmd = CC.ApiSendMessages(type, id, scope, sendAsGroup, live, ttl, sign, composedMessages)
-    val r = sendCmd(rh, cmd)
+    val r = sendCmd(rh, cmd, log = false)
     if (r is API.Result && r.res is CR.NewChatItems) return PopopxSendOutcome.Sent(r.res.chatItems)
     val notReady = ((r as? API.Error)?.err as? ChatError.ChatErrorChat)?.errorType is ChatErrorType.ContactNotReady
     Log.w(TAG, "apiSendMessagesQuiet failed contactNotReady=$notReady response=${r.responseType}")
@@ -1517,6 +1518,14 @@ object ChatController {
     val r = sendCmd(rh, CC.ApiDeleteChatItem(type, id, scope, itemIds, mode))
     if (r is API.Result && r.res is CR.ChatItemsDeleted) return r.res.chatItemDeletions
     apiErrorAlert("apiDeleteChatItems", generalGetString(MR.strings.error_deleting_message), r)
+    return null
+  }
+
+  /** Internal deletion for silent host legs: no terminal/UI noise and no alert on a lost race. */
+  suspend fun apiDeleteChatItemsQuiet(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemIds: List<Long>, mode: CIDeleteMode): List<ChatItemDeletion>? {
+    val r = sendCmd(rh, CC.ApiDeleteChatItem(type, id, scope, itemIds, mode), log = false)
+    if (r is API.Result && r.res is CR.ChatItemsDeleted) return r.res.chatItemDeletions
+    Log.w(TAG, "apiDeleteChatItemsQuiet failed response=${r.responseType}")
     return null
   }
 
@@ -1802,6 +1811,25 @@ object ChatController {
     }
   }
 
+  /**
+   * One-time invitation minting for silent host legs. Same failover command as [apiAddContact],
+   * but no terminal item, progress surface, failover notice or error alert.
+   */
+  suspend fun apiAddContactQuiet(rh: Long?, incognito: Boolean): Pair<CreatedConnLink, PendingContactConnection>? {
+    val userId = try {
+      currentUserId("apiAddContactQuiet")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiAddContactQuiet unavailable reason=${e::class.simpleName}")
+      return null
+    }
+    val r = sendCmdSilentlyFailover(rh, CC.APIAddContact(userId, incognito = incognito), log = false) ?: return null
+    if (r is API.Result && r.res is CR.Invitation) return r.res.connLinkInvitation to r.res.connection
+    Log.w(TAG, "apiAddContactQuiet failed response=${r.responseType}")
+    return null
+  }
+
   suspend fun apiSetConnectionIncognito(rh: Long?, connId: Long, incognito: Boolean): PendingContactConnection? {
     val r = sendCmd(rh, CC.ApiSetConnectionIncognito(connId, incognito))
     if (r is API.Result && r.res is CR.ConnectionIncognitoUpdated) return r.res.toConnection
@@ -1883,6 +1911,32 @@ object ChatController {
           String.format(generalGetString(MR.strings.you_are_already_connected_to_vName_via_this_link), r.res.contact.displayName)
         )
       r != null -> apiConnectResponseAlert(r)
+    }
+    return null
+  }
+
+  /**
+   * One-time link join for silent host legs. Issues the same `APIConnect` command through the
+   * silent relay failover with no terminal item, progress surface, retry dialog or alert.
+   */
+  suspend fun apiConnectQuiet(rh: Long?, incognito: Boolean, connLink: CreatedConnLink): PendingContactConnection? {
+    val userId = try {
+      currentUserId("apiConnectQuiet")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiConnectQuiet unavailable reason=${e::class.simpleName}")
+      return null
+    }
+    val r = sendCmdSilentlyFailover(rh, CC.APIConnect(userId, incognito, connLink), log = false)
+    when {
+      r is API.Result && r.res is CR.SentConfirmation -> return r.res.connection
+      r is API.Result && r.res is CR.SentInvitation -> return r.res.connection
+      r is API.Result && r.res is CR.ContactAlreadyExists -> {
+        Log.w(TAG, "apiConnectQuiet contact_already_exists contact=${r.res.contact.contactId}")
+        return null
+      }
+      r != null -> Log.w(TAG, "apiConnectQuiet failed response=${r.responseType}")
     }
     return null
   }
@@ -2131,6 +2185,36 @@ object ChatController {
     return contact
   }
 
+  /** Quiet Direct deletion for temporary blind-relay contacts (no alert, no terminal item). */
+  suspend fun apiDeleteContactQuiet(rh: Long?, id: Long): Boolean {
+    val type = ChatType.Direct
+    val key = rh to type.type + id
+    chatModel.deletedChats.value += key
+    return try {
+      val r = sendCmd(rh, CC.ApiDeleteChat(type, id, ChatDeleteMode.Full(notify = false)), log = false)
+      val ok = r is API.Result && r.res is CR.ContactDeleted
+      if (!ok) Log.w(TAG, "apiDeleteContactQuiet failed contact=$id response=${r.responseType}")
+      ok
+    } finally {
+      chatModel.deletedChats.value -= key
+    }
+  }
+
+  /** Quiet pending-connection deletion for temporary blind-relay queues. */
+  suspend fun apiDeleteConnectionQuiet(rh: Long?, connId: Long): Boolean {
+    val type = ChatType.ContactConnection
+    val key = rh to type.type + connId
+    chatModel.deletedChats.value += key
+    return try {
+      val r = sendCmd(rh, CC.ApiDeleteChat(type, connId, ChatDeleteMode.Full(notify = false)), log = false)
+      val ok = r is API.Result && r.res is CR.ContactConnectionDeleted
+      if (!ok) Log.w(TAG, "apiDeleteConnectionQuiet failed conn=$connId response=${r.responseType}")
+      ok
+    } finally {
+      chatModel.deletedChats.value -= key
+    }
+  }
+
   fun clearChat(chat: Chat, close: (() -> Unit)? = null) {
     withBGApi {
       val updatedChatInfo = apiClearChat(chat.remoteHostId, chat.chatInfo.chatType, chat.chatInfo.apiId)
@@ -2356,6 +2440,13 @@ object ChatController {
       apiErrorAlert("apiRejectContactRequest", generalGetString(MR.strings.error_rejecting_contact_request), r)
     }
     return null
+  }
+
+  suspend fun apiRejectContactRequestQuiet(rh: Long?, contactReqId: Long): Boolean {
+    val r = sendCmd(rh, CC.ApiRejectContact(contactReqId), log = false)
+    if (r is API.Result && r.res is CR.ContactRequestRejected) return true
+    Log.w(TAG, "apiRejectContactRequestQuiet failed response=${r.responseType}")
+    return false
   }
 
   suspend fun apiGetCallInvitations(rh: Long?): List<RcvCallInvitation> {
@@ -3177,6 +3268,11 @@ object ChatController {
         val connectionId = r.contact.activeConn?.connId
         val silentRedemption = connectionId != null &&
           PopopxEcoRuntime.signaling.maskSilentConnectIfPending(connectionId, r.contact.contactId)
+        val blindRelay = PopopxBlindRelayProductionHost.shared.onInboundContact(
+          connectionId,
+          r.contact.contactId,
+          r.contact.contactLink,
+        )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateContact(rhId, r.contact)
@@ -3196,16 +3292,21 @@ object ChatController {
           // connection id can only go out once the peer has actually accepted, which is precisely what this
           // event says. The router ignores the call when no pending REQ names this connection, so an ordinary
           // new contact costs one map lookup.
-          if (connectionId != null) {
+          if (connectionId != null && !blindRelay) {
             withBGApi { PopopxEcoRuntime.signaling.contactConnected(connectionId, r.contact.contactId) }
           }
           // The one-time redemption contact is not a person the user met: the router's settle listener
           // tells the user the redemption's result, and a "new contact connected" banner would announce
           // the machinery the whole leg exists to keep invisible.
-          if (!silentRedemption) ntfManager.notifyContactConnected(r.user, r.contact)
+          if (!silentRedemption && !blindRelay) ntfManager.notifyContactConnected(r.user, r.contact)
         }
       }
       is CR.ContactConnecting -> {
+        PopopxBlindRelayProductionHost.shared.onInboundContact(
+          r.contact.activeConn?.connId,
+          r.contact.contactId,
+          r.contact.contactLink,
+        )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateContact(rhId, r.contact)
@@ -3218,6 +3319,11 @@ object ChatController {
         }
       }
       is CR.ContactSndReady -> {
+        PopopxBlindRelayProductionHost.shared.onInboundContact(
+          r.contact.activeConn?.connId,
+          r.contact.contactId,
+          r.contact.contactLink,
+        )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateContact(rhId, r.contact)
@@ -3231,6 +3337,12 @@ object ChatController {
       }
       is CR.ReceivedContactRequest -> {
         val contactRequest = r.contactRequest
+        val chatDirect = r.chat_?.chatInfo as? ChatInfo.Direct
+        val blindRelay = PopopxBlindRelayProductionHost.shared.onInboundContact(
+          chatDirect?.contact?.activeConn?.connId,
+          chatDirect?.contact?.contactId ?: 0L,
+          contactRequest.profile.contactLink,
+        )
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
             if (r.chat_ != null) { // means contact request was created with contact, so we need to add/update contact chat
@@ -3249,7 +3361,7 @@ object ChatController {
             }
           }
         }
-        ntfManager.notifyContactRequestReceived(r.user, ChatInfo.ContactRequest(contactRequest))
+        if (!blindRelay) ntfManager.notifyContactRequestReceived(r.user, ChatInfo.ContactRequest(contactRequest))
       }
       is CR.ContactUpdated -> {
         if (active(r.user) && chatModel.chatsContext.hasChat(rhId, r.toContact.id)) {

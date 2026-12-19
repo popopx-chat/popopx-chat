@@ -181,6 +181,12 @@ class PopopxMeshReverseBeaconGrant private constructor(
         ?: return PopopxMeshReverseError.INVALID_REPLY_BEACON.fail()
       val beaconIslandRaw = (rawBeaconObj["island_pub"] as? JsonValue.Str)?.text
         ?: return PopopxMeshReverseError.INVALID_REPLY_BEACON.fail()
+      val fullLink = when (val value = rawBeaconObj["full_link"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Str -> value.text.trim().takeIf { it.isNotEmpty() }
+          ?: return PopopxMeshReverseError.INVALID_REPLY_BEACON.fail()
+        else -> return PopopxMeshReverseError.INVALID_REPLY_BEACON.fail()
+      }
       val expiresAt = (rawBeaconObj["expires_at"] as? JsonValue.Num)
         ?.let { signedLongValue(it.literal) }
         ?: return PopopxMeshReverseError.INVALID_REPLY_BEACON.fail()
@@ -193,6 +199,7 @@ class PopopxMeshReverseBeaconGrant private constructor(
         expiresAt = expiresAt,
         relayAddress = relayRaw.trim(),
         queueId = queueRaw.trim(),
+        fullInvitationLink = fullLink,
       )
       if (!replyBeacon.isStructurallyValid) {
         return PopopxMeshReverseError.INVALID_REPLY_BEACON.fail()
@@ -696,12 +703,21 @@ class PopopxMeshBlindRelayBridge(
     sourceMeshPublicKeyHex: String?,
     returnHeader: PopopxMeshSMPDeliveryHeader,
     now: Long? = null,
+    fullInvitationLink: String? = null,
   ): Result<PopopxMeshReverseBeaconGrant> {
     val source = PopopxReverseMeshBridgeCodec.canonicalMeshPublicKeyHex(sourceMeshPublicKeyHex)
       ?: return PopopxMeshReverseError.UNAUTHORIZED_SENDER.fail()
     if (!returnHeader.isValid) return PopopxMeshReverseError.INVALID_REPLY_BEACON.fail()
     val queueId = resolveQueueId(returnHeader)
       ?: return PopopxMeshReverseError.INVALID_REPLY_BEACON.fail()
+    val fullLink = fullInvitationLink?.trim()
+    if (fullLink != null &&
+      !PopopxReverseMeshBridgeCodec.isValidFullInvitationLink(
+        fullLink,
+        returnHeader.relayAddress.trim(),
+        queueId,
+      )
+    ) return PopopxMeshReverseError.INVALID_REPLY_BEACON.fail()
     val outcome = table.register(source, frameText, now)
     val registered = when (outcome) {
       is PopopxReverseRegistrationOutcome.Accepted -> outcome
@@ -716,6 +732,7 @@ class PopopxMeshBlindRelayBridge(
       expiresAt = registered.expiresAt,
       relayAddress = returnHeader.relayAddress.trim(),
       queueId = queueId,
+      fullInvitationLink = fullLink,
     )
     if (!replyBeacon.isStructurallyValid) {
       return PopopxMeshReverseError.INVALID_REPLY_BEACON.fail()

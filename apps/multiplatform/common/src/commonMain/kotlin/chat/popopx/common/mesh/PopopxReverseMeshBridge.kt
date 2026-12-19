@@ -30,6 +30,7 @@ object PopopxReverseMeshBridgeLimits {
   const val MAX_PACKET_ID_BYTES: Int = 128
   const val MAX_RELAY_ADDRESS_BYTES: Int = 512
   const val MAX_QUEUE_ID_BYTES: Int = 512
+  const val MAX_FULL_LINK_BYTES: Int = 512
   const val MESH_HOP_TTL: Int = 5
   const val BEACON_NONCE_BYTES: Int = 16
   const val PUBLIC_KEY_BYTES: Int = 32
@@ -147,6 +148,7 @@ data class PopopxReverseReplyBeacon(
   val expiresAt: Long,
   val relayAddress: String,
   val queueId: String,
+  val fullInvitationLink: String? = null,
 ) {
   fun isUnexpired(nowMillis: Long): Boolean = expiresAt > nowMillis
 
@@ -157,7 +159,12 @@ data class PopopxReverseReplyBeacon(
       PopopxReverseMeshBridgeCodec.isValidBeaconId(beaconId) &&
       PopopxReverseMeshBridgeCodec.isValidRelayAddress(relayAddress.trim()) &&
       PopopxReverseMeshBridgeCodec.isValidQueueId(queueId.trim()) &&
-      PopopxReverseMeshBridgeCodec.isValidCurvePublicKeyBytes(islandPub)
+      PopopxReverseMeshBridgeCodec.isValidCurvePublicKeyBytes(islandPub) &&
+      PopopxReverseMeshBridgeCodec.isValidFullInvitationLink(
+        fullInvitationLink,
+        relayAddress.trim(),
+        queueId.trim(),
+      )
 
   fun isValid(nowMillis: Long): Boolean = isStructurallyValid && expiresAt > nowMillis
 
@@ -166,6 +173,8 @@ data class PopopxReverseReplyBeacon(
       if (!isStructurallyValid) return null
       val relay = relayAddress.trim()
       val queue = queueId.trim()
+      val fullLink = fullInvitationLink?.trim()
+      if (fullLink != null) return PopopxMeshBridgeHeaderBuilder.header(fullLink)
       return PopopxMeshSMPDeliveryHeader(
         relayAddress = relay,
         recipientKey = queue,
@@ -180,7 +189,8 @@ data class PopopxReverseReplyBeacon(
       other.islandPub.contentEquals(islandPub) &&
       other.expiresAt == expiresAt &&
       other.relayAddress == relayAddress &&
-      other.queueId == queueId
+      other.queueId == queueId &&
+      other.fullInvitationLink == fullInvitationLink
 
   override fun hashCode(): Int {
     var result = v
@@ -189,6 +199,7 @@ data class PopopxReverseReplyBeacon(
     result = 31 * result + expiresAt.hashCode()
     result = 31 * result + relayAddress.hashCode()
     result = 31 * result + queueId.hashCode()
+    result = 31 * result + (fullInvitationLink?.hashCode() ?: 0)
     return result
   }
 }
@@ -510,11 +521,16 @@ object PopopxReverseMeshBridgeCodec {
     if (!beacon.isStructurallyValid) return null
     val relay = beacon.relayAddress.trim()
     val queue = beacon.queueId.trim()
+    val fullLink = beacon.fullInvitationLink?.trim()
     return buildString {
       append("{\"beacon_id\":")
       append(PopopxMeshEnvelope.jsonString(beacon.beaconId))
       append(",\"expires_at\":")
       append(beacon.expiresAt)
+      if (fullLink != null) {
+        append(",\"full_link\":")
+        append(PopopxMeshEnvelope.jsonString(fullLink))
+      }
       append(",\"island_pub\":")
       append(PopopxMeshEnvelope.jsonString(Base64.getUrlEncoder().withoutPadding().encodeToString(beacon.islandPub)))
       append(",\"queue_id\":")
@@ -534,6 +550,11 @@ object PopopxReverseMeshBridgeCodec {
     val beaconId = (fields["beacon_id"] as? JsonValue.Str)?.text ?: return null
     if (!isValidBeaconId(beaconId)) return null
     val expiresAt = (fields["expires_at"] as? JsonValue.Num)?.let { signedLong(it.literal) } ?: return null
+    val fullLink = when (val field = fields["full_link"]) {
+      null, is JsonValue.Null -> null
+      is JsonValue.Str -> field.text.trim().takeIf { it.isNotEmpty() } ?: return null
+      else -> return null
+    }
     val islandRaw = (fields["island_pub"] as? JsonValue.Str)?.text ?: return null
     val islandPub = decodeBase64UrlStrict(islandRaw) ?: return null
     if (!isValidCurvePublicKeyBytes(islandPub)) return null
@@ -543,7 +564,25 @@ object PopopxReverseMeshBridgeCodec {
     val relayRaw = (fields["relay_address"] as? JsonValue.Str)?.text ?: return null
     val relayAddress = relayRaw.trim()
     if (!isValidRelayAddress(relayAddress)) return null
-    return PopopxReverseReplyBeacon(v, beaconId, islandPub, expiresAt, relayAddress, queueId)
+    val beacon = PopopxReverseReplyBeacon(v, beaconId, islandPub, expiresAt, relayAddress, queueId, fullLink)
+    if (!beacon.isStructurallyValid) return null
+    return beacon
+  }
+
+  fun isValidFullInvitationLink(
+    fullLink: String?,
+    relayAddress: String,
+    queueId: String,
+  ): Boolean {
+    val link = fullLink?.trim() ?: return true
+    if (link.isEmpty() || link.encodeToByteArray().size > PopopxReverseMeshBridgeLimits.MAX_FULL_LINK_BYTES) {
+      return false
+    }
+    val header = PopopxMeshBridgeHeaderBuilder.header(link) ?: return false
+    if (!header.isValid) return false
+    if (header.relayAddress.trim() != relayAddress.trim()) return false
+    val headerQueue = header.queueID?.trim() ?: header.recipientKey.trim()
+    return headerQueue == queueId.trim()
   }
 
   fun encodeBridgePayload(payload: PopopxReverseBridgePayload): String? {

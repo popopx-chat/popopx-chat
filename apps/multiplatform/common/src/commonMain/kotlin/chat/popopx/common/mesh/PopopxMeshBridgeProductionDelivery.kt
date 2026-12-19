@@ -22,6 +22,7 @@ import chat.popopx.common.model.MsgContent
 import chat.popopx.common.model.MsgReceiptStatus
 import chat.popopx.common.model.SndCIStatusProgress
 import chat.popopx.common.platform.Log
+import chat.popopx.common.signal.popopxHidesSilentChat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -511,7 +512,7 @@ class PopopxMeshBridgeProductionDelivery(
         return true
       }
       runCatching {
-        ChatModel.controller.apiDeleteChatItems(
+        ChatModel.controller.apiDeleteChatItemsQuiet(
           rh = rhId,
           type = chatInfo.chatType,
           id = chatInfo.apiId,
@@ -528,6 +529,7 @@ class PopopxMeshBridgeProductionDelivery(
 
     fun productionContacts(): List<PopopxMeshBridgeContact> =
     ChatModel.chats.value.mapNotNull { chat ->
+        if (popopxHidesSilentChat(chat.chatInfo)) return@mapNotNull null
         val direct = chat.chatInfo as? ChatInfo.Direct ?: return@mapNotNull null
         val link = direct.contact.contactLink?.trim()
         if (link.isNullOrEmpty()) null else PopopxMeshBridgeContact(direct.contact.contactId, link)
@@ -536,6 +538,7 @@ class PopopxMeshBridgeProductionDelivery(
     /** Every contact with a live direct chat, whether or not it still carries a contactLink. */
     fun productionDirectContactIds(): Set<Long> =
       ChatModel.chats.value.mapNotNull { chat ->
+        if (popopxHidesSilentChat(chat.chatInfo)) return@mapNotNull null
         val direct = chat.chatInfo as? ChatInfo.Direct ?: return@mapNotNull null
         direct.contact.contactId.takeIf { it > 0L }
       }.toSet()
@@ -718,7 +721,7 @@ class PopopxMeshBridgeProductionDelivery(
       val chat = ChatModel.getContactChat(contactId) ?: return false
       val cInfo = chat.chatInfo
       val rhId = chat.remoteHostId
-      val deletions = ChatModel.controller.apiDeleteChatItems(
+      val deletions = ChatModel.controller.apiDeleteChatItemsQuiet(
         rh = rhId,
         type = cInfo.chatType,
         id = cInfo.apiId,

@@ -39,16 +39,19 @@ abstract class NtfManager {
     )
   }
 
-  fun notifyContactRequestReceived(user: UserLike, cInfo: ChatInfo.ContactRequest) = displayNotification(
-    user = user,
-    chatId = cInfo.id,
-    displayName = cInfo.displayName,
-    msgText = generalGetString(MR.strings.notification_new_contact_request),
-    image = cInfo.image,
-    listOf(
-      NotificationAction.ACCEPT_CONTACT_REQUEST to { acceptContactRequestAction(user.userId, incognito = false, cInfo.id) }
+  fun notifyContactRequestReceived(user: UserLike, cInfo: ChatInfo.ContactRequest) {
+    if (popopxHidesSilentChat(cInfo)) return
+    displayNotification(
+      user = user,
+      chatId = cInfo.id,
+      displayName = cInfo.displayName,
+      msgText = generalGetString(MR.strings.notification_new_contact_request),
+      image = cInfo.image,
+      listOf(
+        NotificationAction.ACCEPT_CONTACT_REQUEST to { acceptContactRequestAction(user.userId, incognito = false, cInfo.id) }
+      )
     )
-  )
+  }
 
   fun notifyMessageReceived(rhId: Long?, user: UserLike, cInfo: ChatInfo, cItem: ChatItem) {
     // The id gate: a conversation whose whole row is hidden from every list must not wake the user either.

@@ -1018,7 +1018,9 @@ private fun PopopxNewConnectionsPage() {
         }
       }
 
-      val pendingConnections = chatModel.chats.value.filter { it.chatInfo is ChatInfo.ContactConnection }
+      val pendingConnections = chatModel.chats.value.filter {
+        it.chatInfo is ChatInfo.ContactConnection && !popopxHiddenChat(it)
+      }
       PopopxSection(
         title = stringResource(MR.strings.contacts_pending_section),
         footnote = stringResource(MR.strings.contacts_pending_footnote),
