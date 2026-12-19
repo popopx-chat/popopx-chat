@@ -1,10 +1,15 @@
 package chat.popopx.common.mesh
 
+import androidx.compose.runtime.mutableStateOf
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.Contact
+import chat.popopx.common.model.ContactAddressPlan
+import chat.popopx.common.model.ConnectionPlan
 import chat.popopx.common.model.CreatedConnLink
+import chat.popopx.common.model.InvitationLinkPlan
 import chat.popopx.common.model.PendingContactConnection
+import chat.popopx.common.model.PlanResolveMode
 import chat.popopx.common.model.popopxChatLink
 import chat.popopx.common.platform.Log
 import chat.popopx.common.signal.PopopxSilentChatMask
@@ -33,6 +38,7 @@ data class PopopxBlindRelayMintedQueue(
   val deliveryHeader: PopopxMeshSMPDeliveryHeader,
   val expiresAtMillis: Long,
   val reused: Boolean = false,
+  val shortInvitationLink: String? = null,
 )
 
 interface PopopxBlindRelayHostBackend {
@@ -139,8 +145,9 @@ class PopopxChatBlindRelayHostBackend(
 
   override suspend fun connect(fullInvitationLink: String): Long? {
     val rhId = remoteHostId()
+    val link = resolveAnonymousConnectLink(rhId, fullInvitationLink) ?: return null
     val connection = try {
-      ChatModel.controller.apiConnectQuiet(rhId, incognito = true, CreatedConnLink(fullInvitationLink, null))
+      ChatModel.controller.apiConnectQuiet(rhId, incognito = true, link)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Throwable) {
@@ -149,6 +156,51 @@ class PopopxChatBlindRelayHostBackend(
     } ?: return null
     synchronized(lock) { pendingConnections[connection.pccConnId] = connection }
     return connection.pccConnId
+  }
+
+  private suspend fun resolveAnonymousConnectLink(
+    rhId: Long?,
+    recipientLink: String,
+  ): CreatedConnLink? {
+    val link = recipientLink.trim()
+    if (link.isEmpty()) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_connect_plan_failed reason=empty_link")
+      return null
+    }
+    if (PopopxMeshFullInvitationLink.looksLikeLink(link)) return CreatedConnLink(link, null)
+    val plan = try {
+      // inProgress=false suppresses retry/error dialogs: anonymous bridge delivery must stay silent.
+      ChatModel.controller.apiConnectPlan(
+        rhId,
+        link,
+        resolveMode = PlanResolveMode.PRMUnknown,
+        inProgress = mutableStateOf(false),
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_connect_plan_failed reason=${e::class.simpleName}")
+      return null
+    } ?: run {
+      Log.w("POPOPX_MESH", "bridge_anonymous_connect_plan_failed reason=unresolved")
+      return null
+    }
+    val resolved = when (val branch = plan.connectionPlan) {
+      is ConnectionPlan.InvitationLink -> branch.invitationLinkPlan is InvitationLinkPlan.Ok
+      is ConnectionPlan.ContactAddress -> branch.contactAddressPlan is ContactAddressPlan.Ok
+      else -> false
+    }
+    if (!resolved) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_connect_plan_rejected branch=${plan.connectionPlan::class.simpleName}",
+      )
+      return null
+    }
+    return plan.connLink.takeIf { it.connFullLink.trim().isNotEmpty() } ?: run {
+      Log.w("POPOPX_MESH", "bridge_anonymous_connect_plan_rejected branch=empty_conn_link")
+      null
+    }
   }
 
   override suspend fun publishPendingConnection(connectionId: Long) {
@@ -386,7 +438,7 @@ class PopopxBlindRelayProductionHost(
     if (recipientHeader == null) {
       Log.w(
         "POPOPX_MESH",
-        "bridge_anonymous_delivery_failed reason=no_full_link bytes=${trimmed.encodeToByteArray().size}",
+        "bridge_anonymous_delivery_failed reason=no_connectable_link bytes=${trimmed.encodeToByteArray().size}",
       )
       return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
     }
@@ -439,8 +491,8 @@ class PopopxBlindRelayProductionHost(
     val relay = header.relayAddress.trim()
     val hasQueue = header.queueID?.trim()?.isNotEmpty() == true ||
       PopopxMeshBridgeHeaderBuilder.queueID(relay) != null
-    // Legacy short/profile links only yield a host-only placeholder relay, never a one-time queue.
-    if (!hasQueue) return null
+    // Short links carry a connectable one-time queue; host-only placeholder relays without one stay invalid.
+    if (!hasQueue && PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(recipientLink) == null) return null
     val queueId = PopopxMeshBlindRelayBridge.resolveQueueId(header) ?: return null
     if (!PopopxReverseMeshBridgeCodec.isValidFullInvitationLink(recipientLink, relay, queueId)) return null
     if (relay != to.relayAddress.trim()) return null
@@ -535,6 +587,7 @@ class PopopxBlindRelayProductionHost(
           deliveryHeader = existing.deliveryHeader,
           expiresAtMillis = existing.expiresAtMillis,
           reused = true,
+          shortInvitationLink = existing.shortLink,
         )
       }
       if (existing != null) {
@@ -605,6 +658,7 @@ class PopopxBlindRelayProductionHost(
         deliveryHeader = header,
         expiresAtMillis = expiresAtMillis,
         reused = false,
+        shortInvitationLink = shortLink,
       )
     }
 

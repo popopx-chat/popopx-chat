@@ -264,12 +264,38 @@ class PopopxMeshBridgeDeliveryTest {
       assertNotNull(PopopxMeshBridgeHeaderBuilder.header(encodedHostLink)).relayAddress,
     )
 
+    val linkId = "bGluay1pZA"
+    val invitationLink = "https://relay.example.invalid/i#$linkId/$key"
+    val invitationHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(invitationLink))
+    assertEquals("smp://relay.example.invalid", invitationHeader.relayAddress)
+    assertEquals(invitationLink, invitationHeader.recipientKey)
+    assertNull(invitationHeader.queueID)
+    assertTrue(invitationHeader.isValid)
+    assertEquals(
+      "smp://relay.example.invalid",
+      PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(invitationLink),
+    )
+    val schemeInvitationLink = "popopx:/i#$linkId/$key?h=relay.example.invalid,backup.example.invalid"
+    val schemeInvitationHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(schemeInvitationLink))
+    assertEquals("smp://relay.example.invalid", schemeInvitationHeader.relayAddress)
+    assertEquals(schemeInvitationLink, schemeInvitationHeader.recipientKey)
+    assertNull(schemeInvitationHeader.queueID)
+
     assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid"))
     assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/contact#$key"))
     assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/A#$key"))
     assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/a#${"A".repeat(42)}"))
     assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/a#${"A".repeat(43)}="))
     assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/a#${"A".repeat(42)}+"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/i#$key"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/i#/$key"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/i#$linkId/"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/i#$linkId/${"A".repeat(42)}"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/i#$linkId/$key/more"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/i#${linkId}=/$key"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("https://relay.example.invalid/i#$linkId/${"A".repeat(42)}+"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("popopx:/i#$linkId/$key"))
+    assertNull(PopopxMeshBridgeHeaderBuilder.header("popopx:/i#$linkId/$key?h="))
     assertNull(PopopxMeshBridgeHeaderBuilder.header("https://user@relay.example.invalid/a#$key"))
     assertNull(PopopxMeshBridgeHeaderBuilder.header("popopx:/a#$key"))
     assertNull(PopopxMeshBridgeHeaderBuilder.header("popopx:/a#$key?x=1"))

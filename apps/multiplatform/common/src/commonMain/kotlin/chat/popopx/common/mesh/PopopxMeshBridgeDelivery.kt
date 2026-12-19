@@ -518,6 +518,7 @@ object PopopxMeshFullInvitationLink {
 object PopopxMeshBridgeHeaderBuilder {
   private const val SHORT_LINK_KEY_LENGTH: Int = 43
   private val shortLinkTypes: Set<Char> = setOf('a', 'c', 'g', 'r')
+  private const val SHORT_INVITATION_TYPE: Char = 'i'
 
   fun header(forContactLink: String?): PopopxMeshSMPDeliveryHeader? {
     val link = forContactLink?.trim().orEmpty()
@@ -584,14 +585,31 @@ object PopopxMeshBridgeHeaderBuilder {
     val hash = body.indexOf('#')
     if (hash < 0) return null
     val typePart = body.substring(0, hash)
-    if (typePart.length != 1 || typePart[0] !in shortLinkTypes) return null
+    if (typePart.length != 1) return null
+    val type = typePart[0]
     val afterHash = body.substring(hash + 1)
     val question = afterHash.indexOf('?')
-    val key = if (question < 0) afterHash else afterHash.substring(0, question)
+    val keyPart = if (question < 0) afterHash else afterHash.substring(0, question)
     val query = if (question < 0) null else afterHash.substring(question + 1)
-    if (key.length != SHORT_LINK_KEY_LENGTH || key.any { !isBase64UrlChar(it) }) return null
+    if (type == SHORT_INVITATION_TYPE) {
+      // Core invitation short links are `<linkId>/<key>` (Protocol.hs CSLInvitation); both segments
+      // are unpadded base64url and the link id must be non-empty.
+      val slash = keyPart.indexOf('/')
+      if (slash <= 0 || slash == keyPart.length - 1) return null
+      val linkId = keyPart.substring(0, slash)
+      val key = keyPart.substring(slash + 1)
+      if ('/' in key) return null
+      if (linkId.any { !isBase64UrlChar(it) }) return null
+      if (!isShortLinkKey(key)) return null
+      return ShortLinkBody(query)
+    }
+    if (type !in shortLinkTypes) return null
+    if (!isShortLinkKey(keyPart)) return null
     return ShortLinkBody(query)
   }
+
+  private fun isShortLinkKey(key: String): Boolean =
+    key.length == SHORT_LINK_KEY_LENGTH && key.all { isBase64UrlChar(it) }
 
   private fun popopxQueryHost(rawQuery: String): String? {
     for (pair in rawQuery.split('&')) {

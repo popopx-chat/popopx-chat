@@ -5853,6 +5853,79 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun productionAnonymousTransportDeliversViaShortInvitationLinkAndCleansUp() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val shortLink = "https://relay.example/i#bGluay1pZA/${"A".repeat(43)}"
+      val shortHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(shortLink))
+      assertNull(shortHeader.queueID)
+      val to = PopopxMeshSMPDeliveryHeader(
+        relayAddress = shortHeader.relayAddress,
+        recipientKey = shortLink,
+        queueID = shortLink,
+      )
+      assertTrue(to.isValid)
+      val backend = FakeBlindRelayBackend()
+      backend.onPublish = { connectionId ->
+        assertTrue(PopopxSilentChatMask.hidesConnection(connectionId))
+        assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(shortLink))
+        assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute("smp://relay.example"))
+      }
+      backend.onAwait = { connectionId, link, timeoutMillis ->
+        assertEquals(shortLink, link)
+        assertTrue(timeoutMillis > 0L)
+        assertTrue(PopopxSilentChatMask.hidesConnection(connectionId))
+        assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(shortLink))
+      }
+      backend.onSend = { contactId, _ ->
+        assertEquals(912L, contactId)
+        assertTrue(PopopxSilentChatMask.hidesContact(contactId))
+        assertTrue(PopopxSilentChatMask.hidesConnection(811L))
+        assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(shortLink))
+      }
+      val host = PopopxBlindRelayProductionHost(
+        backend = backend,
+        nowMillis = { now },
+        deliveryTtlMillis = 5_000L,
+        contactReadyTimeoutMillis = 1_000L,
+      )
+      val transport = PopopxAnonymousSMPTransport()
+      PopopxMeshBridgeProduction.installAnonymousHandler(transport = transport, host = host)
+      val delivery = PopopxMeshBridgeProductionDelivery(
+        enabled = { true },
+        online = { true },
+        contacts = { emptyList() },
+        sendCarrier = { _, _ -> emptyList() },
+        deleteInternal = { _, _ -> false },
+        nowMillis = { now },
+        anonymousTransport = transport,
+      )
+      val envelope = envelopeFor(to, "anon-short-delivery-0001")
+      val expectedCarrierText = assertNotNull(
+        assertNotNull(PopopxMeshBridgeCarrier.of(envelope)).encodedText(),
+      )
+      val receipt = assertNotNull(delivery.deliverBridgeEnvelope(envelope).getOrNull())
+      assertEquals("smp-anon-912-1202", receipt.relayReference)
+      assertEquals(listOf(shortLink), backend.connectedLinks.toList())
+      assertEquals(912L to expectedCarrierText, backend.sent.single())
+      val decoded = assertNotNull(PopopxMeshBridgeCarrier.decode(backend.sent.single().second))
+      assertEquals(to, decoded.recipientDeliveryRoute)
+      assertEquals(0, host.activeDeliveryCount())
+      assertEquals(
+        listOf(BlindLegCleanup(shortLink, null, 811L, 912L)),
+        backend.cleanedLegs.toList(),
+      )
+      assertFalse(PopopxSilentChatMask.hidesConnection(811L))
+      assertFalse(PopopxSilentChatMask.hidesContact(912L))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(shortLink))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute("smp://relay.example"))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
   fun productionAnonymousTransportFailsClosedAndCleansUpOnErrorsAndTtl() = runBlocking<Unit> {
     val now = 1_800_000_000_000L
     PopopxSilentChatMask.clear()
@@ -5883,12 +5956,20 @@ class PopopxReverseMeshBridgeTest {
         PopopxMeshBridgeError.InvalidDeliveryHeader,
         delivery().deliverBridgeEnvelope(envelopeFor(invalidHeader, "anon-invalid-0001")).exceptionOrNull(),
       )
-      val shortOnly = "https://relay.example/c#${"A".repeat(43)}"
-      val shortHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(shortOnly))
-      assertNull(shortHeader.queueID)
+      val malformedShort = "https://relay.example/c#${"A".repeat(42)}"
+      val malformedShortHeader = PopopxMeshSMPDeliveryHeader("smp://relay.example", malformedShort, null)
+      assertTrue(malformedShortHeader.isValid)
       assertEquals(
         PopopxMeshBridgeError.DeliveryUnavailable,
-        delivery().deliverBridgeEnvelope(envelopeFor(shortHeader, "anon-short-0001")).exceptionOrNull(),
+        delivery().deliverBridgeEnvelope(envelopeFor(malformedShortHeader, "anon-short-0001")).exceptionOrNull(),
+      )
+      val shortLink = "https://relay.example/i#bGluay1pZA/${"A".repeat(43)}"
+      val shortHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(shortLink))
+      assertNull(shortHeader.queueID)
+      val mismatchedShortHeader = shortHeader.copy(relayAddress = "smp://other.example", queueID = shortLink)
+      assertEquals(
+        PopopxMeshBridgeError.DeliveryUnavailable,
+        delivery().deliverBridgeEnvelope(envelopeFor(mismatchedShortHeader, "anon-short-0002")).exceptionOrNull(),
       )
       val mismatchedHeader = header.copy(
         relayAddress = "smp://peer-a@relay.example/other-queue",
@@ -6355,6 +6436,134 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun reverseRuntimeShortMintedQueueGrantStaysUnderTransportLimitWithoutFullLink() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    val islandIdentity = identitySeed(103)
+    val bridgeIdentity = identitySeed(203)
+    val islandSeed = ByteArray(32) { ((103 + it) and 0xFF).toByte() }
+    val bridgeSeed = ByteArray(32) { ((203 + it) and 0xFF).toByte() }
+    val islandHex = islandIdentity.meshPublicKeyHex
+    val fullLink = coreAnonymousInvitationLink()
+    val fullHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(fullLink))
+    val shortLink = "https://relay.example/i#bGluay1pZA/${"A".repeat(43)}"
+    val shortHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(shortLink))
+    assertNull(shortHeader.queueID)
+    val wireBridge = DuplexMeshWire(mtu = 4096)
+    val wireIsland = DuplexMeshWire(mtu = 4096)
+    wireBridge.peer = wireIsland
+    wireIsland.peer = wireBridge
+    val bridgeEngine = newEngine(fixedSecrets(hexEncode(bridgeSeed)), wireBridge, { now })
+    val islandEngine = newEngine(fixedSecrets(hexEncode(islandSeed)), wireIsland, { now })
+    assertEquals(bridgeIdentity.meshPublicKeyHex, bridgeEngine.localMeshPublicKeyHex)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { true }, nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      engineProvider = { bridgeEngine },
+      scope = scope,
+      mintReplyQueue = { beaconId, expiresAtMillis ->
+        PopopxBlindRelayMintedQueue(
+          beaconId = beaconId,
+          fullInvitationLink = fullLink,
+          deliveryHeader = fullHeader,
+          expiresAtMillis = expiresAtMillis + 1_000L,
+          reused = false,
+          shortInvitationLink = shortLink,
+        )
+      },
+      releaseReplyQueue = { true },
+    )
+    try {
+      runtime.attach(bridgeEngine)
+      islandEngine.start("Island")
+      bridgeEngine.start("Bridge")
+      bridgeEngine.beginHandshake(islandEngine.localMeshPublicKeyHex)
+      withTimeout(5_000) {
+        while (
+          bridgeEngine.meshPublicKeyHexForFingerprint(islandEngine.localMeshFingerprintHex) == null ||
+          islandEngine.meshPublicKeyHexForFingerprint(bridgeEngine.localMeshFingerprintHex) == null
+        ) {
+          delay(10)
+        }
+      }
+      val beaconId = "beacon-short-0001"
+      val frame = registrationFrame(beaconId, now, nonce(13), ttlSec = 600, islandPub = islandIdentity.publicKey)
+      assertTrue(runtime.onReverseRegistration(islandHex, frame, 1))
+      val record = assertNotNull(runtime.blindBridge.issuedGrant(beaconId, now + 100L))
+      val beacon = record.replyBeacon
+      assertNull(beacon.fullInvitationLink)
+      assertEquals(shortHeader.relayAddress, beacon.relayAddress)
+      assertEquals(shortLink, beacon.queueId)
+      assertTrue(beacon.isStructurallyValid)
+      val deliveryHeader = assertNotNull(beacon.deliveryHeader)
+      assertTrue(deliveryHeader.isValid)
+      assertEquals(PopopxMeshSMPDeliveryHeader(shortHeader.relayAddress, shortLink, shortLink), deliveryHeader)
+      val grant = assertNotNull(
+        PopopxMeshReverseBeaconGrant.of(record.beaconId, islandIdentity.publicKey, beacon, record.issuedAtMs),
+      )
+      val grantText = assertNotNull(grant.encodedText())
+      val wireBytes = grantText.encodeToByteArray().size
+      assertTrue(wireBytes < 2048, "anonymous grant must fit under 2048 bytes, got $wireBytes")
+      assertTrue(wireBytes < 600, "anonymous short-link grant should stay slim, got $wireBytes")
+      val payload = assertNotNull(grant.encodedPayload())
+      assertTrue(payload.encodeToByteArray().size < 2048)
+      val rawJson = Base64.getUrlDecoder().decode(payload).decodeToString()
+      assertFalse(rawJson.contains("\"full_link\""))
+      assertFalse(rawJson.contains("kem_key"))
+      assertTrue(rawJson.replace("\\/", "/").contains(shortLink))
+      val parsed = assertNotNull(PopopxMeshReverseBeaconGrant.parse(grantText).getOrNull())
+      assertEquals(grant, parsed)
+      assertEquals(beacon, parsed.replyBeacon)
+      assertNull(parsed.replyBeacon.fullInvitationLink)
+    } finally {
+      PopopxSilentChatMask.clear()
+      runCatching { bridgeEngine.stop() }
+      runCatching { islandEngine.stop() }
+      bridgeEngine.shutdown()
+      islandEngine.shutdown()
+      scope.cancel()
+    }
+  }
+
+  @Test
+  fun reverseRuntimeRejectsInvalidShortMintedQueueWithoutFullLinkFallback() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    val island = identitySeed(104)
+    val islandHex = island.meshPublicKeyHex
+    val beaconId = "beacon-bad-short-0001"
+    val frame = registrationFrame(beaconId, now, nonce(14), ttlSec = 600, islandPub = island.publicKey)
+    val fullLink = coreAnonymousInvitationLink()
+    val fullHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(fullLink))
+    val malformedShort = "https://relay.example/i#bGluay1pZA/${"A".repeat(42)}"
+    val released = CopyOnWriteArrayList<String>()
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { true }, nowMillis = { now }),
+      nowMillis = { now },
+      networkOnline = { true },
+      engineProvider = { null },
+      mintReplyQueue = { id, expiresAtMillis ->
+        PopopxBlindRelayMintedQueue(
+          beaconId = id,
+          fullInvitationLink = fullLink,
+          deliveryHeader = fullHeader,
+          expiresAtMillis = expiresAtMillis + 1_000L,
+          reused = false,
+          shortInvitationLink = malformedShort,
+        )
+      },
+      releaseReplyQueue = { id ->
+        released += id
+        true
+      },
+    )
+    assertFalse(runtime.onReverseRegistration(islandHex, frame, 1))
+    assertEquals(listOf(beaconId), released.toList())
+    assertNull(runtime.blindBridge.issuedGrant(beaconId, now + 100L))
+  }
+
+  @Test
   fun reverseRuntimeRejectsInvalidMintedQueuesAndReleasesOwnedOnes() = runBlocking<Unit> {
     val now = 1_800_000_000_000L
     val island = identitySeed(102)
@@ -6479,7 +6688,7 @@ class PopopxReverseMeshBridgeTest {
     try {
       val fullLink = coreAnonymousInvitationLink()
       assertTrue(fullLink.encodeToByteArray().size > 512)
-      val shortLink = "https://relay.example/c#${"A".repeat(43)}"
+      val shortLink = "https://relay.example/i#bGluay1pZA/${"A".repeat(43)}"
       val otherLink = relayFullLink("o")
       val backend = FakeBlindRelayBackend()
       backend.invitations.add(PopopxBlindRelayInvitation(fullLink, shortLink, 83L))
@@ -6493,7 +6702,13 @@ class PopopxReverseMeshBridgeTest {
       assertFalse(minted.reused)
       assertEquals("beacon-core-link-0001", minted.beaconId)
       assertEquals(fullLink, minted.fullInvitationLink)
+      assertEquals(shortLink, minted.shortInvitationLink)
       assertEquals(now + 600_000L, minted.expiresAtMillis)
+      val reused = assertNotNull(host.mintReplyQueue("beacon-core-link-0001", now + 900_000L))
+      assertTrue(reused.reused)
+      assertEquals(fullLink, reused.fullInvitationLink)
+      assertEquals(shortLink, reused.shortInvitationLink)
+      assertEquals(now + 900_000L, reused.expiresAtMillis)
       val expectedHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(fullLink))
       assertEquals(expectedHeader, minted.deliveryHeader)
       assertEquals("3456-w==", minted.deliveryHeader.queueID)

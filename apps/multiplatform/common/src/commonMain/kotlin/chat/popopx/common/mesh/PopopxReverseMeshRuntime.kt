@@ -853,18 +853,51 @@ class PopopxReverseMeshRuntime(
     }
     try {
       val fullLink = minted.fullInvitationLink.trim()
-      val header = minted.deliveryHeader
-      val queueId = if (header.isValid) PopopxMeshBlindRelayBridge.resolveQueueId(header) else null
-      val mintedValid = minted.beaconId == registration.beaconId &&
-        header.isValid &&
-        queueId != null &&
-        PopopxReverseMeshBridgeCodec.isValidFullInvitationLink(
-          fullLink,
-          header.relayAddress.trim(),
-          queueId,
-        ) &&
-        minted.expiresAtMillis >= expiresAt
-      if (!mintedValid) {
+      val shortLink = minted.shortInvitationLink?.trim()?.takeIf { it.isNotEmpty() }
+      val header: PopopxMeshSMPDeliveryHeader?
+      val fullInvitationLink: String?
+      val mintedValid: Boolean
+      if (shortLink != null) {
+        val shortHeader = PopopxMeshBridgeHeaderBuilder.header(shortLink)
+        val shortRelay = PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(shortLink)
+        val shortQueueId = shortHeader?.let { PopopxMeshBlindRelayBridge.resolveQueueId(it) }
+        header = shortHeader
+        fullInvitationLink = null
+        mintedValid = if (shortHeader != null && shortRelay != null && shortQueueId != null) {
+          minted.beaconId == registration.beaconId &&
+            minted.expiresAtMillis >= expiresAt &&
+            shortHeader.isValid &&
+            shortHeader.queueID == null &&
+            shortHeader.relayAddress.trim() == shortRelay &&
+            shortQueueId == shortLink &&
+            PopopxReverseMeshBridgeCodec.isValidFullInvitationLink(
+              shortLink,
+              shortHeader.relayAddress.trim(),
+              shortQueueId,
+            )
+        } else {
+          false
+        }
+      } else {
+        val fullHeader = minted.deliveryHeader
+        val fullQueueId = if (fullHeader.isValid) {
+          PopopxMeshBlindRelayBridge.resolveQueueId(fullHeader)
+        } else {
+          null
+        }
+        header = fullHeader
+        fullInvitationLink = fullLink
+        mintedValid = minted.beaconId == registration.beaconId &&
+          fullHeader.isValid &&
+          fullQueueId != null &&
+          PopopxReverseMeshBridgeCodec.isValidFullInvitationLink(
+            fullLink,
+            fullHeader.relayAddress.trim(),
+            fullQueueId,
+          ) &&
+          minted.expiresAtMillis >= expiresAt
+      }
+      if (!mintedValid || header == null) {
         releaseMintedQueueIfOwned(minted.reused, registration.beaconId)
         Log.w(
           "POPOPX_MESH",
@@ -879,7 +912,7 @@ class PopopxReverseMeshRuntime(
         senderMeshPublicKeyHex,
         header,
         now,
-        fullInvitationLink = fullLink,
+        fullInvitationLink = fullInvitationLink,
       )
       val grant = result.getOrElse { error ->
         releaseMintedQueueIfOwned(minted.reused, registration.beaconId)
