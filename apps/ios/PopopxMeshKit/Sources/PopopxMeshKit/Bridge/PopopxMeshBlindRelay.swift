@@ -553,6 +553,16 @@ public actor PopopxMeshBlindRelayIsland {
         return entries.count
     }
 
+    /// Entries whose anonymous registration was answered with a live grant — the ones the outbound
+    /// `replyBeacon` walk can hand back right now.
+    public func grantedCount(now: Date? = nil) -> Int {
+        let nowMs = PopopxMeshReverseClock.millis(now ?? nowProvider())
+        prune(nowMs: nowMs)
+        return entries.values.filter { entry in
+            entry.expiresAtMs > nowMs && (entry.replyBeacon.map { $0.expiresAt > nowMs } ?? false)
+        }.count
+    }
+
     public func reset() {
         entries.removeAll()
         latestByBridge.removeAll()

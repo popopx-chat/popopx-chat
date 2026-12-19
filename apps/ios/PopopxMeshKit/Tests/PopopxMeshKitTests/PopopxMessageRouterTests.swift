@@ -221,6 +221,7 @@ actor FakeOutbound: PopopxMeshOutbound {
     private var bridgeSealer: PopopxMeshIdentity?
     private var activeNoiseSessions: Set<String> = []
     private var bridgeCandidates: [PopopxMeshPeer] = []
+    private var bridgeDiagnostics = PopopxMeshBridgeUplinkDiagnostics()
     private var bridgeBroadcastRefused = false
     private var cachedReplyBeacon: PopopxMeshReplyBeacon?
     private(set) var sent: [(id: String, body: String, peer: String)] = []
@@ -316,6 +317,11 @@ actor FakeOutbound: PopopxMeshOutbound {
     }
 
     func bridgeCandidatePeers() async -> [PopopxMeshPeer] { bridgeCandidates }
+
+    func bridgeUplinkDiagnostics() async -> PopopxMeshBridgeUplinkDiagnostics { bridgeDiagnostics }
+    func setBridgeUplinkDiagnostics(_ diagnostics: PopopxMeshBridgeUplinkDiagnostics) {
+        bridgeDiagnostics = diagnostics
+    }
 
     /// Mirrors the app's backend: the beacon is peer-scoped, so "do I hold one" is the same question
     /// with the value thrown away.

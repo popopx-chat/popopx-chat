@@ -369,17 +369,7 @@ public actor PopopxMeshEngine {
     /// out by the engine (`peerReachabilityTimeout` × 4), so an entry here is a peer the mesh heard
     /// from recently; the hop bound keeps a chain longer than the carrier's own budget off the list.
     public func bridgeCandidatePeers() -> [PopopxMeshPeer] {
-        peers()
-            .filter {
-                $0.meshPublicKey != nil
-                    && $0.hopCount >= 0
-                    && $0.hopCount <= PopopxMeshHopPolicy.maxHopTTL
-            }
-            .sorted { lhs, rhs in
-                if lhs.isDirect != rhs.isDirect { return lhs.isDirect }
-                if lhs.hopCount != rhs.hopCount { return lhs.hopCount < rhs.hopCount }
-                return lhs.lastSeenAt > rhs.lastSeenAt
-            }
+        PopopxMeshBridgeCandidateFilter.candidates(from: peers())
     }
 
     /// Injects one `PPXREV1:` reverse carrier over the Noise session with the registered island

@@ -1292,3 +1292,158 @@ struct PopopxMeshBridgeDeliveryReceiptTests {
         #expect(!PopopxMeshBridgeHeaderBuilder.contactLinkMatchesHeader(contactLink: "", header: fullHeader))
     }
 }
+
+/// The refusal line's counts and `bridgeCandidatePeers()` share `PopopxMeshBridgeCandidateFilter`, and
+/// a granted anonymous beacon is the stranger-relay fallback the host's `outboundReplyBeacon(friend)`
+/// reads — the two facts that turned `bridge uplink refused reason=no_bridge_peer` into a blind spot.
+@Suite("PopopxMeshBridgeUplinkDiagnostics")
+struct PopopxMeshBridgeUplinkDiagnosticsTests {
+
+    @Test("The candidate filter and the diagnostics fold one route table with one rule")
+    func candidateFilterAndDiagnosticsShareOneRule() throws {
+        let keyless = PopopxMeshIdentity.generate()
+        let tooFar = PopopxMeshIdentity.generate()
+        let relay = PopopxMeshIdentity.generate()
+        let direct = PopopxMeshIdentity.generate()
+        let peers: [PopopxMeshPeer] = [
+            PopopxMeshPeer(
+                peerID: PopopxMeshPeerID(publicKey: keyless.publicKey),
+                meshPublicKey: nil,
+                nickname: "keyless",
+                hopCount: 0,
+                lastSeenAt: .now,
+                rssi: nil,
+                isDirect: false
+            ),
+            neighbour(tooFar, hopCount: PopopxMeshHopPolicy.maxHopTTL + 1, isDirect: false),
+            neighbour(relay, hopCount: 2, isDirect: false),
+            neighbour(direct, hopCount: 0, isDirect: true),
+        ]
+
+        let candidates = PopopxMeshBridgeCandidateFilter.candidates(from: peers)
+        #expect(candidates.map(\.peerID) == [
+            PopopxMeshPeerID(publicKey: direct.publicKey),
+            PopopxMeshPeerID(publicKey: relay.publicKey),
+        ], "admitted only: a direct link first, then the shorter chain")
+
+        let summary = PopopxMeshBridgeUplinkDiagnostics.summarize(
+            engineMounted: true,
+            fuseOn: true,
+            networkOnline: false,
+            peers: peers,
+            anonymousBeaconsCount: 1,
+            anonymousGrantsCount: 1,
+            friendBeaconsCount: 0
+        )
+        #expect(summary.peersCount == peers.count)
+        #expect(summary.candidatesCount == candidates.count)
+        #expect(summary.droppedNoKeyCount == 1)
+        #expect(summary.droppedHopCount == 1)
+        #expect(summary.directCount == 1)
+        #expect(summary.anonymousBeaconsCount == 1)
+        #expect(summary.anonymousGrantsCount == 1)
+
+        let fields = summary.logFields
+        for token in [
+            "peers_count=4", "candidates=2", "dropped_nokey=1", "dropped_hop=1", "direct=1",
+            "anonymous_beacons_count=1", "anonymous_grants=1", "friend_beacons_count=0",
+            "engine_mounted=1", "fuse_on=1", "network_online=0",
+        ] {
+            #expect(fields.contains(token), "the refusal line names \(token)")
+        }
+    }
+
+    @Test("A stranger relay's grant answers the uplink for a friend's key with no route-table peer")
+    func strangerRelayGrantImmediatelyAnswersTheUplink() async throws {
+        let sandbox = try MeshTestSandbox(label: "uplift-grant-stranger")
+        defer { sandbox.reset() }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let startMs = PopopxMeshReverseClock.millis(start)
+        let islandIdentity = PopopxMeshIdentity.generate()
+        let strangerRelay = PopopxMeshIdentity.generate()
+        let friend = PopopxMeshIdentity.generate()
+        let friendHex = friend.meshPublicKeyHex
+        let store = try sandbox.makeStore()
+        try await bindAsContact(store, hex: friendHex, tempConnId: 3_420, contactId: 945)
+
+        // The stranger relay itself passes the candidate filter the moment it is in the route table.
+        #expect(PopopxMeshBridgeCandidateFilter.admits(neighbour(strangerRelay, hopCount: 1, isDirect: false)))
+
+        let ledger = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: { start },
+            beaconIDProvider: { "beacon-uplift-grant" },
+            nonceProvider: { Data(repeating: 0x77, count: 16) },
+            ttlSeconds: 600
+        )
+        let bundle = try await ledger.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: strangerRelay.meshPublicKeyHex,
+            islandIdentity: islandIdentity,
+            ttlSec: 600,
+            now: start
+        ).get()
+        #expect(await ledger.grantedCount(now: start) == 0)
+        #expect(await ledger.replyBeacon(forBridgeMeshPublicKeyHex: friendHex, now: start) == nil)
+
+        // PPXREV1_REG_ACK arrives from the stranger; accepting it is all the island does.
+        let beacon = try #require(PopopxMeshReplyBeacon(
+            beaconId: bundle.beaconId,
+            relayAddress: "smp://relay.example.invalid",
+            queueId: "island-queue",
+            islandPublicKey: islandIdentity.publicKey,
+            expiresAt: startMs + 600_000
+        ))
+        let grant = try #require(PopopxMeshReverseBeaconGrant(
+            beaconId: bundle.beaconId,
+            islandPublicKey: islandIdentity.publicKey,
+            replyBeacon: beacon,
+            issuedAt: startMs
+        ))
+        let accepted = try await ledger.acceptGrant(
+            try #require(grant.encodedText()),
+            fromBridgeMeshPublicKeyHex: strangerRelay.meshPublicKeyHex,
+            now: start
+        ).get()
+        #expect(accepted == beacon)
+        #expect(await ledger.grantedCount(now: start) == 1)
+
+        // What PopopxMeshReverseHost.outboundReplyBeacon(friendHex) hands the router: the friend's own
+        // key was never registered, and the granted stranger entry still answers for it.
+        let outboundBeacon = await ledger.replyBeacon(forBridgeMeshPublicKeyHex: friendHex, now: start)
+        #expect(outboundBeacon == beacon)
+
+        let (router, parts) = await makeRouterParts(store: store, online: false, reachable: [])
+        defer { parts.openLatches() }
+        let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: bridgeContactLink))
+        await parts.core.setBridgeHeader(header, contactId: 945)
+        await parts.outbound.setBridgeSealer(islandIdentity)
+        await parts.outbound.setBridgeCandidatePeers([])
+        await parts.outbound.setBridgeUplinkDiagnostics(PopopxMeshBridgeUplinkDiagnostics(
+            engineMounted: true,
+            fuseOn: true,
+            networkOnline: false,
+            peersCount: 0,
+            candidatesCount: 0,
+            anonymousBeaconsCount: 1,
+            anonymousGrantsCount: 1
+        ))
+        await parts.outbound.setReverseReplyBeacon(outboundBeacon)
+
+        #expect(await router.bridgeUplinkRefusal(peerMeshPublicKeyHex: friendHex, contactId: 945) == nil)
+        #expect(await router.bridgeUplinkAvailable(peerMeshPublicKeyHex: friendHex, contactId: 945))
+
+        let messageId = "id-uplift-grant-stranger"
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: messageId, target: .contactId(945), text: "the stranger relay said yes")
+        )
+        #expect(routed.outcome == .meshBridgeUplifted(recipientMeshPublicKeyHex: friendHex, replyBeacon: true))
+        let broadcast = try #require(await parts.outbound.bridgeBroadcasts.last)
+        let attachment = try #require(broadcast.smpBridge)
+        let opened = try #require(PopopxMeshBridgeCrypto.openPayload(
+            ciphertext: attachment.ciphertext,
+            messageId: messageId,
+            recipient: friend
+        ))
+        #expect(opened.replyBeacon == beacon)
+    }
+}

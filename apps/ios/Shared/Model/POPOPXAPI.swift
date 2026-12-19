@@ -4757,6 +4757,21 @@ final class PopopxMeshEngineBackend: PopopxMeshSwitchable, PopopxMeshOutbound, P
         return await PopopxMeshEngine.shared.bridgeCandidatePeers()
     }
 
+    func bridgeUplinkDiagnostics() async -> PopopxMeshBridgeUplinkDiagnostics {
+        guard hasExisted() else { return .init() }
+        let peers = await PopopxMeshEngine.shared.peers()
+        let beacons = await PopopxMeshReverseHost.shared.blindRelayBeaconCounts()
+        return PopopxMeshBridgeUplinkDiagnostics.summarize(
+            engineMounted: true,
+            fuseOn: PopopxMeshFuse.isOn,
+            networkOnline: await NetworkStateMonitor.shared.isConnectedNow(),
+            peers: peers,
+            anonymousBeaconsCount: beacons.anonymous,
+            anonymousGrantsCount: beacons.granted,
+            friendBeaconsCount: beacons.friend
+        )
+    }
+
     func broadcastBridge(envelope: PopopxMeshEnvelope) async -> Bool {
         guard hasExisted() else {
             PopopxMeshLog.bridge.warning(
@@ -6597,6 +6612,16 @@ actor PopopxMeshReverseHost {
             return friend
         }
         return await blindIsland.replyBeacon(forBridgeMeshPublicKeyHex: peerMeshPublicKeyHex)
+    }
+
+    /// The reverse-beacon ledgers as counts, for the router's uplink diagnostics: anonymous beacons
+    /// this island registered, how many of them were answered with a live grant, and the friend-bridge
+    /// beacons in the island registry.
+    func blindRelayBeaconCounts() async -> (anonymous: Int, granted: Int, friend: Int) {
+        let anonymous = await blindIsland.count()
+        let granted = await blindIsland.grantedCount()
+        let friend = await islandRegistry.count()
+        return (anonymous: anonymous, granted: granted, friend: friend)
     }
 
     @discardableResult

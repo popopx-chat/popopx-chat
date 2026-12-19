@@ -636,8 +636,9 @@ public actor PopopxMessageRouter {
     private var settledAcks: [String: SMPSettlement] = [:]
     private var awaitingSMP: Set<String> = []
     private var lastStatusPath: PopopxNetworkPath?
-    /// The last verdict the composer's poll got from `bridgeUplinkAvailable`, so an island that cannot
-    /// leave names its blocker once instead of every five seconds.
+    /// The last verdict the composer's poll got from `bridgeUplinkAvailable` (reason plus the
+    /// diagnostic counts behind it), so an island that cannot leave names its blocker once instead of
+    /// every five seconds, and names it again whenever the reading changes.
     private var lastBridgeUplinkVerdict: String?
     private var status: PopopxRoutingStatus = .pathUnknown
     private var statusSubscriptions: [UUID: AsyncStream<PopopxRoutingStatus>.Continuation] = [:]
@@ -2092,15 +2093,17 @@ public actor PopopxMessageRouter {
     /// send would".
     public func bridgeUplinkAvailable(peerMeshPublicKeyHex hex: String, contactId: Int64?) async -> Bool {
         let refusal = await bridgeUplinkRefusal(peerMeshPublicKeyHex: hex, contactId: contactId)
-        if refusal != lastBridgeUplinkVerdict {
-            lastBridgeUplinkVerdict = refusal
+        let diagnostics = await outbound.bridgeUplinkDiagnostics()
+        let verdict = "\(refusal ?? "available") \(diagnostics.logFields)"
+        if verdict != lastBridgeUplinkVerdict {
+            lastBridgeUplinkVerdict = verdict
             if let refusal {
                 PopopxMeshLog.route.notice(
-                    "PopopxMessageRouter 🛰 bridge uplink refused target=\(hex.prefix(8), privacy: .public) reason=\(refusal, privacy: .public)"
+                    "PopopxMessageRouter 🛰 bridge uplink refused target=\(hex.prefix(8), privacy: .public) reason=\(refusal, privacy: .public) \(diagnostics.logFields, privacy: .public)"
                 )
             } else {
                 PopopxMeshLog.route.notice(
-                    "PopopxMessageRouter 🛰 bridge uplink available target=\(hex.prefix(8), privacy: .public)"
+                    "PopopxMessageRouter 🛰 bridge uplink available target=\(hex.prefix(8), privacy: .public) \(diagnostics.logFields, privacy: .public)"
                 )
             }
         }
@@ -2162,8 +2165,9 @@ public actor PopopxMessageRouter {
                     "PopopxMessageRouter 🛑 route=mesh_bridge_upward skipped=hop_ttl \(ttl, privacy: .public) outside 1...\(PopopxMeshHopPolicy.maxHopTTL, privacy: .public) id=\(messageId.prefix(8), privacy: .public)"
                 )
             case .noCarrier:
+                let diagnostics = await outbound.bridgeUplinkDiagnostics()
                 PopopxMeshLog.route.notice(
-                    "PopopxMessageRouter 🛰 route=mesh_bridge_upward skipped=no_bridge_peer id=\(messageId.prefix(8), privacy: .public) target=\(targetHex.prefix(8), privacy: .public)"
+                    "PopopxMessageRouter 🛰 route=mesh_bridge_upward skipped=no_bridge_peer id=\(messageId.prefix(8), privacy: .public) target=\(targetHex.prefix(8), privacy: .public) \(diagnostics.logFields, privacy: .public)"
                 )
             }
             return nil

@@ -428,6 +428,8 @@ struct PopopxMeshBlindRelayTests {
         #expect(replyBeforeGrant == nil)
         let latestBeforeGrant = await ledger.latestReplyBeacon(now: start)
         #expect(latestBeforeGrant == nil)
+        let grantedBefore = await ledger.grantedCount(now: start)
+        #expect(grantedBefore == 0)
 
         let bundle = try await ledger.prepareAnonymousRegistration(
             bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
@@ -563,6 +565,8 @@ struct PopopxMeshBlindRelayTests {
             now: start
         ).get()
         #expect(accepted == beacon)
+        let grantedAfter = await ledger.grantedCount(now: start)
+        #expect(grantedAfter == 1)
         let storedBeacon = await ledger.replyBeacon(
             forBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
             now: start
@@ -570,6 +574,14 @@ struct PopopxMeshBlindRelayTests {
         #expect(storedBeacon == beacon)
         let latestBeacon = await ledger.latestReplyBeacon(now: start)
         #expect(latestBeacon == beacon)
+        // A granted anonymous entry answers an outbound query for any admitted peer key, not only the
+        // bridge that answered the registration — this is what the host's outboundReplyBeacon(friend)
+        // reads when the friend never registered a bridge of their own.
+        let crossKeyBeacon = await ledger.replyBeacon(
+            forBridgeMeshPublicKeyHex: otherBridge.meshPublicKeyHex,
+            now: start
+        )
+        #expect(crossKeyBeacon == beacon)
 
         let downlink = try await ledger.validateDownlink(
             beaconId: bundle.beaconId,
@@ -612,6 +624,8 @@ struct PopopxMeshBlindRelayTests {
         #expect(failureError(expiredDownlink) == .expiredBeacon)
         let countAfterExpiry = await ledger.count(now: clock.now)
         #expect(countAfterExpiry == 0)
+        let grantedAfterExpiry = await ledger.grantedCount(now: clock.now)
+        #expect(grantedAfterExpiry == 0)
         let beaconAfterExpiry = await ledger.replyBeacon(
             forBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
             now: clock.now
