@@ -99,6 +99,7 @@
 import Foundation
 import SwiftUI
 import UIKit
+import CoreBluetooth
 import PopopxMeshKit
 import PopopxMeshUI
 
@@ -1272,7 +1273,7 @@ struct PopopxCabinView: View {
                     tint: radioUsable ? .mesh : .neutral
                 )
                 VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                    Text(Copy.radioWords(radioState))
+                    Text(Copy.radioWords(radioState, permissionNotDetermined: CBManager.authorization == .notDetermined))
                         .font(PopopxType.sectionHeader)
                         .foregroundStyle(PopopxPalette.label)
                     Text(radioFootnote)
@@ -1573,7 +1574,7 @@ private struct PopopxCabinNearbyCard: View {
 
     private var emptyBlock: some View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
-            Text(radioUsable ? Copy.nearbyEmptyScanning : Copy.radioWords(radioState))
+            Text(radioUsable ? Copy.nearbyEmptyScanning : Copy.radioWords(radioState, permissionNotDetermined: CBManager.authorization == .notDetermined))
                 .font(PopopxType.meta)
                 .foregroundStyle(PopopxPalette.labelSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -2614,7 +2615,7 @@ private struct PopopxCabinMeshSettingsSheet: View {
     /// The two words naming the tier cite the top-bar capsule's word table directly; a third way of saying anything is not invented here.
     private func radioDiagnosisWords(_ state: PopopxBluetoothState?) -> String {
         guard let state else { return Copy.radioUnknown }
-        return PopopxDualStatusCapsule.words(for: state)
+        return PopopxDualStatusCapsule.words(for: state, permissionNotDetermined: CBManager.authorization == .notDetermined)
     }
 
     /// Three honest sentences: healthy, needing a change in the system settings, and "this run has not read any value yet". That last tier must exist,
@@ -2626,6 +2627,7 @@ private struct PopopxCabinMeshSettingsSheet: View {
         case .unauthorized: return Copy.radioDiagnosisUnauthorized
         case .poweredOff: return Copy.radioDiagnosisPoweredOff
         case .poweredOn: return Copy.radioDiagnosisHealthy
+        case .unsupported where CBManager.authorization == .notDetermined: return Copy.radioDiagnosisAwaitingPermission
         case .unknown, .resetting, .unsupported: return Copy.radioDiagnosisQuiet
         }
     }
@@ -2963,8 +2965,12 @@ private enum Copy {
         return String(format: key("%1$@, %2$@"), name, detail)
     }
 
-    /// The six radio states, exhausting `PopopxBluetoothState`.
-    static func radioWords(_ state: PopopxBluetoothState) -> String {
+    /// The six radio states, exhausting `PopopxBluetoothState`. The unanswered-permission window
+    /// reads `.unsupported` from CoreBluetooth and gets the waiting words instead of "no Bluetooth".
+    static func radioWords(_ state: PopopxBluetoothState, permissionNotDetermined: Bool = false) -> String {
+        if state.isAwaitingPermission(permissionNotDetermined: permissionNotDetermined) {
+            return key("Awaiting Bluetooth permission")
+        }
         switch state {
         case .unknown: return key("Bluetooth status unknown")
         case .resetting: return key("Bluetooth is resetting")
@@ -3101,6 +3107,7 @@ private enum Copy {
     static let radioDiagnosisUnauthorized = key("This app is not allowed to use Bluetooth. Allow it in the Settings app, then open the master switch again.")
     static let radioDiagnosisPoweredOff = key("Bluetooth is switched off on this device. Turn it on, then open the master switch again.")
     static let radioDiagnosisQuiet = key("The mesh's own Bluetooth monitor has not reported a usable radio yet. With the master switch closed no Bluetooth object is created at all, so this row can only repeat the last reading it was given.")
+    static let radioDiagnosisAwaitingPermission = key("Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state.")
     static let radioDiagnosisPending = key("This device has not asked the Bluetooth monitor for a reading yet in this run. Turn the master switch on once and this row reports the real state.")
 
     static let cardIdentity = key("Node identity and actual state")

@@ -30,6 +30,7 @@
 
 import SwiftUI
 import Combine
+import CoreBluetooth
 import PopopxMeshKit
 import PopopxMeshUI
 import POPOPXChat
@@ -234,7 +235,9 @@ final class PopopxTelemetryModel {
     /// What the Bluetooth capsule says. With the fuse off there is no radio to report on, so the
     /// tier is a plain "Off" — not the empty unknown of a monitor that was never started.
     var bluetoothTierWords: String {
-        fuseOn ? PopopxDualStatusCapsule.words(for: radioState) : PopopxTelemetryCopy.off
+        fuseOn
+            ? PopopxDualStatusCapsule.words(for: radioState, permissionNotDetermined: CBManager.authorization == .notDetermined)
+            : PopopxTelemetryCopy.off
     }
 
     private func recompute() {
@@ -495,8 +498,12 @@ struct PopopxDualStatusCapsule: View {
     }
 
     /// Plain wording for the radio tiers. `unknown` and `resetting` cannot support a conclusion yet, so they get no danger colour.
-    static func words(for radio: PopopxBluetoothState) -> String {
-        switch radio {
+    /// While the permission alert is unanswered CoreBluetooth reports `.unsupported`; that window gets its own waiting words instead.
+    static func words(for radio: PopopxBluetoothState, permissionNotDetermined: Bool = false) -> String {
+        if radio.isAwaitingPermission(permissionNotDetermined: permissionNotDetermined) {
+            return PopopxTelemetryCopy.radioAwaitingPermission
+        }
+        return switch radio {
         case .poweredOn: PopopxTelemetryCopy.radioOn
         case .poweredOff: PopopxTelemetryCopy.radioOff
         case .unauthorized: PopopxTelemetryCopy.radioUnauthorized
@@ -968,6 +975,7 @@ enum PopopxTelemetryCopy {
     static let radioOff = key("Bluetooth off")
     static let radioUnauthorized = key("Bluetooth not allowed")
     static let radioUnsupported = key("Not supported here")
+    static let radioAwaitingPermission = key("Awaiting Bluetooth permission")
     static let radioResetting = key("Bluetooth resetting")
     static let radioUnknown = key("Bluetooth unknown")
 

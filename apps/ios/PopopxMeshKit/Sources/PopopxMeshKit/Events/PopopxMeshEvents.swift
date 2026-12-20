@@ -25,6 +25,17 @@ public enum PopopxBluetoothState: Hashable, Sendable {
     public var isUsable: Bool { self == .poweredOn }
 }
 
+extension PopopxBluetoothState {
+    /// CoreBluetooth hands a brand-new manager `.unsupported` while the Bluetooth permission alert
+    /// is still on screen (`CBManager.authorization == .notDetermined`) and only reports the real
+    /// tier once the user answers. UI that can read the authorization status passes that fact here
+    /// so the waiting window is not shown as "this device has no Bluetooth"; a settled answer keeps
+    /// `.unsupported` meaning the hardware really has no radio.
+    public func isAwaitingPermission(permissionNotDetermined: Bool) -> Bool {
+        self == .unsupported && permissionNotDetermined
+    }
+}
+
 // MARK: - Peers
 
 public struct PopopxMeshPeer: Hashable, Sendable {

@@ -10229,3 +10229,5 @@ alert title */
 "Encrypted connection invitation" = "Запрошення до зашифрованого з’єднання";
 "Invite card · %@" = "Картка запрошення · %@";
 "Invite card, %@" = "Картка запрошення, %@";
+"Awaiting Bluetooth permission" = "Очікування дозволу Bluetooth";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Очікуємо вашу відповідь на запит дозволу Bluetooth. Після відповіді цей рядок покаже справжній стан радіо.";

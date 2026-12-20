@@ -6022,3 +6022,5 @@
 "Encrypted connection invitation" = "دعوة اتصال مشفّرة";
 "Invite card · %@" = "بطاقة دعوة · %@";
 "Invite card, %@" = "بطاقة دعوة، %@";
+"Awaiting Bluetooth permission" = "في انتظار إذن Bluetooth";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "في انتظار إجابتك على مطالبة إذن Bluetooth. بعد الإجابة، سيعرض هذا الصف حالة الراديو الفعلية.";

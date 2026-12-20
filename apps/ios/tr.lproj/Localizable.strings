@@ -10219,3 +10219,5 @@ alert title */
 "Encrypted connection invitation" = "Şifreli bağlantı daveti";
 "Invite card · %@" = "Davet kartı · %@";
 "Invite card, %@" = "Davet kartı, %@";
+"Awaiting Bluetooth permission" = "Bluetooth izni bekleniyor";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Bluetooth izin istemine yanıtınız bekleniyor. Yanıt verdikten sonra bu satır gerçek radyo durumunu gösterir.";

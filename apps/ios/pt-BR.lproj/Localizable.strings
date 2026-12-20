@@ -6020,3 +6020,5 @@
 "Encrypted connection invitation" = "Convite de conexão criptografada";
 "Invite card · %@" = "Cartão de convite · %@";
 "Invite card, %@" = "Cartão de convite, %@";
+"Awaiting Bluetooth permission" = "Aguardando permissão do Bluetooth";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Aguardando sua resposta ao pedido de permissão do Bluetooth. Depois que você responder, esta linha mostrará o estado real do rádio.";

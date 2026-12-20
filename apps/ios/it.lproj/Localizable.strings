@@ -11117,3 +11117,5 @@ alert title */
 "Encrypted connection invitation" = "Invito a una connessione cifrata";
 "Invite card · %@" = "Scheda invito · %@";
 "Invite card, %@" = "Scheda invito, %@";
+"Awaiting Bluetooth permission" = "In attesa dell'autorizzazione Bluetooth";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "In attesa della tua risposta alla richiesta di autorizzazione Bluetooth. Dopo la risposta, questa riga mostrerà lo stato reale della radio.";

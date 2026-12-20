@@ -11105,3 +11105,5 @@ alert title */
 "Encrypted connection invitation" = "Meghívó titkosított kapcsolathoz";
 "Invite card · %@" = "Meghívókártya · %@";
 "Invite card, %@" = "Meghívókártya, %@";
+"Awaiting Bluetooth permission" = "Bluetooth-engedélyre várakozás";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "A Bluetooth-engedélykérésre adott válaszra várakozás. A válasz után ez a sor a valós rádióállapotot mutatja.";

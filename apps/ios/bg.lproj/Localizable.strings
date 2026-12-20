@@ -8294,3 +8294,5 @@ server test failure */
 "Encrypted connection invitation" = "Покана за криптирана връзка";
 "Invite card · %@" = "Карта за покана · %@";
 "Invite card, %@" = "Карта за покана, %@";
+"Awaiting Bluetooth permission" = "Изчакване на разрешение за Bluetooth";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Изчаква се отговорът ви на заявката за разрешение за Bluetooth. След отговора този ред показва действителното състояние на радиото.";

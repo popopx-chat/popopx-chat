@@ -7225,3 +7225,5 @@ server test failure */
 "Encrypted connection invitation" = "Salatun yhteyden kutsu";
 "Invite card · %@" = "Kutsukortti · %@";
 "Invite card, %@" = "Kutsukortti, %@";
+"Awaiting Bluetooth permission" = "Odotetaan Bluetooth-lupaa";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Odotetaan vastaustasi Bluetooth-lupakyselyyn. Kun vastaat, tämä rivi näyttää radion todellisen tilan.";

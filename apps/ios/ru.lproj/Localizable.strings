@@ -11015,3 +11015,5 @@ alert title */
 "Encrypted connection invitation" = "Приглашение к зашифрованному соединению";
 "Invite card · %@" = "Карточка приглашения · %@";
 "Invite card, %@" = "Карточка приглашения, %@";
+"Awaiting Bluetooth permission" = "Ожидание разрешения Bluetooth";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Ожидается ваш ответ на запрос разрешения Bluetooth. После ответа эта строка покажет реальное состояние радиомодуля.";

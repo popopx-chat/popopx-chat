@@ -7141,3 +7141,5 @@ server test failure */
 "Encrypted connection invitation" = "คำเชิญเชื่อมต่อแบบเข้ารหัส";
 "Invite card · %@" = "การ์ดคำเชิญ · %@";
 "Invite card, %@" = "การ์ดคำเชิญ, %@";
+"Awaiting Bluetooth permission" = "กำลังรอสิทธิ์ Bluetooth";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "กำลังรอคำตอบของคุณต่อคำขออนุญาต Bluetooth เมื่อคุณตอบแล้ว แถวนี้จะแสดงสถานะวิทยุจริง";

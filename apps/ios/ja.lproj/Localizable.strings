@@ -7500,3 +7500,5 @@ server test failure */
 "Encrypted connection invitation" = "暗号化接続の招待";
 "Invite card · %@" = "招待カード · %@";
 "Invite card, %@" = "招待カード、%@";
+"Awaiting Bluetooth permission" = "Bluetooth の許可を待機中";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Bluetooth の許可リクエストへの回答を待っています。回答すると、この行に実際の無線状態が表示されます。";

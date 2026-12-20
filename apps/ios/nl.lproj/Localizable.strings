@@ -9984,3 +9984,5 @@ server test failure */
 "Encrypted connection invitation" = "Uitnodiging voor versleutelde verbinding";
 "Invite card · %@" = "Uitnodigingskaart · %@";
 "Invite card, %@" = "Uitnodigingskaart, %@";
+"Awaiting Bluetooth permission" = "Wachten op Bluetooth-toestemming";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Wachten op je antwoord op de Bluetooth-toestemmingsvraag. Zodra je antwoordt, toont deze rij de werkelijke radiostatus.";

@@ -11036,3 +11036,5 @@ alert title */
 "Encrypted connection invitation" = "加密連線邀請";
 "Invite card · %@" = "邀請名片 · %@";
 "Invite card, %@" = "邀請名片，%@";
+"Awaiting Bluetooth permission" = "等待藍牙權限";
+"Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "正在等待你對藍牙權限提示的答覆。答覆後，此行會顯示真實的射頻狀態。";
