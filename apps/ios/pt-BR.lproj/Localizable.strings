@@ -6016,3 +6016,7 @@
 "Advanced" = "Avançado";
 "Sending offline" = "Enviando offline";
 "Relayed via a Bluetooth relay node" = "Retransmitida por um nó de retransmissão Bluetooth";
+"POPOPX invite" = "Convite POPOPX";
+"Encrypted connection invitation" = "Convite de conexão criptografada";
+"Invite card · %@" = "Cartão de convite · %@";
+"Invite card, %@" = "Cartão de convite, %@";

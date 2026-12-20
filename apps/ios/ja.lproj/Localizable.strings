@@ -7496,3 +7496,7 @@ server test failure */
 "Advanced" = "詳細設定";
 "Sending offline" = "オフラインで送信中";
 "Relayed via a Bluetooth relay node" = "Bluetoothリレーノード経由で転送";
+"POPOPX invite" = "POPOPX の招待";
+"Encrypted connection invitation" = "暗号化接続の招待";
+"Invite card · %@" = "招待カード · %@";
+"Invite card, %@" = "招待カード、%@";

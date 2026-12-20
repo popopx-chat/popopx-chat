@@ -11418,3 +11418,7 @@ alert title */
 "Advanced" = "高级";
 "Sending offline" = "离线发送中";
 "Relayed via a Bluetooth relay node" = "经由蓝牙中继节点转达";
+"POPOPX invite" = "POPOPX 邀请";
+"Encrypted connection invitation" = "加密连接邀请";
+"Invite card · %@" = "邀请名片 · %@";
+"Invite card, %@" = "邀请名片，%@";

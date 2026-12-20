@@ -10225,3 +10225,7 @@ alert title */
 "Advanced" = "Додатково";
 "Sending offline" = "Надсилання поза мережею";
 "Relayed via a Bluetooth relay node" = "Передано через вузол ретрансляції Bluetooth";
+"POPOPX invite" = "Запрошення POPOPX";
+"Encrypted connection invitation" = "Запрошення до зашифрованого з’єднання";
+"Invite card · %@" = "Картка запрошення · %@";
+"Invite card, %@" = "Картка запрошення, %@";

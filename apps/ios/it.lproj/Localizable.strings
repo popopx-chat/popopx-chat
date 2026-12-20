@@ -11113,3 +11113,7 @@ alert title */
 "Advanced" = "Avanzate";
 "Sending offline" = "Invio offline";
 "Relayed via a Bluetooth relay node" = "Inoltrato tramite un nodo di inoltro Bluetooth";
+"POPOPX invite" = "Invito POPOPX";
+"Encrypted connection invitation" = "Invito a una connessione cifrata";
+"Invite card · %@" = "Scheda invito · %@";
+"Invite card, %@" = "Scheda invito, %@";

@@ -7221,3 +7221,7 @@ server test failure */
 "Advanced" = "Lisäasetukset";
 "Sending offline" = "Lähetetään offline-tilassa";
 "Relayed via a Bluetooth relay node" = "Välitetty Bluetooth-välityssolmun kautta";
+"POPOPX invite" = "POPOPX-kutsu";
+"Encrypted connection invitation" = "Salatun yhteyden kutsu";
+"Invite card · %@" = "Kutsukortti · %@";
+"Invite card, %@" = "Kutsukortti, %@";

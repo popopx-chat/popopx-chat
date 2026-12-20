@@ -10215,3 +10215,7 @@ alert title */
 "Advanced" = "Gelişmiş";
 "Sending offline" = "Çevrimdışı gönderiliyor";
 "Relayed via a Bluetooth relay node" = "Bluetooth aktarma düğümü üzerinden iletildi";
+"POPOPX invite" = "POPOPX daveti";
+"Encrypted connection invitation" = "Şifreli bağlantı daveti";
+"Invite card · %@" = "Davet kartı · %@";
+"Invite card, %@" = "Davet kartı, %@";

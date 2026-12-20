@@ -11032,3 +11032,7 @@ alert title */
 "Advanced" = "進階";
 "Sending offline" = "離線傳送中";
 "Relayed via a Bluetooth relay node" = "經由藍牙中繼節點轉達";
+"POPOPX invite" = "POPOPX 邀請";
+"Encrypted connection invitation" = "加密連線邀請";
+"Invite card · %@" = "邀請名片 · %@";
+"Invite card, %@" = "邀請名片，%@";

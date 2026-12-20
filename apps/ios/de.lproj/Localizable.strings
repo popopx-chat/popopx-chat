@@ -11090,3 +11090,7 @@ alert title */
 "Advanced" = "Erweitert";
 "Sending offline" = "Senden läuft offline";
 "Relayed via a Bluetooth relay node" = "Über einen Bluetooth-Relaisknoten weitergeleitet";
+"POPOPX invite" = "POPOPX-Einladung";
+"Encrypted connection invitation" = "Einladung zu einer verschlüsselten Verbindung";
+"Invite card · %@" = "Einladungskarte · %@";
+"Invite card, %@" = "Einladungskarte, %@";

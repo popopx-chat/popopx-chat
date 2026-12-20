@@ -6016,3 +6016,7 @@
 "Advanced" = "고급";
 "Sending offline" = "오프라인으로 보내는 중";
 "Relayed via a Bluetooth relay node" = "블루투스 중계 노드를 통해 전달됨";
+"POPOPX invite" = "POPOPX 초대";
+"Encrypted connection invitation" = "암호화 연결 초대";
+"Invite card · %@" = "초대 카드 · %@";
+"Invite card, %@" = "초대 카드, %@";

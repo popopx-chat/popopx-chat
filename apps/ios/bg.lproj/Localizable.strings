@@ -8290,3 +8290,7 @@ server test failure */
 "Advanced" = "Разширени";
 "Sending offline" = "Изпраща се офлайн";
 "Relayed via a Bluetooth relay node" = "Предадено чрез Bluetooth релейен възел";
+"POPOPX invite" = "POPOPX покана";
+"Encrypted connection invitation" = "Покана за криптирана връзка";
+"Invite card · %@" = "Карта за покана · %@";
+"Invite card, %@" = "Карта за покана, %@";

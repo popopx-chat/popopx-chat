@@ -7137,3 +7137,7 @@ server test failure */
 "Advanced" = "ขั้นสูง";
 "Sending offline" = "กำลังส่งแบบออฟไลน์";
 "Relayed via a Bluetooth relay node" = "ส่งต่อผ่านโหนดรีเลย์ Bluetooth";
+"POPOPX invite" = "คำเชิญ POPOPX";
+"Encrypted connection invitation" = "คำเชิญเชื่อมต่อแบบเข้ารหัส";
+"Invite card · %@" = "การ์ดคำเชิญ · %@";
+"Invite card, %@" = "การ์ดคำเชิญ, %@";

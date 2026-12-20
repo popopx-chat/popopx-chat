@@ -401,3 +401,7 @@
 "Advanced" = "Advanced";
 "Sending offline" = "Sending offline";
 "Relayed via a Bluetooth relay node" = "Relayed via a Bluetooth relay node";
+"POPOPX invite" = "POPOPX invite";
+"Encrypted connection invitation" = "Encrypted connection invitation";
+"Invite card · %@" = "Invite card · %@";
+"Invite card, %@" = "Invite card, %@";

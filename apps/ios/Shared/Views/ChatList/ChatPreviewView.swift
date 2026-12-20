@@ -341,6 +341,12 @@ struct ChatPreviewView: View {
         if let booking = PopopxBookingWire.parseVisibleCard(in: cItem.content.msgContent?.text ?? "") {
             return (Text("\(PopopxBookingCopy.spokenPrefix) · \(PopopxBookingCopy.state(booking.state))"), false)
         }
+        // An invitation link previews as the card's own title and masked code, never the raw URL.
+        if let card = PopopxInviteCard.detect(in: cItem.content.msgContent?.text ?? "") {
+            return (Text(String.localizedStringWithFormat(
+                NSLocalizedString("Invite card · %@", comment: "chat list preview"), card.maskedCode
+            )), false)
+        }
         let (itemText, itemFormattedText) = chatItemPreviewText(cItem)
         let r = messageText(itemText, itemFormattedText, markdownBlocks: itemFormattedText == nil ? nil : cItem.markdownBlocks, sender: cItem.meta.showGroupAsSender ? nil : cItem.memberDisplayName, preview: true, mentions: cItem.mentions, userMemberId: chat.chatInfo.groupInfo?.membership.memberId, showSecrets: nil, backgroundColor: UIColor(theme.colors.background), prefix: prefix())
         return (Text(AttributedString(r.string)), r.hasSecrets)

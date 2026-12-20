@@ -10277,3 +10277,7 @@ alert title */
 "Advanced" = "Zaawansowane";
 "Sending offline" = "Wysyłanie w trybie offline";
 "Relayed via a Bluetooth relay node" = "Przekazano przez węzeł przekaźnikowy Bluetooth";
+"POPOPX invite" = "Zaproszenie POPOPX";
+"Encrypted connection invitation" = "Zaproszenie do szyfrowanego połączenia";
+"Invite card · %@" = "Karta zaproszenia · %@";
+"Invite card, %@" = "Karta zaproszenia, %@";

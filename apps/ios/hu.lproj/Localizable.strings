@@ -11101,3 +11101,7 @@ alert title */
 "Advanced" = "Speciális";
 "Sending offline" = "Küldés offline módban";
 "Relayed via a Bluetooth relay node" = "Bluetooth-átjárócsomóponton keresztül továbbítva";
+"POPOPX invite" = "POPOPX-meghívó";
+"Encrypted connection invitation" = "Meghívó titkosított kapcsolathoz";
+"Invite card · %@" = "Meghívókártya · %@";
+"Invite card, %@" = "Meghívókártya, %@";

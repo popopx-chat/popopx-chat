@@ -9980,3 +9980,7 @@ server test failure */
 "Advanced" = "Geavanceerd";
 "Sending offline" = "Bezig met offline verzenden";
 "Relayed via a Bluetooth relay node" = "Doorgestuurd via een Bluetooth-relaisknooppunt";
+"POPOPX invite" = "POPOPX-uitnodiging";
+"Encrypted connection invitation" = "Uitnodiging voor versleutelde verbinding";
+"Invite card · %@" = "Uitnodigingskaart · %@";
+"Invite card, %@" = "Uitnodigingskaart, %@";

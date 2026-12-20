@@ -7591,3 +7591,7 @@ server test failure */
 "Advanced" = "Pokročilé";
 "Sending offline" = "Odesílání offline";
 "Relayed via a Bluetooth relay node" = "Předáno přes Bluetooth retranslační uzel";
+"POPOPX invite" = "Pozvánka POPOPX";
+"Encrypted connection invitation" = "Pozvánka k šifrovanému spojení";
+"Invite card · %@" = "Karta pozvánky · %@";
+"Invite card, %@" = "Karta pozvánky, %@";

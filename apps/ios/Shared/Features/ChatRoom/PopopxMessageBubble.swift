@@ -244,6 +244,10 @@ enum PopopxBubbleBody: Hashable {
     /// stranger typing the same words keeps their ordinary text bubble. Informational only —
     /// the row is the node's answer to something already sent, so it offers no buttons.
     case nodeResult(PopopxNodeResultCard)
+    /// A message carrying a POPOPX invitation link (`/i/v1/` sealed token, `/i#` short address or a
+    /// plain offline `contact`/`invitation` address). Shows the masked code and one connect button
+    /// instead of the raw URL; the button hands the link to the same flows the add-friend screen uses.
+    case inviteCard(PopopxInviteCard)
 
     /// The body sentence VoiceOver should say. `.event` is routed by `PopopxMessageBubble.body` to `eventLine`,
     /// and gets no bubble fill — the predicate is written only in that one routing place.
@@ -279,6 +283,7 @@ enum PopopxBubbleBody: Hashable {
         case let .businessCard(card): PopopxBusinessCopy.spoken(card)
         case let .suiteBusinessCard(card): PopopxSuiteCopy.spoken(card)
         case let .nodeResult(card): PopopxNodeResultCopy.spoken(card)
+        case let .inviteCard(card): PopopxInviteCardCopy.spoken(card)
         }
     }
 }
@@ -418,7 +423,7 @@ struct PopopxMessageBubble: View {
         }
         .frame(maxWidth: item.maxWidth, alignment: item.side.alignment)
         switch item.content {
-        case .location, .secure, .profile, .commerce, .serviceCard, .nodeUpdate, .agentTask:
+        case .location, .secure, .profile, .commerce, .serviceCard, .nodeUpdate, .agentTask, .inviteCard:
             // Each of these cards contains at least one real button (open the map / tap to view / open the card / open and redeem / answer an update).
             // `.combine` would merge the subtree's tap action
             // into the whole row, and VoiceOver could never open them again, so this is changed to `.contain`: the container stays, and the children
@@ -586,6 +591,9 @@ struct PopopxMessageBubble: View {
             // content, not a vault door, so it must read as the same row family as the text
             // around it — same body ink for the headline, meta ink for the receipt line.
             PopopxNodeResultCardBubble(card: card, ink: ink)
+        case let .inviteCard(card):
+            // Like the booking card, this one carries its own card surface and the connect button.
+            PopopxInviteCardView(card: card)
         }
     }
 
@@ -1278,6 +1286,12 @@ enum PopopxBubbleMount {
                let card = PopopxNodeResultCard.detect(text: mc.text, fromPairedNode: true, now: ci.meta.itemTs) {
                 return .nodeResult(card)
             }
+            // Invitation links: the row renders a connect card (masked code + one button) instead of the
+            // raw URL. Before the three guards below, because the link's `://`/`#` makes the live app
+            // treat the row as linkified rich text, and a raw long URL must never be the bubble.
+            if let card = PopopxInviteCard.detect(in: mc.text) {
+                return .inviteCard(card)
+            }
             // Rows with rich text/mentions/markdown go to the live app: the bubble only draws plain `Text`, so links and @ would no longer be tappable.
             guard ci.formattedText == nil, ci.mentions == nil, ci.markdownBlocks == nil else { return nil }
             // Quoted reply bars and attachments are both outside the 6 tiers of `PopopxBubbleBody`.
@@ -1311,7 +1325,7 @@ enum PopopxBubbleMount {
         switch content {
         case .withdrawn, .unavailable, .event: tucked = false
         case .text, .media, .location, .secure, .profile, .commerce, .serviceCard, .nodeUpdate, .agentTask,
-             .schedule, .booking, .nodeResult, .businessCard, .suiteBusinessCard: tucked = tailVisible
+             .schedule, .booking, .nodeResult, .businessCard, .suiteBusinessCard, .inviteCard: tucked = tailVisible
         }
         // The secure slot has to be able to answer "which row to delete after it closes". Both ids are read off live-app objects verbatim only, never built, never guessed:
         // `chat.chatInfo.id` = `ChatInfo.id` (generated per case at ChatTypes.swift:2104-2112), `ci.id` = the message id.
@@ -1830,6 +1844,165 @@ private enum PopopxNodeResultCopy {
                 ? NSLocalizedString("Mac Node result, %@", comment: "spoken node result card")
                 : NSLocalizedString("Mac Node result (degraded), %@", comment: "spoken node result card"),
             card.headline
+        )
+    }
+}
+
+// MARK: - Invite link card
+
+/// Rendering of an invitation link inside a chat bubble. The card never draws the link itself —
+/// only the bullets-masked code suffix — and its one button hands the link to the same connect
+/// flows the add-friend screen uses: the offline gate first for `popopx:/` addresses, and
+/// `planAndConnect` for sealed `/i/v1/` tokens and hosted short links.
+private struct PopopxInviteCardView: View {
+    let card: PopopxInviteCard
+
+    @State private var busy = false
+    @State private var done = false
+    @State private var status: String?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            header
+            HStack(spacing: PopopxMetrics.space2XS) {
+                Image(systemName: "lock.shield")
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .accessibilityHidden(true)
+                Text(verbatim: card.maskedCode)
+                    .font(PopopxType.secondary)
+                    .monospaced()
+                    .foregroundStyle(PopopxPalette.label)
+                    .lineLimit(1)
+            }
+            connectButton
+            if let status {
+                Text(verbatim: status)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(PopopxMetrics.spaceM)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+        .overlay(
+            RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
+                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+        )
+        .popopxCardElevation(colorScheme: colorScheme)
+        .popopxAnimation(PopopxSpring.fluid, value: done, reduceMotion: reduceMotion)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+            Image(systemName: "person.crop.circle.badge.plus")
+                .font(PopopxType.emphasis)
+                .foregroundStyle(PopopxPalette.brand)
+                .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
+                .background(PopopxPalette.brand.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusChip))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                Text(verbatim: PopopxInviteCardCopy.subtitle)
+                    .font(PopopxType.microTag)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                Text(verbatim: PopopxInviteCardCopy.title)
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(PopopxPalette.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: PopopxMetrics.spaceS)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(PopopxInviteCardCopy.title)，\(PopopxInviteCardCopy.subtitle)"))
+    }
+
+    private var connectButton: some View {
+        Button {
+            guard !busy, !done else { return }
+            busy = true
+            status = nil
+            Task { @MainActor in
+                await connect()
+                busy = false
+            }
+        } label: {
+            HStack(spacing: PopopxMetrics.space2XS) {
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: done ? "checkmark.circle.fill" : "person.badge.plus")
+                        .font(PopopxType.emphasis)
+                }
+                Text(verbatim: PopopxInviteCardCopy.connect)
+                    .font(PopopxType.emphasis)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .padding(.horizontal, PopopxMetrics.spaceM)
+            .padding(.vertical, PopopxMetrics.spaceS)
+            .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget)
+            .background(done ? PopopxPalette.success.opacity(0.14) : PopopxPalette.brand,
+                        in: .rect(cornerRadius: PopopxMetrics.radiusControl))
+            .foregroundStyle(done ? PopopxPalette.successInk : PopopxPalette.onBrand)
+            .contentShape(RoundedRectangle(cornerRadius: PopopxMetrics.radiusControl))
+        }
+        .buttonStyle(PopopxPressButtonStyle(feedback: .medium))
+        .disabled(busy || done)
+        .accessibilityLabel(Text(verbatim: PopopxInviteCardCopy.connect))
+    }
+
+    @MainActor private func connect() async {
+        switch card.route {
+        case .online:
+            planAndConnect(card.link, theme: AppTheme.shared, dismiss: false)
+            status = PopopxInviteCardCopy.onlineHandoff
+            done = true
+            PopopxHaptics.notice(.success)
+        case .offline:
+            do {
+                let acceptance = try await PopopxMeshRuntime.shared.bridge.acceptOfflineInviteLink(card.link)
+                switch acceptance.kind {
+                case .confirmation:
+                    // What we consumed is the other side's invite: this side now waits for them to accept.
+                    status = PopopxInviteCardCopy.acceptedWaiting
+                case .invitation:
+                    // We take an invite to the other side's contact address: the connection is confirmed on their end.
+                    status = PopopxInviteCardCopy.acceptedInvitation
+                }
+                done = true
+                PopopxHaptics.notice(.success)
+            } catch {
+                if case .inviteLinkRejected = error {
+                    planAndConnect(card.link, theme: AppTheme.shared, dismiss: false)
+                    status = PopopxInviteCardCopy.onlineHandoff
+                    done = true
+                    PopopxHaptics.notice(.success)
+                } else {
+                    status = PopopxInviteCardCopy.offlineFailed
+                    PopopxHaptics.notice(.error)
+                }
+            }
+        }
+    }
+}
+
+private enum PopopxInviteCardCopy {
+    static let title = NSLocalizedString("POPOPX invite", comment: "invite card title")
+    static let subtitle = NSLocalizedString("Encrypted connection invitation", comment: "invite card subtitle")
+    static let connect = NSLocalizedString("Connect", comment: "invite card connect button")
+    static let onlineHandoff = NSLocalizedString("Handed to the online encrypted channel to connect", comment: "invite card outcome")
+    static let acceptedWaiting = NSLocalizedString("Their invitation was accepted; waiting for them to let you in", comment: "invite card outcome")
+    static let acceptedInvitation = NSLocalizedString("A connection has been started; see the contact's details", comment: "invite card outcome")
+    static let offlineFailed = NSLocalizedString("The offline connection failed; please try again later", comment: "invite card outcome")
+
+    static func spoken(_ card: PopopxInviteCard) -> String {
+        String(
+            format: NSLocalizedString("Invite card, %@", comment: "spoken invite card"),
+            card.maskedCode
         )
     }
 }
