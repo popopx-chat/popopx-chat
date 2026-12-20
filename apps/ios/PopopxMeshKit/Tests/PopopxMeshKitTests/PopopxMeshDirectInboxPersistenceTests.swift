@@ -177,6 +177,50 @@ struct PopopxMeshDirectInboxPersistenceTests {
         #expect(pending.isEmpty)
     }
 
+    @Test("mixed network: a near-field BLE companion claims the shared id and the later SMP copy collapses to one row")
+    func mixedNetworkBleCompanionThenServerCopy() async throws {
+        let directory = makeScratchDirectory("direct-inbox-mixed-network")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let peer = PopopxMeshIdentity.generate()
+        let contactId: Int64 = 20
+        let sharedId = "shared-mixed-network-0001"
+        let ledger = PopopxSharedMessageDeduplicator.inMemory()
+        let syntheticStore = PopopxMeshSyntheticInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshSyntheticInboxStore.fileName)
+        )
+        let reverseStore = PopopxMeshReverseInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshReverseInboxStore.fileName)
+        )
+
+        // The online peer's near-field companion carries the same shared id its SMP send uses; the
+        // offline receiver claims that id in the shared ledger and journals one synthetic row.
+        #expect(await ledger.claim(id: sharedId.uppercased()))
+        let entry = directEntry(
+            peer: peer,
+            contactId: contactId,
+            messageId: sharedId,
+            localItemId: -1_800_000_004_000_100,
+            receivedAtMs: 1_800_000_004_000
+        )
+        #expect(PopopxMeshSyntheticInboxJournal.journalled(entry, in: syntheticStore))
+
+        // Network returns: the SMP copy with the same id can no longer claim the ledger, and the
+        // reconciler matches the synthetic row for promotion — one row, not two.
+        #expect(await ledger.claim(id: sharedId) == false)
+        let merge = PopopxMeshSyntheticInboxReconciler.mergeMainCopy(
+            messageId: sharedId,
+            inboundContactId: contactId,
+            syntheticStore: syntheticStore,
+            reverseStore: reverseStore,
+            resolveOwner: { $0.targetContactId }
+        )
+        #expect(merge.matched)
+        #expect(merge.shouldRemoveSyntheticRows)
+        #expect(!merge.suppressDuplicateInbound)
+        #expect(try syntheticStore.messages().isEmpty)
+        #expect(await ledger.count() == 1)
+    }
+
     @Test("a duplicate contact's SMP copy keeps the original BLE bubble and suppresses the copy")
     func serverCopyAcrossDuplicateContactIsSuppressed() throws {
         let directory = makeScratchDirectory("direct-inbox-duplicate-contact")
