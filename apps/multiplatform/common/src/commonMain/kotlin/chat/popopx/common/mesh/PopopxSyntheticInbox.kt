@@ -319,9 +319,14 @@ data class PopopxSyntheticInboxSmpResult(
     val merge: PopopxSyntheticInboxMergeOutcome,
 ) {
     val synthetic: Boolean get() = merge.matched
-    val accept: Boolean get() = claimed || merge.matched
     val shouldRemoveSyntheticRows: Boolean get() = merge.shouldRemoveSyntheticRows
     val crossContactRetained: Boolean get() = merge.crossContactRetained
+
+    /** A main-SMP copy that landed in a duplicate contact chat must not split the routed bubble. */
+    val suppressDuplicateInbound: Boolean get() = merge.matched && merge.crossContactRetained
+
+    /** Only the routed contact (or an unrelated new message) may enter the chat timeline. */
+    val accept: Boolean get() = !suppressDuplicateInbound && (claimed || merge.matched)
 }
 
 object PopopxSyntheticInboxReconciler {
@@ -347,7 +352,8 @@ object PopopxSyntheticInboxReconciler {
     /**
      * Resolves a main-SMP copy against the synthetic ledger. Same-contact copies promote the entry
      * by removing it from the ledger so the database row takes over; cross-contact copies (the same
-     * identity stored under a duplicate SimpleX contact) retain the original chat's ledger entry.
+     * identity stored under a duplicate SimpleX contact) retain the original chat's ledger entry
+     * and the caller must suppress the duplicate copy instead of splitting the timeline.
      */
     fun mergeMainCopy(
         messageId: String,

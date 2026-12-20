@@ -23,6 +23,7 @@ import chat.popopx.common.model.MsgReceiptStatus
 import chat.popopx.common.model.SndCIStatusProgress
 import chat.popopx.common.platform.Log
 import chat.popopx.common.signal.popopxHidesSilentChat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -502,6 +503,30 @@ class PopopxMeshBridgeProductionDelivery(
       val opened = openCarrier(carrier) ?: return null
       val payload = PopopxReverseMeshBridgeCodec.decodeBridgePayload(opened) ?: return null
       return payload.text.takeIf { !it.contains(PopopxMeshBridgeCarrier.WIRE_PREFIX) }
+    }
+
+    /**
+     * Deletes a duplicate main-SMP row directly from the database without touching UI state: the
+     * caller suppresses it before it is ever inserted into ChatModel.
+     */
+    suspend fun discardInternalItem(rhId: Long?, chatInfo: ChatInfo, itemId: Long): Boolean {
+      if (itemId <= 0L) return false
+      val deletions = try {
+        ChatModel.controller.apiDeleteChatItemsQuiet(
+          rh = rhId,
+          type = chatInfo.chatType,
+          id = chatInfo.apiId,
+          scope = chatInfo.groupChatScope(),
+          itemIds = listOf(itemId),
+          mode = CIDeleteMode.cidmInternal,
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "internal_item_delete_error item=$itemId reason=${e::class.simpleName}")
+        return false
+      }
+      return deletions != null
     }
 
     /** Verified `.cidmInternal` removal of a carrier row that must never remain or show in history. */

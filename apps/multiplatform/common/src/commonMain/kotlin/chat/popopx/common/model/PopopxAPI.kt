@@ -3496,12 +3496,23 @@ object ChatController {
                 "dedup_claim channel=smp_shared id=${sharedMsgId.take(8)} item=${cItem.id} " +
                   "duplicate=${if (synthetic.claimed) 0 else 1} synthetic=${if (synthetic.synthetic) 1 else 0} " +
                   "cross_contact=${if (synthetic.crossContactRetained) 1 else 0} " +
+                  "suppress_duplicate=${if (synthetic.suppressDuplicateInbound) 1 else 0} " +
                   "target_contact=${synthetic.merge.targetContactId ?: 0} inbound_contact=${cInfo.apiId}",
               )
               if (synthetic.shouldRemoveSyntheticRows) {
                 withContext(Dispatchers.Main) {
                   PopopxSyntheticInboxReconciler.removeSyntheticInboxRows(sharedMsgId)
                 }
+              }
+              if (synthetic.suppressDuplicateInbound) {
+                val cleaned = PopopxMeshBridgeProductionDelivery.discardInternalItem(rhId, cInfo, cItem.id)
+                Log.i(
+                  "POPOPX_MESH",
+                  "synthetic_duplicate_suppressed message=${sharedMsgId.take(128)} item=${cItem.id} " +
+                    "inbound_contact=${cInfo.apiId} target_contact=${synthetic.merge.targetContactId ?: 0} " +
+                    "cleaned=$cleaned",
+                )
+                return@forEach
               }
               if (!synthetic.accept) {
                 Log.i(
