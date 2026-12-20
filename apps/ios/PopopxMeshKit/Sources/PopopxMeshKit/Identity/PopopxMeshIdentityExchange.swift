@@ -1,0 +1,243 @@
+//
+//  PopopxMeshIdentityExchange.swift
+//  PopopxMeshKit
+//
+//  Copyright © 2026 POPOPX Chat. All rights reserved.
+//  SPDX-License-Identifier: AGPL-3.0-only
+//
+//  D1: the side that created the invite link never runs the scanner's Accept path, so the only
+//  way it learns which mesh key belongs to the new contact is the peer telling it over the
+//  encrypted channel. `PPXID1:` carries the sender's own mesh public key; the Noise envelope
+//  authenticates the sender, so an adoption is only accepted when the carried key equals the key
+//  the session authenticated — otherwise a peer could claim somebody else's key and hijack a
+//  contact. The awaiting ledger covers the window between "contact exists" and "peer's first
+//  encrypted frame arrives": a single pending contact is adopted, zero or two or more are not.
+//
+
+import Foundation
+
+public enum PopopxMeshIdentityAdoption: Hashable, Sendable {
+    /// `newlyBound` is true only when this call wrote the direct mapping, which is the caller's cue
+    /// to answer with its own `PPXID1:` once; an already-bound peer does not get a reply, so the
+    /// exchange terminates after one round-trip.
+    case adopted(contactId: Int64, meshPublicKeyHex: String, newlyBound: Bool)
+    /// The carried key is not the key the Noise session authenticated; nothing is written.
+    case unverifiedSender
+    /// Verified sender, but no contact is waiting and the key resolves to nobody.
+    case noAwaitingContact
+    case mappingStoreFailed(String)
+}
+
+public enum PopopxMeshIdentityExchange {
+    public static func identityFrame(meshPublicKeyHex: String) -> PopopxMeshControlFrame? {
+        guard let canonical = IdentityMappingStore.canonicalMeshPublicKeyHex(meshPublicKeyHex) else {
+            return nil
+        }
+        return .meshIdentity(meshPublicKey: canonical)
+    }
+
+    /// The key from the frame, only when it is a well-formed mesh key that equals the authenticated
+    /// sender key (`senderMeshPublicKeyHex` comes from the Noise session, not from the payload).
+    public static func verifiedMeshPublicKeyHex(
+        carriedHex: String,
+        senderMeshPublicKeyHex: String
+    ) -> String? {
+        guard let carried = IdentityMappingStore.canonicalMeshPublicKeyHex(carriedHex),
+              let sender = IdentityMappingStore.canonicalMeshPublicKeyHex(senderMeshPublicKeyHex),
+              carried == sender,
+              let key = Data(popopxHex: carried),
+              key.count == PopopxMeshIdentity.keyByteCount
+        else { return nil }
+        return carried
+    }
+
+    public static func fingerprintHex(forMeshPublicKeyHex candidate: String) -> String? {
+        guard let canonical = IdentityMappingStore.canonicalMeshPublicKeyHex(candidate),
+              let key = Data(popopxHex: canonical),
+              key.count == PopopxMeshIdentity.keyByteCount
+        else { return nil }
+        return PopopxMeshIdentity.fingerprintHex(publicKey: key)
+    }
+
+    /// Binds the verified sender key to a contact: first through what the table already knows
+    /// (direct key or `mesh_fp` from a scanned invite), then through the awaiting ledger when
+    /// exactly one contact is waiting.
+    public static func adopt(
+        carriedMeshPublicKeyHex: String,
+        senderMeshPublicKeyHex: String,
+        awaiting: PopopxMeshAwaitingIdentityStore,
+        store: IdentityMappingStore,
+        now: Date = .now
+    ) async -> PopopxMeshIdentityAdoption {
+        guard let senderHex = verifiedMeshPublicKeyHex(
+            carriedHex: carriedMeshPublicKeyHex,
+            senderMeshPublicKeyHex: senderMeshPublicKeyHex
+        ) else {
+            return .unverifiedSender
+        }
+        let fingerprint = fingerprintHex(forMeshPublicKeyHex: senderHex)
+
+        if let existingContactId = await store.resolveContactId(forMeshPublicKeyHex: senderHex) {
+            if await store.mapping(forMeshPublicKeyHex: senderHex)?.contactId == existingContactId {
+                return .adopted(
+                    contactId: existingContactId,
+                    meshPublicKeyHex: senderHex,
+                    newlyBound: false
+                )
+            }
+            do {
+                _ = try await store.bind(
+                    contactId: existingContactId,
+                    meshPublicKeyHex: senderHex,
+                    nickname: nil,
+                    meshFingerprintHex: fingerprint
+                )
+            } catch {
+                return .mappingStoreFailed(String(describing: error))
+            }
+            return .adopted(
+                contactId: existingContactId,
+                meshPublicKeyHex: senderHex,
+                newlyBound: true
+            )
+        }
+
+        guard let contactId = await awaiting.claimForAdoption(now: now) else {
+            return .noAwaitingContact
+        }
+        do {
+            _ = try await store.bind(
+                contactId: contactId,
+                meshPublicKeyHex: senderHex,
+                nickname: nil,
+                meshFingerprintHex: fingerprint
+            )
+        } catch {
+            return .mappingStoreFailed(String(describing: error))
+        }
+        await awaiting.cancel(contactId: contactId)
+        return .adopted(
+            contactId: contactId,
+            meshPublicKeyHex: senderHex,
+            newlyBound: true
+        )
+    }
+}
+
+/// Contacts whose mesh key is not known yet. Persisted next to the other mesh cache files so a
+/// relaunch between "contact created" and "peer's first frame" does not lose the waiting state;
+/// wiped with the rest of `Documents/popopx_mesh/` by the panic wipe.
+public actor PopopxMeshAwaitingIdentityStore {
+    public static let fileName = "identity_awaiting.json"
+    public static let schemaVersion = 1
+    public static let defaultTTL: TimeInterval = 30 * 60
+    public static let defaultMaxEntries = 32
+
+    public static let shared = PopopxMeshAwaitingIdentityStore()
+
+    private struct Entry: Codable, Equatable {
+        var contactId: Int64
+        var notedAtMs: Int64
+    }
+
+    private struct Stored: Codable {
+        var schemaVersion: Int
+        var entries: [Entry]
+    }
+
+    public nonisolated let fileURL: URL
+    public nonisolated let ttl: TimeInterval
+    public nonisolated let maxEntries: Int
+
+    private var loaded = false
+    private var entries: [Entry] = []
+
+    public init(
+        fileURL: URL = PopopxMeshPaths.meshDirectory()
+            .appendingPathComponent(PopopxMeshAwaitingIdentityStore.fileName),
+        ttl: TimeInterval = PopopxMeshAwaitingIdentityStore.defaultTTL,
+        maxEntries: Int = PopopxMeshAwaitingIdentityStore.defaultMaxEntries
+    ) {
+        self.fileURL = fileURL
+        self.ttl = ttl
+        self.maxEntries = max(1, maxEntries)
+    }
+
+    public func noteAwaiting(contactId: Int64, now: Date = .now) {
+        loadIfNeeded()
+        let nowMs = Self.millis(now)
+        entries.removeAll { $0.contactId == contactId }
+        entries.append(Entry(contactId: contactId, notedAtMs: nowMs))
+        prune(nowMs: nowMs)
+        persist()
+    }
+
+    public func cancel(contactId: Int64) {
+        loadIfNeeded()
+        let before = entries.count
+        entries.removeAll { $0.contactId == contactId }
+        if entries.count != before { persist() }
+    }
+
+    /// The one contact waiting for its peer's mesh key, or nil when zero or several are waiting —
+    /// an ambiguous ledger must never guess whose key a frame carries.
+    public func claimForAdoption(now: Date = .now) -> Int64? {
+        loadIfNeeded()
+        prune(nowMs: Self.millis(now))
+        guard entries.count == 1 else { return nil }
+        return entries[0].contactId
+    }
+
+    public func awaitingContactIds(now: Date = .now) -> [Int64] {
+        loadIfNeeded()
+        prune(nowMs: Self.millis(now))
+        return entries.map(\.contactId)
+    }
+
+    public func clear() {
+        loadIfNeeded()
+        guard !entries.isEmpty else { return }
+        entries = []
+        persist()
+    }
+
+    private static func millis(_ date: Date) -> Int64 {
+        Int64((date.timeIntervalSince1970 * 1000).rounded())
+    }
+
+    private func prune(nowMs: Int64) {
+        let ttlMs = Int64((max(0, ttl) * 1000).rounded())
+        entries.removeAll { nowMs - $0.notedAtMs > ttlMs }
+        if entries.count > maxEntries {
+            entries.removeFirst(entries.count - maxEntries)
+        }
+    }
+
+    private func loadIfNeeded() {
+        guard !loaded else { return }
+        loaded = true
+        guard let data = try? Data(contentsOf: fileURL),
+              let stored = try? JSONDecoder().decode(Stored.self, from: data)
+        else {
+            entries = []
+            return
+        }
+        entries = stored.entries
+    }
+
+    private func persist() {
+        let stored = Stored(schemaVersion: Self.schemaVersion, entries: entries)
+        do {
+            try PopopxMeshFileStore.write(stored, to: fileURL)
+        } catch {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            guard let data = try? encoder.encode(stored) else { return }
+            try? FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? data.write(to: fileURL, options: [.atomic])
+        }
+    }
+}

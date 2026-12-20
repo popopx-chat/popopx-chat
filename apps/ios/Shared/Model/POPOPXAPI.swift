@@ -2107,6 +2107,89 @@ private final class PopopxDecidedRequestIDs: @unchecked Sendable {
 private let contactRequestAcceptInFlight = PopopxDecidedRequestIDs()
 private let contactRequestRejectInFlight = PopopxDecidedRequestIDs()
 
+/// D1: the identity-beacon exchange that gives both sides of a new friendship the peer's mesh key.
+/// The side that created the invite link never runs the scanner's Accept path and holds no `mesh_fp`
+/// for us, so the only evidence it can adopt is a `PPXID1:` frame whose carried key equals the key
+/// its Noise session authenticated. A contact whose key is not known yet sits in the awaiting
+/// ledger; the frame goes out once its peer is observed.
+enum PopopxMeshIdentityBeaconHost {
+    /// Sends our own `PPXID1:` to every mesh key bound to `contactId` (or notes the contact as
+    /// awaiting its peer's key when none is known yet).
+    static func announce(contactId: Int64, nickname: String?, reason: String) async {
+        guard PopopxMeshFuse.isOn else { return }
+        let store = IdentityMappingStore.shared
+        var keys = await store.meshPublicKeyHexes(forContactId: contactId)
+        if keys.isEmpty {
+            keys = await resolveFromFingerprints(contactId: contactId, nickname: nickname, store: store)
+        }
+        guard !keys.isEmpty else {
+            await PopopxMeshAwaitingIdentityStore.shared.noteAwaiting(contactId: contactId)
+            PopopxMeshLog.pairing.notice(
+                "PPXID1: identity beacon deferred contact=\(contactId, privacy: .public) reason=\(reason, privacy: .public) awaiting=1"
+            )
+            return
+        }
+        await PopopxMeshAwaitingIdentityStore.shared.cancel(contactId: contactId)
+        let sent = await sendOwnBeacon(to: keys, reason: reason)
+        PopopxMeshLog.pairing.notice(
+            "PPXID1: identity beacon contact=\(contactId, privacy: .public) peers=\(keys.count, privacy: .public) sent=\(sent, privacy: .public) reason=\(reason, privacy: .public)"
+        )
+    }
+
+    /// A scanned `mesh_fp` × the nodes the health monitor currently observes: the peer's announce
+    /// carries its full key, so its fingerprint can be matched and the direct mapping written
+    /// without waiting for a first message.
+    static func resolveFromFingerprints(
+        contactId: Int64,
+        nickname: String?,
+        store: IdentityMappingStore
+    ) async -> [String] {
+        let fingerprints = await store.fingerprintBindings(forContactId: contactId)
+        guard !fingerprints.isEmpty else { return [] }
+        let known = Set(fingerprints.map(\.meshFingerprintHex))
+        let observed = await BluetoothHealthMonitor.shared.allNodes().compactMap(\.meshPublicKeyHex)
+        var bound: [String] = []
+        for hex in Set(observed) {
+            guard let fp = PopopxMeshIdentityExchange.fingerprintHex(forMeshPublicKeyHex: hex),
+                  known.contains(fp) else { continue }
+            if (try? await store.bind(
+                contactId: contactId,
+                meshPublicKeyHex: hex,
+                nickname: nickname,
+                meshFingerprintHex: fp
+            )) != nil {
+                bound.append(hex.lowercased())
+            }
+        }
+        return bound
+    }
+
+    /// One `PPXID1:` carrying our own mesh public key to each peer key. Sending also opens the
+    /// Noise session on demand, which is what arms the router's near-field companion for the
+    /// online side of a mixed-network conversation.
+    @discardableResult
+    static func sendOwnBeacon(to keys: [String], reason: String) async -> Int {
+        guard PopopxMeshFuse.isOn, !keys.isEmpty else { return 0 }
+        let backend = await MainActor.run { PopopxMeshRuntime.shared.engineBackend }
+        let localHex = await backend.localMeshPublicKeyHex
+        guard let frame = PopopxMeshIdentityExchange.identityFrame(meshPublicKeyHex: localHex) else {
+            return 0
+        }
+        var sent = 0
+        for key in Set(keys.map { $0.lowercased() }) {
+            do {
+                try await backend.send(control: frame, to: key)
+                sent += 1
+            } catch {
+                PopopxMeshLog.pairing.info(
+                    "PPXID1: identity beacon send failed peer=\(key.prefix(8), privacy: .public) reason=\(String(describing: error.failure), privacy: .public) ctx=\(reason, privacy: .public)"
+                )
+            }
+        }
+        return sent
+    }
+}
+
 /// The requester side binds the peer's `mesh_fp` from the invitation link it scanned; the accepting
 /// side has no such handshake, so the links the accept hands back are the only place the peer's
 /// fingerprint can appear. Bind it to the new contact when present (best effort, logged when absent):
@@ -2132,6 +2215,11 @@ private func popopxBindMeshFingerprintOnAccept(contact: Contact, pendingLink: St
         PopopxMeshLog.store.notice(
             "PPXBRG1: mesh_fp accept_bind contact=\(contact.contactId, privacy: .public) bound=0 reason=no_link_fingerprint"
         )
+        await PopopxMeshIdentityBeaconHost.announce(
+            contactId: contact.contactId,
+            nickname: contact.profile.displayName,
+            reason: "accept_no_fp"
+        )
         return
     }
     do {
@@ -2148,6 +2236,11 @@ private func popopxBindMeshFingerprintOnAccept(contact: Contact, pendingLink: St
             "PPXBRG1: mesh_fp accept_bind contact=\(contact.contactId, privacy: .public) bound=0 fp=\(canonical.prefix(8), privacy: .public) error=\(String(describing: error), privacy: .public)"
         )
     }
+    await PopopxMeshIdentityBeaconHost.announce(
+        contactId: contact.contactId,
+        nickname: contact.profile.displayName,
+        reason: "accept_bind"
+    )
 }
 
 func acceptContactRequest(incognito: Bool, contactRequestId: Int64, inProgress: Binding<Bool>? = nil) async {
@@ -3173,6 +3266,11 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     links: [contact.contactLink].compactMap { $0 },
                     nickname: contact.profile.displayName
                 )
+                await PopopxMeshIdentityBeaconHost.announce(
+                    contactId: contact.contactId,
+                    nickname: contact.profile.displayName,
+                    reason: "contact_connected"
+                )
             }
             await MainActor.run {
                 // A redemption's one-time connection: register the temporary contact BEFORE `updateContact`
@@ -3248,6 +3346,11 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     connId: contact.activeConn?.connId,
                     links: [contact.contactLink].compactMap { $0 },
                     nickname: contact.profile.displayName
+                )
+                await PopopxMeshIdentityBeaconHost.announce(
+                    contactId: contact.contactId,
+                    nickname: contact.profile.displayName,
+                    reason: "contact_snd_ready"
                 )
             }
             await MainActor.run {
@@ -6629,6 +6732,7 @@ actor PopopxMeshReverseHost {
     private let blindReceiver: PopopxMeshBlindRelayIslandReceiver
     private var eventTask: Task<Void, Never>?
     private var registrationTask: Task<Void, Never>?
+    private var identityBeaconSentAt: [String: Date] = [:]
 
     private init() {
         let registry = PopopxMeshReverseIslandRegistry()
@@ -6963,9 +7067,18 @@ actor PopopxMeshReverseHost {
     }
 
     private func handleEvent(_ event: PopopxMeshEvent) async {
-        guard case let .inbound(inbound) = event,
-              let senderHex = inbound.senderMeshPublicKey?.popopxHex
-        else { return }
+        switch event {
+        case let .peerAppeared(peer):
+            await handlePeerAppeared(peer)
+        case let .inbound(inbound):
+            guard let senderHex = inbound.senderMeshPublicKey?.popopxHex else { return }
+            await handleInbound(inbound, senderHex: senderHex)
+        default:
+            return
+        }
+    }
+
+    private func handleInbound(_ inbound: PopopxMeshInbound, senderHex: String) async {
         switch inbound.body {
         case let .control(frame):
             switch frame {
@@ -7009,15 +7122,180 @@ actor PopopxMeshReverseHost {
                 }
             case let .deliveryAck(messageId):
                 await handleIslandDeliveryAck(messageId: messageId, islandMeshPublicKeyHex: senderHex)
+            case let .meshIdentity(meshPublicKey):
+                await handleIdentityBeacon(carriedMeshPublicKeyHex: meshPublicKey, senderHex: senderHex)
             default:
                 break
             }
         case let .text(text):
-            guard text.hasPrefix(PopopxMeshReverseCarrier.wirePrefix) else { return }
-            await handleIslandReverseCarrier(text: text, senderMeshPublicKeyHex: senderHex)
+            if text.hasPrefix(PopopxMeshReverseCarrier.wirePrefix) {
+                await handleIslandReverseCarrier(text: text, senderMeshPublicKeyHex: senderHex)
+                return
+            }
+            await handleDirectInboundText(text, inbound: inbound, senderHex: senderHex)
         default:
             break
         }
+    }
+
+    /// D1: when a peer our table can resolve (direct key or a `mesh_fp` learned from an invite)
+    /// announces itself, write the direct mapping and send it our `PPXID1:`. Sending opens the
+    /// Noise session on demand, which is also what arms the router's near-field companion while
+    /// this device is online. Rate-limited per peer: an announce repeats every few seconds.
+    private func handlePeerAppeared(_ peer: PopopxMeshPeer) async {
+        guard PopopxMeshFuse.isOn, let keyData = peer.meshPublicKey else { return }
+        let peerHex = keyData.popopxHex
+        let store = IdentityMappingStore.shared
+        guard let contactId = await store.resolveContactId(forMeshPublicKeyHex: peerHex) else { return }
+        if await store.mapping(forMeshPublicKeyHex: peerHex)?.contactId != contactId {
+            let fp = PopopxMeshIdentityExchange.fingerprintHex(forMeshPublicKeyHex: peerHex)
+            do {
+                _ = try await store.bind(
+                    contactId: contactId,
+                    meshPublicKeyHex: peerHex,
+                    nickname: peer.nickname,
+                    meshFingerprintHex: fp
+                )
+                PopopxMeshLog.pairing.notice(
+                    "PPXID1: resolved mesh_fp peer=\(peerHex.prefix(8), privacy: .public) contact=\(contactId, privacy: .public)"
+                )
+            } catch {
+                PopopxMeshLog.pairing.warning(
+                    "PPXID1: resolve bind failed peer=\(peerHex.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) error=\(String(describing: error), privacy: .public)"
+                )
+                return
+            }
+        }
+        await PopopxMeshAwaitingIdentityStore.shared.cancel(contactId: contactId)
+        if PopopxBlindRelayHiddenRoutes.shared.hides(contactId: contactId) { return }
+        let now = Date()
+        if let sentAt = identityBeaconSentAt[peerHex], now.timeIntervalSince(sentAt) < 15 { return }
+        identityBeaconSentAt[peerHex] = now
+        if identityBeaconSentAt.count > 64 {
+            identityBeaconSentAt = identityBeaconSentAt.filter { now.timeIntervalSince($0.value) < 60 }
+        }
+        let sent = await PopopxMeshIdentityBeaconHost.sendOwnBeacon(to: [peerHex], reason: "peer_appeared")
+        PopopxMeshLog.pairing.notice(
+            "PPXID1: identity beacon on peer appeared contact=\(contactId, privacy: .public) peer=\(peerHex.prefix(8), privacy: .public) sent=\(sent, privacy: .public)"
+        )
+    }
+
+    private func handleIdentityBeacon(carriedMeshPublicKeyHex: String, senderHex: String) async {
+        let outcome = await PopopxMeshIdentityExchange.adopt(
+            carriedMeshPublicKeyHex: carriedMeshPublicKeyHex,
+            senderMeshPublicKeyHex: senderHex,
+            awaiting: PopopxMeshAwaitingIdentityStore.shared,
+            store: IdentityMappingStore.shared
+        )
+        switch outcome {
+        case let .adopted(contactId, meshPublicKeyHex, newlyBound):
+            PopopxMeshLog.pairing.notice(
+                "PPXID1: adopted contact=\(contactId, privacy: .public) key=\(meshPublicKeyHex.prefix(8), privacy: .public) newly_bound=\(newlyBound ? 1 : 0, privacy: .public)"
+            )
+        case .unverifiedSender:
+            PopopxMeshLog.pairing.warning(
+                "PPXID1: rejected carried=\(carriedMeshPublicKeyHex.prefix(8), privacy: .public) sender=\(senderHex.prefix(8), privacy: .public) reason=unverified_sender"
+            )
+        case .noAwaitingContact:
+            PopopxMeshLog.pairing.info(
+                "PPXID1: ignored sender=\(senderHex.prefix(8), privacy: .public) reason=no_awaiting_contact"
+            )
+        case let .mappingStoreFailed(reason):
+            PopopxMeshLog.pairing.error(
+                "PPXID1: adopt failed sender=\(senderHex.prefix(8), privacy: .public) error=\(reason, privacy: .public)"
+            )
+        }
+    }
+
+    /// D2: a direct BLE message from a bound friend must outlive the process. The engine already
+    /// claimed the wire id through `PopopxSharedMessageDeduplicator` (a relayed copy of the same
+    /// frame is dropped there, before this handler runs), so the row is journalled to the
+    /// persistent synthetic inbox under the shared id the SMP copy later carries, then rendered
+    /// like any other inbound row. The merged timeline strip skips ids the chat stream carries, and
+    /// the SMP merge collapses the two copies into one.
+    private func handleDirectInboundText(
+        _ text: String,
+        inbound: PopopxMeshInbound,
+        senderHex: String
+    ) async {
+        guard PopopxMeshFuse.isOn else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !PopopxMeshWireText.isCarrierText(text) else { return }
+        let store = IdentityMappingStore.shared
+        var contactId = await store.resolveContactId(forMeshPublicKeyHex: senderHex)
+        if contactId == nil {
+            // The peer's first authenticated frame after a link-created friendship is also the
+            // evidence its key is adopted on, so the message is not dropped while D1 is pending.
+            _ = await PopopxMeshIdentityExchange.adopt(
+                carriedMeshPublicKeyHex: senderHex,
+                senderMeshPublicKeyHex: senderHex,
+                awaiting: PopopxMeshAwaitingIdentityStore.shared,
+                store: store
+            )
+            contactId = await store.resolveContactId(forMeshPublicKeyHex: senderHex)
+        }
+        guard let contactId else {
+            PopopxMeshLog.pairing.warning(
+                "PPXBLE1: direct inbound dropped msg_uuid=\(inbound.messageId.prefix(8), privacy: .public) sender=\(senderHex.prefix(8), privacy: .public) reason=no_bound_contact"
+            )
+            return
+        }
+        guard !PopopxBlindRelayHiddenRoutes.shared.hides(contactId: contactId) else { return }
+        guard let senderKey = Data(popopxHex: senderHex),
+              senderKey.count == PopopxMeshIdentity.keyByteCount else { return }
+        let chat = await MainActor.run { ChatModel.shared.getContactChat(contactId) }
+        guard let chat else {
+            PopopxMeshLog.pairing.warning(
+                "PPXBLE1: direct inbound dropped msg_uuid=\(inbound.messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) reason=chat_missing"
+            )
+            return
+        }
+        let receivedAtMs = Int64((inbound.receivedAt.timeIntervalSince1970 * 1_000).rounded())
+        let localItemId = receivedAtMs * -1_000 - Int64.random(in: 0..<1_000)
+        let entry = PopopxMeshSyntheticInboxMessage(
+            localItemId: localItemId,
+            messageId: inbound.messageId,
+            text: text,
+            senderPublicKey: senderKey,
+            receivedAtMs: receivedAtMs,
+            targetContactId: contactId
+        )
+        guard PopopxMeshSyntheticInboxJournal.journalled(entry, in: PopopxMeshSyntheticInboxStore()) else {
+            PopopxMeshLog.pairing.error(
+                "PPXBLE1: direct inbound ledger write failed msg_uuid=\(inbound.messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public)"
+            )
+            return
+        }
+        await MainActor.run {
+            PopopxDuplicateInboundFilter.shared.note(owner: contactId, messageId: inbound.messageId)
+        }
+        let routed = await MainActor.run { () -> ChatItem in
+            let createdAt = Date(timeIntervalSince1970: Double(receivedAtMs) / 1_000)
+            var meta = CIMeta.getSample(
+                localItemId,
+                createdAt,
+                text,
+                .rcvNew,
+                deletable: false,
+                editable: false
+            )
+            meta.itemSharedMsgId = inbound.messageId
+            let item = ChatItem(
+                chatDir: .directRcv,
+                meta: meta,
+                content: .rcvMsgContent(msgContent: .text(text))
+            )
+            if let user = ChatModel.shared.currentUser, active(user) {
+                ChatModel.shared.addChatItem(chat.chatInfo, item)
+            }
+            return item
+        }
+        if routed.showNotification, let user = await MainActor.run(body: { ChatModel.shared.currentUser }) {
+            await NtfManager.shared.notifyMessageReceived(user, chat.chatInfo, routed)
+        }
+        PopopxMeshLog.pairing.notice(
+            "PPXBLE1: direct inbound persisted and rendered msg_uuid=\(inbound.messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) item=\(localItemId, privacy: .public)"
+        )
     }
 
     private func handleIslandDeliveryAck(

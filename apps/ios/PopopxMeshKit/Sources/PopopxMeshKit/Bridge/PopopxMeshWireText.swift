@@ -27,7 +27,8 @@ public enum PopopxMeshWireText {
         PopopxMeshControlFrame.pairingRequestPrefix,
         PopopxMeshControlFrame.pairingAckPrefix,
         PopopxMeshControlFrame.deliveryAckPrefix,
-        PopopxMeshControlFrame.bridgedAckPrefix
+        PopopxMeshControlFrame.bridgedAckPrefix,
+        PopopxMeshControlFrame.meshIdentityPrefix
     ]
 
     public static func isCarrierText(_ text: String) -> Bool {

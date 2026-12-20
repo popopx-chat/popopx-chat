@@ -43,6 +43,10 @@ public enum PopopxMeshMessageType: UInt8, Sendable {
     /// declined the beacon and names the reason so the island can drop its ledger entry. Additive:
     /// an older peer ignores the unknown type.
     case reverseBeaconNack = 0x36
+    /// Mesh identity beacon (`PPXID1:`): the sender's own Noise static public key, so a contact that
+    /// paired from a link without a `mesh_fp` can bind the peer that actually showed up on the
+    /// radio. Additive: an older peer ignores the unknown type.
+    case meshIdentity = 0x37
 
     // MARK: Private groups (0x40 and up are this package's own space)
 
@@ -103,6 +107,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
     public static let reverseBeaconRegistrationPrefix = "PPXREV1_REG:"
     public static let reverseBeaconGrantPrefix = "PPXREV1_REG_ACK:"
     public static let reverseBeaconNackPrefix = "PPXREV1_REG_NACK:"
+    public static let meshIdentityPrefix = "PPXID1:"
 
     case pairingRequest(inviteLink: String)
     case pairingAck(meshPublicKey: String)
@@ -111,6 +116,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
     case reverseBeaconRegistration(payload: String)
     case reverseBeaconGrant(payload: String)
     case reverseBeaconNack(payload: String)
+    case meshIdentity(meshPublicKey: String)
 
     /// nil for anything that is not one of the three frames, or whose argument is unusable.
     public init?(_ text: String) {
@@ -148,6 +154,10 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
                   payload.utf8.count <= PopopxMeshControlFrame.maxReverseNackArgumentLength
             else { return nil }
             self = .reverseBeaconNack(payload: payload)
+        } else if text.hasPrefix(Self.meshIdentityPrefix) {
+            let key = String(text.dropFirst(Self.meshIdentityPrefix.count))
+            guard PopopxMeshControlFrame.isMeshPublicKey(key) else { return nil }
+            self = .meshIdentity(meshPublicKey: key.lowercased())
         } else {
             return nil
         }
@@ -173,6 +183,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
         case let .reverseBeaconRegistration(payload): Self.reverseBeaconRegistrationPrefix + payload
         case let .reverseBeaconGrant(payload): Self.reverseBeaconGrantPrefix + payload
         case let .reverseBeaconNack(payload): Self.reverseBeaconNackPrefix + payload
+        case let .meshIdentity(key): Self.meshIdentityPrefix + key
         }
     }
 
@@ -185,6 +196,7 @@ public enum PopopxMeshControlFrame: Hashable, Sendable {
         case .reverseBeaconRegistration: .reverseBeaconRegistration
         case .reverseBeaconGrant: .reverseBeaconGrant
         case .reverseBeaconNack: .reverseBeaconNack
+        case .meshIdentity: .meshIdentity
         }
     }
 
