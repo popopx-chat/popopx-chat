@@ -376,6 +376,9 @@ struct PopopxBubbleItem: Hashable {
     /// The row arrived through a Bluetooth relay node (bridge-incoming carrier): the bubble draws the
     /// provenance sentence and VoiceOver reads it out. `false` rows draw nothing extra.
     var relayed: Bool = false
+    /// The row was sent via private message routing (`meta.sentViaProxy == true`). Drawn as the live app's
+    /// `arrow.forward` footer glyph, gated by the same `showSentViaProxy` setting the live app's meta reads.
+    var viaProxy: Bool = false
 
     var side: PopopxBubbleSide { tail.side }
 }
@@ -405,6 +408,8 @@ struct PopopxBubbleItem: Hashable {
 struct PopopxMessageBubble: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Same switch the live app's `CIMetaView` reads for `arrow.forward` ("Show → on messages sent via private routing").
+    @AppStorage(DEFAULT_SHOW_SENT_VIA_RPOXY) private var showSentViaProxy = false
 
     private let item: PopopxBubbleItem
 
@@ -628,6 +633,9 @@ struct PopopxMessageBubble: View {
                     .foregroundStyle(ink.meta)
                     .accessibilityHidden(true)
             }
+            if item.viaProxy, showSentViaProxy {
+                viaProxyGlyph(ink)
+            }
             if let receipt = item.receipt {
                 receiptGlyph(receipt, ink: ink)
             }
@@ -651,6 +659,15 @@ struct PopopxMessageBubble: View {
                 .foregroundStyle(tint)
                 .accessibilityHidden(true)
         }
+    }
+
+    /// The live app's `arrow.forward` for private message routing (`CIMetaView` line 156: caption2, 0.67 opacity), drawn only when the user turned on its setting.
+    private func viaProxyGlyph(_ ink: PopopxBubbleInk) -> some View {
+        Image(systemName: "arrow.forward")
+            .font(PopopxType.caption)
+            .imageScale(.medium)
+            .foregroundStyle(ink.meta.opacity(0.67))
+            .accessibilityHidden(true)
     }
 
     /// System row: centred, no ground, no badge — it never passed through any channel.
@@ -1298,8 +1315,9 @@ enum PopopxBubbleMount {
             // Quoted reply bars and attachments are both outside the 6 tiers of `PopopxBubbleBody`.
             guard ci.quotedItem == nil, ci.file == nil else { return nil }
             // The markers below are drawn by the live app inside `CIMetaView`; the bubble's lower edge has no place for them (this file :199 "choose one of the two when mounting").
+            // `sentViaProxy` is not one of them: the default `smpProxyMode` is `.always` (AppGroup.swift:79), so every outgoing datastore row carries `via_proxy = 1`, and the live app's → only shows when the user turns on "Show message status" (`showSentViaProxy`, default off). The bubble carries the flag and mirrors that setting in its footer instead.
             guard ci.meta.itemDeleted == nil, !ci.meta.itemEdited, ci.meta.itemTimed == nil,
-                  ci.meta.itemForwarded == nil, ci.meta.sentViaProxy != true,
+                  ci.meta.itemForwarded == nil,
                   ci.meta.msgVerified == nil, !ci.meta.isLive
             else { return nil }
             return mc.text.isEmpty ? nil : .text(mc.text)
@@ -1382,7 +1400,8 @@ enum PopopxBubbleMount {
             commerceContext: commerceContext,
             createdAt: ci.meta.itemTs,
             maxWidth: maxWidth,
-            relayed: PopopxBridgeRelaySource.shared.isRelayed(messageId: ci.meta.itemSharedMsgId)
+            relayed: PopopxBridgeRelaySource.shared.isRelayed(messageId: ci.meta.itemSharedMsgId),
+            viaProxy: ci.meta.sentViaProxy == true
         )
     }
 
