@@ -5403,4 +5403,8 @@
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
   <string name="bridge_reply_beacon_reachable">Acessível via retransmissão Bluetooth</string>
   <string name="bridge_reply_beacon_expired">Beacon de resposta expirado</string>
+  <string name="popopx_invite_card_title">Convite de conexão criptografada</string>
+  <string name="popopx_invite_card_summary_format">Código do convite %1$s</string>
+  <string name="popopx_invite_card_connect">Conectar</string>
+  <string name="popopx_invite_card_chat_preview">Convite de conexão criptografada · Toque para conectar</string>
 </resources>

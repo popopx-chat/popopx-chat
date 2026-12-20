@@ -22,7 +22,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.popopx.common.model.ChatModel
-import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.LocalAppBarHandler
@@ -41,11 +40,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 fun PopopxOnboardingWelcome(chatModel: ChatModel) {
   CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
     ModalView({}, showClose = false, showAppBar = false) {
-      BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+      BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 800.dp
         Column(Modifier.fillMaxSize()) {
-          ColumnWithScrollBar(
+          PopopxOnboardingScrollColumn(
             Modifier.weight(1f),
+            topPadding = if (compact) PopopxSpace.m else PopopxSpace.l,
             horizontalAlignment = Alignment.CenterHorizontally
           ) {
             val sectionSpacing = if (compact) PopopxSpace.m else PopopxSpace.l
@@ -90,7 +90,6 @@ private fun WelcomeHero(compact: Boolean) {
   Box(
     Modifier
       .fillMaxWidth()
-      .padding(top = if (compact) PopopxSpace.l else PopopxSpace.xl)
       .padding(horizontal = PopopxSpace.m),
     contentAlignment = Alignment.Center
   ) {

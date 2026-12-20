@@ -95,17 +95,19 @@ fun PopopxOnboardingCreateProfile(chatModel: ChatModel, close: () -> Unit) {
         }
       ) {
         LaunchedEffect(Unit) { setLastVersionDefault(chatModel) }
-        ColumnWithScrollBar(
+        PopopxOnboardingScrollColumn(
           Modifier
             .fillMaxSize()
-            .padding(top = AppBarHeight * fontSizeSqrtMultiplier)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
               focusManager.clearFocus()
-            },
+            }
+            .navigationBarsPadding(),
+          underAppBar = true,
+          topPadding = PopopxSpace.m,
           horizontalAlignment = Alignment.Start
         ) {
           Column(
-            Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.m).padding(top = PopopxSpace.m).padding(bottom = PopopxSpace.xxl),
+            Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.m).padding(bottom = PopopxSpace.xxl),
             verticalArrangement = Arrangement.spacedBy(PopopxSpace.l)
           ) {
             PopopxOnboardingHeader(

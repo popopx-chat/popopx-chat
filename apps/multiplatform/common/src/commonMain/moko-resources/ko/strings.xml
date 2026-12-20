@@ -5403,4 +5403,8 @@
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
   <string name="bridge_reply_beacon_reachable">블루투스 중계로 연결 가능</string>
   <string name="bridge_reply_beacon_expired">회신 비콘 만료됨</string>
+  <string name="popopx_invite_card_title">암호화된 연결 초대</string>
+  <string name="popopx_invite_card_summary_format">초대 코드 %1$s</string>
+  <string name="popopx_invite_card_connect">연결</string>
+  <string name="popopx_invite_card_chat_preview">암호화된 연결 초대 · 탭하여 연결</string>
 </resources>

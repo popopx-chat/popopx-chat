@@ -23,7 +23,6 @@ import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.NotificationsMode
 import chat.popopx.common.model.ServerOperator
 import chat.popopx.common.platform.BackHandler
-import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.AutoMirroredIcon
 import chat.popopx.common.views.helpers.LocalAppBarHandler
@@ -65,15 +64,18 @@ fun PopopxOnboardingNetwork(chatModel: ChatModel) {
 
     ModalView({}, showClose = false, showAppBar = false) {
       BackHandler { appPrefs.onboardingStage.set(OnboardingStage.Step2_CreateProfile) }
-      BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+      BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 900.dp
         Column(Modifier.fillMaxSize()) {
-          ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+          PopopxOnboardingScrollColumn(
+            Modifier.weight(1f),
+            topPadding = if (compact) PopopxSpace.m else PopopxSpace.l,
+            horizontalAlignment = Alignment.Start
+          ) {
             Column(
               Modifier
                 .fillMaxWidth()
                 .padding(horizontal = PopopxSpace.m)
-                .padding(top = PopopxSpace.s)
                 .padding(bottom = PopopxSpace.m),
               verticalArrangement = Arrangement.spacedBy(if (compact) PopopxSpace.s else PopopxSpace.l)
             ) {

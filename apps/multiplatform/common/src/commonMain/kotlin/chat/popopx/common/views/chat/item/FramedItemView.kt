@@ -41,6 +41,8 @@ import chat.popopx.common.views.commerce.PopopxCommerceContent
 import chat.popopx.common.views.eco.PopopxEcoCardView
 import chat.popopx.common.views.eco.PopopxNodeResultCardView
 import chat.popopx.common.views.eco.PopopxNodeUpdateCardView
+import chat.popopx.common.invite.PopopxInviteCard
+import chat.popopx.common.views.invite.PopopxInviteCardView
 import chat.popopx.common.discover.PopopxNodeResultCard
 import chat.popopx.common.discover.PopopxNodeUpdateWire
 import chat.popopx.common.discover.PopopxSubscriptionEngine
@@ -606,6 +608,14 @@ fun CIMarkdownText(
   val bookingCard = if (appPlatform.isAndroid && chatInfo is ChatInfo.Direct)
     remember(text) { PopopxBookingWire.parseVisibleCard(text) } else null
 
+  // A message that is one Popopx invitation link becomes the invite business card instead of a
+  // raw URL. Detection reuses the received-link classifier and strict Core link parsers, so a
+  // sealed /i/v1/ share, a full invitation link and an invitation short link are all recognized
+  // without hardcoding any relay host. Both directions render: the sender sees what they sent,
+  // and tapping their own link runs the normal OwnLink confirmation instead of missing the card.
+  val inviteCard = if (appPlatform.isAndroid)
+    remember(text) { PopopxInviteCard.detect(text) } else null
+
   // The location card is the FIRST takeover in iOS's `msgBody` order (location → secure → commerce…), and the only
   // one that also covers groups and channels (`groupBody` parses it before its group-only guards); rendered for the
   // sender's own copy too. It must outrank every branch below: the payload carries `popopx://loc`, which the plain
@@ -666,6 +676,10 @@ fun CIMarkdownText(
     PopopxNodeUpdateCardView(updateCard, (chatInfo as? ChatInfo.Direct)?.apiId)
   } else if (nodeResultCard != null) {
     PopopxNodeResultCardView(nodeResultCard)
+  } else if (inviteCard != null) {
+    PopopxInviteCardView(inviteCard) { link ->
+      withBGApi { planAndConnect(chat.remoteHostId, link, close = null) }
+    }
   } else {
   Box(
     Modifier

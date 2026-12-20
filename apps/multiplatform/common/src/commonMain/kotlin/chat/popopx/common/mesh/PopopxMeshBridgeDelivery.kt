@@ -318,7 +318,12 @@ object PopopxMeshFullInvitationLink {
     return invitationModes.any { path.endsWith("/$it") }
   }
 
-  fun parse(rawLink: String): Parsed? {
+  fun parse(rawLink: String): Parsed? = parse(rawLink, invitationOnly = false)
+
+  /** Like [parse], but accepts only the `/invitation` mode (not `/contact`). */
+  fun parseInvitation(rawLink: String): Parsed? = parse(rawLink, invitationOnly = true)
+
+  private fun parse(rawLink: String, invitationOnly: Boolean): Parsed? {
     val link = rawLink.trim()
     if (link.isEmpty() ||
       link.encodeToByteArray().size > PopopxMeshBridgeLimits.maxFullInvitationLinkBytes
@@ -341,7 +346,7 @@ object PopopxMeshFullInvitationLink {
     val modePath = body.substring(0, hash).removeSuffix("/")
     val mode = when {
       modePath == "invitation" || modePath.endsWith("/invitation") -> "invitation"
-      modePath == "contact" || modePath.endsWith("/contact") -> "contact"
+      !invitationOnly && (modePath == "contact" || modePath.endsWith("/contact")) -> "contact"
       else -> return null
     }
     val fragment = body.substring(hash + 1)
@@ -555,7 +560,16 @@ object PopopxMeshBridgeHeaderBuilder {
    * `PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress`: validate the short-link shape and return
    * a host-only placeholder relay; the raw short link stays as `recipientKey` so prefix matches work.
    */
-  fun shortLinkRelayAddress(forContactLink: String?): String? {
+  fun shortLinkRelayAddress(forContactLink: String?): String? =
+    parseShortLink(forContactLink)?.let { "smp://${it.host}" }
+
+  /** True only for Core invitation short links (`.../i#<linkId>/<key>`). */
+  fun isInvitationShortLink(forContactLink: String?): Boolean =
+    parseShortLink(forContactLink)?.type == SHORT_INVITATION_TYPE
+
+  private data class ParsedShortLink(val host: String, val type: Char, val query: String?)
+
+  private fun parseShortLink(forContactLink: String?): ParsedShortLink? {
     val link = forContactLink?.trim().orEmpty()
     if (link.isEmpty() || link.encodeToByteArray().size > PopopxMeshBridgeLimits.maxHeaderFieldBytes) return null
     if (link.startsWith("https://")) {
@@ -565,8 +579,8 @@ object PopopxMeshBridgeHeaderBuilder {
       val host = afterScheme.substring(0, slash)
       if (!isValidShortLinkHost(host)) return null
       val body = afterScheme.substring(slash + 1)
-      if (parseShortLinkBody(body) == null) return null
-      return "smp://$host"
+      val parsed = parseShortLinkBody(body) ?: return null
+      return ParsedShortLink(host, parsed.type, parsed.query)
     }
     if (link.startsWith("popopx:/")) {
       val body = link.removePrefix("popopx:/")
@@ -574,12 +588,12 @@ object PopopxMeshBridgeHeaderBuilder {
       val query = parsed.query ?: return null
       val host = popopxQueryHost(query) ?: return null
       if (!isValidShortLinkHost(host)) return null
-      return "smp://$host"
+      return ParsedShortLink(host, parsed.type, parsed.query)
     }
     return null
   }
 
-  private data class ShortLinkBody(val query: String?)
+  private data class ShortLinkBody(val type: Char, val query: String?)
 
   private fun parseShortLinkBody(body: String): ShortLinkBody? {
     val hash = body.indexOf('#')
@@ -601,11 +615,11 @@ object PopopxMeshBridgeHeaderBuilder {
       if ('/' in key) return null
       if (linkId.any { !isBase64UrlChar(it) }) return null
       if (!isShortLinkKey(key)) return null
-      return ShortLinkBody(query)
+      return ShortLinkBody(type, query)
     }
     if (type !in shortLinkTypes) return null
     if (!isShortLinkKey(keyPart)) return null
-    return ShortLinkBody(query)
+    return ShortLinkBody(type, query)
   }
 
   private fun isShortLinkKey(key: String): Boolean =

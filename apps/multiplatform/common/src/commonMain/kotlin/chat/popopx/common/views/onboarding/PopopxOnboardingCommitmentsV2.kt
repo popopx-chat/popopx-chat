@@ -26,17 +26,14 @@ import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.platform.BackHandler
-import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.AlertManager
-import chat.popopx.common.views.helpers.AppBarHeight
 import chat.popopx.common.views.helpers.LAResult
 import chat.popopx.common.views.helpers.LocalAppBarHandler
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.ModalView
 import chat.popopx.common.views.helpers.authenticate
-import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.helpers.isLocalAuthAvailable
 import chat.popopx.common.views.helpers.rememberAppBarHandler
@@ -94,15 +91,18 @@ fun PopopxOnboardingCommitments(chatModel: ChatModel) {
 
     ModalView({}, showClose = false, showAppBar = false) {
       BackHandler { appPrefs.onboardingStage.set(OnboardingStage.Step3_ChooseServerOperators) }
-      BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+      BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 900.dp
         Column(Modifier.fillMaxSize()) {
-          ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+          PopopxOnboardingScrollColumn(
+            Modifier.weight(1f),
+            topPadding = if (compact) PopopxSpace.m else PopopxSpace.l,
+            horizontalAlignment = Alignment.Start
+          ) {
             Column(
               Modifier
                 .fillMaxWidth()
                 .padding(horizontal = PopopxSpace.m)
-                .padding(top = PopopxSpace.s)
                 .padding(bottom = PopopxSpace.m),
               verticalArrangement = Arrangement.spacedBy(if (compact) PopopxSpace.s else PopopxSpace.l)
             ) {
@@ -382,13 +382,18 @@ fun PopopxOnboardingLegalModal(document: PopopxLegalDocument, close: () -> Unit)
     )
 
   ModalView(close = close) {
-    Column(Modifier.fillMaxSize().padding(top = AppBarHeight * fontSizeSqrtMultiplier)) {
-      ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+    Column(Modifier.fillMaxSize()) {
+      PopopxOnboardingScrollColumn(
+        Modifier.weight(1f),
+        underAppBar = true,
+        topPadding = PopopxSpace.m,
+        horizontalAlignment = Alignment.Start
+      ) {
         Column(
           Modifier
             .fillMaxWidth()
             .padding(horizontal = PopopxSpace.m)
-            .padding(top = PopopxSpace.m, bottom = PopopxSpace.m),
+            .padding(bottom = PopopxSpace.m),
           verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
@@ -418,7 +423,7 @@ fun PopopxOnboardingLegalModal(document: PopopxLegalDocument, close: () -> Unit)
         }
       }
       Divider(color = PopopxSeparator, thickness = PopopxSize.hairline)
-      Column(Modifier.padding(horizontal = PopopxSpace.m).padding(vertical = PopopxSpace.m)) {
+      Column(Modifier.navigationBarsPadding().padding(horizontal = PopopxSpace.m).padding(vertical = PopopxSpace.m)) {
         PopopxOnboardingSecondaryButton(
           text = stringResource(MR.strings.onboarding_v2_read_and_close),
           icon = MR.images.ic_check,

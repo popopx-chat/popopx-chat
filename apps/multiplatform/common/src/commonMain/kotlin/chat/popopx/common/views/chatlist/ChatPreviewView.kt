@@ -28,6 +28,7 @@ import chat.popopx.common.eco.popopxEcoSuppressesText
 import chat.popopx.common.eco.popopxNodeArtifact
 import chat.popopx.common.discover.PopopxNodeUpdateWire
 import chat.popopx.common.agent.PopopxAgentTaskWire
+import chat.popopx.common.invite.PopopxInviteCard
 import chat.popopx.common.schedule.PopopxBookingWire
 import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.ui.theme.*
@@ -272,6 +273,13 @@ fun ChatPreviewView(
       val booking = (ci.content.msgContent as? MsgContent.MCText)?.text?.let { PopopxBookingWire.parseVisibleCard(it) }
       if (booking != null) {
         Text("${PopopxBookingCopy.spokenPrefix()} · ${PopopxBookingCopy.state(booking.state)}", color = previewColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        return
+      }
+      // An invitation link stays a friendly card hint in the list; the long URL (with its relay host
+      // and token) is never previewed there.
+      val invite = (ci.content.msgContent as? MsgContent.MCText)?.text?.let { PopopxInviteCard.detect(it) }
+      if (invite != null) {
+        Text(generalGetString(MR.strings.popopx_invite_card_chat_preview), color = previewColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         return
       }
     }

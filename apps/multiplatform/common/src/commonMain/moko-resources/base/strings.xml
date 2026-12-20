@@ -5748,4 +5748,8 @@
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
   <string name="bridge_reply_beacon_reachable">Bluetooth relay reachable</string>
   <string name="bridge_reply_beacon_expired">Reply beacon expired</string>
+  <string name="popopx_invite_card_title">Encrypted connection invitation</string>
+  <string name="popopx_invite_card_summary_format">Invitation code %1$s</string>
+  <string name="popopx_invite_card_connect">Connect</string>
+  <string name="popopx_invite_card_chat_preview">Encrypted connection invitation · Tap to connect</string>
 </resources>
