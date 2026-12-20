@@ -519,6 +519,99 @@ struct PopopxMeshSyntheticInboxTests {
         #expect(duplicateChat.isEmpty)
     }
 
+    @Test("duplicate-contact split: a PPXREV1 reply written to contact 20 survives the main SMP copy landing in contact 25")
+    func duplicateContactSplitRetainsReverseReply() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-duplicate-contact-split-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let sender = PopopxMeshIdentity.generate()
+        let originalContactId: Int64 = 20
+        let duplicateContactId: Int64 = 25
+        let sharedId = "shared-split-reverse-0001"
+        let localItemId: Int64 = -52
+
+        let syntheticStore = PopopxMeshSyntheticInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshSyntheticInboxStore.fileName)
+        )
+        let reverseStore = PopopxMeshReverseInboxStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshReverseInboxStore.fileName)
+        )
+        // Offline PPXREV1 reply: the identity mapping writes it into contact 20 and the reverse ledger
+        // records that target alongside the negative-id bubble rendered there.
+        let reverseEntry = PopopxMeshReverseReceivedMessage(
+            localItemId: localItemId,
+            messageId: sharedId,
+            packetId: sharedId,
+            beaconId: "beacon-split-0001",
+            text: "reply that must stay in contact 20",
+            senderPublicKey: sender.publicKey,
+            receivedAtMs: 1_800_000_000_000,
+            targetContactId: originalContactId
+        )
+        #expect(try reverseStore.append(reverseEntry))
+        let initialRestore = PopopxMeshSyntheticInboxReconciler.pendingRestore(
+            messages: try reverseStore.messages().map(PopopxMeshSyntheticInboxMessage.init),
+            contactId: originalContactId,
+            resolveSenderContactId: { _ in originalContactId },
+            existingSharedMessageIds: []
+        )
+        #expect(initialRestore.map(\.messageId) == [sharedId])
+        #expect(initialRestore.first?.localItemId == localItemId)
+
+        // Network returns: the same shared_msg_id arrives over main SMP inside the duplicate contact 25.
+        let resolveOwner: (PopopxMeshSyntheticInboxMessage) -> Int64? = {
+            PopopxMeshSyntheticInboxReconciler.owner(of: $0, resolveSenderContactId: { _ in duplicateContactId })
+        }
+        let outcome = PopopxMeshSyntheticInboxReconciler.mergeMainCopy(
+            messageId: sharedId,
+            inboundContactId: duplicateContactId,
+            syntheticStore: syntheticStore,
+            reverseStore: reverseStore,
+            resolveOwner: resolveOwner
+        )
+        #expect(outcome.matched)
+        #expect(!outcome.shouldRemoveSyntheticRows, "the contact-20 bubble must never be replaced by a cross-contact copy")
+        #expect(outcome.crossContactRetained)
+        #expect(outcome.suppressDuplicateInbound, "the contact-25 copy must be suppressed as a duplicate")
+        #expect(outcome.targetContactId == originalContactId)
+        #expect(try reverseStore.messages().map(\.messageId) == [sharedId], "the contact-20 ledger entry stays")
+        #expect(try syntheticStore.messages().isEmpty)
+
+        // Contact 25 never gets the row: nothing to restore there, and the sweep names the inbound copy
+        // so the database row is hidden or deleted instead of splitting the conversation.
+        let entries = try reverseStore.messages().map(PopopxMeshSyntheticInboxMessage.init)
+        let duplicateRestore = PopopxMeshSyntheticInboxReconciler.pendingRestore(
+            messages: entries,
+            contactId: duplicateContactId,
+            resolveSenderContactId: { _ in duplicateContactId },
+            existingSharedMessageIds: []
+        )
+        #expect(duplicateRestore.isEmpty)
+        let copies = PopopxMeshSyntheticInboxReconciler.crossContactCopies(
+            messages: entries,
+            contactId: duplicateContactId,
+            resolveOwner: resolveOwner,
+            loadedSharedMessageIds: [sharedId]
+        )
+        #expect(copies == [sharedId])
+
+        // Reload / cold start: the persisted reverse ledger still restores the bubble in contact 20 only.
+        let reopenedReverse = PopopxMeshReverseInboxStore(fileURL: reverseStore.fileURL)
+        let persistedReverse = try reopenedReverse.messages()
+        #expect(persistedReverse.map(\.messageId) == [sharedId])
+        #expect(persistedReverse.first?.targetContactId == originalContactId)
+        #expect(persistedReverse.first?.localItemId == localItemId)
+        let reloadedRestore = PopopxMeshSyntheticInboxReconciler.pendingRestore(
+            messages: persistedReverse.map(PopopxMeshSyntheticInboxMessage.init),
+            contactId: originalContactId,
+            resolveSenderContactId: { _ in duplicateContactId },
+            existingSharedMessageIds: []
+        )
+        #expect(reloadedRestore.map(\.messageId) == [sharedId])
+        #expect(reloadedRestore.first?.localItemId == localItemId)
+        #expect(reloadedRestore.first?.targetContactId == originalContactId)
+    }
+
     @Test("undecoded mesh carrier text is filtered by prefix, never shown as a chat bubble")
     func carrierPrefixesAreFiltered() {
         // The literals are pinned on purpose: a renamed prefix that stops matching would silently
