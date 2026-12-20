@@ -214,8 +214,6 @@ struct GroupMentionsView: View {
                         : "@\(newName)"
         var newPos = r.location + msgMention.count
         let newMsgLength = composeState.message.count + msgMention.count - r.length
-        print(newPos)
-        print(newMsgLength)
         if newPos == newMsgLength {
             msgMention += " "
             newPos += 1

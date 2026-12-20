@@ -53,7 +53,7 @@ struct OnboardingButtonStyle: ButtonStyle {
 // Spec: spec/client/navigation.md#OnboardingConditionsView
 // Onboarding screen 4: three safety commitments + launch protection + two built-in legal documents.
 // The order of the "agree and enter" chain cannot be swapped: first persist the server-side conditions acceptance, then the biometric attestation,
-// and lastly the idempotent pioneer badge grant with both toasts awaited to the end; only then is the onboarding stack torn down.
+// and lastly the idempotent pioneer badge grant with the two toasts held for one short beat; only then is the onboarding stack torn down.
 struct OnboardingConditionsView: View {
     @EnvironmentObject var m: ChatModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -72,8 +72,11 @@ struct OnboardingConditionsView: View {
     @State private var toast = PopopxToastModel()
     @State private var isFinishing = false
 
-    private static let toastHold: Duration = .seconds(1.3)
-    private static let toastPair: Duration = .seconds(2.6)
+    // Both capsules mount together (`PopopxToastModel.maxVisible == 2`) and dismiss themselves after
+    // `toastHold`, so the handoff waits out one hold. The old 2.6 s pair (2 × 1.3 s) left nothing on
+    // screen for the second half and pushed Agree → main view onto the 3 s review line.
+    private static let toastHold: Duration = .seconds(0.8)
+    private static let toastPair: Duration = .seconds(0.8)
 
     /// Screen 4 has to be finished with one screen of taps at 393×852: the primary button is pinned into the bottom safe area, the card gap and the commitment row's inner padding each tighten one notch by screen height,
     /// the three commitments become short-phrase summaries and the two legal documents sit side by side as two capsules. The deciding measure is again GeometryReader's available height.
