@@ -1293,7 +1293,8 @@ enum PopopxBubbleMount {
                 return .inviteCard(card)
             }
             // Rows with rich text/mentions/markdown go to the live app: the bubble only draws plain `Text`, so links and @ would no longer be tappable.
-            guard ci.formattedText == nil, ci.mentions == nil, ci.markdownBlocks == nil else { return nil }
+            // The Haskell `mentions` field is a non-optional map, so every FFI-decoded row carries it and an empty one decodes to `[:]`, not `nil` — test for emptiness, or datastore rows never mount.
+            guard ci.formattedText == nil, ci.mentions?.isEmpty ?? true, ci.markdownBlocks == nil else { return nil }
             // Quoted reply bars and attachments are both outside the 6 tiers of `PopopxBubbleBody`.
             guard ci.quotedItem == nil, ci.file == nil else { return nil }
             // The markers below are drawn by the live app inside `CIMetaView`; the bubble's lower edge has no place for them (this file :199 "choose one of the two when mounting").
