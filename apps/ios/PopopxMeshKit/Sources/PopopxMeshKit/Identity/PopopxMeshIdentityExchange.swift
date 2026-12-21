@@ -67,12 +67,18 @@ public enum PopopxMeshIdentityExchange {
     /// points the peer's key at the older row, a sole awaiting contact noted after that binding
     /// takes the key over, so the new chat's online and offline routes agree on one contact
     /// instead of leaving the new contact waiting forever.
+    ///
+    /// `isRelayContact` names contacts that are only anonymous relay transport legs (see
+    /// `PopopxMeshRelayContactsStore`): they receive no identity beacon and are never adopted, so
+    /// a friend's mesh key stays on the friend's chat instead of being pulled onto a random
+    /// incognito row.
     public static func adopt(
         carriedMeshPublicKeyHex: String,
         senderMeshPublicKeyHex: String,
         awaiting: PopopxMeshAwaitingIdentityStore,
         store: IdentityMappingStore,
-        now: Date = .now
+        now: Date = .now,
+        isRelayContact: (Int64) -> Bool = { _ in false }
     ) async -> PopopxMeshIdentityAdoption {
         guard let senderHex = verifiedMeshPublicKeyHex(
             carriedHex: carriedMeshPublicKeyHex,
@@ -86,6 +92,8 @@ public enum PopopxMeshIdentityExchange {
             if let claim = await awaiting.awaitingClaim(now: now) {
                 if claim.contactId == existingContactId {
                     await awaiting.cancel(contactId: existingContactId)
+                } else if isRelayContact(claim.contactId) {
+                    await awaiting.cancel(contactId: claim.contactId)
                 } else {
                     let boundAt = await existingBoundAt(
                         senderHex: senderHex,
@@ -138,6 +146,10 @@ public enum PopopxMeshIdentityExchange {
         }
 
         guard let contactId = await awaiting.claimForAdoption(now: now) else {
+            return .noAwaitingContact
+        }
+        if isRelayContact(contactId) {
+            await awaiting.cancel(contactId: contactId)
             return .noAwaitingContact
         }
         do {

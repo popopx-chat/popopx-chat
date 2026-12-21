@@ -38,6 +38,10 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
     public let direction: PopopxMeshSyntheticInboxDirection
     /// Delivery state of an outbound reply; nil for inbound rows.
     public let outboundStatus: PopopxMeshSyntheticInboxOutboundStatus?
+    /// Wire id the core minted when the sender's main SMP copy went out. The carrier is sealed under
+    /// the router UUID before that id exists, so the sender stamps it afterwards and the main copy
+    /// arriving in a friend chat matches the synthetic bubble through either key.
+    public let sharedMsgId: String?
 
     enum CodingKeys: String, CodingKey {
         case localItemId
@@ -48,6 +52,7 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
         case targetContactId
         case direction
         case outboundStatus
+        case sharedMsgId
     }
 
     public init(
@@ -58,7 +63,8 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
         receivedAtMs: Int64,
         targetContactId: Int64? = nil,
         direction: PopopxMeshSyntheticInboxDirection = .inbound,
-        outboundStatus: PopopxMeshSyntheticInboxOutboundStatus? = nil
+        outboundStatus: PopopxMeshSyntheticInboxOutboundStatus? = nil,
+        sharedMsgId: String? = nil
     ) {
         self.localItemId = localItemId
         self.messageId = messageId
@@ -68,6 +74,7 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
         self.targetContactId = targetContactId
         self.direction = direction
         self.outboundStatus = outboundStatus
+        self.sharedMsgId = sharedMsgId
     }
 
     public init(from decoder: Decoder) throws {
@@ -86,6 +93,7 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
             PopopxMeshSyntheticInboxOutboundStatus.self,
             forKey: .outboundStatus
         )
+        sharedMsgId = try container.decodeIfPresent(String.self, forKey: .sharedMsgId)
     }
 
     public init(_ reverse: PopopxMeshReverseReceivedMessage) {
@@ -95,7 +103,8 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
             text: reverse.text,
             senderPublicKey: reverse.senderPublicKey,
             receivedAtMs: reverse.receivedAtMs,
-            targetContactId: reverse.targetContactId
+            targetContactId: reverse.targetContactId,
+            sharedMsgId: reverse.sharedMsgId
         )
     }
 
@@ -147,7 +156,22 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
             receivedAtMs: receivedAtMs,
             targetContactId: targetContactId,
             direction: direction,
-            outboundStatus: status
+            outboundStatus: status,
+            sharedMsgId: sharedMsgId
+        )
+    }
+
+    public func withSharedMsgId(_ sharedMsgId: String) -> PopopxMeshSyntheticInboxMessage {
+        PopopxMeshSyntheticInboxMessage(
+            localItemId: localItemId,
+            messageId: messageId,
+            text: text,
+            senderPublicKey: senderPublicKey,
+            receivedAtMs: receivedAtMs,
+            targetContactId: targetContactId,
+            direction: direction,
+            outboundStatus: outboundStatus,
+            sharedMsgId: sharedMsgId
         )
     }
 }
@@ -177,7 +201,12 @@ public struct PopopxMeshSyntheticInboxStore: Sendable {
     public func append(_ message: PopopxMeshSyntheticInboxMessage) throws -> Bool {
         var stored = readStored()
         let key = Self.key(message.messageId)
-        if !key.isEmpty, stored.messages.contains(where: { Self.key($0.messageId) == key }) {
+        let sharedKey = Self.key(message.sharedMsgId ?? "")
+        if !key.isEmpty, stored.messages.contains(where: {
+            Self.key($0.messageId) == key
+                || Self.key($0.sharedMsgId ?? "") == key
+                || (!sharedKey.isEmpty && Self.key($0.sharedMsgId ?? "") == sharedKey)
+        }) {
             return false
         }
         stored.messages.append(message)
@@ -196,6 +225,33 @@ public struct PopopxMeshSyntheticInboxStore: Sendable {
         let key = Self.key(messageId)
         guard !key.isEmpty else { return nil }
         return readStored().messages.first { Self.key($0.messageId) == key }
+    }
+
+    /// Dual-key lookup: matches the carrier's router UUID (`messageId`) or the wire id the sender's
+    /// SMP copy was minted under (`sharedMsgId`), so a main copy arriving under either key finds
+    /// the synthetic bubble it must replace.
+    public func message(matchingId rawId: String) -> PopopxMeshSyntheticInboxMessage? {
+        let key = Self.key(rawId)
+        guard !key.isEmpty else { return nil }
+        return readStored().messages.first {
+            Self.key($0.messageId) == key || Self.key($0.sharedMsgId ?? "") == key
+        }
+    }
+
+    /// Stamps the wire id the core reported for a synthetic entry whose carrier was already sealed
+    /// under the router UUID. Returns false when no entry matches or the wire id is unusable.
+    @discardableResult
+    public func setSharedMsgId(messageId: String, sharedMsgId: String) throws -> Bool {
+        let key = Self.key(messageId)
+        let shared = sharedMsgId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, !shared.isEmpty else { return false }
+        var stored = readStored()
+        guard let index = stored.messages.firstIndex(where: { Self.key($0.messageId) == key })
+        else { return false }
+        guard stored.messages[index].sharedMsgId != shared else { return false }
+        stored.messages[index] = stored.messages[index].withSharedMsgId(shared)
+        try write(stored)
+        return true
     }
 
     public func contains(messageId: String) -> Bool {
@@ -285,19 +341,24 @@ public struct PopopxMeshSyntheticInboxMergeOutcome: Equatable, Sendable {
     /// the friend chat the message was routed to. Rendering the copy as well would show the same
     /// reply twice, so the caller must drop the inbound row instead of adding it.
     public let suppressDuplicateInbound: Bool
+    /// The ledger entry's own `messageId` (the router UUID the carrier was sealed under) when the
+    /// match came through its `sharedMsgId`; nil for a direct key match.
+    public let matchedMessageId: String?
 
     public init(
         matched: Bool,
         shouldRemoveSyntheticRows: Bool,
         crossContactRetained: Bool,
         targetContactId: Int64?,
-        suppressDuplicateInbound: Bool = false
+        suppressDuplicateInbound: Bool = false,
+        matchedMessageId: String? = nil
     ) {
         self.matched = matched
         self.shouldRemoveSyntheticRows = shouldRemoveSyntheticRows
         self.crossContactRetained = crossContactRetained
         self.targetContactId = targetContactId
         self.suppressDuplicateInbound = suppressDuplicateInbound
+        self.matchedMessageId = matchedMessageId
     }
 
     static let unmatched = PopopxMeshSyntheticInboxMergeOutcome(
@@ -346,7 +407,15 @@ public enum PopopxMeshSyntheticInboxReconciler {
                   owner(of: message, resolveSenderContactId: resolveSenderContactId) == contactId
             else { continue }
             let key = PopopxMeshSyntheticInboxStore.key(message.messageId)
-            guard !key.isEmpty, !existing.contains(key), seen.insert(key).inserted else { continue }
+            let sharedKey = PopopxMeshSyntheticInboxStore.key(message.sharedMsgId ?? "")
+            guard !key.isEmpty,
+                  !existing.contains(key),
+                  sharedKey.isEmpty || !existing.contains(sharedKey),
+                  !seen.contains(key),
+                  sharedKey.isEmpty || !seen.contains(sharedKey)
+            else { continue }
+            seen.insert(key)
+            if !sharedKey.isEmpty { seen.insert(sharedKey) }
             pending.append(message)
         }
         return pending.sorted {
@@ -375,11 +444,13 @@ public enum PopopxMeshSyntheticInboxReconciler {
         var copies: Set<String> = []
         for message in messages where message.isInbound {
             let key = PopopxMeshSyntheticInboxStore.key(message.messageId)
-            guard loaded.contains(key),
+            let sharedKey = PopopxMeshSyntheticInboxStore.key(message.sharedMsgId ?? "")
+            let loadedKeys = [key, sharedKey].filter { !$0.isEmpty && loaded.contains($0) }
+            guard !loadedKeys.isEmpty,
                   let owner = resolveOwner(message),
                   owner != contactId
             else { continue }
-            copies.insert(key)
+            copies.formUnion(loadedKeys)
         }
         return copies
     }
@@ -402,19 +473,25 @@ public enum PopopxMeshSyntheticInboxReconciler {
         let key = PopopxMeshSyntheticInboxStore.key(messageId)
         guard !key.isEmpty else { return .unmatched }
         let entries = [
-            syntheticStore.message(messageId: messageId),
-            reverseStore.message(messageId: messageId).map(PopopxMeshSyntheticInboxMessage.init)
+            syntheticStore.message(matchingId: messageId),
+            reverseStore.message(matchingId: messageId).map(PopopxMeshSyntheticInboxMessage.init)
         ].compactMap { $0 }.filter { $0.isInbound }
         guard !entries.isEmpty else { return .unmatched }
         let owners = entries.compactMap(resolveOwner)
+        let matchedMessageId = entries.first?.messageId
         if let crossTarget = owners.first(where: { $0 != inboundContactId }) {
             return PopopxMeshSyntheticInboxMergeOutcome(
                 matched: true,
                 shouldRemoveSyntheticRows: false,
                 crossContactRetained: true,
                 targetContactId: crossTarget,
-                suppressDuplicateInbound: true
+                suppressDuplicateInbound: true,
+                matchedMessageId: matchedMessageId
             )
+        }
+        for entry in entries {
+            _ = try? syntheticStore.remove(messageId: entry.messageId)
+            _ = try? reverseStore.remove(messageId: entry.messageId)
         }
         _ = try? syntheticStore.remove(messageId: messageId)
         _ = try? reverseStore.remove(messageId: messageId)
@@ -422,7 +499,8 @@ public enum PopopxMeshSyntheticInboxReconciler {
             matched: true,
             shouldRemoveSyntheticRows: true,
             crossContactRetained: false,
-            targetContactId: owners.first
+            targetContactId: owners.first,
+            matchedMessageId: matchedMessageId
         )
     }
 }

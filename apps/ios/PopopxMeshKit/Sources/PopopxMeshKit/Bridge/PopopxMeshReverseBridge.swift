@@ -1848,6 +1848,7 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
     public let senderPublicKey: Data
     public let receivedAtMs: Int64
     public let targetContactId: Int64?
+    public let sharedMsgId: String?
 
     public init(
         localItemId: Int64,
@@ -1857,7 +1858,8 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
         text: String,
         senderPublicKey: Data,
         receivedAtMs: Int64,
-        targetContactId: Int64? = nil
+        targetContactId: Int64? = nil,
+        sharedMsgId: String? = nil
     ) {
         self.localItemId = localItemId
         self.messageId = messageId
@@ -1867,6 +1869,7 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
         self.senderPublicKey = senderPublicKey
         self.receivedAtMs = receivedAtMs
         self.targetContactId = targetContactId
+        self.sharedMsgId = sharedMsgId
     }
 
     public func withTargetContactId(_ targetContactId: Int64?) -> PopopxMeshReverseReceivedMessage {
@@ -1878,7 +1881,22 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
             text: text,
             senderPublicKey: senderPublicKey,
             receivedAtMs: receivedAtMs,
-            targetContactId: targetContactId
+            targetContactId: targetContactId,
+            sharedMsgId: sharedMsgId
+        )
+    }
+
+    public func withSharedMsgId(_ sharedMsgId: String) -> PopopxMeshReverseReceivedMessage {
+        PopopxMeshReverseReceivedMessage(
+            localItemId: localItemId,
+            messageId: messageId,
+            packetId: packetId,
+            beaconId: beaconId,
+            text: text,
+            senderPublicKey: senderPublicKey,
+            receivedAtMs: receivedAtMs,
+            targetContactId: targetContactId,
+            sharedMsgId: sharedMsgId
         )
     }
 
@@ -2294,6 +2312,28 @@ public struct PopopxMeshReverseInboxStore: Sendable {
         let key = Self.key(messageId)
         guard !key.isEmpty else { return nil }
         return readStored().messages.first { Self.key($0.messageId) == key }
+    }
+
+    public func message(matchingId rawId: String) -> PopopxMeshReverseReceivedMessage? {
+        let key = Self.key(rawId)
+        guard !key.isEmpty else { return nil }
+        return readStored().messages.first {
+            Self.key($0.messageId) == key || Self.key($0.sharedMsgId ?? "") == key
+        }
+    }
+
+    @discardableResult
+    public func setSharedMsgId(messageId: String, sharedMsgId: String) throws -> Bool {
+        let key = Self.key(messageId)
+        let shared = sharedMsgId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty, !shared.isEmpty else { return false }
+        var stored = readStored()
+        guard let index = stored.messages.firstIndex(where: { Self.key($0.messageId) == key })
+        else { return false }
+        guard stored.messages[index].sharedMsgId != shared else { return false }
+        stored.messages[index] = stored.messages[index].withSharedMsgId(shared)
+        try write(stored)
+        return true
     }
 
     public func contains(messageId: String) -> Bool {

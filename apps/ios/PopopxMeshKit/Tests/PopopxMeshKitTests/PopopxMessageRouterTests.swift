@@ -209,6 +209,21 @@ actor FakeSMPCore: PopopxSMPChatCore {
         return try await sendTextOverSMP(request, onSharedMessageId: onSharedMessageId)
     }
 
+    struct WireBindingCall: Sendable, Equatable {
+        let routerId: String
+        let wireId: String
+        let contactId: Int64
+    }
+
+    private(set) var wireBindingCalls: [WireBindingCall] = []
+
+    /// The late `PPXBRG1_BIND:` frame the router emits once an acked SMP copy whose carrier was
+    /// sealed under a different router id reveals the core-minted wire id.
+    func sendRouterWireBinding(routerId: String, wireId: String, contactId: Int64) async -> Bool {
+        wireBindingCalls.append(WireBindingCall(routerId: routerId, wireId: wireId, contactId: contactId))
+        return true
+    }
+
     var sentMessageIds: [String] { requests.map(\.messageId) }
     var contactIds: [Int64] { requests.map(\.contactId) }
 }

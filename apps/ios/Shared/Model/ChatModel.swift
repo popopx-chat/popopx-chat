@@ -699,6 +699,7 @@ final class ChatModel: ObservableObject {
         // The same rebuild drops the standalone bridge-incoming chats: the core store has no rows for
         // them, so they are re-added from the synthetic ledger right after the list is replaced.
         popopxReattachBridgeIncomingChats()
+        syntheticUnreadKeys.removeAll()
     }
 
 //    func addGroup(_ group: POPOPXChat.Group) {
@@ -737,6 +738,9 @@ final class ChatModel: ObservableObject {
                 }
                 if case .rcvNew = cItem.meta.itemStatus {
                     unreadCollector.changeUnreadCounter(cInfo.id, by: 1, unreadMentions: cItem.meta.userMention ? 1 : 0)
+                    if cItem.id < 0, let key = Self.syntheticUnreadKey(cItem) {
+                        syntheticUnreadKeys[cInfo.id, default: []].insert(key)
+                    }
                 }
             }
             // pop chat
@@ -905,6 +909,15 @@ final class ChatModel: ObservableObject {
                     item.meta.itemSharedMsgId?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key
             }
         }
+        // A synthetic row counted +1 unread when it was rendered; the main copy that supersedes it
+        // carries its own +1, so the stale increment has to leave with the row.
+        for chatId in Array(syntheticUnreadKeys.keys) where syntheticUnreadKeys[chatId]?.contains(key) == true {
+            syntheticUnreadKeys[chatId]?.remove(key)
+            if syntheticUnreadKeys[chatId]?.isEmpty == true {
+                syntheticUnreadKeys.removeValue(forKey: chatId)
+            }
+            unreadCollector.changeUnreadCounter(chatId, by: -1, unreadMentions: 0)
+        }
     }
 
     func removeChatItem(_ cInfo: ChatInfo, _ cItem: ChatItem) {
@@ -912,6 +925,12 @@ final class ChatModel: ObservableObject {
         if cInfo.groupChatScope() == nil {
             if cItem.isRcvNew {
                 unreadCollector.changeUnreadCounter(cInfo.id, by: -1, unreadMentions: cItem.meta.userMention ? -1 : 0)
+            }
+            if cItem.id < 0, let key = Self.syntheticUnreadKey(cItem) {
+                syntheticUnreadKeys[cInfo.id]?.remove(key)
+                if syntheticUnreadKeys[cInfo.id]?.isEmpty == true {
+                    syntheticUnreadKeys.removeValue(forKey: cInfo.id)
+                }
             }
             // update previews
             if let chat = getChat(cInfo.id) {
@@ -1062,6 +1081,7 @@ final class ChatModel: ObservableObject {
     }
 
     func markAllChatItemsRead(_ chatIM: ItemsModel, _ cInfo: ChatInfo) {
+        syntheticUnreadKeys.removeValue(forKey: cInfo.id)
         // update preview
         _updateChat(cInfo.id) { chat in
             self.decreaseUnreadCounter(user: self.currentUser!, chat: chat)
@@ -1102,6 +1122,7 @@ final class ChatModel: ObservableObject {
     }
 
     func clearChat(_ cInfo: ChatInfo) {
+        syntheticUnreadKeys.removeValue(forKey: cInfo.id)
         // clear preview
         if let chat = getChat(cInfo.id) {
             self.decreaseUnreadCounter(user: self.currentUser!, chat: chat)
@@ -1128,6 +1149,12 @@ final class ChatModel: ObservableObject {
                     markChatItemRead_(chatIM, i)
                     unreadItemIds.insert(item.id)
                     ids.remove(item.id)
+                    if item.id < 0, let key = Self.syntheticUnreadKey(item) {
+                        syntheticUnreadKeys[cInfo.id]?.remove(key)
+                        if syntheticUnreadKeys[cInfo.id]?.isEmpty == true {
+                            syntheticUnreadKeys.removeValue(forKey: cInfo.id)
+                        }
+                    }
                 }
                 i += 1
             }
@@ -1137,6 +1164,17 @@ final class ChatModel: ObservableObject {
     }
 
     private let unreadCollector = UnreadCollector()
+
+    /// Shared message ids of negative-id synthetic rows that currently contribute +1 to their
+    /// chat's unread counter. Dropping such a row (the main SMP copy supersedes it, the user reads
+    /// or deletes it, the chat clears or the list reloads from core) takes the increment with it.
+    private var syntheticUnreadKeys: [ChatId: Set<String>] = [:]
+
+    private static func syntheticUnreadKey(_ item: ChatItem) -> String? {
+        guard let raw = item.meta.itemSharedMsgId else { return nil }
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return key.isEmpty ? nil : key
+    }
 
     class UnreadCollector {
         private let subject = PassthroughSubject<Void, Never>()

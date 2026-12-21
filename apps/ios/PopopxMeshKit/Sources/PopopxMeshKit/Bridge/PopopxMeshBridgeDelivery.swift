@@ -407,6 +407,10 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
     /// The recipient's public SMP delivery route (Contact/Delivery Address) carried in the outer
     /// routing envelope for stranger bridges. Nil on carriers minted by legacy peers.
     public let recipientDeliveryRoute: PopopxMeshSMPDeliveryHeader?
+    /// Wire id the sender's main SMP copy was minted under, when the sender already knows it. A
+    /// bridge uplift seals the carrier before that id exists, so the usual stamp is the late
+    /// `PPXBRG1_BIND:` control frame; a carrier that carries it directly persists both keys too.
+    public let sharedMsgId: String?
 
     enum CodingKeys: String, CodingKey {
         case v
@@ -415,6 +419,7 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
         case ciphertext
         case recipientMeshFingerprint = "recipient_mesh_fp"
         case recipientDeliveryRoute = "recipient_delivery_route"
+        case sharedMsgId = "shared_msg_id"
     }
 
     public init?(
@@ -422,7 +427,8 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
         packetId: String? = nil,
         ciphertext: Data,
         recipientMeshFingerprint: String? = nil,
-        recipientDeliveryRoute: PopopxMeshSMPDeliveryHeader? = nil
+        recipientDeliveryRoute: PopopxMeshSMPDeliveryHeader? = nil,
+        sharedMsgId: String? = nil
     ) {
         let trimmedMessage = messageId.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedPacket = (packetId ?? messageId).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -434,6 +440,11 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
             fingerprint = canonical
         }
         if let recipientDeliveryRoute, !recipientDeliveryRoute.isValid { return nil }
+        var validatedShared: String?
+        if let rawShared = sharedMsgId {
+            guard let valid = PopopxMeshReverseCodec.validMessageId(rawShared) else { return nil }
+            validatedShared = valid
+        }
         guard !trimmedMessage.isEmpty,
               trimmedMessage.utf8.count <= PopopxMeshBridgeLimits.maxMessageIdBytes,
               !trimmedPacket.isEmpty,
@@ -447,6 +458,7 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
         self.ciphertext = ciphertext
         self.recipientMeshFingerprint = fingerprint
         self.recipientDeliveryRoute = recipientDeliveryRoute
+        self.sharedMsgId = validatedShared
     }
 
     public init?(envelope: PopopxMeshBridgeEnvelope) {
@@ -473,13 +485,15 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
             PopopxMeshSMPDeliveryHeader.self,
             forKey: .recipientDeliveryRoute
         )
+        let sharedMsgId = try container.decodeIfPresent(String.self, forKey: .sharedMsgId)
         guard version == Self.schemaVersion,
               let validated = PopopxMeshBridgeCarrier(
                   messageId: messageId,
                   packetId: packetId,
                   ciphertext: ciphertext,
                   recipientMeshFingerprint: recipientMeshFingerprint,
-                  recipientDeliveryRoute: recipientDeliveryRoute
+                  recipientDeliveryRoute: recipientDeliveryRoute,
+                  sharedMsgId: sharedMsgId
               )
         else {
             throw DecodingError.dataCorrupted(
@@ -621,6 +635,92 @@ public struct PopopxMeshBridgeDeliveryAck: Codable, Hashable, Sendable {
     }
 
     public static func decode(_ text: String) -> PopopxMeshBridgeDeliveryAck? {
+        try? parse(text).get()
+    }
+}
+
+/// Late binding between the router UUID a bridge carrier was sealed under and the wire id the chat
+/// core minted for the same message's main SMP copy. The carrier leaves the sender before that wire
+/// id exists, so the sender sends this control frame once the SMP ack reports it; the receiver
+/// stamps its synthetic ledger entry with both keys so the main copy matches through either id.
+public struct PopopxMeshWireBinding: Codable, Hashable, Sendable {
+    public static let wirePrefix = "PPXBRG1_BIND:"
+    public static let schemaVersion = 1
+
+    public let v: Int
+    public let messageId: String
+    public let sharedMsgId: String
+
+    enum CodingKeys: String, CodingKey {
+        case v
+        case messageId = "message_id"
+        case sharedMsgId = "shared_msg_id"
+    }
+
+    public init?(messageId: String, sharedMsgId: String) {
+        guard let message = PopopxMeshReverseCodec.validMessageId(messageId),
+              let shared = PopopxMeshReverseCodec.validMessageId(sharedMsgId)
+        else { return nil }
+        self.v = Self.schemaVersion
+        self.messageId = message
+        self.sharedMsgId = shared
+    }
+
+    private init?(version: Int, messageId: String, sharedMsgId: String) {
+        guard version == Self.schemaVersion,
+              let validated = PopopxMeshWireBinding(messageId: messageId, sharedMsgId: sharedMsgId)
+        else { return nil }
+        self = validated
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try container.decodeIfPresent(Int.self, forKey: .v) ?? 0
+        let messageId = try container.decode(String.self, forKey: .messageId)
+        let sharedMsgId = try container.decode(String.self, forKey: .sharedMsgId)
+        guard let validated = PopopxMeshWireBinding(
+            version: version,
+            messageId: messageId,
+            sharedMsgId: sharedMsgId
+        ) else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "invalid wire binding"
+                )
+            )
+        }
+        self = validated
+    }
+
+    public func encodedText() -> String? {
+        guard let data = PopopxMeshReverseCodec.encodeSorted(self) else { return nil }
+        let text = Self.wirePrefix + PopopxMeshReverseCodec.base64URL(data)
+        guard text.utf8.count <= PopopxMeshReverseLimits.maxAckTextBytes else { return nil }
+        return text
+    }
+
+    public static func parse(_ text: String) -> Result<PopopxMeshWireBinding, PopopxMeshReverseError> {
+        guard text.utf8.count <= PopopxMeshReverseLimits.maxAckTextBytes,
+              text.hasPrefix(wirePrefix)
+        else { return .failure(.invalidAck) }
+        let payload = String(text.dropFirst(wirePrefix.count))
+        let data: Data
+        if payload.hasPrefix("{") {
+            data = Data(payload.utf8)
+        } else {
+            guard let decoded = PopopxMeshReverseCodec.decodeBase64URL(payload) else {
+                return .failure(.invalidAck)
+            }
+            data = decoded
+        }
+        guard let binding = try? JSONDecoder().decode(PopopxMeshWireBinding.self, from: data) else {
+            return .failure(.invalidAck)
+        }
+        return .success(binding)
+    }
+
+    public static func decode(_ text: String) -> PopopxMeshWireBinding? {
         try? parse(text).get()
     }
 }

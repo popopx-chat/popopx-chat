@@ -2197,6 +2197,12 @@ enum PopopxMeshIdentityBeaconHost {
     /// awaiting its peer's key when none is known yet).
     static func announce(contactId: Int64, nickname: String?, reason: String) async {
         guard PopopxMeshFuse.isOn else { return }
+        guard !PopopxMeshRelayContactsStore().isRelayContact(contactId) else {
+            PopopxMeshLog.pairing.notice(
+                "PPXID1: identity beacon skipped contact=\(contactId, privacy: .public) reason=relay_contact"
+            )
+            return
+        }
         let store = IdentityMappingStore.shared
         var keys = await store.meshPublicKeyHexes(forContactId: contactId)
         if keys.isEmpty {
@@ -3610,6 +3616,60 @@ func processReceivedMsg(_ res: ChatEvent) async {
             }
             if cInfo.chatType == .direct,
                let rawText = cItem.content.msgContent?.text,
+               rawText.hasPrefix(PopopxMeshWireBinding.wirePrefix) {
+                // The sender's wire id for a bridge-uplifted message, sent as a separate control row
+                // once the local SMP copy is accepted. Stamping it onto the synthetic ledger entry
+                // lets the main SMP copy of the same message match by either key and drop itself.
+                var stamped = false
+                var dropped = false
+                if let binding = PopopxMeshWireBinding.decode(rawText) {
+                    let syntheticStore = PopopxMeshSyntheticInboxStore()
+                    let reverseStore = PopopxMeshReverseInboxStore()
+                    let s1 = (try? syntheticStore.setSharedMsgId(
+                        messageId: binding.messageId,
+                        sharedMsgId: binding.sharedMsgId
+                    )) ?? false
+                    let s2 = (try? reverseStore.setSharedMsgId(
+                        messageId: binding.messageId,
+                        sharedMsgId: binding.sharedMsgId
+                    )) ?? false
+                    stamped = s1 || s2
+                    let entry = syntheticStore.message(matchingId: binding.messageId)
+                        ?? reverseStore.message(matchingId: binding.messageId)
+                            .map(PopopxMeshSyntheticInboxMessage.init)
+                    if let entry {
+                        await MainActor.run {
+                            PopopxDuplicateInboundFilter.shared.note(
+                                owner: entry.targetContactId ?? cInfo.apiId,
+                                messageId: binding.sharedMsgId,
+                                also: binding.messageId
+                            )
+                        }
+                    }
+                    let mainSeen = await PopopxSharedMessageDeduplicator.shared.contains(id: binding.sharedMsgId)
+                    if mainSeen, let entry {
+                        // The main copy already landed and rendered; the synthetic copy is the stale
+                        // one. Retire it so the chat shows exactly one bubble for the message.
+                        _ = try? syntheticStore.remove(messageId: entry.messageId)
+                        _ = try? reverseStore.remove(messageId: entry.messageId)
+                        await MainActor.run {
+                            m.removeSyntheticChatItems(sharedMessageId: binding.sharedMsgId)
+                            m.removeSyntheticChatItems(sharedMessageId: entry.messageId)
+                        }
+                        dropped = true
+                    }
+                }
+                let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
+                    contactId: cInfo.apiId,
+                    itemId: cItem.id
+                )
+                PopopxMeshLog.bridge.notice(
+                    "PPXBRG1_BIND: wire binding item=\(cItem.id, privacy: .public) stamped=\(stamped ? 1 : 0, privacy: .public) dropped=\(dropped ? 1 : 0, privacy: .public) cleaned=\(cleaned ? 1 : 0, privacy: .public)"
+                )
+                continue
+            }
+            if cInfo.chatType == .direct,
+               let rawText = cItem.content.msgContent?.text,
                rawText.hasPrefix(PopopxMeshBridgeCarrier.wirePrefix) {
                 guard let carrier = PopopxMeshBridgeCarrier.decode(rawText),
                       let opened = await PopopxMeshBridgeProductionDelivery.openCarrierPayload(carrier)
@@ -3629,6 +3689,13 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     }
                 )
                 let attributedContactId = target.contactId
+                if relayContactId != attributedContactId {
+                    let marked = PopopxMeshRelayContactsStore().mark(contactId: relayContactId)
+                    await PopopxMeshAwaitingIdentityStore.shared.cancel(contactId: relayContactId)
+                    PopopxMeshLog.bridge.notice(
+                        "PPXBRG1: relay contact marked contact=\(relayContactId, privacy: .public) attributed=\(attributedContactId, privacy: .public) new=\(marked ? 1 : 0, privacy: .public)"
+                    )
+                }
                 if let replyBeacon = opened.replyBeacon {
                     let cached = await PopopxMeshReverseHost.shared.cacheReplyBeacon(
                         replyBeacon,
@@ -3680,7 +3747,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
                         text: opened.text,
                         senderPublicKey: senderPublicKey,
                         receivedAtMs: receivedAtMs,
-                        targetContactId: attributedContactId
+                        targetContactId: attributedContactId,
+                        sharedMsgId: carrier.sharedMsgId
                     )
                     // Ledger before row: an entry-less bubble would vanish on reload while the relay
                     // chat's carrier is already gone. Without the entry the carrier is discarded whole,
@@ -3753,7 +3821,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
                         text: opened.text,
                         senderPublicKey: senderPublicKey,
                         receivedAtMs: receivedAtMs,
-                        targetContactId: attributedContactId
+                        targetContactId: attributedContactId,
+                        sharedMsgId: carrier.sharedMsgId
                     )
                     // The ledger is drawn before the row: an entry-less bubble is the one state that
                     // loses twice, because the reload has nothing left to rebuild it from and the main
@@ -3861,10 +3930,13 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     if merge.shouldRemoveSyntheticRows {
                         await MainActor.run {
                             m.removeSyntheticChatItems(sharedMessageId: sharedMsgId)
+                            if let matched = merge.matchedMessageId, matched != sharedMsgId {
+                                m.removeSyntheticChatItems(sharedMessageId: matched)
+                            }
                         }
                     }
                     PopopxMeshLog.route.notice(
-                        "PopopxMessageRouter 🔗 SMP inbound shared_msg_id=\(sharedMsgId.prefix(8), privacy: .public) item=\(cItem.id, privacy: .public) duplicate=\(claimed ? 0 : 1, privacy: .public) synthetic=\(synthetic ? 1 : 0, privacy: .public) synthetic_cross_contact_retained=\(merge.crossContactRetained ? 1 : 0, privacy: .public) synthetic_duplicate_suppressed=\(merge.suppressDuplicateInbound ? 1 : 0, privacy: .public) target_contact=\(merge.targetContactId ?? 0, privacy: .public) inbound_contact=\(cInfo.apiId, privacy: .public) by PopopxSharedMessageDeduplicator"
+                        "PopopxMessageRouter 🔗 SMP inbound shared_msg_id=\(sharedMsgId.prefix(8), privacy: .public) matched_id=\(merge.matchedMessageId?.prefix(8) ?? "-", privacy: .public) item=\(cItem.id, privacy: .public) duplicate=\(claimed ? 0 : 1, privacy: .public) synthetic=\(synthetic ? 1 : 0, privacy: .public) synthetic_cross_contact_retained=\(merge.crossContactRetained ? 1 : 0, privacy: .public) synthetic_duplicate_suppressed=\(merge.suppressDuplicateInbound ? 1 : 0, privacy: .public) target_contact=\(merge.targetContactId ?? 0, privacy: .public) inbound_contact=\(cInfo.apiId, privacy: .public) by PopopxSharedMessageDeduplicator"
                     )
                     guard claimed || synthetic else { continue }
                     if merge.suppressDuplicateInbound {
@@ -4881,6 +4953,42 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
         )
     }
 
+    /// Tells the far end which SMP wire id the core minted for a message whose bridge carrier was
+    /// sealed under `routerId` before that id existed. Sent on the same SMP chat as a small internal
+    /// control row that the receiver consumes and deletes; it bypasses `processSendMessageCmd` so it
+    /// can never be mistaken for a user message or reach the reverse-reply hook.
+    func sendRouterWireBinding(routerId: String, wireId: String, contactId: Int64) async -> Bool {
+        guard let binding = PopopxMeshWireBinding(messageId: routerId, sharedMsgId: wireId),
+              let text = binding.encodedText()
+        else { return false }
+        let cmd: ChatCommand = .apiSendMessages(
+            type: .direct,
+            id: contactId,
+            scope: nil,
+            sendAsGroup: false,
+            live: false,
+            ttl: nil,
+            sign: false,
+            composedMessages: [ComposedMessage(msgContent: .text(text))]
+        )
+        let response: APIResult<ChatResponse1> = await chatApiSendCmd(cmd, bgTask: false, log: false)
+        guard case let .result(.newChatItems(_, sentItems)) = response else {
+            PopopxMeshLog.bridge.warning(
+                "PPXBRG1_BIND: send failed router_id=\(routerId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public)"
+            )
+            return false
+        }
+        let itemIds = sentItems.map(\.chatItem.id)
+        let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
+            contactId: contactId,
+            itemIds: itemIds
+        )
+        PopopxMeshLog.bridge.notice(
+            "PPXBRG1_BIND: sent router_id=\(routerId.prefix(8), privacy: .public) wire_id=\(wireId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) cleaned=\(cleaned ? 1 : 0, privacy: .public)"
+        )
+        return true
+    }
+
     func bridgeDeliveryHeader(forContactId contactId: Int64) async -> PopopxMeshSMPDeliveryHeader? {
         await MainActor.run {
             guard let chat = ChatModel.shared.getContactChat(contactId),
@@ -5706,6 +5814,23 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
         }
     }
 
+    /// Called when the core accepted the send and the connection is live: the silent delivery is
+    /// settled as acked before any status update, because the local carrier echo for a hidden
+    /// contact is cleaned up without a status hook ever firing for it.
+    func noteSendCommitted(contactId: Int64) {
+        lock.lock()
+        if watchItems[contactId] != nil {
+            ackedContacts.insert(contactId)
+        }
+        lock.unlock()
+    }
+
+    private func isConnectionAlreadyGone(_ error: Error) -> Bool {
+        guard let chatError = error as? ChatError else { return false }
+        if case .errorStore(.pendingConnectionNotFound) = chatError { return true }
+        return false
+    }
+
     // MARK: PopopxBlindRelaySilentHost
 
     func deliverSilently(
@@ -5826,9 +5951,11 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
             do {
                 try await apiDeleteChat(type: .contactConnection, id: connectionId, chatDeleteMode: .full(notify: false))
             } catch {
-                PopopxMeshLog.bridge.warning(
-                    "PopopxBlindRelay: hidden connection delete failed route=\(route.routeId, privacy: .public) connection=\(connectionId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
-                )
+                if !isConnectionAlreadyGone(error) {
+                    PopopxMeshLog.bridge.warning(
+                        "PopopxBlindRelay: hidden connection delete failed route=\(route.routeId, privacy: .public) connection=\(connectionId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+                    )
+                }
             }
             await MainActor.run { ChatModel.shared.removeChat(":\(connectionId)") }
         }
@@ -5983,6 +6110,9 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
                 "PopopxBlindRelay: hidden route bind connection failed route=\(routeId, privacy: .public) connection=\(connectionId, privacy: .public)"
             )
         }
+        // The core accepted the send and the connection is live: settle the watch now. The sent
+        // echo for a hidden contact is cleaned up locally and never reports a `.sndSent` status.
+        noteSendCommitted(contactId: contactId)
         let outcome = await waitForTerminalStatus(contactId: contactId, timeout: timeout)
         endWatch(contactId: contactId)
         switch outcome {
@@ -6051,9 +6181,11 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
         do {
             try await apiDeleteChat(type: .contactConnection, id: connectionId, chatDeleteMode: .full(notify: false))
         } catch {
-            PopopxMeshLog.bridge.warning(
-                "PopopxBlindRelay: minted connection delete failed route=\(routeId, privacy: .public) connection=\(connectionId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
-            )
+            if !isConnectionAlreadyGone(error) {
+                PopopxMeshLog.bridge.warning(
+                    "PopopxBlindRelay: minted connection delete failed route=\(routeId, privacy: .public) connection=\(connectionId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+                )
+            }
         }
         await MainActor.run { ChatModel.shared.removeChat(":\(connectionId)") }
     }
@@ -6138,11 +6270,15 @@ final class PopopxDuplicateInboundFilter: ObservableObject {
 
     /// Adds one journalled row to the map without re-reading the ledgers, so a reply that arrives while
     /// the user is in the other conversation is already suppressed there when the list repaints.
-    func note(owner: Int64, messageId: String) {
-        let key = PopopxMeshSyntheticInboxStore.key(messageId)
-        guard !key.isEmpty, owners[key] != owner else { return }
+    /// `also` carries the second key a bridge-uplifted row can be recognised by (wire id vs router id).
+    func note(owner: Int64, messageId: String, also: String? = nil) {
+        let keys = [messageId, also ?? ""]
+            .map { PopopxMeshSyntheticInboxStore.key($0) }
+            .filter { !$0.isEmpty }
+        guard !keys.isEmpty else { return }
         var next = owners
-        next[key] = owner
+        for key in keys where next[key] != owner { next[key] = owner }
+        guard next != owners else { return }
         owners = next
     }
 
@@ -6191,8 +6327,8 @@ private func popopxLedgerOwnerResolver(
     reverseStore: PopopxMeshReverseInboxStore
 ) async -> (PopopxMeshSyntheticInboxMessage) -> Int64? {
     let entries = [
-        syntheticStore.message(messageId: messageId),
-        reverseStore.message(messageId: messageId).map(PopopxMeshSyntheticInboxMessage.init)
+        syntheticStore.message(matchingId: messageId),
+        reverseStore.message(matchingId: messageId).map(PopopxMeshSyntheticInboxMessage.init)
     ].compactMap { $0 }
     var resolved: [String: Int64] = [:]
     for entry in entries where entry.targetContactId == nil {
@@ -6212,9 +6348,11 @@ private func popopxDuplicateOwners(
 ) -> [String: Int64] {
     var owners: [String: Int64] = [:]
     for entry in entries {
-        let key = PopopxMeshSyntheticInboxStore.key(entry.messageId)
-        guard !key.isEmpty, let owner = resolveOwner(entry) else { continue }
-        owners[key] = owner
+        let keys = [entry.messageId, entry.sharedMsgId ?? ""]
+            .map { PopopxMeshSyntheticInboxStore.key($0) }
+            .filter { !$0.isEmpty }
+        guard !keys.isEmpty, let owner = resolveOwner(entry) else { continue }
+        for key in keys { owners[key] = owner }
     }
     return owners
 }
@@ -6300,13 +6438,15 @@ func popopxReloadSyntheticInbox(
     // but only in the chat that originally owned the synthetic row. A main copy landing in a
     // duplicate contact must not delete the original chat's bubble or ledger entry.
     for message in snapshot.reverseMessages {
-        guard let key = normalizedSharedMessageId(message.messageId), existingSet.contains(key),
+        let keys = [message.messageId, message.sharedMsgId ?? ""].compactMap { normalizedSharedMessageId($0) }
+        guard keys.contains(where: { existingSet.contains($0) }),
               resolveOwner(PopopxMeshSyntheticInboxMessage(message)) == contactId
         else { continue }
         _ = try? snapshot.reverseStore.remove(messageId: message.messageId)
     }
     for message in snapshot.bridgeMessages {
-        guard let key = normalizedSharedMessageId(message.messageId), existingSet.contains(key),
+        let keys = [message.messageId, message.sharedMsgId ?? ""].compactMap { normalizedSharedMessageId($0) }
+        guard keys.contains(where: { existingSet.contains($0) }),
               resolveOwner(message) == contactId
         else { continue }
         _ = try? snapshot.bridgeStore.remove(messageId: message.messageId)
@@ -7036,8 +7176,9 @@ actor PopopxMeshReverseHost {
                 contactId: targetContactId,
                 itemIds: sentIds
             )
+            let marked = PopopxMeshRelaySentLedger().mark(messageId: plan.messageId)
             PopopxMeshLog.bridge.notice(
-                "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) contact=\(targetContactId, privacy: .public) header_resolved=\(resolved == nil ? 0 : 1, privacy: .public) incoming_relay=\(incomingRelay == nil ? 0 : 1, privacy: .public) normal_sent=true reverse_sent=true"
+                "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) contact=\(targetContactId, privacy: .public) header_resolved=\(resolved == nil ? 0 : 1, privacy: .public) incoming_relay=\(incomingRelay == nil ? 0 : 1, privacy: .public) normal_sent=true reverse_sent=true relay_sent_marked=\(marked ? 1 : 0, privacy: .public)"
             )
             return
         }
@@ -7049,8 +7190,9 @@ actor PopopxMeshReverseHost {
             to: plan.reverseHeader
         ) {
         case let .success(relayReference):
+            let marked = PopopxMeshRelaySentLedger().mark(messageId: plan.messageId)
             PopopxMeshLog.bridge.notice(
-                "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) anonymous=1 relay_ref=\(relayReference, privacy: .public) normal_sent=false reverse_sent=true"
+                "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) anonymous=1 relay_ref=\(relayReference, privacy: .public) normal_sent=false reverse_sent=true relay_sent_marked=\(marked ? 1 : 0, privacy: .public)"
             )
         case let .failure(error):
             await remoteResponder.cancelOutbound(messageId: plan.messageId, beaconId: plan.beaconId)
@@ -7330,7 +7472,8 @@ actor PopopxMeshReverseHost {
             carriedMeshPublicKeyHex: carriedMeshPublicKeyHex,
             senderMeshPublicKeyHex: senderHex,
             awaiting: PopopxMeshAwaitingIdentityStore.shared,
-            store: IdentityMappingStore.shared
+            store: IdentityMappingStore.shared,
+            isRelayContact: { PopopxMeshRelayContactsStore().isRelayContact($0) }
         )
         switch outcome {
         case let .adopted(contactId, meshPublicKeyHex, newlyBound):
@@ -7375,7 +7518,8 @@ actor PopopxMeshReverseHost {
                 carriedMeshPublicKeyHex: senderHex,
                 senderMeshPublicKeyHex: senderHex,
                 awaiting: PopopxMeshAwaitingIdentityStore.shared,
-                store: store
+                store: store,
+                isRelayContact: { PopopxMeshRelayContactsStore().isRelayContact($0) }
             )
             contactId = await store.resolveContactId(forMeshPublicKeyHex: senderHex)
         }
@@ -7609,15 +7753,20 @@ actor PopopxMeshReverseHost {
     /// outbound send for that friend still on the single tick was received before the reply was
     /// written, so it moves to `delivered` (double tick) as well.
     private func advanceOptimisticDelivery(forReply message: PopopxMeshReverseReceivedMessage) async {
+        let senderHex = message.senderMeshPublicKeyHex
         guard let contactId = await IdentityMappingStore.shared.resolveContactId(
-            forMeshPublicKeyHex: message.senderMeshPublicKeyHex
-        ) else { return }
+            forMeshPublicKeyHex: senderHex
+        ) else {
+            PopopxMeshLog.bridge.notice(
+                "PPXREV1: implicit delivered reply_msg_uuid=\(message.messageId.prefix(8), privacy: .public) contact=0 sender=\(senderHex.prefix(8), privacy: .public) advanced=0 reason=unresolved_sender"
+            )
+            return
+        }
         let router = await MainActor.run { PopopxMeshRuntime.shared.router }
         let advanced = await router.recordReverseReplyDelivery(
             contactId: contactId,
             upToMs: message.receivedAtMs
         )
-        guard advanced > 0 else { return }
         PopopxMeshLog.bridge.notice(
             "PPXREV1: implicit delivered contact=\(contactId, privacy: .public) reply_msg_uuid=\(message.messageId.prefix(8), privacy: .public) advanced=\(advanced, privacy: .public)"
         )

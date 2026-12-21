@@ -132,6 +132,10 @@ public protocol PopopxSMPChatCore: PopopxOfflineChatCore {
     /// Whether the anonymous Internet bridge switch is on. Off means no outbound envelope may carry
     /// a bridge attachment, and the mesh engine must not broadcast `.meshBridge`.
     func isAnonymousBridgeAllowed() async -> Bool
+
+    /// Tells the far end which wire id the core minted for a message whose bridge carrier was sealed
+    /// under `routerId`. Returns true when the binding frame was handed to the core.
+    func sendRouterWireBinding(routerId: String, wireId: String, contactId: Int64) async -> Bool
 }
 
 public extension PopopxSMPChatCore {
@@ -150,6 +154,7 @@ public extension PopopxSMPChatCore {
     func bridgeDeliveryHeader(forContactId contactId: Int64) async -> PopopxMeshSMPDeliveryHeader? { nil }
     func isLocalMeshOnly(contactId: Int64) async -> Bool { false }
     func isAnonymousBridgeAllowed() async -> Bool { true }
+    func sendRouterWireBinding(routerId: String, wireId: String, contactId: Int64) async -> Bool { false }
 }
 
 // MARK: - Addresses
@@ -223,6 +228,9 @@ public struct PopopxPendingMeshMessage: Codable, Hashable, Sendable, Identifiabl
     public let peerMeshPublicKeyHex: String?
     public let queuedAt: Date
     public let reason: PopopxQueueReason
+    /// The entry came from a bridge uplift whose carrier was sealed under the router id, so a later
+    /// SMP flush must report the wire id the core mints against that router id.
+    public let bridgedUplift: Bool?
 
     public var id: String { messageId }
 
@@ -232,7 +240,8 @@ public struct PopopxPendingMeshMessage: Codable, Hashable, Sendable, Identifiabl
         text: String,
         peerMeshPublicKeyHex: String?,
         queuedAt: Date = .now,
-        reason: PopopxQueueReason
+        reason: PopopxQueueReason,
+        bridgedUplift: Bool? = nil
     ) {
         self.messageId = messageId
         self.target = target
@@ -240,6 +249,7 @@ public struct PopopxPendingMeshMessage: Codable, Hashable, Sendable, Identifiabl
         self.peerMeshPublicKeyHex = peerMeshPublicKeyHex
         self.queuedAt = queuedAt
         self.reason = reason
+        self.bridgedUplift = bridgedUplift
     }
 
     /// The same entry under a new address or reason — the id, the text and `queuedAt` never move.
@@ -250,7 +260,8 @@ public struct PopopxPendingMeshMessage: Codable, Hashable, Sendable, Identifiabl
             text: text,
             peerMeshPublicKeyHex: peerMeshPublicKeyHex,
             queuedAt: queuedAt,
-            reason: reason ?? self.reason
+            reason: reason ?? self.reason,
+            bridgedUplift: bridgedUplift
         )
     }
 }
@@ -578,6 +589,9 @@ public actor PopopxMessageRouter {
         var nearFieldCompanionInFlight = false
         var reroutedOverSMP = false
         var queued = false
+        /// The mesh carrier went out under the router's own message id (a bridge uplift), so the
+        /// wire id the core mints later is a second key for the same carrier.
+        var meshCopyRouterId = false
         /// Mesh attempts already spent waiting on a `BLE_ACK` that never came. Private to this router
         /// and never persisted: a retry is a radio decision, and a queue file that survived a
         /// relaunch holding a retry count would promise a re-send nobody armed a deadline for.
@@ -1386,6 +1400,7 @@ public actor PopopxMessageRouter {
                 contactId: contactId,
                 peerMeshPublicKeyHex: pending.peerMeshPublicKeyHex
             )
+            attempts[pending.messageId]?.meshCopyRouterId = pending.bridgedUplift == true
             let routed = await routeOverSMP(
                 messageId: pending.messageId,
                 contactId: contactId,
@@ -2027,6 +2042,9 @@ public actor PopopxMessageRouter {
             return nil
         }
         attempts[messageId]?.sentOverMesh = true
+        if !isNearFieldCompanion, wireId == messageId {
+            attempts[messageId]?.meshCopyRouterId = true
+        }
         attempts[messageId]?.peerMeshPublicKeyHex = peerMeshPublicKeyHex
         unacknowledgedMeshMessages[messageId] = nil
         _ = updateSendPipeline(wireId: wireId, routerId: messageId)
@@ -2229,7 +2247,8 @@ public actor PopopxMessageRouter {
                 text: attempts[messageId]?.text ?? "",
                 peerMeshPublicKeyHex: targetHex,
                 queuedAt: attempts[messageId]?.startedAt ?? clock.date(),
-                reason: .noNetwork
+                reason: .noNetwork,
+                bridgedUplift: true
             )
         )
         attempts[messageId]?.queued = true
@@ -2455,6 +2474,7 @@ public actor PopopxMessageRouter {
                 contactId: attempt.contactId ?? contactId
             )
         }
+        let meshCopyRouterId = attempts[messageId]?.meshCopyRouterId == true
         attempts[messageId] = nil
         unacknowledgedMeshMessages[messageId] = nil
         dropOptimisticEntry(messageId: messageId)
@@ -2472,7 +2492,19 @@ public actor PopopxMessageRouter {
         PopopxMeshLog.route.notice(
             "\(fields.line(stage: .smpLocalSettle, detail: "contact=@\(contactId) app_item=\(rowDetail)"), privacy: .public)"
         )
+        // Settle the send's waiters first: the wire-binding frame is a second core round trip and
+        // must not hold the `smpAckTimeout` window open behind the ACK that already arrived.
         deliverSMPSettlement(messageId, settlement)
+        if meshCopyRouterId, wireId != messageId {
+            let sent = await core.sendRouterWireBinding(
+                routerId: messageId,
+                wireId: wireId,
+                contactId: contactId
+            )
+            PopopxMeshLog.route.notice(
+                "🛰 route=wire_binding router_id=\(messageId.prefix(8), privacy: .public) wire_id=\(wireId.prefix(8), privacy: .public) contact=@\(contactId, privacy: .public) sent=\(sent ? 1 : 0, privacy: .public)"
+            )
+        }
     }
 
     private func deliverSMPSettlement(_ messageId: String, _ settlement: SMPSettlement) {

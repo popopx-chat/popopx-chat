@@ -1408,7 +1408,7 @@ enum PopopxBubbleMount {
     /// Delivery receipt. The test is the same place as the live app's `CIStatus.statusIcon` (ChatTypes.swift:4631-4650):
     /// clock while queued, single tick (`checkmark.wide`) once sent, double tick (`checkmark.2`) once received.
     static func receipt(of ci: ChatItem) -> PopopxBubbleReceipt? {
-        switch ci.meta.itemStatus {
+        let receipt: PopopxBubbleReceipt? = switch ci.meta.itemStatus {
         case .sndNew: .inFlight
         case .sndQueued: .queued
         case let .sndSent(progress): progress == .partial ? .inFlight : .delivered
@@ -1418,6 +1418,14 @@ enum PopopxBubbleMount {
         case .rcvNew: .received
         case .rcvRead: nil
         }
+        // A reply that rode the anonymous relay successfully keeps single-tick "sent": the core's
+        // normal-send leg can flip to a failure after that one-time connection is torn down.
+        if case .failed = receipt,
+           let sharedId = ci.meta.itemSharedMsgId,
+           PopopxMeshRelaySentLedger().contains(messageId: sharedId) {
+            return .delivered
+        }
+        return receipt
     }
 
     static func contactId(of chat: Chat) -> Int64? {
