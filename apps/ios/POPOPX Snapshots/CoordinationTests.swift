@@ -258,6 +258,18 @@ final class PopopxConnectFailoverTests: XCTestCase {
         let badCertificate = ChatError.errorAgent(agentError: .BROKER(brokerAddress: "smp1.example.invalid", brokerErr: .NETWORK(networkError: .unknownCAError)))
         XCTAssertNil(retryableNetworkErrorAlert(badCertificate))
     }
+
+    func testFenceTimeoutIsRetryableOnlyForTheSilentConnectFailover() {
+        let fenceTimeout = ChatError.unexpectedResult(type: "timeout")
+        XCTAssertNotNil(retryableConnectAlert(fenceTimeout, silentRetries: PopopxConnectFailover.maximumRetries))
+        XCTAssertNil(retryableConnectAlert(fenceTimeout, silentRetries: 0))
+        // A response mismatch for another command type is not a transient failure.
+        XCTAssertNil(retryableConnectAlert(.unexpectedResult(type: "contact"), silentRetries: PopopxConnectFailover.maximumRetries))
+        let badCertificate = ChatError.errorAgent(agentError: .BROKER(brokerAddress: "smp1.example.invalid", brokerErr: .NETWORK(networkError: .unknownCAError)))
+        XCTAssertNil(retryableConnectAlert(badCertificate, silentRetries: PopopxConnectFailover.maximumRetries))
+        let transient = ChatError.errorAgent(agentError: .BROKER(brokerAddress: "smp1.example.invalid", brokerErr: .TIMEOUT))
+        XCTAssertNotNil(retryableConnectAlert(transient, silentRetries: 0))
+    }
 }
 
 final class PopopxTaskRegistryTests: XCTestCase {

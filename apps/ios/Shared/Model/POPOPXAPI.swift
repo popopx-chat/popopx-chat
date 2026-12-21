@@ -153,7 +153,7 @@ func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool 
         retryNum: retryNum,
         shouldContinue: { inProgress == nil || inProgress?.boxedValue == true },
         isRetryable: { (r: APIResult<R>) -> Bool in
-            if case let .error(e) = r { return retryableNetworkErrorAlert(e) != nil }
+            if case let .error(e) = r { return retryableConnectAlert(e, silentRetries: silentRetries) != nil }
             return false
         },
         send: { (n: Int32) -> APIResult<R> in
@@ -161,7 +161,7 @@ func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool 
         }
     )
     if inProgress == nil || inProgress?.boxedValue == true,
-       case let .error(e) = r, let alert = retryableNetworkErrorAlert(e) {
+       case let .error(e) = r, let alert = retryableConnectAlert(e, silentRetries: silentRetries) {
         return await withCheckedContinuation { cont in
             showRetryAlert(
                 alert,
@@ -240,6 +240,18 @@ func retryableNetworkErrorAlert(_ e: ChatError) -> (title: String, message: Stri
     )
     default: nil
     }
+}
+
+/// The connect failover also treats a fence timeout as "no answer yet": `chatApiSendCmd` reports
+/// `unexpectedResult(type: "timeout")` when the core kept the command past its deadline. Only the
+/// silent-retry callers (connect plan, accept, prepared contact/group) re-issue it.
+func retryableConnectAlert(_ e: ChatError, silentRetries: Int) -> (title: String, message: String)? {
+    if let alert = retryableNetworkErrorAlert(e) { return alert }
+    guard silentRetries > 0, case .unexpectedResult(type: "timeout") = e else { return nil }
+    return (
+        title: NSLocalizedString("Connection timeout", comment: "alert title"),
+        message: NSLocalizedString("The service did not respond. Please try again.", comment: "alert message")
+    )
 }
 
 func serverErrorAlertMessage(_ addr: String) -> String {
