@@ -8,7 +8,7 @@
 "NSFaceIDUsageDescription" = "POPOPX usa reconocimiento facial para la autenticación local";
 
 /* Privacy - Local Network Usage Description */
-"NSLocalNetworkUsageDescription" = "POPOPX utiliza el acceso a la red local para abrir el perfil de chat en la aplicación de ordenador en la misma red.";
+"NSLocalNetworkUsageDescription" = "POPOPX usa tu red local para descubrir dispositivos POPOPX cercanos e intercambiar datos con ellos mediante una conexión cifrada de extremo a extremo, por ejemplo para vincular este iPhone con tu Mac y reflejar chats en la misma red Wi-Fi.";
 
 /* Privacy - Microphone Usage Description */
 "NSMicrophoneUsageDescription" = "POPOPX necesita acceso al micrófono para las llamadas de audio, vídeo y para grabar mensajes de voz.";

@@ -515,51 +515,6 @@ channel relay bar</note>
         <target>\*tučně*</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="- connect to [directory service](popopx:/contact#/?v=1-4&amp;smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2FeXSPwqTkKyDO3px4fLf1wx3MvPdjdLW3%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAaiv6MkMH44L2TcYrt_CsX3ZvM11WgbMEUn0hkIKTOho%253D%26srv%3Do5vmywmrnaxalvz6wi3zicyftgio6psuvyniis6gco6bp6ekl4cqj4id.onion) (BETA)!&#10;- delivery receipts (up to 20 members).&#10;- faster and more stable." xml:space="preserve">
-        <source>- connect to [directory service](popopx:/contact#/?v=1-4&amp;smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2FeXSPwqTkKyDO3px4fLf1wx3MvPdjdLW3%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAaiv6MkMH44L2TcYrt_CsX3ZvM11WgbMEUn0hkIKTOho%253D%26srv%3Do5vmywmrnaxalvz6wi3zicyftgio6psuvyniis6gco6bp6ekl4cqj4id.onion) (BETA)!
-- delivery receipts (up to 20 members).
-- faster and more stable.</source>
-        <target>- připojit k [adresářová služba](popopx:/contact#/?v=1-4&amp;smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2FeXSPwqTkKyDO3px4fLf1wx3MvPdjdLW3%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAaiv6MkMH44L2TcYrt_CsX3ZvM11WgbMEUn0hkIKTOho%253D%26srv%3Do5vmywmrnaxalvz6wi3zicyftgio6psuvyniis6gco6bp6ekl4cqj4id.onion) (BETA)!
-- doručenky (až 20 členů).
-- Rychlejší a stabilnější.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- more stable message delivery.&#10;- a bit better groups.&#10;- and more!" xml:space="preserve">
-        <source>- more stable message delivery.
-- a bit better groups.
-- and more!</source>
-        <target>- více stabilní doručování zpráv.
-- o trochu lepší skupiny.
-- a více!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- opt-in to send link previews.&#10;- prevent hyperlink phishing.&#10;- remove link tracking." xml:space="preserve">
-        <source>- opt-in to send link previews.
-- prevent hyperlink phishing.
-- remove link tracking.</source>
-        <target>- opt-in odesílání náhledu odkazů.
-- zabránění phishingu hyperlinků.
-- odstranění sledování odkazů.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- optionally notify deleted contacts.&#10;- profile names with spaces.&#10;- and more!" xml:space="preserve">
-        <source>- optionally notify deleted contacts.
-- profile names with spaces.
-- and more!</source>
-        <target>- volitelně informuje smazané kontakty.
-- profilová jména s mezerami.
-- a více!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- voice messages up to 5 minutes.&#10;- custom time to disappear.&#10;- editing history." xml:space="preserve">
-        <source>- voice messages up to 5 minutes.
-- custom time to disappear.
-- editing history.</source>
-        <target>- 5 minutové hlasové zprávy.
-- vlastní čas mizení.
-- historie úprav.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="0 sec" xml:space="preserve">
         <source>0 sec</source>
         <target>0 sek</target>
@@ -635,11 +590,6 @@ time interval</note>
 &lt;p&gt;&lt;a href="%@"&gt; Připojte se ke mne přes POPOPX Chat&lt;/a&gt;&lt;/p&gt;</target>
         <note>email text</note>
       </trans-unit>
-      <trans-unit id="A few more things" xml:space="preserve">
-        <source>A few more things</source>
-        <target>Ještě pár věcí</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="A link for one person to connect" xml:space="preserve">
         <source>A link for one person to connect</source>
         <target>Odkaz k připojení pro jednu osobu</target>
@@ -685,11 +635,6 @@ time interval</note>
       <trans-unit id="About POPOPX Chat" xml:space="preserve">
         <source>About POPOPX Chat</source>
         <target>O POPOPX chat</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="About operators" xml:space="preserve">
-        <source>About operators</source>
-        <target>O operátorech</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Accent" xml:space="preserve">
@@ -791,11 +736,6 @@ swipe action</note>
         <target>Přidat server</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Add servers by scanning QR codes." xml:space="preserve">
-        <source>Add servers by scanning QR codes.</source>
-        <target>Přidejte servery skenováním QR kódů.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Add team members" xml:space="preserve">
         <source>Add team members</source>
         <target>Přidat členy týmu</target>
@@ -856,16 +796,6 @@ swipe action</note>
         <target>Nastavení adresy</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Admins can block a member for all." xml:space="preserve">
-        <source>Admins can block a member for all.</source>
-        <target>Správci mohou blokovat člena pro všechny.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Admins can create the links to join groups." xml:space="preserve">
-        <source>Admins can create the links to join groups.</source>
-        <target>Správci mohou vytvářet odkazy pro připojení ke skupinám.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Advanced network settings" xml:space="preserve">
         <source>Advanced network settings</source>
         <target>Pokročilá nastavení sítě</target>
@@ -895,11 +825,6 @@ swipe action</note>
         <source>All chats will be removed from the list %@, and the list deleted.</source>
         <target>Všechny chaty budou odstraněny ze seznamu %@ a seznam bude smazán.</target>
         <note>alert message</note>
-      </trans-unit>
-      <trans-unit id="All data is erased when it is entered." xml:space="preserve">
-        <source>All data is erased when it is entered.</source>
-        <target>Všechna data se při zadání vymažou.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="All data is kept private on your device." xml:space="preserve">
         <source>All data is kept private on your device.</source>
@@ -1101,16 +1026,6 @@ swipe action</note>
         <target>Sestavení aplikace: %@</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="App data migration" xml:space="preserve">
-        <source>App data migration</source>
-        <target>Přenos dat aplikace</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="App encrypts new local files (except videos)." xml:space="preserve">
-        <source>App encrypts new local files (except videos).</source>
-        <target>Aplikace šifruje nové místní soubory (s výjimkou videí).</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="App icon" xml:space="preserve">
         <source>App icon</source>
         <target>Ikona aplikace</target>
@@ -1216,11 +1131,6 @@ swipe action</note>
         <target>Automaticky přijmout</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Auto-accept contact requests" xml:space="preserve">
-        <source>Auto-accept contact requests</source>
-        <target>Automatické přijímání žádostí o kontakt</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Auto-accept images" xml:space="preserve">
         <source>Auto-accept images</source>
         <target>Automaticky přijímat obrázky</target>
@@ -1254,51 +1164,6 @@ swipe action</note>
       <trans-unit id="Because we destroyed the power to know who you are. So that your power can never be taken." xml:space="preserve">
         <source>Because we destroyed the power to know who you are. So that your power can never be taken.</source>
         <target>Protože jsme zničili sílu vědět, kdo jste. Aby vám vaši moc nikdo nemohl vzít.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better calls" xml:space="preserve">
-        <source>Better calls</source>
-        <target>Lepší volání</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better groups" xml:space="preserve">
-        <source>Better groups</source>
-        <target>Lepší skupiny</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better groups performance" xml:space="preserve">
-        <source>Better groups performance</source>
-        <target>Lepší výkon skupin</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better message dates." xml:space="preserve">
-        <source>Better message dates.</source>
-        <target>Lepší datumy zpráv.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better messages" xml:space="preserve">
-        <source>Better messages</source>
-        <target>Lepší zprávy</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better networking" xml:space="preserve">
-        <source>Better networking</source>
-        <target>Lepší sítě</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better notifications" xml:space="preserve">
-        <source>Better notifications</source>
-        <target>Lepší upozornění</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better privacy and security" xml:space="preserve">
-        <source>Better privacy and security</source>
-        <target>Lepší soukromí a zabezpečení</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better security ✅" xml:space="preserve">
-        <source>Better security ✅</source>
-        <target>Lepší zabezpečení ✅</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Block member" xml:space="preserve">
@@ -1351,20 +1216,10 @@ swipe action</note>
         <target>Hlasové zprávy můžete posílat vy i váš kontakt.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" xml:space="preserve">
-        <source>Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</source>
-        <target>Bulharský, finský, thajský a ukrajinský - díky uživatelům a [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Business address" xml:space="preserve">
         <source>Business address</source>
         <target>Obchodní adresa</target>
         <note>chat link info line</note>
-      </trans-unit>
-      <trans-unit id="By chat profile (default) or [by connection](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (BETA)." xml:space="preserve">
-        <source>By chat profile (default) or [by connection](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (BETA).</source>
-        <target>Podle profilu chatu (výchozí) nebo [podle připojení](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (BETA).</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Call already ended!" xml:space="preserve">
         <source>Call already ended!</source>
@@ -1569,11 +1424,6 @@ set passcode view</note>
         <target>Zkontrolujte adresu serveru a zkuste to znovu.</target>
         <note>alert title</note>
       </trans-unit>
-      <trans-unit id="Chinese and Spanish interface" xml:space="preserve">
-        <source>Chinese and Spanish interface</source>
-        <target>Čínské a Španělské rozhranní</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Choose file" xml:space="preserve">
         <source>Choose file</source>
         <target>Vybrat soubor</target>
@@ -1608,11 +1458,6 @@ set passcode view</note>
         <source>Compare file</source>
         <target>Porovnat soubor</target>
         <note>server test step</note>
-      </trans-unit>
-      <trans-unit id="Compare security codes with your contacts." xml:space="preserve">
-        <source>Compare security codes with your contacts.</source>
-        <target>Porovnejte bezpečnostní kódy se svými kontakty.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Configure ICE servers" xml:space="preserve">
         <source>Configure ICE servers</source>
@@ -1790,11 +1635,6 @@ Toto je váš vlastní jednorázový odkaz!</target>
       <trans-unit id="Create link" xml:space="preserve">
         <source>Create link</source>
         <target>Vytvořit odkaz</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Create new profile in [desktop app](https://simplex.chat/downloads/). 💻" xml:space="preserve">
-        <source>Create new profile in [desktop app](https://simplex.chat/downloads/). 💻</source>
-        <target>Vytvořit nový profil v [desktop app](https://simplex.chat/downloads/). 💻</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Create profile" xml:space="preserve">
@@ -2142,11 +1982,6 @@ alert button</note>
         <target>Ověřování zařízení není povoleno. Jakmile povolíte ověřování zařízení, můžete zámek POPOPX Lock zapnout prostřednictvím Nastavení.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Different names, avatars and transport isolation." xml:space="preserve">
-        <source>Different names, avatars and transport isolation.</source>
-        <target>Různá jména, avatary a dopravní izolace.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Direct messages" xml:space="preserve">
         <source>Direct messages</source>
         <target>Přímé zprávy</target>
@@ -2206,11 +2041,6 @@ alert button</note>
         <source>Disconnect</source>
         <target>Odpojit</target>
         <note>server test step</note>
-      </trans-unit>
-      <trans-unit id="Discover and join groups" xml:space="preserve">
-        <source>Discover and join groups</source>
-        <target>Objevte a připojte skupiny</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Do NOT use POPOPX for emergency calls." xml:space="preserve">
         <source>Do NOT use POPOPX for emergency calls.</source>
@@ -2335,11 +2165,6 @@ alert button</note>
       <trans-unit id="Encrypt local files" xml:space="preserve">
         <source>Encrypt local files</source>
         <target>Šifrovat místní soubory</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Encrypt stored files &amp; media" xml:space="preserve">
-        <source>Encrypt stored files &amp; media</source>
-        <target>Šifrovat uložené soubory a média</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Encrypted database" xml:space="preserve">
@@ -2660,11 +2485,6 @@ snd error text</note>
         <target>Chyba: žádný soubor databáze</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Even when disabled in the conversation." xml:space="preserve">
-        <source>Even when disabled in the conversation.</source>
-        <target>I při vypnutí v konverzaci.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Exit without saving" xml:space="preserve">
         <source>Exit without saving</source>
         <target>Ukončit bez uložení</target>
@@ -2693,11 +2513,6 @@ snd error text</note>
       <trans-unit id="Failed to remove passphrase" xml:space="preserve">
         <source>Failed to remove passphrase</source>
         <target>Přístupovou frázi se nepodařilo odstranit</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Fast and no wait until the sender is online!" xml:space="preserve">
-        <source>Fast and no wait until the sender is online!</source>
-        <target>Rychle a bez čekání, než bude odesílatel online!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Favorite" xml:space="preserve">
@@ -2745,21 +2560,6 @@ snd error text</note>
         <target>Soubory a média jsou zakázány!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Filter unread and favorite chats." xml:space="preserve">
-        <source>Filter unread and favorite chats.</source>
-        <target>Filtrovat nepřečtené a oblíbené chaty.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Finally, we have them! 🚀" xml:space="preserve">
-        <source>Finally, we have them! 🚀</source>
-        <target>Konečně je máme! 🚀</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Find chats faster" xml:space="preserve">
-        <source>Find chats faster</source>
-        <target>Najděte chaty rychleji</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Fingerprint in server address does not match certificate." xml:space="preserve">
         <source>Fingerprint in server address does not match certificate.</source>
         <target>Otisk certifikátu v adrese serveru neodpovídá.</target>
@@ -2781,11 +2581,6 @@ server test error</note>
         <target>Opravit připojení?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Fix encryption after restoring backups." xml:space="preserve">
-        <source>Fix encryption after restoring backups.</source>
-        <target>Opravit šifrování po obnovení zálohy.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Fix not supported by contact" xml:space="preserve">
         <source>Fix not supported by contact</source>
         <target>Opravit nepodporované kontaktem</target>
@@ -2801,11 +2596,6 @@ server test error</note>
         <target>Pro konzoli</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="French interface" xml:space="preserve">
-        <source>French interface</source>
-        <target>Francouzské rozhraní</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Full link" xml:space="preserve">
         <source>Full link</source>
         <target>Úplný odkaz</target>
@@ -2814,21 +2604,6 @@ server test error</note>
       <trans-unit id="Full name (optional)" xml:space="preserve">
         <source>Full name (optional)</source>
         <target>Celé jméno (volitelně)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Fully re-implemented - work in background!" xml:space="preserve">
-        <source>Fully re-implemented - work in background!</source>
-        <target>Plně přepracováno, prácuje na pozadí!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Further reduced battery usage" xml:space="preserve">
-        <source>Further reduced battery usage</source>
-        <target>Další snížení spotřeby baterie</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="GIFs and stickers" xml:space="preserve">
-        <source>GIFs and stickers</source>
-        <target>GIFy a nálepky</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group" xml:space="preserve">
@@ -2871,20 +2646,10 @@ server test error</note>
         <target>Odkaz na skupinu</target>
         <note>chat link info line</note>
       </trans-unit>
-      <trans-unit id="Group links" xml:space="preserve">
-        <source>Group links</source>
-        <target>Odkazy na skupiny</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Group message:" xml:space="preserve">
         <source>Group message:</source>
         <target>Skupinová zpráva:</target>
         <note>notification</note>
-      </trans-unit>
-      <trans-unit id="Group moderation" xml:space="preserve">
-        <source>Group moderation</source>
-        <target>Správa skupin</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group preferences" xml:space="preserve">
         <source>Group preferences</source>
@@ -2899,11 +2664,6 @@ server test error</note>
       <trans-unit id="Group profile is stored on members' devices, not on the servers." xml:space="preserve">
         <source>Group profile is stored on members' devices, not on the servers.</source>
         <target>Profil skupiny je uložen v zařízeních členů, nikoli na serverech.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Group welcome message" xml:space="preserve">
-        <source>Group welcome message</source>
-        <target>Uvítací zpráva skupin</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group will be deleted for all members - this cannot be undone!" xml:space="preserve">
@@ -2926,11 +2686,6 @@ server test error</note>
         <target>Skryté</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Hidden chat profiles" xml:space="preserve">
-        <source>Hidden chat profiles</source>
-        <target>Skryté profily chatu</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Hidden profile password" xml:space="preserve">
         <source>Hidden profile password</source>
         <target>Hesla skrytých profilů</target>
@@ -2940,11 +2695,6 @@ server test error</note>
         <source>Hide</source>
         <target>Skrýt</target>
         <note>chat item action</note>
-      </trans-unit>
-      <trans-unit id="Hide app screen in the recent apps." xml:space="preserve">
-        <source>Hide app screen in the recent apps.</source>
-        <target>Skrytí obrazovky aplikace v posledních aplikacích.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Hide profile" xml:space="preserve">
         <source>Hide profile</source>
@@ -3039,16 +2789,6 @@ server test error</note>
       <trans-unit id="Import database" xml:space="preserve">
         <source>Import database</source>
         <target>Import databáze</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Improved privacy and security" xml:space="preserve">
-        <source>Improved privacy and security</source>
-        <target>Vylepšená ochrana soukromí a zabezpečení</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Improved server configuration" xml:space="preserve">
-        <source>Improved server configuration</source>
-        <target>Vylepšená konfigurace serveru</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="In reply to" xml:space="preserve">
@@ -3209,16 +2949,6 @@ server test error</note>
         <target>Zdá se, že jste již připojeni prostřednictvím tohoto odkazu. Pokud tomu tak není, došlo k chybě (%@).</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Italian interface" xml:space="preserve">
-        <source>Italian interface</source>
-        <target>Italské rozhraní</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Japanese interface" xml:space="preserve">
-        <source>Japanese interface</source>
-        <target>Japonské rozhraní</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Join" xml:space="preserve">
         <source>Join</source>
         <target>Připojte se na</target>
@@ -3242,11 +2972,6 @@ server test error</note>
       <trans-unit id="Joining group" xml:space="preserve">
         <source>Joining group</source>
         <target>Připojování ke skupině</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Keep your connections" xml:space="preserve">
-        <source>Keep your connections</source>
-        <target>Zachovat vaše připojení</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="KeyChain error" xml:space="preserve">
@@ -3334,11 +3059,6 @@ server test error</note>
         <target>Režim zámku</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Make one message disappear" xml:space="preserve">
-        <source>Make one message disappear</source>
-        <target>Nechat jednu zprávu zmizet</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Make profile private!" xml:space="preserve">
         <source>Make profile private!</source>
         <target>Změnit profil na soukromý!</target>
@@ -3367,11 +3087,6 @@ server test error</note>
       <trans-unit id="Markdown in messages" xml:space="preserve">
         <source>Markdown in messages</source>
         <target>Markdown ve zprávách</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Max 30 seconds, received instantly." xml:space="preserve">
-        <source>Max 30 seconds, received instantly.</source>
-        <target>Max 30 vteřin, přijato okamžitě.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Member" xml:space="preserve">
@@ -3418,11 +3133,6 @@ server test error</note>
         <source>Message delivery error</source>
         <target>Chyba doručení zprávy</target>
         <note>item status text</note>
-      </trans-unit>
-      <trans-unit id="Message delivery receipts!" xml:space="preserve">
-        <source>Message delivery receipts!</source>
-        <target>Potvrzení o doručení zprávy!</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Message draft" xml:space="preserve">
         <source>Message draft</source>
@@ -3499,20 +3209,10 @@ server test error</note>
         <target>Upraveno v: %@</target>
         <note>copied message info</note>
       </trans-unit>
-      <trans-unit id="More improvements are coming soon!" xml:space="preserve">
-        <source>More improvements are coming soon!</source>
-        <target>Další vylepšení se chystají již brzy!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Most likely this connection is deleted." xml:space="preserve">
         <source>Most likely this connection is deleted.</source>
         <target>Pravděpodobně je toto spojení smazáno.</target>
         <note>item status description</note>
-      </trans-unit>
-      <trans-unit id="Multiple chat profiles" xml:space="preserve">
-        <source>Multiple chat profiles</source>
-        <target>Více profilů chatu</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Mute" xml:space="preserve">
         <source>Mute</source>
@@ -3558,11 +3258,6 @@ server test error</note>
         <source>New contact:</source>
         <target>Nový kontakt:</target>
         <note>notification</note>
-      </trans-unit>
-      <trans-unit id="New desktop app!" xml:space="preserve">
-        <source>New desktop app!</source>
-        <target>Nová desktopová aplikace!</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="New display name" xml:space="preserve">
         <source>New display name</source>
@@ -3667,15 +3362,6 @@ server test error</note>
       <trans-unit id="Notifications are disabled!" xml:space="preserve">
         <source>Notifications are disabled!</source>
         <target>Oznámení jsou zakázána!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Now admins can:&#10;- delete members' messages.&#10;- disable members (&quot;observer&quot; role)" xml:space="preserve">
-        <source>Now admins can:
-- delete members' messages.
-- disable members ("observer" role)</source>
-        <target>Nyní mohou správci:
-- mazat zprávy členů.
-- zakázat členy (role "pozorovatel")</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Off" xml:space="preserve">
@@ -3925,16 +3611,6 @@ alert button</note>
         <target>Heslo uložte bezpečně, v případě jeho ztráty jej NEBUDE možné změnit.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Polish interface" xml:space="preserve">
-        <source>Polish interface</source>
-        <target>Polské rozhraní</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Preserve the last message draft, with attachments." xml:space="preserve">
-        <source>Preserve the last message draft, with attachments.</source>
-        <target>Zachování posledního návrhu zprávy s přílohami.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Preset server address" xml:space="preserve">
         <source>Preset server address</source>
         <target>Přednastavená adresa serveru</target>
@@ -3943,11 +3619,6 @@ alert button</note>
       <trans-unit id="Preview" xml:space="preserve">
         <source>Preview</source>
         <target>Náhled</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Private filenames" xml:space="preserve">
-        <source>Private filenames</source>
-        <target>Soukromé názvy souborů</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Profile and server connections" xml:space="preserve">
@@ -4008,11 +3679,6 @@ alert button</note>
       <trans-unit id="Protect app screen" xml:space="preserve">
         <source>Protect app screen</source>
         <target>Ochrana obrazovky aplikace</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Protect your chat profiles with a password!" xml:space="preserve">
-        <source>Protect your chat profiles with a password!</source>
-        <target>Chraňte své profily chatu pomocí hesla!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Protocol timeout" xml:space="preserve">
@@ -4095,11 +3761,6 @@ alert button</note>
         <target>Příjem přes</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Recipients see updates as you type them." xml:space="preserve">
-        <source>Recipients see updates as you type them.</source>
-        <target>Příjemci uvidí aktualizace během jejich psaní.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Reconnect all connected servers to force message delivery. It uses additional traffic." xml:space="preserve">
         <source>Reconnect all connected servers to force message delivery. It uses additional traffic.</source>
         <target>Znovu připojte všechny připojené servery a vynuťte doručení zprávy. Využívá další provoz.</target>
@@ -4119,11 +3780,6 @@ alert button</note>
         <source>Record updated at: %@</source>
         <target>Záznam aktualizován v: %@</target>
         <note>copied message info</note>
-      </trans-unit>
-      <trans-unit id="Reduced battery usage" xml:space="preserve">
-        <source>Reduced battery usage</source>
-        <target>Snížení spotřeby baterie</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Reject" xml:space="preserve">
         <source>Reject</source>
@@ -4349,11 +4005,6 @@ chat item action</note>
         <target>Uložit uvítací zprávu?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Saved WebRTC ICE servers will be removed" xml:space="preserve">
-        <source>Saved WebRTC ICE servers will be removed</source>
-        <target>Uložené servery WebRTC ICE budou odstraněny</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Scan QR code" xml:space="preserve">
         <source>Scan QR code</source>
         <target>Skenovat QR kód</target>
@@ -4383,11 +4034,6 @@ chat item action</note>
         <source>Secure queue</source>
         <target>Zabezpečit frontu</target>
         <note>server test step</note>
-      </trans-unit>
-      <trans-unit id="Security assessment" xml:space="preserve">
-        <source>Security assessment</source>
-        <target>Posouzení bezpečnosti</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Security code" xml:space="preserve">
         <source>Security code</source>
@@ -4469,11 +4115,6 @@ chat item action</note>
         <target>Odeslat potvrzení</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Send them from gallery or custom keyboards." xml:space="preserve">
-        <source>Send them from gallery or custom keyboards.</source>
-        <target>Odeslat je z galerie nebo vlastní klávesnice.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Sender cancelled file transfer." xml:space="preserve">
         <source>Sender cancelled file transfer.</source>
         <target>Odesílatel zrušil přenos souboru.</target>
@@ -4534,11 +4175,6 @@ chat item action</note>
         <target>Poslaná zpráva</target>
         <note>message info title</note>
       </trans-unit>
-      <trans-unit id="Sent messages will be deleted after set time." xml:space="preserve">
-        <source>Sent messages will be deleted after set time.</source>
-        <target>Odeslané zprávy se po uplynutí nastavené doby odstraní.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Server requires authorization to create queues, check password." xml:space="preserve">
         <source>Server requires authorization to create queues, check password.</source>
         <target>Server vyžaduje autorizaci pro vytváření front, zkontrolujte heslo.</target>
@@ -4574,11 +4210,6 @@ chat item action</note>
         <target>Nastavení skupinových předvoleb</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Set it instead of system authentication." xml:space="preserve">
-        <source>Set it instead of system authentication.</source>
-        <target>Nastavte jej namísto ověřování systému.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Set passcode" xml:space="preserve">
         <source>Set passcode</source>
         <target>Nastavit heslo</target>
@@ -4587,11 +4218,6 @@ chat item action</note>
       <trans-unit id="Set passphrase to export" xml:space="preserve">
         <source>Set passphrase to export</source>
         <target>Nastavení přístupové fráze pro export</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Set the message shown to new members!" xml:space="preserve">
-        <source>Set the message shown to new members!</source>
-        <target>Nastavte zprávu zobrazenou novým členům!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Set timeouts for proxy/VPN" xml:space="preserve">
@@ -4655,11 +4281,6 @@ chat item action</note>
         <target>POPOPX Adresa</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="POPOPX Chat security was audited by Trail of Bits." xml:space="preserve">
-        <source>POPOPX Chat security was audited by Trail of Bits.</source>
-        <target>Zabezpečení POPOPX chatu bylo auditováno společností Trail of Bits.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="POPOPX Lock" xml:space="preserve">
         <source>POPOPX Lock</source>
         <target>Zámek POPOPX</target>
@@ -4709,11 +4330,6 @@ chat item action</note>
         <source>POPOPX one-time invitation</source>
         <target>Jednorázová pozvánka POPOPX</target>
         <note>popopx link type</note>
-      </trans-unit>
-      <trans-unit id="Simplified incognito mode" xml:space="preserve">
-        <source>Simplified incognito mode</source>
-        <target>Zjednodušený inkognito režim</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Skip" xml:space="preserve">
         <source>Skip</source>
@@ -4886,16 +4502,6 @@ server test failure</note>
         <target>Děkujeme, že jste si nainstalovali POPOPX Chat!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" xml:space="preserve">
-        <source>Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</source>
-        <target>Díky uživatelům - [přispějte přes Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Thanks to the users – contribute via Weblate!" xml:space="preserve">
-        <source>Thanks to the users – contribute via Weblate!</source>
-        <target>Díky uživatelům - přispívejte prostřednictvím Weblate!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="The ID of the next message is incorrect (less or equal to the previous).&#10;It can happen because of some bug or when the connection is compromised." xml:space="preserve">
         <source>The ID of the next message is incorrect (less or equal to the previous).
 It can happen because of some bug or when the connection is compromised.</source>
@@ -4956,11 +4562,6 @@ Může se to stát kvůli nějaké chybě, nebo pokud je spojení kompromitován
       <trans-unit id="The oldest human freedom - to speak to another person without being watched - built on infrastructure that cannot betray it." xml:space="preserve">
         <source>The oldest human freedom - to speak to another person without being watched - built on infrastructure that cannot betray it.</source>
         <target>Nejstarší lidská svoboda - mluvit s druhým člověkem, aniž by byl sledován - postavena na infrastruktuře, která ji nemůže zradit.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="The second tick we missed! ✅" xml:space="preserve">
-        <source>The second tick we missed! ✅</source>
-        <target>Druhé zaškrtnutí jsme přehlédli! ✅</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="The sender deleted the connection request." xml:space="preserve">
@@ -5043,11 +4644,6 @@ Může se to stát kvůli nějaké chybě, nebo pokud je spojení kompromitován
         <target>Vytvoření nového připojení</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="To protect timezone, image/voice files use UTC." xml:space="preserve">
-        <source>To protect timezone, image/voice files use UTC.</source>
-        <target>K ochraně časového pásma používají obrazové/hlasové soubory UTC.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="To protect your information, turn on POPOPX Lock.&#10;You will be prompted to complete authentication before this feature is enabled." xml:space="preserve">
         <source>To protect your information, turn on POPOPX Lock.
 You will be prompted to complete authentication before this feature is enabled.</source>
@@ -5078,11 +4674,6 @@ Před zapnutím této funkce budete vyzváni k dokončení ověření.</target>
       <trans-unit id="To verify end-to-end encryption with your contact compare (or scan) the code on your devices." xml:space="preserve">
         <source>To verify end-to-end encryption with your contact compare (or scan) the code on your devices.</source>
         <target>Chcete-li ověřit koncové šifrování u svého kontaktu, porovnejte (nebo naskenujte) kód na svých zařízeních.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Toggle incognito when connecting." xml:space="preserve">
-        <source>Toggle incognito when connecting.</source>
-        <target>Změnit inkognito režim při připojení.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Transport isolation" xml:space="preserve">
@@ -5245,11 +4836,6 @@ Před zapnutím této funkce budete vyzváni k dokončení ověření.</target>
         <target>Používat servery POPOPX Chat.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Verify connection security" xml:space="preserve">
-        <source>Verify connection security</source>
-        <target>Ověření zabezpečení připojení</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Verify security code" xml:space="preserve">
         <source>Verify security code</source>
         <target>Ověření bezpečnostního kódu</target>
@@ -5273,11 +4859,6 @@ Před zapnutím této funkce budete vyzváni k dokončení ověření.</target>
       <trans-unit id="Video will be received when your contact is online, please wait or check later!" xml:space="preserve">
         <source>Video will be received when your contact is online, please wait or check later!</source>
         <target>Video obdržíte, až bude váš kontakt online, vyčkejte prosím nebo zkontrolujte později!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Videos and files up to 1gb" xml:space="preserve">
-        <source>Videos and files up to 1gb</source>
-        <target>Videa a soubory až do velikosti 1 gb</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="View security code" xml:space="preserve">
@@ -5330,11 +4911,6 @@ Před zapnutím této funkce budete vyzváni k dokončení ověření.</target>
         <target>Upozornění: můžete ztratit nějaká data!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="WebRTC ICE servers" xml:space="preserve">
-        <source>WebRTC ICE servers</source>
-        <target>WebRTC servery ICE</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Welcome %@!" xml:space="preserve">
         <source>Welcome %@!</source>
         <target>Vítejte %@!</target>
@@ -5358,11 +4934,6 @@ Před zapnutím této funkce budete vyzváni k dokončení ověření.</target>
       <trans-unit id="When you share an incognito profile with somebody, this profile will be used for the groups they invite you to." xml:space="preserve">
         <source>When you share an incognito profile with somebody, this profile will be used for the groups they invite you to.</source>
         <target>Pokud s někým sdílíte inkognito profil, bude tento profil použit pro skupiny, do kterých vás pozve.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="With optional welcome message." xml:space="preserve">
-        <source>With optional welcome message.</source>
-        <target>S volitelnou uvítací zprávou.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Wrong database passphrase" xml:space="preserve">
@@ -5575,11 +5146,6 @@ Před zapnutím této funkce budete vyzváni k dokončení ověření.</target>
         <target>Pro tuto skupinu používáte inkognito profil - abyste zabránili sdílení svého hlavního profilu, není pozvání kontaktů povoleno</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Your ICE servers" xml:space="preserve">
-        <source>Your ICE servers</source>
-        <target>Vaše servery ICE</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Your POPOPX address" xml:space="preserve">
         <source>Your POPOPX address</source>
         <target>Vaše POPOPX adresa</target>
@@ -5605,11 +5171,6 @@ Před zapnutím této funkce budete vyzváni k dokončení ověření.</target>
 To connect, ask your contact to create a new link.</source>
         <target>Pokud váš kontakt neodstranil připojení nebo tento odkaz již nebyl použit, může se jednat o chybu – nahlaste ji.
 Chcete-li se připojit, požádejte svůj kontakt o vytvoření dalšího odkazu na připojení a zkontrolujte, zda máte stabilní připojení k síti.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Your contacts can allow full message deletion." xml:space="preserve">
-        <source>Your contacts can allow full message deletion.</source>
-        <target>Vaše kontakty mohou povolit úplné mazání zpráv.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Your contacts will remain connected." xml:space="preserve">

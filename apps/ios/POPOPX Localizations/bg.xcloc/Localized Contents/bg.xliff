@@ -390,42 +390,6 @@
         <target>\*удебелен*</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="- connect to [directory service](popopx:/contact#/?v=1-4&amp;smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2FeXSPwqTkKyDO3px4fLf1wx3MvPdjdLW3%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAaiv6MkMH44L2TcYrt_CsX3ZvM11WgbMEUn0hkIKTOho%253D%26srv%3Do5vmywmrnaxalvz6wi3zicyftgio6psuvyniis6gco6bp6ekl4cqj4id.onion) (BETA)!&#10;- delivery receipts (up to 20 members).&#10;- faster and more stable." xml:space="preserve">
-        <source>- connect to [directory service](popopx:/contact#/?v=1-4&amp;smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2FeXSPwqTkKyDO3px4fLf1wx3MvPdjdLW3%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAaiv6MkMH44L2TcYrt_CsX3ZvM11WgbMEUn0hkIKTOho%253D%26srv%3Do5vmywmrnaxalvz6wi3zicyftgio6psuvyniis6gco6bp6ekl4cqj4id.onion) (BETA)!
-- delivery receipts (up to 20 members).
-- faster and more stable.</source>
-        <target>- свържете се с [директория за услуги](popopx:/contact#/?v=1-4&amp;smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2FeXSPwqTkKyDO3px4fLf1wx3MvPdjdLW3%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAaiv6MkMH44L2TcYrt_CsX3ZvM11WgbMEUn0hkIKTOho%253D%26srv%3Do5vmywmrnaxalvz6wi3zicyftgio6psuvyniis6gco6bp6ekl4cqj4id.onion) (БЕТА)!
-- потвърждениe за доставка (до 20 члена).
-- по-бързо и по-стабилно.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- more stable message delivery.&#10;- a bit better groups.&#10;- and more!" xml:space="preserve">
-        <source>- more stable message delivery.
-- a bit better groups.
-- and more!</source>
-        <target>- по-стабилна доставка на съобщения.
-- малко по-добри групи.
-- и още!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- optionally notify deleted contacts.&#10;- profile names with spaces.&#10;- and more!" xml:space="preserve">
-        <source>- optionally notify deleted contacts.
-- profile names with spaces.
-- and more!</source>
-        <target>- по желание уведомете изтритите контакти.
-- имена на профили с интервали.
-- и още!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- voice messages up to 5 minutes.&#10;- custom time to disappear.&#10;- editing history." xml:space="preserve">
-        <source>- voice messages up to 5 minutes.
-- custom time to disappear.
-- editing history.</source>
-        <target>- гласови съобщения до 5 минути.
-- персонализирано време за изчезване.
-- история на редактиране.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="0 sec" xml:space="preserve">
         <source>0 sec</source>
         <target>0 сек</target>
@@ -501,11 +465,6 @@ time interval</note>
 &lt;p&gt;&lt;a href="%@"&gt;Свържете се с мен чрез POPOPX Chat&lt;/a&gt;&lt;/p&gt;</target>
         <note>email text</note>
       </trans-unit>
-      <trans-unit id="A few more things" xml:space="preserve">
-        <source>A few more things</source>
-        <target>Още няколко неща</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="A new contact" xml:space="preserve">
         <source>A new contact</source>
         <target>Нов контакт</target>
@@ -546,11 +505,6 @@ time interval</note>
       <trans-unit id="About POPOPX Chat" xml:space="preserve">
         <source>About POPOPX Chat</source>
         <target>За POPOPX Chat</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="About operators" xml:space="preserve">
-        <source>About operators</source>
-        <target>За операторите</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Accent" xml:space="preserve">
@@ -657,11 +611,6 @@ swipe action</note>
         <target>Добави сървър</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Add servers by scanning QR codes." xml:space="preserve">
-        <source>Add servers by scanning QR codes.</source>
-        <target>Добави сървъри чрез сканиране на QR кодове.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Add team members" xml:space="preserve">
         <source>Add team members</source>
         <target>Добави членове на екипа</target>
@@ -732,16 +681,6 @@ swipe action</note>
         <target>Настройки на адреса</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Admins can block a member for all." xml:space="preserve">
-        <source>Admins can block a member for all.</source>
-        <target>Администраторите могат да блокират член за всички.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Admins can create the links to join groups." xml:space="preserve">
-        <source>Admins can create the links to join groups.</source>
-        <target>Админите могат да създадат линкове за присъединяване към групи.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Advanced network settings" xml:space="preserve">
         <source>Advanced network settings</source>
         <target>Разширени мрежови настройки</target>
@@ -771,11 +710,6 @@ swipe action</note>
         <source>All chats will be removed from the list %@, and the list deleted.</source>
         <target>Всички чатове ще бъдат премахнати от списъка %@, а списъкът ще бъде изтрит.</target>
         <note>alert message</note>
-      </trans-unit>
-      <trans-unit id="All data is erased when it is entered." xml:space="preserve">
-        <source>All data is erased when it is entered.</source>
-        <target>Всички данни се изтриват при въвеждане.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="All data is kept private on your device." xml:space="preserve">
         <source>All data is kept private on your device.</source>
@@ -1007,16 +941,6 @@ swipe action</note>
         <target>Компилация на приложението: %@</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="App data migration" xml:space="preserve">
-        <source>App data migration</source>
-        <target>Миграция на данните от приложението</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="App encrypts new local files (except videos)." xml:space="preserve">
-        <source>App encrypts new local files (except videos).</source>
-        <target>Приложението криптира нови локални файлове (с изключение на видеоклипове).</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="App group:" xml:space="preserve">
         <source>App group:</source>
         <target>Група приложения:</target>
@@ -1085,11 +1009,6 @@ swipe action</note>
       <trans-unit id="Archive and upload" xml:space="preserve">
         <source>Archive and upload</source>
         <target>Архивиране и качване</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Archive contacts to chat later." xml:space="preserve">
-        <source>Archive contacts to chat later.</source>
-        <target>Архивирайте контактите, за да разговаряте по-късно.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Archive report" xml:space="preserve">
@@ -1167,11 +1086,6 @@ swipe action</note>
         <target>Автоматично приемане</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Auto-accept contact requests" xml:space="preserve">
-        <source>Auto-accept contact requests</source>
-        <target>Автоматично приемане на заявки за контакт</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Auto-accept images" xml:space="preserve">
         <source>Auto-accept images</source>
         <target>Автоматично приемане на изображения</target>
@@ -1202,56 +1116,6 @@ swipe action</note>
         <target>Лош хеш на съобщението</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Better calls" xml:space="preserve">
-        <source>Better calls</source>
-        <target>По-добри обаждания</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better groups" xml:space="preserve">
-        <source>Better groups</source>
-        <target>По-добри групи</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better groups performance" xml:space="preserve">
-        <source>Better groups performance</source>
-        <target>По-добра производителност на групите</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better message dates." xml:space="preserve">
-        <source>Better message dates.</source>
-        <target>По-добри дати на съобщението.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better messages" xml:space="preserve">
-        <source>Better messages</source>
-        <target>По-добри съобщения</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better networking" xml:space="preserve">
-        <source>Better networking</source>
-        <target>Подобрена мрежа</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better notifications" xml:space="preserve">
-        <source>Better notifications</source>
-        <target>Подобрени известия</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better privacy and security" xml:space="preserve">
-        <source>Better privacy and security</source>
-        <target>По-добра поверителност и сигурност</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better security ✅" xml:space="preserve">
-        <source>Better security ✅</source>
-        <target>По-добра сигурност ✅</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better user experience" xml:space="preserve">
-        <source>Better user experience</source>
-        <target>Подобрен интерфейс</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Bio" xml:space="preserve">
         <source>Bio</source>
         <target>Био</target>
@@ -1277,11 +1141,6 @@ swipe action</note>
         <target>Блокирай за всички</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Block group members" xml:space="preserve">
-        <source>Block group members</source>
-        <target>Блокиране на членове на групата</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Block member" xml:space="preserve">
         <source>Block member</source>
         <target>Блокирай член</target>
@@ -1300,11 +1159,6 @@ swipe action</note>
       <trans-unit id="Blocked by admin" xml:space="preserve">
         <source>Blocked by admin</source>
         <target>Блокиран от админ</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Blur for better privacy." xml:space="preserve">
-        <source>Blur for better privacy.</source>
-        <target>Размазване за по-добра поверителност.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Blur media" xml:space="preserve">
@@ -1347,20 +1201,10 @@ swipe action</note>
         <target>И вие, и вашият контакт можете да изпращате гласови съобщения.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" xml:space="preserve">
-        <source>Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</source>
-        <target>Български, финландски, тайландски и украински - благодарение на потребителите и [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Business address" xml:space="preserve">
         <source>Business address</source>
         <target>Бизнес адрес</target>
         <note>chat link info line</note>
-      </trans-unit>
-      <trans-unit id="Business chats" xml:space="preserve">
-        <source>Business chats</source>
-        <target>Бизнес чатове</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Business connection" xml:space="preserve">
         <source>Business connection</source>
@@ -1370,11 +1214,6 @@ swipe action</note>
       <trans-unit id="Businesses" xml:space="preserve">
         <source>Businesses</source>
         <target>Бизнеси</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="By chat profile (default) or [by connection](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (BETA)." xml:space="preserve">
-        <source>By chat profile (default) or [by connection](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (BETA).</source>
-        <target>Чрез чат профил (по подразбиране) или [чрез връзка](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (БЕТА).</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Call already ended!" xml:space="preserve">
@@ -1626,11 +1465,6 @@ chat toolbar</note>
         <target>Чат с член</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Chat with members before they join." xml:space="preserve">
-        <source>Chat with members before they join.</source>
-        <target>Разговаряйте с членовете, преди да се присъединят.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Chats" xml:space="preserve">
         <source>Chats</source>
         <target>Чатове</target>
@@ -1655,11 +1489,6 @@ chat toolbar</note>
         <source>Check server address and try again.</source>
         <target>Проверете адреса на сървъра и опитайте отново.</target>
         <note>alert title</note>
-      </trans-unit>
-      <trans-unit id="Chinese and Spanish interface" xml:space="preserve">
-        <source>Chinese and Spanish interface</source>
-        <target>Китайски и Испански интерфейс</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Choose _Migrate from another device_ on the new device and scan QR code." xml:space="preserve">
         <source>Choose _Migrate from another device_ on the new device and scan QR code.</source>
@@ -1726,11 +1555,6 @@ chat toolbar</note>
         <target>Изчисти проверката</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Color chats with the new themes." xml:space="preserve">
-        <source>Color chats with the new themes.</source>
-        <target>Цветни чатове с нови теми.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Color mode" xml:space="preserve">
         <source>Color mode</source>
         <target>Цветен режим</target>
@@ -1745,11 +1569,6 @@ chat toolbar</note>
         <source>Compare file</source>
         <target>Сравни файл</target>
         <note>server test step</note>
-      </trans-unit>
-      <trans-unit id="Compare security codes with your contacts." xml:space="preserve">
-        <source>Compare security codes with your contacts.</source>
-        <target>Сравнете кодовете за сигурност с вашите контакти.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Completed" xml:space="preserve">
         <source>Completed</source>
@@ -1816,11 +1635,6 @@ chat toolbar</note>
         <target>Потвърди актуализаациите на базата данни</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Confirm files from unknown servers." xml:space="preserve">
-        <source>Confirm files from unknown servers.</source>
-        <target>Потвърди файлове от неизвестни сървъри.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Confirm network settings" xml:space="preserve">
         <source>Confirm network settings</source>
         <target>Потвърди мрежовите настройки</target>
@@ -1862,19 +1676,9 @@ server test step</note>
         <target>Автоматично свъзрване</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Connect faster! 🚀" xml:space="preserve">
-        <source>Connect faster! 🚀</source>
-        <target>Свържете се по-бързо! 🚀</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Connect to desktop" xml:space="preserve">
         <source>Connect to desktop</source>
         <target>Свързване с настолно устройство</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Connect to your friends faster." xml:space="preserve">
-        <source>Connect to your friends faster.</source>
-        <target>Свържете се с приятелите си по-бързо.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Connect to yourself?&#10;This is your own POPOPX address!" xml:space="preserve">
@@ -1959,11 +1763,6 @@ This is your own one-time link!</source>
       <trans-unit id="Connection" xml:space="preserve">
         <source>Connection</source>
         <target>Връзка</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Connection and servers status." xml:space="preserve">
-        <source>Connection and servers status.</source>
-        <target>Състояние на връзката и сървърите.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Connection blocked" xml:space="preserve">
@@ -2093,11 +1892,6 @@ This is your own one-time link!</source>
         <target>Създаване на адрес в POPOPX</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Create a group using a random profile." xml:space="preserve">
-        <source>Create a group using a random profile.</source>
-        <target>Създаване група с автоматично създаден профил.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Create file" xml:space="preserve">
         <source>Create file</source>
         <target>Създаване на файл</target>
@@ -2116,11 +1910,6 @@ This is your own one-time link!</source>
       <trans-unit id="Create link" xml:space="preserve">
         <source>Create link</source>
         <target>Създай линк</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Create new profile in [desktop app](https://simplex.chat/downloads/). 💻" xml:space="preserve">
-        <source>Create new profile in [desktop app](https://simplex.chat/downloads/). 💻</source>
-        <target>Създайте нов профил в [настолното приложение](https://simplex.chat/downloads/). 💻</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Create profile" xml:space="preserve">
@@ -2518,11 +2307,6 @@ alert button</note>
         <target>Идентификацията на устройството не е активирана. Можете да включите POPOPX заключване през Настройки, след като активирате идентификацията на устройството.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Different names, avatars and transport isolation." xml:space="preserve">
-        <source>Different names, avatars and transport isolation.</source>
-        <target>Различни имена, аватари и транспортна изолация.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Direct messages" xml:space="preserve">
         <source>Direct messages</source>
         <target>Лични съобщения</target>
@@ -2586,11 +2370,6 @@ alert button</note>
       <trans-unit id="Disconnect desktop?" xml:space="preserve">
         <source>Disconnect desktop?</source>
         <target>Прекъсни връзката с настолното устройство?</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Discover and join groups" xml:space="preserve">
-        <source>Discover and join groups</source>
-        <target>Открийте и се присъединете към групи</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Discover via local network" xml:space="preserve">
@@ -2714,11 +2493,6 @@ chat item action</note>
         <target>Активиране за всички</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Enable in direct chats (BETA)!" xml:space="preserve">
-        <source>Enable in direct chats (BETA)!</source>
-        <target>Активиране в личните чатове (БЕТА)!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Enable instant notifications?" xml:space="preserve">
         <source>Enable instant notifications?</source>
         <target>Активирай незабавни известия?</target>
@@ -2762,11 +2536,6 @@ chat item action</note>
       <trans-unit id="Encrypt local files" xml:space="preserve">
         <source>Encrypt local files</source>
         <target>Криптирай локални файлове</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Encrypt stored files &amp; media" xml:space="preserve">
-        <source>Encrypt stored files &amp; media</source>
-        <target>Криптиране на съхранените файлове и медия</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Encrypted database" xml:space="preserve">
@@ -3157,11 +2926,6 @@ snd error text</note>
         <target>Грешка: няма файл с база данни</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Even when disabled in the conversation." xml:space="preserve">
-        <source>Even when disabled in the conversation.</source>
-        <target>Дори когато е деактивиран в разговора.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Exit without saving" xml:space="preserve">
         <source>Exit without saving</source>
         <target>Изход без запазване</target>
@@ -3200,16 +2964,6 @@ snd error text</note>
       <trans-unit id="Failed to remove passphrase" xml:space="preserve">
         <source>Failed to remove passphrase</source>
         <target>Премахването на паролата е неуспешно</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Fast and no wait until the sender is online!" xml:space="preserve">
-        <source>Fast and no wait until the sender is online!</source>
-        <target>Бързо и без чакане, докато подателят е онлайн!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Faster joining and more reliable messages." xml:space="preserve">
-        <source>Faster joining and more reliable messages.</source>
-        <target>По-бързо присъединяване и по-надеждни съобщения.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Favorite" xml:space="preserve">
@@ -3262,11 +3016,6 @@ snd error text</note>
         <target>Файловете и медията са забранени!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Filter unread and favorite chats." xml:space="preserve">
-        <source>Filter unread and favorite chats.</source>
-        <target>Филтрирайте непрочетените и любимите чатове.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Finalize migration" xml:space="preserve">
         <source>Finalize migration</source>
         <target>Завърши миграцията</target>
@@ -3275,16 +3024,6 @@ snd error text</note>
       <trans-unit id="Finalize migration on another device." xml:space="preserve">
         <source>Finalize migration on another device.</source>
         <target>Завършете миграцията на другото устройство.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Finally, we have them! 🚀" xml:space="preserve">
-        <source>Finally, we have them! 🚀</source>
-        <target>Най-накрая ги имаме! 🚀</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Find chats faster" xml:space="preserve">
-        <source>Find chats faster</source>
-        <target>Намирайте чатове по-бързо</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Fingerprint in server address does not match certificate." xml:space="preserve">
@@ -3308,11 +3047,6 @@ server test error</note>
         <target>Поправи връзката?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Fix encryption after restoring backups." xml:space="preserve">
-        <source>Fix encryption after restoring backups.</source>
-        <target>Оправяне на криптирането след възстановяване от резервни копия.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Fix not supported by contact" xml:space="preserve">
         <source>Fix not supported by contact</source>
         <target>Поправката не се поддържа от контакта</target>
@@ -3333,11 +3067,6 @@ server test error</note>
         <target>Препрати</target>
         <note>chat item action</note>
       </trans-unit>
-      <trans-unit id="Forward and save messages" xml:space="preserve">
-        <source>Forward and save messages</source>
-        <target>Препращане и запазване на съобщения</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Forwarded" xml:space="preserve">
         <source>Forwarded</source>
         <target>Препратено</target>
@@ -3353,11 +3082,6 @@ server test error</note>
         <target>Намерено настолно устройство</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="French interface" xml:space="preserve">
-        <source>French interface</source>
-        <target>Френски интерфейс</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Full link" xml:space="preserve">
         <source>Full link</source>
         <target>Цял линк</target>
@@ -3371,21 +3095,6 @@ server test error</note>
       <trans-unit id="Fully decentralized – visible only to members." xml:space="preserve">
         <source>Fully decentralized – visible only to members.</source>
         <target>Напълно децентрализирана – видима е само за членовете.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Fully re-implemented - work in background!" xml:space="preserve">
-        <source>Fully re-implemented - work in background!</source>
-        <target>Напълно преработено - работи във фонов режим!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Further reduced battery usage" xml:space="preserve">
-        <source>Further reduced battery usage</source>
-        <target>Допълнително намален разход на батерията</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="GIFs and stickers" xml:space="preserve">
-        <source>GIFs and stickers</source>
-        <target>GIF файлове и стикери</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group" xml:space="preserve">
@@ -3438,20 +3147,10 @@ server test error</note>
         <target>Групов линк</target>
         <note>chat link info line</note>
       </trans-unit>
-      <trans-unit id="Group links" xml:space="preserve">
-        <source>Group links</source>
-        <target>Групови линкове</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Group message:" xml:space="preserve">
         <source>Group message:</source>
         <target>Групово съобщение:</target>
         <note>notification</note>
-      </trans-unit>
-      <trans-unit id="Group moderation" xml:space="preserve">
-        <source>Group moderation</source>
-        <target>Групово модериране</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group preferences" xml:space="preserve">
         <source>Group preferences</source>
@@ -3466,11 +3165,6 @@ server test error</note>
       <trans-unit id="Group profile is stored on members' devices, not on the servers." xml:space="preserve">
         <source>Group profile is stored on members' devices, not on the servers.</source>
         <target>Груповият профил се съхранява на устройствата на членовете, а не на сървърите.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Group welcome message" xml:space="preserve">
-        <source>Group welcome message</source>
-        <target>Съобщение при посрещане в групата</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group will be deleted for all members - this cannot be undone!" xml:space="preserve">
@@ -3493,11 +3187,6 @@ server test error</note>
         <target>Скрит</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Hidden chat profiles" xml:space="preserve">
-        <source>Hidden chat profiles</source>
-        <target>Скрити чат профили</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Hidden profile password" xml:space="preserve">
         <source>Hidden profile password</source>
         <target>Парола за скрит профил</target>
@@ -3507,11 +3196,6 @@ server test error</note>
         <source>Hide</source>
         <target>Скрий</target>
         <note>chat item action</note>
-      </trans-unit>
-      <trans-unit id="Hide app screen in the recent apps." xml:space="preserve">
-        <source>Hide app screen in the recent apps.</source>
-        <target>Скриване на екрана на приложението в изгледа на скоро отворнените приложения.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Hide profile" xml:space="preserve">
         <source>Hide profile</source>
@@ -3551,11 +3235,6 @@ server test error</note>
       <trans-unit id="How to use your servers" xml:space="preserve">
         <source>How to use your servers</source>
         <target>Как да използвате вашите сървъри</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Hungarian interface" xml:space="preserve">
-        <source>Hungarian interface</source>
-        <target>Унгарски интерфейс</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="ICE servers (one per line)" xml:space="preserve">
@@ -3628,21 +3307,6 @@ server test error</note>
         <target>Импортиране на архив</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Improved message delivery" xml:space="preserve">
-        <source>Improved message delivery</source>
-        <target>Подобрена доставка на съобщения</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Improved privacy and security" xml:space="preserve">
-        <source>Improved privacy and security</source>
-        <target>Подобрена поверителност и сигурност</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Improved server configuration" xml:space="preserve">
-        <source>Improved server configuration</source>
-        <target>Подобрена конфигурация на сървъра</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="In order to continue, chat should be stopped." xml:space="preserve">
         <source>In order to continue, chat should be stopped.</source>
         <target>За да продължите, чатът трябва да бъде спрян.</target>
@@ -3653,19 +3317,9 @@ server test error</note>
         <target>В отговор на</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="In-call sounds" xml:space="preserve">
-        <source>In-call sounds</source>
-        <target>Звуци по време на разговор</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Incognito" xml:space="preserve">
         <source>Incognito</source>
         <target>Инкогнито</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Incognito groups" xml:space="preserve">
-        <source>Incognito groups</source>
-        <target>Инкогнито групи</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Incognito mode" xml:space="preserve">
@@ -3851,16 +3505,6 @@ server test error</note>
         <target>Изглежда, че вече сте свързани чрез този линк. Ако не е така, има грешка (%@).</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Italian interface" xml:space="preserve">
-        <source>Italian interface</source>
-        <target>Италиански интерфейс</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Japanese interface" xml:space="preserve">
-        <source>Japanese interface</source>
-        <target>Японски интерфейс</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Join" xml:space="preserve">
         <source>Join</source>
         <target>Присъединяване</target>
@@ -3875,11 +3519,6 @@ server test error</note>
         <source>Join group</source>
         <target>Влез в групата</target>
         <note>new chat sheet title</note>
-      </trans-unit>
-      <trans-unit id="Join group conversations" xml:space="preserve">
-        <source>Join group conversations</source>
-        <target>Присъединяване към групи</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Join incognito" xml:space="preserve">
         <source>Join incognito</source>
@@ -3912,11 +3551,6 @@ This is your link for group %@!</source>
         <source>Keep unused invitation?</source>
         <target>Запази неизползваната покана за връзка?</target>
         <note>alert title</note>
-      </trans-unit>
-      <trans-unit id="Keep your connections" xml:space="preserve">
-        <source>Keep your connections</source>
-        <target>Запазете връзките си</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="KeyChain error" xml:space="preserve">
         <source>KeyChain error</source>
@@ -3973,11 +3607,6 @@ This is your link for group %@!</source>
         <target>Ограничения</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Link mobile and desktop apps! 🔗" xml:space="preserve">
-        <source>Link mobile and desktop apps! 🔗</source>
-        <target>Свържете мобилни и настолни приложения! 🔗</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Linked desktop options" xml:space="preserve">
         <source>Linked desktop options</source>
         <target>Настройки на запомнени настолни устройства</target>
@@ -4018,11 +3647,6 @@ This is your link for group %@!</source>
         <target>Режим на заключване</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Make one message disappear" xml:space="preserve">
-        <source>Make one message disappear</source>
-        <target>Накарайте едно съобщение да изчезне</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Make profile private!" xml:space="preserve">
         <source>Make profile private!</source>
         <target>Направи профила поверителен!</target>
@@ -4051,11 +3675,6 @@ This is your link for group %@!</source>
       <trans-unit id="Markdown in messages" xml:space="preserve">
         <source>Markdown in messages</source>
         <target>Форматиране на съобщения</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Max 30 seconds, received instantly." xml:space="preserve">
-        <source>Max 30 seconds, received instantly.</source>
-        <target>Макс. 30 секунди, получено незабавно.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Member" xml:space="preserve">
@@ -4108,11 +3727,6 @@ This is your link for group %@!</source>
         <target>Грешка при доставката на съобщението</target>
         <note>item status text</note>
       </trans-unit>
-      <trans-unit id="Message delivery receipts!" xml:space="preserve">
-        <source>Message delivery receipts!</source>
-        <target>Потвърждениe за доставка на съобщения!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Message draft" xml:space="preserve">
         <source>Message draft</source>
         <target>Чернова на съобщение</target>
@@ -4131,11 +3745,6 @@ This is your link for group %@!</source>
       <trans-unit id="Message reactions are prohibited." xml:space="preserve">
         <source>Message reactions are prohibited.</source>
         <target>Реакциите на съобщения са забранени в тази група.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Message source remains private." xml:space="preserve">
-        <source>Message source remains private.</source>
-        <target>Източникът на съобщението остава скрит.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Message text" xml:space="preserve">
@@ -4188,11 +3797,6 @@ This is your link for group %@!</source>
         <target>Миграция към друго устройство</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Migrate to another device via QR code." xml:space="preserve">
-        <source>Migrate to another device via QR code.</source>
-        <target>Мигрирайте към друго устройство чрез QR код.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Migrating" xml:space="preserve">
         <source>Migrating</source>
         <target>Мигриране</target>
@@ -4243,25 +3847,10 @@ This is your link for group %@!</source>
         <target>Модерирано в: %@</target>
         <note>copied message info</note>
       </trans-unit>
-      <trans-unit id="More improvements are coming soon!" xml:space="preserve">
-        <source>More improvements are coming soon!</source>
-        <target>Очаквайте скоро още подобрения!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="More reliable network connection." xml:space="preserve">
-        <source>More reliable network connection.</source>
-        <target>По-надеждна мрежова връзка.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Most likely this connection is deleted." xml:space="preserve">
         <source>Most likely this connection is deleted.</source>
         <target>Най-вероятно тази връзка е изтрита.</target>
         <note>item status description</note>
-      </trans-unit>
-      <trans-unit id="Multiple chat profiles" xml:space="preserve">
-        <source>Multiple chat profiles</source>
-        <target>Множество профили за чат</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Mute" xml:space="preserve">
         <source>Mute</source>
@@ -4286,11 +3875,6 @@ This is your link for group %@!</source>
       <trans-unit id="Network connection" xml:space="preserve">
         <source>Network connection</source>
         <target>Мрежова връзка</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Network management" xml:space="preserve">
-        <source>Network management</source>
-        <target>Управление на мрежата</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Network settings" xml:space="preserve">
@@ -4322,11 +3906,6 @@ This is your link for group %@!</source>
         <source>New contact:</source>
         <target>Нов контакт:</target>
         <note>notification</note>
-      </trans-unit>
-      <trans-unit id="New desktop app!" xml:space="preserve">
-        <source>New desktop app!</source>
-        <target>Ново настолно приложение!</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="New display name" xml:space="preserve">
         <source>New display name</source>
@@ -4431,15 +4010,6 @@ This is your link for group %@!</source>
       <trans-unit id="Notifications are disabled!" xml:space="preserve">
         <source>Notifications are disabled!</source>
         <target>Известията са деактивирани!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Now admins can:&#10;- delete members' messages.&#10;- disable members (&quot;observer&quot; role)" xml:space="preserve">
-        <source>Now admins can:
-- delete members' messages.
-- disable members ("observer" role)</source>
-        <target>Сега администраторите могат:
-- да изтриват съобщения на членове.
-- да деактивират членове (роля "наблюдател")</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="OK" xml:space="preserve">
@@ -4669,11 +4239,6 @@ alert button</note>
         <target>Постави изображение</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Paste link to connect!" xml:space="preserve">
-        <source>Paste link to connect!</source>
-        <target>Поставете линк, за да се свържете!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Paste the link you received" xml:space="preserve">
         <source>Paste the link you received</source>
         <target>Постави получения линк</target>
@@ -4688,11 +4253,6 @@ alert button</note>
         <source>Permanent decryption error</source>
         <target>Постоянна грешка при декриптиране</target>
         <note>message decrypt error item</note>
-      </trans-unit>
-      <trans-unit id="Picture-in-picture calls" xml:space="preserve">
-        <source>Picture-in-picture calls</source>
-        <target>Обаждания "картина в картина"</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Please ask your contact to enable sending voice messages." xml:space="preserve">
         <source>Please ask your contact to enable sending voice messages.</source>
@@ -4766,16 +4326,6 @@ Error: %@</source>
         <target>Моля, съхранявайте паролата на сигурно място, НЯМА да можете да я промените, ако я загубите.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Polish interface" xml:space="preserve">
-        <source>Polish interface</source>
-        <target>Полски интерфейс</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Preserve the last message draft, with attachments." xml:space="preserve">
-        <source>Preserve the last message draft, with attachments.</source>
-        <target>Запазете последната чернова на съобщението с прикачени файлове.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Preset server address" xml:space="preserve">
         <source>Preset server address</source>
         <target>Предварително зададен адрес на сървъра</target>
@@ -4784,11 +4334,6 @@ Error: %@</source>
       <trans-unit id="Preview" xml:space="preserve">
         <source>Preview</source>
         <target>Визуализация</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Private filenames" xml:space="preserve">
-        <source>Private filenames</source>
-        <target>Поверителни имена на файлове</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Private notes" xml:space="preserve">
@@ -4866,11 +4411,6 @@ Error: %@</source>
         <target>Защити екрана на приложението</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Protect your chat profiles with a password!" xml:space="preserve">
-        <source>Protect your chat profiles with a password!</source>
-        <target>Защитете чат профилите с парола!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Protocol timeout" xml:space="preserve">
         <source>Protocol timeout</source>
         <target>Време за изчакване на протокола</target>
@@ -4889,11 +4429,6 @@ Error: %@</source>
       <trans-unit id="Push server" xml:space="preserve">
         <source>Push server</source>
         <target>Push сървър</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Quantum resistant encryption" xml:space="preserve">
-        <source>Quantum resistant encryption</source>
-        <target>Квантово устойчиво криптиране</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Rate the app" xml:space="preserve">
@@ -4961,19 +4496,9 @@ Error: %@</source>
         <target>Получаване чрез</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Recent history and improved [directory bot](popopx:/contact#/?v=1-4&amp;smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2FeXSPwqTkKyDO3px4fLf1wx3MvPdjdLW3%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAaiv6MkMH44L2TcYrt_CsX3ZvM11WgbMEUn0hkIKTOho%253D%26srv%3Do5vmywmrnaxalvz6wi3zicyftgio6psuvyniis6gco6bp6ekl4cqj4id.onion)." xml:space="preserve">
-        <source>Recent history and improved [directory bot](popopx:/contact#/?v=1-4&amp;smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2FeXSPwqTkKyDO3px4fLf1wx3MvPdjdLW3%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAaiv6MkMH44L2TcYrt_CsX3ZvM11WgbMEUn0hkIKTOho%253D%26srv%3Do5vmywmrnaxalvz6wi3zicyftgio6psuvyniis6gco6bp6ekl4cqj4id.onion).</source>
-        <target>Скорошна история и подобрен [bot за директория за групи](popopx:/contact#/?v=1-4&amp;smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2FeXSPwqTkKyDO3px4fLf1wx3MvPdjdLW3%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAaiv6MkMH44L2TcYrt_CsX3ZvM11WgbMEUn0hkIKTOho%253D%26srv%3Do5vmywmrnaxalvz6wi3zicyftgio6psuvyniis6gco6bp6ekl4cqj4id.onion).</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Recipient(s) can't see who this message is from." xml:space="preserve">
         <source>Recipient(s) can't see who this message is from.</source>
         <target>Получателят(ите) не могат да видят от кого е това съобщение.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Recipients see updates as you type them." xml:space="preserve">
-        <source>Recipients see updates as you type them.</source>
-        <target>Получателите виждат актуализации, докато ги въвеждате.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Reconnect all connected servers to force message delivery. It uses additional traffic." xml:space="preserve">
@@ -4995,11 +4520,6 @@ Error: %@</source>
         <source>Record updated at: %@</source>
         <target>Записът е актуализиран на: %@</target>
         <note>copied message info</note>
-      </trans-unit>
-      <trans-unit id="Reduced battery usage" xml:space="preserve">
-        <source>Reduced battery usage</source>
-        <target>Намалена консумация на батерията</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Reject" xml:space="preserve">
         <source>Reject</source>
@@ -5178,11 +4698,6 @@ swipe action</note>
         <target>Стартиране на чат</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Safer groups" xml:space="preserve">
-        <source>Safer groups</source>
-        <target>По-безопасни групи</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Save" xml:space="preserve">
         <source>Save</source>
         <target>Запази</target>
@@ -5255,11 +4770,6 @@ chat item action</note>
         <target>Запазено</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Saved WebRTC ICE servers will be removed" xml:space="preserve">
-        <source>Saved WebRTC ICE servers will be removed</source>
-        <target>Запазените WebRTC ICE сървъри ще бъдат премахнати</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Saved from" xml:space="preserve">
         <source>Saved from</source>
         <target>Запазено от</target>
@@ -5300,11 +4810,6 @@ chat item action</note>
         <target>Търсене</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Search bar accepts invitation links." xml:space="preserve">
-        <source>Search bar accepts invitation links.</source>
-        <target>Лентата за търсене приема линк за връзка.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Search or paste POPOPX link" xml:space="preserve">
         <source>Search or paste POPOPX link</source>
         <target>Търсене или поставяне на POPOPX линк</target>
@@ -5314,11 +4819,6 @@ chat item action</note>
         <source>Secure queue</source>
         <target>Сигурна опашка</target>
         <note>server test step</note>
-      </trans-unit>
-      <trans-unit id="Security assessment" xml:space="preserve">
-        <source>Security assessment</source>
-        <target>Оценка на сигурността</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Security code" xml:space="preserve">
         <source>Security code</source>
@@ -5400,11 +4900,6 @@ chat item action</note>
         <target>Изпращане на потвърждениe за доставка</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Send them from gallery or custom keyboards." xml:space="preserve">
-        <source>Send them from gallery or custom keyboards.</source>
-        <target>Изпрати от галерия или персонализирани клавиатури.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Send up to 100 last messages to new members." xml:space="preserve">
         <source>Send up to 100 last messages to new members.</source>
         <target>Изпращане до последните 100 съобщения на нови членове.</target>
@@ -5470,11 +4965,6 @@ chat item action</note>
         <target>Изпратено съобщение</target>
         <note>message info title</note>
       </trans-unit>
-      <trans-unit id="Sent messages will be deleted after set time." xml:space="preserve">
-        <source>Sent messages will be deleted after set time.</source>
-        <target>Изпратените съобщения ще бъдат изтрити след зададеното време.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Server requires authorization to create queues, check password." xml:space="preserve">
         <source>Server requires authorization to create queues, check password.</source>
         <target>Сървърът изисква оторизация за създаване на опашки, проверете паролата</target>
@@ -5515,11 +5005,6 @@ chat item action</note>
         <target>Задай групови настройки</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Set it instead of system authentication." xml:space="preserve">
-        <source>Set it instead of system authentication.</source>
-        <target>Задайте го вместо системната идентификация.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Set passcode" xml:space="preserve">
         <source>Set passcode</source>
         <target>Задай kод за достъп</target>
@@ -5535,11 +5020,6 @@ chat item action</note>
         <target>Задай парола за експортиране</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Set the message shown to new members!" xml:space="preserve">
-        <source>Set the message shown to new members!</source>
-        <target>Задай съобщението, показано на новите членове!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Set timeouts for proxy/VPN" xml:space="preserve">
         <source>Set timeouts for proxy/VPN</source>
         <target>Задай време за изчакване за прокси/VPN</target>
@@ -5548,11 +5028,6 @@ chat item action</note>
       <trans-unit id="Settings" xml:space="preserve">
         <source>Settings</source>
         <target>Настройки</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Shape profile images" xml:space="preserve">
-        <source>Shape profile images</source>
-        <target>Променете формата на профилните изображения</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Share" xml:space="preserve">
@@ -5614,11 +5089,6 @@ chat item action</note>
       <trans-unit id="POPOPX Address" xml:space="preserve">
         <source>POPOPX Address</source>
         <target>POPOPX Адрес</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="POPOPX Chat security was audited by Trail of Bits." xml:space="preserve">
-        <source>POPOPX Chat security was audited by Trail of Bits.</source>
-        <target>Сигурността на POPOPX Chat беше одитирана от Trail of Bits.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="POPOPX Lock" xml:space="preserve">
@@ -5686,11 +5156,6 @@ chat item action</note>
         <target>Еднократна покана за POPOPX</target>
         <note>popopx link type</note>
       </trans-unit>
-      <trans-unit id="Simplified incognito mode" xml:space="preserve">
-        <source>Simplified incognito mode</source>
-        <target>Опростен режим инкогнито</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Skip" xml:space="preserve">
         <source>Skip</source>
         <target>Пропускане</target>
@@ -5715,11 +5180,6 @@ chat item action</note>
         <source>Somebody</source>
         <target>Някой</target>
         <note>notification title</note>
-      </trans-unit>
-      <trans-unit id="Square, circle, or anything in between." xml:space="preserve">
-        <source>Square, circle, or anything in between.</source>
-        <target>Квадрат, кръг или нещо между тях.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Star on GitHub" xml:space="preserve">
         <source>Star on GitHub</source>
@@ -5897,16 +5357,6 @@ server test failure</note>
         <target>Благодарим Ви, че инсталирахте POPOPX Chat!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" xml:space="preserve">
-        <source>Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</source>
-        <target>Благодарение на потребителите – [допринесете през Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Thanks to the users – contribute via Weblate!" xml:space="preserve">
-        <source>Thanks to the users – contribute via Weblate!</source>
-        <target>Благодарение на потребителите – допринесете през Weblate!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="The ID of the next message is incorrect (less or equal to the previous).&#10;It can happen because of some bug or when the connection is compromised." xml:space="preserve">
         <source>The ID of the next message is incorrect (less or equal to the previous).
 It can happen because of some bug or when the connection is compromised.</source>
@@ -5967,11 +5417,6 @@ It can happen because of some bug or when the connection is compromised.</source
       <trans-unit id="The old database was not removed during the migration, it can be deleted." xml:space="preserve">
         <source>The old database was not removed during the migration, it can be deleted.</source>
         <target>Старата база данни не бе премахната по време на миграцията, тя може да бъде изтрита.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="The second tick we missed! ✅" xml:space="preserve">
-        <source>The second tick we missed! ✅</source>
-        <target>Втората отметка, която пропуснахме! ✅</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="The sender deleted the connection request." xml:space="preserve">
@@ -6064,19 +5509,9 @@ It can happen because of some bug or when the connection is compromised.</source
         <target>За да се свърже, вашият контакт може да сканира QR код или да използва линка в приложението.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="To hide unwanted messages." xml:space="preserve">
-        <source>To hide unwanted messages.</source>
-        <target>Скриване на нежелани съобщения.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="To make a new connection" xml:space="preserve">
         <source>To make a new connection</source>
         <target>За да направите нова връзка</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="To protect timezone, image/voice files use UTC." xml:space="preserve">
-        <source>To protect timezone, image/voice files use UTC.</source>
-        <target>За да не се разкрива часовата зона, файловете с изображения/глас използват UTC.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="To protect your information, turn on POPOPX Lock.&#10;You will be prompted to complete authentication before this feature is enabled." xml:space="preserve">
@@ -6111,19 +5546,9 @@ You will be prompted to complete authentication before this feature is enabled.<
         <target>За да проверите криптирането от край до край с вашия контакт, сравнете (или сканирайте) кода на вашите устройства.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Toggle incognito when connecting." xml:space="preserve">
-        <source>Toggle incognito when connecting.</source>
-        <target>Избор на инкогнито при свързване.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Transport isolation" xml:space="preserve">
         <source>Transport isolation</source>
         <target>Транспортна изолация</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Turkish interface" xml:space="preserve">
-        <source>Turkish interface</source>
-        <target>Турски интерфейс</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Turn off" xml:space="preserve">
@@ -6336,11 +5761,6 @@ You will be prompted to complete authentication before this feature is enabled.<
         <target>Използвай сървър</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Use the app while in the call." xml:space="preserve">
-        <source>Use the app while in the call.</source>
-        <target>Използвайте приложението по време на разговора.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Using POPOPX Chat servers." xml:space="preserve">
         <source>Using POPOPX Chat servers.</source>
         <target>Използват се сървърите на POPOPX Chat.</target>
@@ -6354,11 +5774,6 @@ You will be prompted to complete authentication before this feature is enabled.<
       <trans-unit id="Verify connection" xml:space="preserve">
         <source>Verify connection</source>
         <target>Потвърди връзка</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Verify connection security" xml:space="preserve">
-        <source>Verify connection security</source>
-        <target>Потвърди сигурността на връзката</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Verify connections" xml:space="preserve">
@@ -6386,11 +5801,6 @@ You will be prompted to complete authentication before this feature is enabled.<
         <target>Чрез браузър</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Via secure quantum resistant protocol." xml:space="preserve">
-        <source>Via secure quantum resistant protocol.</source>
-        <target>Чрез сигурен квантово устойчив протокол.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Video call" xml:space="preserve">
         <source>Video call</source>
         <target>Видео разговор</target>
@@ -6404,11 +5814,6 @@ You will be prompted to complete authentication before this feature is enabled.<
       <trans-unit id="Video will be received when your contact is online, please wait or check later!" xml:space="preserve">
         <source>Video will be received when your contact is online, please wait or check later!</source>
         <target>Видеото ще бъде получено, когато вашият контакт е онлайн, моля, изчакайте или проверете по-късно!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Videos and files up to 1gb" xml:space="preserve">
-        <source>Videos and files up to 1gb</source>
-        <target>Видео и файлове до 1gb</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="View security code" xml:space="preserve">
@@ -6481,11 +5886,6 @@ You will be prompted to complete authentication before this feature is enabled.<
         <target>Предупреждение: Може да загубите някои данни!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="WebRTC ICE servers" xml:space="preserve">
-        <source>WebRTC ICE servers</source>
-        <target>WebRTC ICE сървъри</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Welcome %@!" xml:space="preserve">
         <source>Welcome %@!</source>
         <target>Добре дошли %@!</target>
@@ -6511,11 +5911,6 @@ You will be prompted to complete authentication before this feature is enabled.<
         <target>Когато са налични</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="When connecting audio and video calls." xml:space="preserve">
-        <source>When connecting audio and video calls.</source>
-        <target>При свързване на аудио и видео разговори.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="When you share an incognito profile with somebody, this profile will be used for the groups they invite you to." xml:space="preserve">
         <source>When you share an incognito profile with somebody, this profile will be used for the groups they invite you to.</source>
         <target>Когато споделяте инкогнито профил с някого, този профил ще се използва за групите, в които той ви кани.</target>
@@ -6526,29 +5921,9 @@ You will be prompted to complete authentication before this feature is enabled.<
         <target>WiFi</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Will be enabled in direct chats!" xml:space="preserve">
-        <source>Will be enabled in direct chats!</source>
-        <target>Ще бъде активирано в личните чатове!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Wired ethernet" xml:space="preserve">
         <source>Wired ethernet</source>
         <target>Кабелен Ethernet</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="With encrypted files and media." xml:space="preserve">
-        <source>With encrypted files and media.</source>
-        <target>С криптирани файлове и медия.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="With optional welcome message." xml:space="preserve">
-        <source>With optional welcome message.</source>
-        <target>С незадължително съобщение при посрещане.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="With reduced battery usage." xml:space="preserve">
-        <source>With reduced battery usage.</source>
-        <target>С намален разход на батерията.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Wrong database passphrase" xml:space="preserve">
@@ -6820,11 +6195,6 @@ Repeat connection request?</source>
         <target>Използвате инкогнито профил за тази група - за да се предотврати споделянето на основния ви профил, поканите на контакти не са разрешени</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Your ICE servers" xml:space="preserve">
-        <source>Your ICE servers</source>
-        <target>Вашите ICE сървъри</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Your POPOPX address" xml:space="preserve">
         <source>Your POPOPX address</source>
         <target>Вашият адрес в POPOPX</target>
@@ -6850,11 +6220,6 @@ Repeat connection request?</source>
 To connect, ask your contact to create a new link.</source>
         <target>Освен ако вашият контакт не е изтрил връзката или този линк вече е бил използван, това може да е грешка - моля, докладвайте.
 За да се свържете, моля, помолете вашия контакт да създаде друг линк за връзка и проверете дали имате стабилна мрежова връзка.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Your contacts can allow full message deletion." xml:space="preserve">
-        <source>Your contacts can allow full message deletion.</source>
-        <target>Вашите контакти могат да позволят пълното изтриване на съобщението.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Your contacts will remain connected." xml:space="preserve">
@@ -7785,8 +7150,8 @@ time to disappear</note>
         <note>Privacy - Face ID Usage Description</note>
       </trans-unit>
       <trans-unit id="NSLocalNetworkUsageDescription" xml:space="preserve">
-        <source>POPOPX uses local network access to allow using user chat profile via desktop app on the same network.</source>
-        <target>POPOPX използва достъп до локална мрежа, за да позволи използването на потребителския чат профил чрез настолно приложение в същата мрежа.</target>
+        <source>POPOPX uses your local network to discover nearby POPOPX devices and exchange data with them over an end-to-end encrypted connection, such as linking this phone with your Mac to mirror chats on the same Wi-Fi.</source>
+        <target>POPOPX използва локалната ви мрежа, за да открива наблизо разположени устройства POPOPX и да обменя данни с тях по криптирана връзка от край до край, например за свързване на този телефон с вашия Mac за огледално показване на чатовете в същата Wi-Fi мрежа.</target>
         <note>Privacy - Local Network Usage Description</note>
       </trans-unit>
       <trans-unit id="NSMicrophoneUsageDescription" xml:space="preserve">

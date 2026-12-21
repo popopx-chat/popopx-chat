@@ -260,24 +260,6 @@
         <target>\*bold*</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="- more stable message delivery.&#10;- a bit better groups.&#10;- and more!" xml:space="preserve">
-        <source>- more stable message delivery.
-- a bit better groups.
-- and more!</source>
-        <target>- vakaampi viestien toimitus.
-- hieman paremmat ryhmät.
-- ja paljon muuta!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- voice messages up to 5 minutes.&#10;- custom time to disappear.&#10;- editing history." xml:space="preserve">
-        <source>- voice messages up to 5 minutes.
-- custom time to disappear.
-- editing history.</source>
-        <target>- ääniviestit enintään 5 minuuttia.
-- mukautettu katoamisaika.
-- historian muokkaaminen.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="0s" xml:space="preserve">
         <source>0s</source>
         <target>0s</target>
@@ -332,11 +314,6 @@ time interval</note>
         <target>&lt;p&gt; Hei! &lt;/p&gt;
 &lt;p&gt; &lt;a href="%@"&gt; Ollaan yhteydessä POPOPX Chatin kautta&lt;/a&gt;&lt;/p&gt;</target>
         <note>email text</note>
-      </trans-unit>
-      <trans-unit id="A few more things" xml:space="preserve">
-        <source>A few more things</source>
-        <target>Muutama asia lisää</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="A new contact" xml:space="preserve">
         <source>A new contact</source>
@@ -414,11 +391,6 @@ swipe action</note>
         <target>Lisää palvelin</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Add servers by scanning QR codes." xml:space="preserve">
-        <source>Add servers by scanning QR codes.</source>
-        <target>Lisää palvelimia skannaamalla QR-koodeja.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Add to another device" xml:space="preserve">
         <source>Add to another device</source>
         <target>Lisää toiseen laitteeseen</target>
@@ -439,11 +411,6 @@ swipe action</note>
         <target>Osoitteenmuutos keskeytetään. Käytetään vanhaa vastaanotto-osoitetta.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Admins can create the links to join groups." xml:space="preserve">
-        <source>Admins can create the links to join groups.</source>
-        <target>Ylläpitäjät voivat luoda linkkejä ryhmiin liittymiseen.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Advanced network settings" xml:space="preserve">
         <source>Advanced network settings</source>
         <target>Verkon lisäasetukset</target>
@@ -457,11 +424,6 @@ swipe action</note>
       <trans-unit id="All chats and messages will be deleted - this cannot be undone!" xml:space="preserve">
         <source>All chats and messages will be deleted - this cannot be undone!</source>
         <target>Kaikki keskustelut ja viestit poistetaan - tätä ei voi kumota!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="All data is erased when it is entered." xml:space="preserve">
-        <source>All data is erased when it is entered.</source>
-        <target>Kaikki tiedot poistetaan, kun se syötetään.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="All group members will remain connected." xml:space="preserve">
@@ -679,11 +641,6 @@ swipe action</note>
         <target>Hyväksy automaattisesti</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Auto-accept contact requests" xml:space="preserve">
-        <source>Auto-accept contact requests</source>
-        <target>Hyväksy yhteydenottopyynnöt automaattisesti</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Auto-accept images" xml:space="preserve">
         <source>Auto-accept images</source>
         <target>Hyväksy kuvat automaattisesti</target>
@@ -702,11 +659,6 @@ swipe action</note>
       <trans-unit id="Bad message hash" xml:space="preserve">
         <source>Bad message hash</source>
         <target>Virheellinen viestin tarkiste</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better messages" xml:space="preserve">
-        <source>Better messages</source>
-        <target>Parempia viestejä</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Both you and your contact can add message reactions." xml:space="preserve">
@@ -732,11 +684,6 @@ swipe action</note>
       <trans-unit id="Both you and your contact can send voice messages." xml:space="preserve">
         <source>Both you and your contact can send voice messages.</source>
         <target>Sekä sinä että kontaktisi voitte lähettää ääniviestejä.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="By chat profile (default) or [by connection](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (BETA)." xml:space="preserve">
-        <source>By chat profile (default) or [by connection](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (BETA).</source>
-        <target>Chat-profiilin mukaan (oletus) tai [yhteyden mukaan](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (BETA).</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Call already ended!" xml:space="preserve">
@@ -867,11 +814,6 @@ set passcode view</note>
         <target>Tarkista palvelimen osoite ja yritä uudelleen.</target>
         <note>alert title</note>
       </trans-unit>
-      <trans-unit id="Chinese and Spanish interface" xml:space="preserve">
-        <source>Chinese and Spanish interface</source>
-        <target>Kiinalainen ja espanjalainen käyttöliittymä</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Choose file" xml:space="preserve">
         <source>Choose file</source>
         <target>Valitse tiedosto</target>
@@ -906,11 +848,6 @@ set passcode view</note>
         <source>Compare file</source>
         <target>Vertaa tiedostoa</target>
         <note>server test step</note>
-      </trans-unit>
-      <trans-unit id="Compare security codes with your contacts." xml:space="preserve">
-        <source>Compare security codes with your contacts.</source>
-        <target>Vertaa turvakoodeja kontaktiesi kanssa.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Configure ICE servers" xml:space="preserve">
         <source>Configure ICE servers</source>
@@ -1071,11 +1008,6 @@ server test step</note>
       <trans-unit id="Create link" xml:space="preserve">
         <source>Create link</source>
         <target>Luo linkki</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Create new profile in [desktop app](https://simplex.chat/downloads/). 💻" xml:space="preserve">
-        <source>Create new profile in [desktop app](https://simplex.chat/downloads/). 💻</source>
-        <target>Luo uusi profiili [työpöytäsovelluksessa](https://simplex.chat/downloads/). 💻</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Create profile" xml:space="preserve">
@@ -1423,11 +1355,6 @@ alert button</note>
         <target>Laitteen todennus ei ole käytössä. Voit ottaa POPOPX Lockin käyttöön Asetuksista, kun olet ottanut laitteen todennuksen käyttöön.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Different names, avatars and transport isolation." xml:space="preserve">
-        <source>Different names, avatars and transport isolation.</source>
-        <target>Eri nimet, avatarit ja kuljetuseristys.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Direct messages" xml:space="preserve">
         <source>Direct messages</source>
         <target>Yksityisviestit</target>
@@ -1487,11 +1414,6 @@ alert button</note>
         <source>Disconnect</source>
         <target>Katkaise</target>
         <note>server test step</note>
-      </trans-unit>
-      <trans-unit id="Discover and join groups" xml:space="preserve">
-        <source>Discover and join groups</source>
-        <target>Löydä ryhmiä ja liity niihin</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Do NOT use POPOPX for emergency calls." xml:space="preserve">
         <source>Do NOT use POPOPX for emergency calls.</source>
@@ -1926,11 +1848,6 @@ snd error text</note>
         <target>Virhe: ei tietokantatiedostoa</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Even when disabled in the conversation." xml:space="preserve">
-        <source>Even when disabled in the conversation.</source>
-        <target>Jopa kun ei käytössä keskustelussa.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Exit without saving" xml:space="preserve">
         <source>Exit without saving</source>
         <target>Poistu tallentamatta</target>
@@ -1959,11 +1876,6 @@ snd error text</note>
       <trans-unit id="Failed to remove passphrase" xml:space="preserve">
         <source>Failed to remove passphrase</source>
         <target>Tunnuslauseen poisto epäonnistui</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Fast and no wait until the sender is online!" xml:space="preserve">
-        <source>Fast and no wait until the sender is online!</source>
-        <target>Nopea ja ei odotusta, kunnes lähettäjä on online-tilassa!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Favorite" xml:space="preserve">
@@ -2011,21 +1923,6 @@ snd error text</note>
         <target>Tiedostot ja media kielletty!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Filter unread and favorite chats." xml:space="preserve">
-        <source>Filter unread and favorite chats.</source>
-        <target>Suodata lukemattomia- ja suosikkikeskusteluja.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Finally, we have them! 🚀" xml:space="preserve">
-        <source>Finally, we have them! 🚀</source>
-        <target>Vihdoinkin meillä! 🚀</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Find chats faster" xml:space="preserve">
-        <source>Find chats faster</source>
-        <target>Löydä keskustelut nopeammin</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Fingerprint in server address does not match certificate." xml:space="preserve">
         <source>Fingerprint in server address does not match certificate.</source>
         <target>Palvelimen osoitteen varmenteen sormenjälki on mahdollisesti virheellinen</target>
@@ -2047,11 +1944,6 @@ server test error</note>
         <target>Korjaa yhteys?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Fix encryption after restoring backups." xml:space="preserve">
-        <source>Fix encryption after restoring backups.</source>
-        <target>Korjaa salaus varmuuskopioiden palauttamisen jälkeen.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Fix not supported by contact" xml:space="preserve">
         <source>Fix not supported by contact</source>
         <target>Kontakti ei tue korjausta</target>
@@ -2067,11 +1959,6 @@ server test error</note>
         <target>Konsoliin</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="French interface" xml:space="preserve">
-        <source>French interface</source>
-        <target>Ranskalainen käyttöliittymä</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Full link" xml:space="preserve">
         <source>Full link</source>
         <target>Koko linkki</target>
@@ -2080,21 +1967,6 @@ server test error</note>
       <trans-unit id="Full name (optional)" xml:space="preserve">
         <source>Full name (optional)</source>
         <target>Koko nimi (valinnainen)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Fully re-implemented - work in background!" xml:space="preserve">
-        <source>Fully re-implemented - work in background!</source>
-        <target>Täysin uudistettu - toimii taustalla!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Further reduced battery usage" xml:space="preserve">
-        <source>Further reduced battery usage</source>
-        <target>Entistä pienempi akun käyttö</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="GIFs and stickers" xml:space="preserve">
-        <source>GIFs and stickers</source>
-        <target>GIFit ja tarrat</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group" xml:space="preserve">
@@ -2137,20 +2009,10 @@ server test error</note>
         <target>Ryhmälinkki</target>
         <note>chat link info line</note>
       </trans-unit>
-      <trans-unit id="Group links" xml:space="preserve">
-        <source>Group links</source>
-        <target>Ryhmälinkit</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Group message:" xml:space="preserve">
         <source>Group message:</source>
         <target>Ryhmäviesti:</target>
         <note>notification</note>
-      </trans-unit>
-      <trans-unit id="Group moderation" xml:space="preserve">
-        <source>Group moderation</source>
-        <target>Ryhmän moderointi</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group preferences" xml:space="preserve">
         <source>Group preferences</source>
@@ -2165,11 +2027,6 @@ server test error</note>
       <trans-unit id="Group profile is stored on members' devices, not on the servers." xml:space="preserve">
         <source>Group profile is stored on members' devices, not on the servers.</source>
         <target>Ryhmäprofiili tallennetaan jäsenten laitteille, ei palvelimille.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Group welcome message" xml:space="preserve">
-        <source>Group welcome message</source>
-        <target>Ryhmän tervetuloviesti</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group will be deleted for all members - this cannot be undone!" xml:space="preserve">
@@ -2192,11 +2049,6 @@ server test error</note>
         <target>Piilotettu</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Hidden chat profiles" xml:space="preserve">
-        <source>Hidden chat profiles</source>
-        <target>Piilotetut keskusteluprofiilit</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Hidden profile password" xml:space="preserve">
         <source>Hidden profile password</source>
         <target>Piilotettu profiilin salasana</target>
@@ -2206,11 +2058,6 @@ server test error</note>
         <source>Hide</source>
         <target>Piilota</target>
         <note>chat item action</note>
-      </trans-unit>
-      <trans-unit id="Hide app screen in the recent apps." xml:space="preserve">
-        <source>Hide app screen in the recent apps.</source>
-        <target>Piilota sovellusnäyttö viimeisimmissä sovelluksissa.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Hide profile" xml:space="preserve">
         <source>Hide profile</source>
@@ -2305,16 +2152,6 @@ server test error</note>
       <trans-unit id="Import database" xml:space="preserve">
         <source>Import database</source>
         <target>Tuo tietokanta</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Improved privacy and security" xml:space="preserve">
-        <source>Improved privacy and security</source>
-        <target>Parannettu yksityisyys ja turvallisuus</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Improved server configuration" xml:space="preserve">
-        <source>Improved server configuration</source>
-        <target>Parannettu palvelimen kokoonpano</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="In reply to" xml:space="preserve">
@@ -2475,16 +2312,6 @@ server test error</note>
         <target>Näyttäisi, että olet jo yhteydessä tämän linkin kautta. Jos näin ei ole, tapahtui virhe (%@).</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Italian interface" xml:space="preserve">
-        <source>Italian interface</source>
-        <target>Italialainen käyttöliittymä</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Japanese interface" xml:space="preserve">
-        <source>Japanese interface</source>
-        <target>Japanilainen käyttöliittymä</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Join" xml:space="preserve">
         <source>Join</source>
         <target>Liity</target>
@@ -2508,11 +2335,6 @@ server test error</note>
       <trans-unit id="Joining group" xml:space="preserve">
         <source>Joining group</source>
         <target>Liittyy ryhmään</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Keep your connections" xml:space="preserve">
-        <source>Keep your connections</source>
-        <target>Pidä kontaktisi</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="KeyChain error" xml:space="preserve">
@@ -2600,11 +2422,6 @@ server test error</note>
         <target>Lukitustila</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Make one message disappear" xml:space="preserve">
-        <source>Make one message disappear</source>
-        <target>Hävitä yksi viesti</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Make profile private!" xml:space="preserve">
         <source>Make profile private!</source>
         <target>Tee profiilista yksityinen!</target>
@@ -2633,11 +2450,6 @@ server test error</note>
       <trans-unit id="Markdown in messages" xml:space="preserve">
         <source>Markdown in messages</source>
         <target>Markdown viesteissä</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Max 30 seconds, received instantly." xml:space="preserve">
-        <source>Max 30 seconds, received instantly.</source>
-        <target>Enintään 30 sekuntia, vastaanotetaan välittömästi.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Member" xml:space="preserve">
@@ -2684,11 +2496,6 @@ server test error</note>
         <source>Message delivery error</source>
         <target>Viestin toimitusvirhe</target>
         <note>item status text</note>
-      </trans-unit>
-      <trans-unit id="Message delivery receipts!" xml:space="preserve">
-        <source>Message delivery receipts!</source>
-        <target>Viestien toimituskuittaukset!</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Message draft" xml:space="preserve">
         <source>Message draft</source>
@@ -2765,20 +2572,10 @@ server test error</note>
         <target>Moderoitu klo: %@</target>
         <note>copied message info</note>
       </trans-unit>
-      <trans-unit id="More improvements are coming soon!" xml:space="preserve">
-        <source>More improvements are coming soon!</source>
-        <target>Lisää parannuksia on tulossa pian!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Most likely this connection is deleted." xml:space="preserve">
         <source>Most likely this connection is deleted.</source>
         <target>Todennäköisesti tämä yhteys on poistettu.</target>
         <note>item status description</note>
-      </trans-unit>
-      <trans-unit id="Multiple chat profiles" xml:space="preserve">
-        <source>Multiple chat profiles</source>
-        <target>Useita keskusteluprofiileja</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Mute" xml:space="preserve">
         <source>Mute</source>
@@ -2918,15 +2715,6 @@ server test error</note>
       <trans-unit id="Notifications are disabled!" xml:space="preserve">
         <source>Notifications are disabled!</source>
         <target>Ilmoitukset on poistettu käytöstä!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Now admins can:&#10;- delete members' messages.&#10;- disable members (&quot;observer&quot; role)" xml:space="preserve">
-        <source>Now admins can:
-- delete members' messages.
-- disable members ("observer" role)</source>
-        <target>Nyt järjestelmänvalvojat voivat:
-- poistaa jäsenten viestit.
-- poista jäsenet käytöstä ("tarkkailija" rooli)</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Off" xml:space="preserve">
@@ -3170,16 +2958,6 @@ Edellyttää VPN:n sallimista.</target>
         <target>Säilytä tunnuslause turvallisesti, ET voi muuttaa sitä, jos kadotat sen.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Polish interface" xml:space="preserve">
-        <source>Polish interface</source>
-        <target>Puolalainen käyttöliittymä</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Preserve the last message draft, with attachments." xml:space="preserve">
-        <source>Preserve the last message draft, with attachments.</source>
-        <target>Säilytä viimeinen viestiluonnos liitteineen.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Preset server address" xml:space="preserve">
         <source>Preset server address</source>
         <target>Esiasetettu palvelimen osoite</target>
@@ -3188,11 +2966,6 @@ Edellyttää VPN:n sallimista.</target>
       <trans-unit id="Preview" xml:space="preserve">
         <source>Preview</source>
         <target>Esikatselu</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Private filenames" xml:space="preserve">
-        <source>Private filenames</source>
-        <target>Yksityiset tiedostonimet</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Profile and server connections" xml:space="preserve">
@@ -3253,11 +3026,6 @@ Edellyttää VPN:n sallimista.</target>
       <trans-unit id="Protect app screen" xml:space="preserve">
         <source>Protect app screen</source>
         <target>Suojaa sovellusnäyttö</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Protect your chat profiles with a password!" xml:space="preserve">
-        <source>Protect your chat profiles with a password!</source>
-        <target>Suojaa keskusteluprofiilisi salasanalla!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Protocol timeout" xml:space="preserve">
@@ -3340,11 +3108,6 @@ Edellyttää VPN:n sallimista.</target>
         <target>Vastaanotto kautta</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Recipients see updates as you type them." xml:space="preserve">
-        <source>Recipients see updates as you type them.</source>
-        <target>Vastaanottajat näkevät päivitykset, kun kirjoitat niitä.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Reconnect all connected servers to force message delivery. It uses additional traffic." xml:space="preserve">
         <source>Reconnect all connected servers to force message delivery. It uses additional traffic.</source>
         <target>Yhdistä kaikki yhdistetyt palvelimet uudelleen pakottaaksesi viestin toimituksen. Tämä käyttää ylimääräistä liikennettä.</target>
@@ -3364,11 +3127,6 @@ Edellyttää VPN:n sallimista.</target>
         <source>Record updated at: %@</source>
         <target>Tietue päivitetty klo: %@</target>
         <note>copied message info</note>
-      </trans-unit>
-      <trans-unit id="Reduced battery usage" xml:space="preserve">
-        <source>Reduced battery usage</source>
-        <target>Pienempi akun käyttö</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Reject" xml:space="preserve">
         <source>Reject</source>
@@ -3594,11 +3352,6 @@ chat item action</note>
         <target>Tallenna tervetuloviesti?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Saved WebRTC ICE servers will be removed" xml:space="preserve">
-        <source>Saved WebRTC ICE servers will be removed</source>
-        <target>Tallennetut WebRTC ICE -palvelimet poistetaan</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Scan QR code" xml:space="preserve">
         <source>Scan QR code</source>
         <target>Skannaa QR-koodi</target>
@@ -3628,11 +3381,6 @@ chat item action</note>
         <source>Secure queue</source>
         <target>Turvallinen jono</target>
         <note>server test step</note>
-      </trans-unit>
-      <trans-unit id="Security assessment" xml:space="preserve">
-        <source>Security assessment</source>
-        <target>Turvallisuusarviointi</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Security code" xml:space="preserve">
         <source>Security code</source>
@@ -3709,11 +3457,6 @@ chat item action</note>
         <target>Lähetä kuittaukset</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Send them from gallery or custom keyboards." xml:space="preserve">
-        <source>Send them from gallery or custom keyboards.</source>
-        <target>Lähetä ne galleriasta tai mukautetuista näppäimistöistä.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Sender cancelled file transfer." xml:space="preserve">
         <source>Sender cancelled file transfer.</source>
         <target>Lähettäjä peruutti tiedoston siirron.</target>
@@ -3774,11 +3517,6 @@ chat item action</note>
         <target>Lähetetty viesti</target>
         <note>message info title</note>
       </trans-unit>
-      <trans-unit id="Sent messages will be deleted after set time." xml:space="preserve">
-        <source>Sent messages will be deleted after set time.</source>
-        <target>Lähetetyt viestit poistetaan asetetun ajan kuluttua.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Server requires authorization to create queues, check password." xml:space="preserve">
         <source>Server requires authorization to create queues, check password.</source>
         <target>Palvelin vaatii valtuutuksen jonojen luomiseen, tarkista salasana</target>
@@ -3814,11 +3552,6 @@ chat item action</note>
         <target>Aseta ryhmän asetukset</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Set it instead of system authentication." xml:space="preserve">
-        <source>Set it instead of system authentication.</source>
-        <target>Aseta se järjestelmän todennuksen sijaan.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Set passcode" xml:space="preserve">
         <source>Set passcode</source>
         <target>Aseta pääsykoodi</target>
@@ -3827,11 +3560,6 @@ chat item action</note>
       <trans-unit id="Set passphrase to export" xml:space="preserve">
         <source>Set passphrase to export</source>
         <target>Aseta tunnuslause vientiä varten</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Set the message shown to new members!" xml:space="preserve">
-        <source>Set the message shown to new members!</source>
-        <target>Aseta uusille jäsenille näytettävä viesti!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Set timeouts for proxy/VPN" xml:space="preserve">
@@ -3893,11 +3621,6 @@ chat item action</note>
       <trans-unit id="POPOPX Address" xml:space="preserve">
         <source>POPOPX Address</source>
         <target>POPOPX-osoite</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="POPOPX Chat security was audited by Trail of Bits." xml:space="preserve">
-        <source>POPOPX Chat security was audited by Trail of Bits.</source>
-        <target>Trail of Bits on tarkastanut POPOPX Chatin tietoturvan.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="POPOPX Lock" xml:space="preserve">
@@ -4121,16 +3844,6 @@ server test failure</note>
         <target>Kiitos POPOPX Chatin asentamisesta!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" xml:space="preserve">
-        <source>Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</source>
-        <target>Kiitos käyttäjille - [osallistu Weblaten avulla](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Thanks to the users – contribute via Weblate!" xml:space="preserve">
-        <source>Thanks to the users – contribute via Weblate!</source>
-        <target>Kiitokset käyttäjille – osallistu Weblaten kautta!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="The ID of the next message is incorrect (less or equal to the previous).&#10;It can happen because of some bug or when the connection is compromised." xml:space="preserve">
         <source>The ID of the next message is incorrect (less or equal to the previous).
 It can happen because of some bug or when the connection is compromised.</source>
@@ -4186,11 +3899,6 @@ Tämä voi johtua jostain virheestä tai siitä, että yhteys on vaarantunut.</t
       <trans-unit id="The old database was not removed during the migration, it can be deleted." xml:space="preserve">
         <source>The old database was not removed during the migration, it can be deleted.</source>
         <target>Vanhaa tietokantaa ei poistettu siirron aikana, se voidaan kuitenkin poistaa.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="The second tick we missed! ✅" xml:space="preserve">
-        <source>The second tick we missed! ✅</source>
-        <target>Toinen kuittaus, joka uupui! ✅</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="The sender deleted the connection request." xml:space="preserve">
@@ -4261,11 +3969,6 @@ Tämä voi johtua jostain virheestä tai siitä, että yhteys on vaarantunut.</t
       <trans-unit id="To make a new connection" xml:space="preserve">
         <source>To make a new connection</source>
         <target>Uuden yhteyden luominen</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="To protect timezone, image/voice files use UTC." xml:space="preserve">
-        <source>To protect timezone, image/voice files use UTC.</source>
-        <target>Aikavyöhykkeen suojaamiseksi kuva-/äänitiedostot käyttävät UTC:tä.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="To protect your information, turn on POPOPX Lock.&#10;You will be prompted to complete authentication before this feature is enabled." xml:space="preserve">
@@ -4460,11 +4163,6 @@ Sinua kehotetaan suorittamaan todennus loppuun, ennen kuin tämä ominaisuus ote
         <target>Käyttää POPOPX Chat -palvelimia.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Verify connection security" xml:space="preserve">
-        <source>Verify connection security</source>
-        <target>Tarkista yhteyden suojaus</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Verify security code" xml:space="preserve">
         <source>Verify security code</source>
         <target>Tarkista turvakoodi</target>
@@ -4488,11 +4186,6 @@ Sinua kehotetaan suorittamaan todennus loppuun, ennen kuin tämä ominaisuus ote
       <trans-unit id="Video will be received when your contact is online, please wait or check later!" xml:space="preserve">
         <source>Video will be received when your contact is online, please wait or check later!</source>
         <target>Video vastaanotetaan, kun kontaktisi on online-tilassa, odota tai tarkista myöhemmin!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Videos and files up to 1gb" xml:space="preserve">
-        <source>Videos and files up to 1gb</source>
-        <target>Videot ja tiedostot 1 Gt asti</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="View security code" xml:space="preserve">
@@ -4545,11 +4238,6 @@ Sinua kehotetaan suorittamaan todennus loppuun, ennen kuin tämä ominaisuus ote
         <target>Varoitus: saatat menettää joitain tietoja!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="WebRTC ICE servers" xml:space="preserve">
-        <source>WebRTC ICE servers</source>
-        <target>WebRTC ICE -palvelimet</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Welcome %@!" xml:space="preserve">
         <source>Welcome %@!</source>
         <target>Tervetuloa %@!</target>
@@ -4573,11 +4261,6 @@ Sinua kehotetaan suorittamaan todennus loppuun, ennen kuin tämä ominaisuus ote
       <trans-unit id="When you share an incognito profile with somebody, this profile will be used for the groups they invite you to." xml:space="preserve">
         <source>When you share an incognito profile with somebody, this profile will be used for the groups they invite you to.</source>
         <target>Kun jaat inkognitoprofiilin jonkun kanssa, tätä profiilia käytetään ryhmissä, joihin tämä sinut kutsuu.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="With optional welcome message." xml:space="preserve">
-        <source>With optional welcome message.</source>
-        <target>Valinnaisella tervetuloviestillä.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Wrong database passphrase" xml:space="preserve">
@@ -4785,11 +4468,6 @@ Sinua kehotetaan suorittamaan todennus loppuun, ennen kuin tämä ominaisuus ote
         <target>Käytät tässä ryhmässä incognito-profiilia. Kontaktien kutsuminen ei ole sallittua, jotta pääprofiilisi ei tule jaetuksi</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Your ICE servers" xml:space="preserve">
-        <source>Your ICE servers</source>
-        <target>ICE-palvelimesi</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Your POPOPX address" xml:space="preserve">
         <source>Your POPOPX address</source>
         <target>POPOPX-osoitteesi</target>
@@ -4815,11 +4493,6 @@ Sinua kehotetaan suorittamaan todennus loppuun, ennen kuin tämä ominaisuus ote
 To connect, ask your contact to create a new link.</source>
         <target>Ellei yhteyshenkilösi poistanut yhteyttä tai tämä linkki oli jo käytössä, se voi olla virhe - ilmoita siitä.
 Jos haluat muodostaa yhteyden, pyydä kontaktiasi luomaan toinen yhteyslinkki ja tarkista, että verkkoyhteytesi on vakaa.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Your contacts can allow full message deletion." xml:space="preserve">
-        <source>Your contacts can allow full message deletion.</source>
-        <target>Kontaktisi voivat sallia viestien täydellisen poistamisen.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Your contacts will remain connected." xml:space="preserve">

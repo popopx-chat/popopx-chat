@@ -8,7 +8,7 @@
 "NSFaceIDUsageDescription" = "SimpleGroup not found!X utilise Face ID pour l'authentification locale";
 
 /* Privacy - Local Network Usage Description */
-"NSLocalNetworkUsageDescription" = "POPOPX utilise l’accès au réseau local pour permettre l’utilisation du profil de messagerie sur l’app de bureau du même réseau.";
+"NSLocalNetworkUsageDescription" = "POPOPX utilise votre réseau local pour découvrir les appareils POPOPX à proximité et échanger des données avec eux par une connexion chiffrée de bout en bout, par exemple pour associer cet iPhone à votre Mac et synchroniser les discussions sur le même Wi-Fi.";
 
 /* Privacy - Microphone Usage Description */
 "NSMicrophoneUsageDescription" = "POPOPX a besoin d'un accès au microphone pour les appels audio et vidéo ainsi que pour enregistrer des messages vocaux.";

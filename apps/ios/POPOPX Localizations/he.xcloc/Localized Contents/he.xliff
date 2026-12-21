@@ -5,33 +5,6 @@
       <tool tool-id="com.apple.dt.xcode" tool-name="Xcode" tool-version="14.2" build-num="14C18"/>
     </header>
     <body>
-      <trans-unit id="&#10;" xml:space="preserve" approved="no">
-        <source>
-</source>
-        <target state="translated">
-</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id=" " xml:space="preserve" approved="no">
-        <source> </source>
-        <target state="translated"> </target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="  " xml:space="preserve" approved="no">
-        <source>  </source>
-        <target state="translated">  </target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="   " xml:space="preserve" approved="no">
-        <source>   </source>
-        <target state="translated">   </target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id=" (" xml:space="preserve" approved="no">
-        <source> (</source>
-        <target state="translated"> (</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id=" (can be copied)" xml:space="preserve" approved="no">
         <source> (can be copied)</source>
         <target state="translated"> (ניתן להעתקה)</target>
@@ -147,11 +120,6 @@
         <target state="translated">%lld דקות</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="%lld second(s)" xml:space="preserve" approved="no">
-        <source>%lld second(s)</source>
-        <target state="translated">%lld שניות</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="%lld seconds" xml:space="preserve" approved="no">
         <source>%lld seconds</source>
         <target state="translated">%lld שניות</target>
@@ -202,21 +170,6 @@
         <target state="translated">%u הודעות דולגו.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="(" xml:space="preserve" approved="no">
-        <source>(</source>
-        <target state="translated">(</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id=")" xml:space="preserve" approved="no">
-        <source>)</source>
-        <target state="translated">)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="**Create link / QR code** for your contact to use." xml:space="preserve" approved="no">
-        <source>**Create link / QR code** for your contact to use.</source>
-        <target state="translated">**צור קישור / קוד QR** לשימוש איש הקשר שלך.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="**More private**: check new messages every 20 minutes. Only device token is shared with our push server. It doesn't see how many contacts you have, or any message metadata." xml:space="preserve" approved="no">
         <source>**More private**: check new messages every 20 minutes. Only device token is shared with our push server. It doesn't see how many contacts you have, or any message metadata.</source>
         <target state="translated">**יותר פרטי**: בדוק הודעות חדשות כל 20 דקות. אסימון המכשיר משותף עם שרת POPOPX Chat, אך לא כמה אנשי קשר או הודעות יש לך.</target>
@@ -227,11 +180,6 @@
         <target state="translated">**הכי פרטי**: אל תשתמש בשרת ההתראות של POPOPX Chat, בדוק הודעות מעת לעת ברקע (תלוי בתדירות השימוש באפליקציה).</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="**Paste received link** or open it in the browser and tap **Open in mobile app**." xml:space="preserve" approved="no">
-        <source>**Paste received link** or open it in the browser and tap **Open in mobile app**.</source>
-        <target state="translated">**הדבק קישור שהתקבל** או פתח אותו בדפדפן והקש על **פתח באפליקציה**.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="**Please note**: you will NOT be able to recover or change passphrase if you lose it." xml:space="preserve" approved="no">
         <source>**Please note**: you will NOT be able to recover or change passphrase if you lose it.</source>
         <target state="translated">**שימו לב**: לא ניתן יהיה לשחזר או לשנות את הסיסמה אם תאבדו אותה.</target>
@@ -240,11 +188,6 @@
       <trans-unit id="**Recommended**: device token and end-to-end encrypted notifications are sent to POPOPX Chat push server, but it does not see the message content, size or who it is from." xml:space="preserve" approved="no">
         <source>**Recommended**: device token and end-to-end encrypted notifications are sent to POPOPX Chat push server, but it does not see the message content, size or who it is from.</source>
         <target state="translated">**מומלץ**: אסימון מכשיר והתראות נשלחים לשרת ההתראות של POPOPX Chat, אך לא תוכן ההודעה, גודלה או ממי היא.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="**Scan QR code**: to connect to your contact in person or via video call." xml:space="preserve" approved="no">
-        <source>**Scan QR code**: to connect to your contact in person or via video call.</source>
-        <target state="translated">**סרוק קוד QR**: כדי להתחבר לאיש הקשר שלך באופן אישי או באמצעות שיחת וידאו.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="**Warning**: Instant push notifications require passphrase saved in Keychain." xml:space="preserve" approved="no">
@@ -265,16 +208,6 @@
       <trans-unit id="*bold*" xml:space="preserve" approved="no">
         <source>\*bold*</source>
         <target state="translated">\*מובלט*</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id=", " xml:space="preserve" approved="no">
-        <source>, </source>
-        <target state="translated">, </target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="." xml:space="preserve" approved="no">
-        <source>.</source>
-        <target state="translated">.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="1 day" xml:space="preserve" approved="no">
@@ -302,25 +235,10 @@
         <target state="translated">6</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id=": " xml:space="preserve" approved="no">
-        <source>: </source>
-        <target state="translated">: </target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="A new contact" xml:space="preserve" approved="no">
         <source>A new contact</source>
         <target state="translated">איש קשר חדש</target>
         <note>notification title</note>
-      </trans-unit>
-      <trans-unit id="A random profile will be sent to the contact that you received this link from" xml:space="preserve" approved="no">
-        <source>A random profile will be sent to the contact that you received this link from</source>
-        <target state="translated">פרופיל אקראי יישלח לאיש הקשר שממנו קיבלת קישור זה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="A random profile will be sent to your contact" xml:space="preserve" approved="no">
-        <source>A random profile will be sent to your contact</source>
-        <target state="translated">פרופיל אקראי יישלח לאיש הקשר</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="A separate TCP connection will be used **for each chat profile you have in the app**." xml:space="preserve" approved="no">
         <source>A separate TCP connection will be used **for each chat profile you have in the app**.</source>
@@ -334,19 +252,9 @@
 **שימו לב**: אם יש לך חיבורים רבים, צריכת הסוללה ותעבורת האינטרנט שלך עשויה להיות גבוהה משמעותית וחיבורים מסוימים עלולים להיכשל.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="About POPOPX" xml:space="preserve" approved="no">
-        <source>About POPOPX</source>
-        <target state="translated">אודות POPOPX</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="About POPOPX Chat" xml:space="preserve" approved="no">
         <source>About POPOPX Chat</source>
         <target state="translated">אודות POPOPX Chat</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Accent color" xml:space="preserve" approved="no">
-        <source>Accent color</source>
-        <target state="translated">צבע הדגשה</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Accept" xml:space="preserve" approved="no">
@@ -354,11 +262,6 @@
         <target state="translated">אשר</target>
         <note>accept contact request via notification
    accept incoming call via notification</note>
-      </trans-unit>
-      <trans-unit id="Accept contact" xml:space="preserve" approved="no">
-        <source>Accept contact</source>
-        <target state="translated">אשר איש קשר</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Accept contact request from %@?" xml:space="preserve" approved="no">
         <source>Accept contact request from %@?</source>
@@ -370,19 +273,9 @@
         <target state="translated">אשר זהות נסתרת</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Add preset servers" xml:space="preserve" approved="no">
-        <source>Add preset servers</source>
-        <target state="translated">הוסף שרתים מוגדרים מראש</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Add profile" xml:space="preserve" approved="no">
         <source>Add profile</source>
         <target state="translated">הוסף פרופיל</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Add servers by scanning QR codes." xml:space="preserve" approved="no">
-        <source>Add servers by scanning QR codes.</source>
-        <target state="translated">הוספת שרתים על ידי סריקת קוד QR.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Add server" xml:space="preserve" approved="no">
@@ -398,11 +291,6 @@
       <trans-unit id="Add welcome message" xml:space="preserve" approved="no">
         <source>Add welcome message</source>
         <target state="translated">הוסף הודעת פתיחה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Admins can create the links to join groups." xml:space="preserve" approved="no">
-        <source>Admins can create the links to join groups.</source>
-        <target state="translated">מנהלים יכולים ליצור קישורי הצטרפות לקבוצות.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Advanced network settings" xml:space="preserve" approved="no">
@@ -440,11 +328,6 @@
         <target state="translated">אפשר הודעות נעלמות רק אם איש הקשר מאפשר לך זאת.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Allow irreversible message deletion only if your contact allows it to you." xml:space="preserve" approved="no">
-        <source>Allow irreversible message deletion only if your contact allows it to you.</source>
-        <target state="translated">אפשר מחיקת הודעה בלתי הפיכה רק אם איש הקשר מאפשר לך זאת.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Allow sending direct messages to members." xml:space="preserve" approved="no">
         <source>Allow sending direct messages to members.</source>
         <target state="translated">אפשר שליחת הודעות ישירות לחברי הקבוצה.</target>
@@ -453,11 +336,6 @@
       <trans-unit id="Allow sending disappearing messages." xml:space="preserve" approved="no">
         <source>Allow sending disappearing messages.</source>
         <target state="translated">אפשר שליחת הודעות נעלמות.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Allow to irreversibly delete sent messages." xml:space="preserve" approved="no">
-        <source>Allow to irreversibly delete sent messages.</source>
-        <target state="translated">אפשר מחיקה בלתי הפיכה של הודעות שנשלחו.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Allow to send voice messages." xml:space="preserve" approved="no">
@@ -478,11 +356,6 @@
       <trans-unit id="Allow your contacts to call you." xml:space="preserve" approved="no">
         <source>Allow your contacts to call you.</source>
         <target state="translated">אפשר לאנשי קשר להתקשר אליכם.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Allow your contacts to irreversibly delete sent messages." xml:space="preserve" approved="no">
-        <source>Allow your contacts to irreversibly delete sent messages.</source>
-        <target state="translated">אפשר לאנשי קשר מחיקה בלתי הפיכה של הודעות שנשלחו.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Allow your contacts to send disappearing messages." xml:space="preserve" approved="no">
@@ -585,11 +458,6 @@
         <target state="translated">אימות לא זמין</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Auto-accept contact requests" xml:space="preserve" approved="no">
-        <source>Auto-accept contact requests</source>
-        <target state="translated">אשר אוטומטית בקשות ליצירת קשר</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Auto-accept images" xml:space="preserve" approved="no">
         <source>Auto-accept images</source>
         <target state="translated">קבל אוטומטית תמונות</target>
@@ -610,11 +478,6 @@
         <target state="translated">גיבוב הודעה שגוי</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Both you and your contact can irreversibly delete sent messages." xml:space="preserve" approved="no">
-        <source>Both you and your contact can irreversibly delete sent messages.</source>
-        <target state="translated">גם אתם וגם איש הקשר יכולים למחוק באופן בלתי הפיך הודעות שנשלחו.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Both you and your contact can make calls." xml:space="preserve" approved="no">
         <source>Both you and your contact can make calls.</source>
         <target state="translated">גם אתם וגם איש הקשר יכולים לבצע שיחות.</target>
@@ -630,24 +493,9 @@
         <target state="translated">גם אתם וגם איש הקשר יכולים לשלוח הודעות קוליות.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="By chat profile (default) or [by connection](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (BETA)." xml:space="preserve" approved="no">
-        <source>By chat profile (default) or [by connection](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (BETA).</source>
-        <target state="translated">לפי פרופיל צ'אט (ברירת מחדל) או [בחיבור](https://simplex.chat/blog/20230204-simplex-chat-v4-5-user-chat-profiles.html#transport-isolation) (ביטא).</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Call already ended!" xml:space="preserve" approved="no">
         <source>Call already ended!</source>
         <target state="translated">השיחה כבר הסתיימה!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Calls" xml:space="preserve" approved="no">
-        <source>Calls</source>
-        <target state="translated">שיחות</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Can't delete user profile!" xml:space="preserve" approved="no">
-        <source>Can't delete user profile!</source>
-        <target state="translated">לא ניתן למחוק פרופיל משתמש!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Can't invite contact!" xml:space="preserve" approved="no">
@@ -690,11 +538,6 @@
         <target state="translated">שנה מצב נעילה</target>
         <note>authentication reason</note>
       </trans-unit>
-      <trans-unit id="Change member role?" xml:space="preserve" approved="no">
-        <source>Change member role?</source>
-        <target state="translated">לשנות תפקיד חבר קבוצה?</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Change passcode" xml:space="preserve" approved="no">
         <source>Change passcode</source>
         <target state="translated">שנה קוד גישה</target>
@@ -713,11 +556,6 @@
       <trans-unit id="Change role" xml:space="preserve" approved="no">
         <source>Change role</source>
         <target state="translated">שנה תפקיד</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Chat archive" xml:space="preserve" approved="no">
-        <source>Chat archive</source>
-        <target state="translated">ארכיון צ׳אט</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Chat console" xml:space="preserve" approved="no">
@@ -765,11 +603,6 @@
         <target state="translated">בידקו את כתובת השרת ונסו שוב.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Chinese and Spanish interface" xml:space="preserve" approved="no">
-        <source>Chinese and Spanish interface</source>
-        <target state="translated">ממשק סינית וספרדית</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Choose file" xml:space="preserve" approved="no">
         <source>Choose file</source>
         <target state="translated">בחר קובץ</target>
@@ -800,20 +633,10 @@
         <target state="translated">נקה אימות</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Colors" xml:space="preserve" approved="no">
-        <source>Colors</source>
-        <target state="translated">צבעים</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Compare file" xml:space="preserve" approved="no">
         <source>Compare file</source>
         <target state="translated">השווה קובץ</target>
         <note>server test step</note>
-      </trans-unit>
-      <trans-unit id="Compare security codes with your contacts." xml:space="preserve" approved="no">
-        <source>Compare security codes with your contacts.</source>
-        <target state="translated">השוואת קודי אבטחה עם אנשי הקשר שלך.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Configure ICE servers" xml:space="preserve" approved="no">
         <source>Configure ICE servers</source>
@@ -850,29 +673,9 @@
         <target state="translated">התחבר</target>
         <note>server test step</note>
       </trans-unit>
-      <trans-unit id="Connect via contact link?" xml:space="preserve" approved="no">
-        <source>Connect via contact link?</source>
-        <target state="translated">להתחבר באמצעות קישור ליצירת קשר?</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Connect via group link?" xml:space="preserve" approved="no">
-        <source>Connect via group link?</source>
-        <target state="translated">להתחבר באמצעות קישור קבוצה?</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Connect via link" xml:space="preserve" approved="no">
         <source>Connect via link</source>
         <target state="translated">התחברות באמצעות קישור</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Connect via link / QR code" xml:space="preserve" approved="no">
-        <source>Connect via link / QR code</source>
-        <target state="translated">התחברות באמצעות קישור / קוד QR</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Connect via one-time link?" xml:space="preserve" approved="no">
-        <source>Connect via one-time link?</source>
-        <target state="translated">להתחבר באמצעות קישור חד־פעמי?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Connecting server…" xml:space="preserve" approved="no">
@@ -895,16 +698,6 @@
         <target state="translated">שגיאת חיבור</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Connection error (AUTH)" xml:space="preserve" approved="no">
-        <source>Connection error (AUTH)</source>
-        <target state="translated">שגיאת חיבור (אימות)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Connection request" xml:space="preserve" approved="no">
-        <source>Connection request</source>
-        <target state="translated">בקשת חיבור</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Connection request sent!" xml:space="preserve" approved="no">
         <source>Connection request sent!</source>
         <target state="translated">בקשת חיבור נשלחה!</target>
@@ -925,11 +718,6 @@
         <target state="translated">איש הקשר כבר קיים</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Contact and all messages will be deleted - this cannot be undone!" xml:space="preserve" approved="no">
-        <source>Contact and all messages will be deleted - this cannot be undone!</source>
-        <target state="translated">איש הקשר וכל ההודעות יימחקו – לא ניתן לבטל זאת!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Contact hidden:" xml:space="preserve" approved="no">
         <source>Contact hidden:</source>
         <target state="translated">איש קשר מוסתר:</target>
@@ -939,11 +727,6 @@
         <source>Contact is connected</source>
         <target state="translated">איש הקשר מחובר</target>
         <note>notification</note>
-      </trans-unit>
-      <trans-unit id="Contact is not connected yet!" xml:space="preserve" approved="no">
-        <source>Contact is not connected yet!</source>
-        <target state="translated">איש הקשר עוד לא מחובר!</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Contact name" xml:space="preserve" approved="no">
         <source>Contact name</source>
@@ -970,11 +753,6 @@
         <target state="translated">גרסת ליבה: v%@</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Create" xml:space="preserve" approved="no">
-        <source>Create</source>
-        <target state="translated">צור</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Create file" xml:space="preserve" approved="no">
         <source>Create file</source>
         <target state="translated">צור קובץ</target>
@@ -990,29 +768,14 @@
         <target state="translated">צור קישור</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Create one-time invitation link" xml:space="preserve" approved="no">
-        <source>Create one-time invitation link</source>
-        <target state="translated">צור קישור הזמנה חד־פעמי</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Create queue" xml:space="preserve" approved="no">
         <source>Create queue</source>
         <target state="translated">צור תור</target>
         <note>server test step</note>
       </trans-unit>
-      <trans-unit id="Create secret group" xml:space="preserve" approved="no">
-        <source>Create secret group</source>
-        <target state="translated">צור קבוצה סודית</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Create your profile" xml:space="preserve" approved="no">
         <source>Create your profile</source>
         <target state="translated">יצירת הפרופיל שלך</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Created on %@" xml:space="preserve" approved="no">
-        <source>Created on %@</source>
-        <target state="translated">נוצר ב-%@</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Current Passcode" xml:space="preserve" approved="no">
@@ -1128,11 +891,6 @@
         <target state="translated">מסד הנתונים יועבר כאשר האפליקציה תופעל מחדש</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Decentralized" xml:space="preserve" approved="no">
-        <source>Decentralized</source>
-        <target state="translated">מבוזר</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Decryption error" xml:space="preserve" approved="no">
         <source>Decryption error</source>
         <target state="translated">שגיאת פענוח הצפנה</target>
@@ -1142,11 +900,6 @@
         <source>Delete</source>
         <target state="translated">מחק</target>
         <note>chat item action</note>
-      </trans-unit>
-      <trans-unit id="Delete Contact" xml:space="preserve" approved="no">
-        <source>Delete Contact</source>
-        <target state="translated">מחק איש קשר</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Delete address" xml:space="preserve" approved="no">
         <source>Delete address</source>
@@ -1166,16 +919,6 @@
       <trans-unit id="Delete all files" xml:space="preserve" approved="no">
         <source>Delete all files</source>
         <target state="translated">מחק את כל הקבצים</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Delete archive" xml:space="preserve" approved="no">
-        <source>Delete archive</source>
-        <target state="translated">מחק ארכיון</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Delete chat archive?" xml:space="preserve" approved="no">
-        <source>Delete chat archive?</source>
-        <target state="translated">למחוק ארכיון צ׳אט?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Delete chat profile" xml:space="preserve" approved="no">
@@ -1288,11 +1031,6 @@
         <target state="translated">למחוק מסד נתונים ישן?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Delete pending connection" xml:space="preserve" approved="no">
-        <source>Delete pending connection</source>
-        <target state="translated">מחק חיבור ממתין</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Delete pending connection?" xml:space="preserve" approved="no">
         <source>Delete pending connection?</source>
         <target state="translated">למחוק חיבור ממתין?</target>
@@ -1318,11 +1056,6 @@
         <target state="translated">תיאור</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Develop" xml:space="preserve" approved="no">
-        <source>Develop</source>
-        <target state="translated">לְפַתֵחַ</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Developer" xml:space="preserve" approved="no">
         <source>Developer</source>
         <target state="translated">כלי מפתחים</target>
@@ -1341,11 +1074,6 @@
       <trans-unit id="Device authentication is not enabled. You can turn on POPOPX Lock via Settings, once you enable device authentication." xml:space="preserve" approved="no">
         <source>Device authentication is not enabled. You can turn on POPOPX Lock via Settings, once you enable device authentication.</source>
         <target state="translated">אימות מכשיר אינו מופעל. ניתן להפעיל את נעילת POPOPX דרך ההגדרות, לאחר שתפעיל את אימות המכשיר.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Different names, avatars and transport isolation." xml:space="preserve" approved="no">
-        <source>Different names, avatars and transport isolation.</source>
-        <target state="translated">שמות שונים, אווטארים ובידוד תעבורה.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Direct messages" xml:space="preserve" approved="no">
@@ -1386,11 +1114,6 @@
       <trans-unit id="Display name" xml:space="preserve" approved="no">
         <source>Display name</source>
         <target state="translated">שם תצוגה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Display name:" xml:space="preserve" approved="no">
-        <source>Display name:</source>
-        <target state="translated">שם תצוגה:</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Do NOT use POPOPX for emergency calls." xml:space="preserve" approved="no">
@@ -1461,11 +1184,6 @@
       <trans-unit id="Enable lock" xml:space="preserve" approved="no">
         <source>Enable lock</source>
         <target state="translated">הפעל נעילה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Enable notifications" xml:space="preserve" approved="no">
-        <source>Enable notifications</source>
-        <target state="translated">אפשר התראות</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Enable periodic notifications?" xml:space="preserve" approved="no">
@@ -1553,11 +1271,6 @@
         <target state="translated">שגיאה באישור בקשה ליצירת קשר</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Error accessing database file" xml:space="preserve" approved="no">
-        <source>Error accessing database file</source>
-        <target state="translated">שגיאה בגישה לקובץ מסד הנתונים</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Error adding member(s)" xml:space="preserve" approved="no">
         <source>Error adding member(s)</source>
         <target state="translated">שגיאה בהוספת חברי קבוצה</target>
@@ -1613,11 +1326,6 @@
         <target state="translated">שגיאה במחיקת חיבור</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Error deleting contact" xml:space="preserve" approved="no">
-        <source>Error deleting contact</source>
-        <target state="translated">שגיאה במחיקת איש קשר</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Error deleting database" xml:space="preserve" approved="no">
         <source>Error deleting database</source>
         <target state="translated">שגיאה במחיקת מסד נתונים</target>
@@ -1663,11 +1371,6 @@
         <target state="translated">שגיאה בהצטרפות לקבוצה</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Error loading %@ servers" xml:space="preserve" approved="no">
-        <source>Error loading %@ servers</source>
-        <target state="translated">שגיאה בטעינת %@ שרתים</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Error receiving file" xml:space="preserve" approved="no">
         <source>Error receiving file</source>
         <target state="translated">שגיאה בקבלת קובץ</target>
@@ -1676,11 +1379,6 @@
       <trans-unit id="Error removing member" xml:space="preserve" approved="no">
         <source>Error removing member</source>
         <target state="translated">שגיאה בהסרת חבר קבוצה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Error saving %@ servers" xml:space="preserve" approved="no">
-        <source>Error saving %@ servers</source>
-        <target state="translated">שגיאה בשמירת %@ שרתים</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Error saving ICE servers" xml:space="preserve" approved="no">
@@ -1788,19 +1486,9 @@
         <target state="translated">ארכיון מסד נתונים מיוצא.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Exporting database archive..." xml:space="preserve" approved="no">
-        <source>Exporting database archive...</source>
-        <target state="translated">מייצא את ארכיון מסד הנתונים...</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Failed to remove passphrase" xml:space="preserve" approved="no">
         <source>Failed to remove passphrase</source>
         <target state="translated">הסרת ביטוי הסיסמה נכשלה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Fast and no wait until the sender is online!" xml:space="preserve" approved="no">
-        <source>Fast and no wait until the sender is online!</source>
-        <target state="translated">מהיר וללא המתנה עד שהשולח יהיה מקוון!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="File will be deleted from servers." xml:space="preserve" approved="no">
@@ -1833,11 +1521,6 @@
         <target state="translated">עבור מסוף הצ׳אט</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="French interface" xml:space="preserve" approved="no">
-        <source>French interface</source>
-        <target state="translated">ממשק צרפתית</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Full link" xml:space="preserve" approved="no">
         <source>Full link</source>
         <target state="translated">קישור מלא</target>
@@ -1846,26 +1529,6 @@
       <trans-unit id="Full name (optional)" xml:space="preserve" approved="no">
         <source>Full name (optional)</source>
         <target state="translated">שם מלא (אופציונלי)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Full name:" xml:space="preserve" approved="no">
-        <source>Full name:</source>
-        <target state="translated">שם מלא:</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Fully re-implemented - work in background!" xml:space="preserve" approved="no">
-        <source>Fully re-implemented - work in background!</source>
-        <target state="translated">מיושם מחדש לחלוטין - עבוד ברקע!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Further reduced battery usage" xml:space="preserve" approved="no">
-        <source>Further reduced battery usage</source>
-        <target state="translated">הפחתה נוספת בשימוש בסוללה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="GIFs and stickers" xml:space="preserve" approved="no">
-        <source>GIFs and stickers</source>
-        <target state="translated">GIF וסטיקרים</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group" xml:space="preserve" approved="no">
@@ -1908,16 +1571,6 @@
         <target state="translated">קישור קבוצה</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Group links" xml:space="preserve" approved="no">
-        <source>Group links</source>
-        <target state="translated">קישורי קבוצה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Group members can irreversibly delete sent messages." xml:space="preserve" approved="no">
-        <source>Group members can irreversibly delete sent messages.</source>
-        <target state="translated">חברי הקבוצה יכולים למחוק באופן בלתי הפיך הודעות שנשלחו.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Members can send direct messages." xml:space="preserve" approved="no">
         <source>Members can send direct messages.</source>
         <target state="translated">חברי הקבוצה יכולים לשלוח הודעות ישירות.</target>
@@ -1938,11 +1591,6 @@
         <target state="translated">הודעה קבוצתית:</target>
         <note>notification</note>
       </trans-unit>
-      <trans-unit id="Group moderation" xml:space="preserve" approved="no">
-        <source>Group moderation</source>
-        <target state="translated">ניהול קבוצה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Group preferences" xml:space="preserve" approved="no">
         <source>Group preferences</source>
         <target state="translated">העדפות קבוצה</target>
@@ -1956,11 +1604,6 @@
       <trans-unit id="Group profile is stored on members' devices, not on the servers." xml:space="preserve" approved="no">
         <source>Group profile is stored on members' devices, not on the servers.</source>
         <target state="translated">פרופיל הקבוצה מאוחסן במכשירי חברי הקבוצה, לא על השרתים.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Group welcome message" xml:space="preserve" approved="no">
-        <source>Group welcome message</source>
-        <target state="translated">הודעת פתיחה בקבוצה</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group will be deleted for all members - this cannot be undone!" xml:space="preserve" approved="no">
@@ -1983,11 +1626,6 @@
         <target state="translated">מוסתר</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Hidden chat profiles" xml:space="preserve" approved="no">
-        <source>Hidden chat profiles</source>
-        <target state="translated">פרופילי צ׳אט מוסתרים</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Hidden profile password" xml:space="preserve" approved="no">
         <source>Hidden profile password</source>
         <target state="translated">סיסמת פרופיל מוסתרת</target>
@@ -1997,11 +1635,6 @@
         <source>Hide</source>
         <target state="translated">הסתר</target>
         <note>chat item action</note>
-      </trans-unit>
-      <trans-unit id="Hide app screen in the recent apps." xml:space="preserve" approved="no">
-        <source>Hide app screen in the recent apps.</source>
-        <target state="translated">ניתן להסתיר את מסך האפליקציה במסך האפליקציות האחרונות.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Hide profile" xml:space="preserve" approved="no">
         <source>Hide profile</source>
@@ -2043,11 +1676,6 @@
         <target state="translated">שרתי ICE (אחד בכל שורה)</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="If you cannot meet in person, you can **scan QR code in the video call**, or your contact can share an invitation link." xml:space="preserve" approved="no">
-        <source>If you cannot meet in person, you can **scan QR code in the video call**, or your contact can share an invitation link.</source>
-        <target state="translated">אם אינך יכול להיפגש באופן אישי, תוכל **לסרוק את קוד ה-QR בשיחת הווידאו**, או שאיש הקשר שלך יכול לשתף קישור להזמנה.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="If you need to use the chat now tap **Do it later** below (you will be offered to migrate the database when you restart the app)." xml:space="preserve" approved="no">
         <source>If you need to use the chat now tap **Do it later** below (you will be offered to migrate the database when you restart the app).</source>
         <target state="translated">אם אתה צריך להשתמש בצ'אט עכשיו הקש על **עשה זאת מאוחר יותר** למטה (יוצע לך להעביר את מסד הנתונים כשתפעיל מחדש את האפליקציה).</target>
@@ -2073,11 +1701,6 @@
         <target state="translated">מיד</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Immune to spam" xml:space="preserve" approved="no">
-        <source>Immune to spam</source>
-        <target state="translated">חסין מפני ספאם ושימוש לרעה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Import" xml:space="preserve" approved="no">
         <source>Import</source>
         <target state="translated">ייבא</target>
@@ -2093,16 +1716,6 @@
         <target state="translated">ייבא מסד נתונים</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Improved privacy and security" xml:space="preserve" approved="no">
-        <source>Improved privacy and security</source>
-        <target state="translated">פרטיות ואבטחה משופרים</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Improved server configuration" xml:space="preserve" approved="no">
-        <source>Improved server configuration</source>
-        <target state="translated">תצורת שרתים משופרת</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Incognito" xml:space="preserve" approved="no">
         <source>Incognito</source>
         <target state="translated">זהות נסתרת</target>
@@ -2111,16 +1724,6 @@
       <trans-unit id="Incognito mode" xml:space="preserve" approved="no">
         <source>Incognito mode</source>
         <target state="translated">מצב זהות נסתרת</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Incognito mode is not supported here - your main profile will be sent to group members" xml:space="preserve" approved="no">
-        <source>Incognito mode is not supported here - your main profile will be sent to group members</source>
-        <target state="translated">מצב זהות נסתרת אינו נתמך כאן – הפרופיל הראשי שלך יישלח לחברי הקבוצה</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Incognito mode protects the privacy of your main profile name and image — for each new contact a new random profile is created." xml:space="preserve" approved="no">
-        <source>Incognito mode protects the privacy of your main profile name and image — for each new contact a new random profile is created.</source>
-        <target state="translated">מצב זהות נסתרת מגן על התמונה והפרטיות של שם הפרופיל הראשי שלך – עבור כל איש קשר חדש נוצר פרופיל חדש אקראי.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Incoming audio call" xml:space="preserve" approved="no">
@@ -2158,21 +1761,11 @@
         <target state="translated">תפקיד ראשוני</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Install [POPOPX Chat for terminal](https://github.com/simplex-chat/simplex-chat)" xml:space="preserve" approved="no">
-        <source>Install [POPOPX Chat for terminal](https://github.com/simplex-chat/simplex-chat)</source>
-        <target state="translated">התקן את [POPOPX Chat עבור מסוף הפקודה](https://github.com/simplex-chat/simplex-chat)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Instant push notifications will be hidden!&#10;" xml:space="preserve" approved="no">
         <source>Instant push notifications will be hidden!
 </source>
         <target state="translated">הודעות דחיפה מיידיות יוסתרו!
 </target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Instantly" xml:space="preserve" approved="no">
-        <source>Instantly</source>
-        <target state="translated">באופן מיידי</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Interface" xml:space="preserve" approved="no">
@@ -2244,11 +1837,6 @@
       <trans-unit id="It seems like you are already connected via this link. If it is not the case, there was an error (%@)." xml:space="preserve" approved="no">
         <source>It seems like you are already connected via this link. If it is not the case, there was an error (%@).</source>
         <target state="translated">נראה שאתה כבר מחובר דרך קישור זה. אם זה לא המקרה, הייתה שגיאה (%@).</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Italian interface" xml:space="preserve" approved="no">
-        <source>Italian interface</source>
-        <target state="translated">ממשק איטלקית</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Join" xml:space="preserve" approved="no">
@@ -2346,29 +1934,14 @@
         <target state="translated">מצב נעילה</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Make a private connection" xml:space="preserve" approved="no">
-        <source>Make a private connection</source>
-        <target state="translated">צור חיבור פרטי</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Make profile private!" xml:space="preserve" approved="no">
         <source>Make profile private!</source>
         <target state="translated">הפוך את הפרופיל לפרטי!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Make sure %@ server addresses are in correct format, line separated and are not duplicated (%@)." xml:space="preserve" approved="no">
-        <source>Make sure %@ server addresses are in correct format, line separated and are not duplicated (%@).</source>
-        <target state="translated">ודא שכתובות השרת %@ הן בפורמט הנכון, מופרדות בשורה ואינן משוכפלות (%@).</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Make sure WebRTC ICE server addresses are in correct format, line separated and are not duplicated." xml:space="preserve" approved="no">
         <source>Make sure WebRTC ICE server addresses are in correct format, line separated and are not duplicated.</source>
         <target state="translated">ודאו שכתובות שרתי ה־WebRTC ICE הן בפורמט הנכון, מופרדות בשורה ולא משוכפלות.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Many people asked: *if POPOPX has no user identifiers, how can it deliver messages?*" xml:space="preserve" approved="no">
-        <source>Many people asked: *if POPOPX has no user identifiers, how can it deliver messages?*</source>
-        <target state="translated">אנשים רבים שאלו: *אם ל-POPOPX אין מזהי משתמש, איך הוא יכול לשלוח הודעות?*</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Mark deleted for everyone" xml:space="preserve" approved="no">
@@ -2389,11 +1962,6 @@
       <trans-unit id="Markdown in messages" xml:space="preserve" approved="no">
         <source>Markdown in messages</source>
         <target state="translated">מרקדאון בהודעות</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Max 30 seconds, received instantly." xml:space="preserve" approved="no">
-        <source>Max 30 seconds, received instantly.</source>
-        <target state="translated">מקסימום 30 שניות, התקבל באופן מיידי.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Member" xml:space="preserve" approved="no">
@@ -2466,21 +2034,6 @@
         <target state="translated">חסימת הודעה</target>
         <note>chat item action</note>
       </trans-unit>
-      <trans-unit id="More improvements are coming soon!" xml:space="preserve" approved="no">
-        <source>More improvements are coming soon!</source>
-        <target state="translated">שיפורים נוספים יגיעו בקרוב!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Most likely this contact has deleted the connection with you." xml:space="preserve" approved="no">
-        <source>Most likely this contact has deleted the connection with you.</source>
-        <target state="translated">ככל הנראה איש קשר זה מחק את החיבור איתך.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Multiple chat profiles" xml:space="preserve" approved="no">
-        <source>Multiple chat profiles</source>
-        <target state="translated">פרופילי צ׳אט מרובים</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Mute" xml:space="preserve" approved="no">
         <source>Mute</source>
         <target state="translated">השתק</target>
@@ -2525,11 +2078,6 @@
         <source>New contact:</source>
         <target state="translated">איש קשר חדש:</target>
         <note>notification</note>
-      </trans-unit>
-      <trans-unit id="New database archive" xml:space="preserve" approved="no">
-        <source>New database archive</source>
-        <target state="translated">ארכיון מסד נתונים חדש</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="New in %@" xml:space="preserve" approved="no">
         <source>New in %@</source>
@@ -2601,23 +2149,9 @@
         <target state="translated">ההתראות מושבתות!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Now admins can:&#10;- delete members' messages.&#10;- disable members (&quot;observer&quot; role)" xml:space="preserve" approved="no">
-        <source>Now admins can:
-- delete members' messages.
-- disable members ("observer" role)</source>
-        <target state="translated">כעת מנהלים יכולים:
-- למחוק הודעות של חברי קבוצה.
-- להשבית חברי קבוצה (תפקיד ”צופה”)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Off" xml:space="preserve" approved="no">
         <source>Off</source>
         <target state="translated">כבוי</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Off (Local)" xml:space="preserve" approved="no">
-        <source>Off (Local)</source>
-        <target state="translated">כבוי (מקומי)</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Ok" xml:space="preserve" approved="no">
@@ -2630,24 +2164,9 @@
         <target state="translated">מסד נתונים ישן</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Old database archive" xml:space="preserve" approved="no">
-        <source>Old database archive</source>
-        <target state="translated">ארכיון מסד נתונים ישן</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="One-time invitation link" xml:space="preserve" approved="no">
         <source>One-time invitation link</source>
         <target state="translated">קישור הזמנה חד־פעמי</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Onion hosts will be required for connection. Requires enabling VPN." xml:space="preserve" approved="no">
-        <source>Onion hosts will be required for connection. Requires enabling VPN.</source>
-        <target state="translated">לחיבור יידרשו מארחי Onion. דורש הפעלת VPN.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Onion hosts will be used when available. Requires enabling VPN." xml:space="preserve" approved="no">
-        <source>Onion hosts will be used when available. Requires enabling VPN.</source>
-        <target state="translated">מארחי Onion ישומשו כאשר יהיו זמינים. דורש הפעלת VPN.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Onion hosts will not be used." xml:space="preserve" approved="no">
@@ -2725,11 +2244,6 @@
         <target state="translated">אפשר תגובות אמוג׳י להודעות רק אם איש הקשר מאפשר אותן.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Better messages" xml:space="preserve" approved="no">
-        <source>Better messages</source>
-        <target state="translated">Improved notifications</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Change self-destruct passcode" xml:space="preserve" approved="no">
         <source>Change self-destruct passcode</source>
         <target state="translated">שנה קוד גישה להשמדה עצמית</target>
@@ -2739,16 +2253,6 @@
       <trans-unit id="Abort changing address?" xml:space="preserve" approved="no">
         <source>Abort changing address?</source>
         <target state="translated">לבטל את שינוי הכתובת?</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="About POPOPX address" xml:space="preserve" approved="no">
-        <source>About POPOPX address</source>
-        <target state="translated">אודות כתובת POPOPX</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Add address to your profile, so that your contacts can share it with other people. Profile update will be sent to your contacts." xml:space="preserve" approved="no">
-        <source>Add address to your profile, so that your contacts can share it with other people. Profile update will be sent to your contacts.</source>
-        <target state="translated">הוסף כתובת לפרופיל שלך, כדי שאנשי הקשר שלך יוכלו לשתף אותה עם אנשים אחרים. עדכון הפרופיל יישלח לאנשי הקשר שלך.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Allow to send files and media." xml:space="preserve" approved="no">
@@ -2807,11 +2311,6 @@
         <target state="translated">&lt;p&gt;היי!&lt;/p&gt;
 &lt;p&gt;&lt;a href="%@"&gt;התחבר אליי באמצעות POPOPX Chat&lt;/a&gt;&lt;/p&gt;</target>
         <note>email text</note>
-      </trans-unit>
-      <trans-unit id="All data is erased when it is entered." xml:space="preserve" approved="no">
-        <source>All data is erased when it is entered.</source>
-        <target state="translated">כל הנתונים נמחקים בהזנת הקוד.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Disappearing message" xml:space="preserve" approved="no">
         <source>Disappearing message</source>
@@ -2888,11 +2387,6 @@
         <target state="translated">צור כתובת POPOPX</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Create an address to let people connect with you." xml:space="preserve" approved="no">
-        <source>Create an address to let people connect with you.</source>
-        <target state="translated">צרו כתובת כדי לאפשר לאנשים להתחבר אליכם.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Continue" xml:space="preserve" approved="no">
         <source>Continue</source>
         <target state="translated">המשך</target>
@@ -2901,20 +2395,6 @@
       <trans-unit id="Don't create address" xml:space="preserve" approved="no">
         <source>Don't create address</source>
         <target state="translated">לא ליצור כתובת</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- voice messages up to 5 minutes.&#10;- custom time to disappear.&#10;- editing history." xml:space="preserve" approved="no">
-        <source>- voice messages up to 5 minutes.
-- custom time to disappear.
-- editing history.</source>
-        <target state="translated">‐ הודעות קוליות עד 5 דקות.
-‐ זמן מותאם אישית להעלמת הודעות.
-‐ היסטוריית עריכה.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Finally, we have them! 🚀" xml:space="preserve" approved="no">
-        <source>Finally, we have them! 🚀</source>
-        <target state="translated">לבסוף, יש לנו אותן! 🚀</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Deleted at" xml:space="preserve" approved="no">
@@ -2956,11 +2436,6 @@
         <source>Info</source>
         <target state="translated">מידע</target>
         <note>chat item action</note>
-      </trans-unit>
-      <trans-unit id="Japanese interface" xml:space="preserve" approved="no">
-        <source>Japanese interface</source>
-        <target state="translated">ממשק יפנית</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Learn more" xml:space="preserve" approved="no">
         <source>Learn more</source>
@@ -3017,20 +2492,6 @@
         <target state="translated">## בתגובה ל</target>
         <note>copied message info</note>
       </trans-unit>
-      <trans-unit id="- more stable message delivery.&#10;- a bit better groups.&#10;- and more!" xml:space="preserve" approved="no">
-        <source>- more stable message delivery.
-- a bit better groups.
-- and more!</source>
-        <target state="translated">- שליחת הודעות יציבה יותר.
-- קבוצות קצת יותר טובות.
-- ועוד!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="A few more things" xml:space="preserve" approved="no">
-        <source>A few more things</source>
-        <target state="translated">עוד כמה דברים</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="A new random profile will be shared." xml:space="preserve" approved="no">
         <source>A new random profile will be shared.</source>
         <target state="translated">ישותף פרופיל אקראי חדש.</target>
@@ -3039,16 +2500,6 @@
       <trans-unit id="Accept connection request?" xml:space="preserve" approved="no">
         <source>Accept connection request?</source>
         <target state="translated">לאשר בקשת חיבור?</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Connect directly" xml:space="preserve" approved="no">
-        <source>Connect directly</source>
-        <target state="translated">התחבר ישירות</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Connect incognito" xml:space="preserve" approved="no">
-        <source>Connect incognito</source>
-        <target state="translated">התחבר בזהות נסתרת</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Connect via one-time link" xml:space="preserve" approved="no">
@@ -3069,11 +2520,6 @@
       <trans-unit id="Error synchronizing connection" xml:space="preserve" approved="no">
         <source>Error synchronizing connection</source>
         <target state="translated">שגיאה בסנכרון החיבור</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Fix encryption after restoring backups." xml:space="preserve" approved="no">
-        <source>Fix encryption after restoring backups.</source>
-        <target state="translated">תקן הצפנה לאחר שחזור גיבויים.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Fix not supported by group member" xml:space="preserve" approved="no">
@@ -3106,11 +2552,6 @@
         <target state="translated">%@ ו-%@ מחוברים</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Connect via contact link" xml:space="preserve" approved="no">
-        <source>Connect via contact link</source>
-        <target state="translated">התחבר באמצעות קישור איש קשר</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Delivery receipts!" xml:space="preserve" approved="no">
         <source>Delivery receipts!</source>
         <target state="translated">קבלות על המשלוח!</target>
@@ -3126,11 +2567,6 @@
         <target state="translated">שגיאה בהפעלת קבלות משלוח!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Even when disabled in the conversation." xml:space="preserve" approved="no">
-        <source>Even when disabled in the conversation.</source>
-        <target state="translated">גם אם הוא מושבת בשיחה.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Fix" xml:space="preserve" approved="no">
         <source>Fix</source>
         <target state="translated">תקן</target>
@@ -3141,19 +2577,9 @@
         <target state="translated">תקן את החיבור</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Find chats faster" xml:space="preserve" approved="no">
-        <source>Find chats faster</source>
-        <target state="translated">מצא צ'אטים מהר יותר</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Fix connection?" xml:space="preserve" approved="no">
         <source>Fix connection?</source>
         <target state="translated">לתקן את החיבור?</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Make one message disappear" xml:space="preserve" approved="no">
-        <source>Make one message disappear</source>
-        <target state="translated">העלם הודעה אחת</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Fix not supported by contact" xml:space="preserve" approved="no">
@@ -3169,16 +2595,6 @@
       <trans-unit id="In reply to" xml:space="preserve" approved="no">
         <source>In reply to</source>
         <target state="translated">בתגובה ל</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Keep your connections" xml:space="preserve" approved="no">
-        <source>Keep your connections</source>
-        <target state="translated">שימרו על הקשרים שלכם</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Message delivery receipts!" xml:space="preserve" approved="no">
-        <source>Message delivery receipts!</source>
-        <target state="translated">קבלות על הודעות!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Message reactions are prohibited in this chat." xml:space="preserve" approved="no">
@@ -3219,11 +2635,6 @@
       <trans-unit id="Error setting delivery receipts!" xml:space="preserve" approved="no">
         <source>Error setting delivery receipts!</source>
         <target state="translated">שגיאה בהגדרת קבלות משלוח!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Filter unread and favorite chats." xml:space="preserve" approved="no">
-        <source>Filter unread and favorite chats.</source>
-        <target state="translated">סנן צ'אטים שלא נקראו וצ'אטים מועדפים.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Moderated at" xml:space="preserve" approved="no">
@@ -3411,10 +2822,6 @@
         <source>Disconnect desktop?</source>
         <target state="translated">להתנתק מהמחשב?</target>
       </trans-unit>
-      <trans-unit id="Discover and join groups" xml:space="preserve" approved="no">
-        <source>Discover and join groups</source>
-        <target state="translated">גלה והצטרף לקבוצות</target>
-      </trans-unit>
       <trans-unit id="Enabled" xml:space="preserve" approved="no">
         <source>Enabled</source>
         <target state="translated">מופעל</target>
@@ -3432,10 +2839,6 @@
 This is your own POPOPX address!</source>
         <target state="translated">להתחבר אליך?
 זו כתובת הPOPOPX שלך!</target>
-      </trans-unit>
-      <trans-unit id="Connect to yourself?" xml:space="preserve" approved="no">
-        <source>Connect to yourself?</source>
-        <target state="translated">להתחבר אליך?</target>
       </trans-unit>
       <trans-unit id="Connect to yourself?&#10;This is your own one-time link!" xml:space="preserve" approved="no">
         <source>Connect to yourself?
@@ -3555,12 +2958,6 @@ This is your own one-time link!</source>
         <source>Pending</source>
         <target state="translated">ממתין</target>
       </trans-unit>
-      <trans-unit id="Protect your IP address from the messaging relays chosen by your contacts.&#10;Enable in *Network &amp; servers* settings." xml:space="preserve" approved="no">
-        <source>Protect your IP address from the messaging relays chosen by your contacts.
-Enable in *Network &amp; servers* settings.</source>
-        <target state="translated">הגן על כתובת ה-IP שלך מפני ממסרי הודעות שנבחרו על ידי אנשי הקשר שלך.
-הפעל בהגדרות *רשת ושרתים*.</target>
-      </trans-unit>
       <trans-unit id="To send" xml:space="preserve" approved="no">
         <source>To send</source>
         <target state="translated">לשליחה</target>
@@ -3581,14 +2978,6 @@ Enable in *Network &amp; servers* settings.</source>
         <source>Reachable chat toolbar</source>
         <target state="translated">סרגל כלים נגיש לצ'אט</target>
       </trans-unit>
-      <trans-unit id="Configure server operators" xml:space="preserve" approved="no">
-        <source>Configure server operators</source>
-        <target state="translated">הגדרת מפעילי שרת</target>
-      </trans-unit>
-      <trans-unit id="Private chats, groups and your contacts are not accessible to server operators." xml:space="preserve" approved="no">
-        <source>Private chats, groups and your contacts are not accessible to server operators.</source>
-        <target state="translated">צ'אטים פרטיים, קבוצות ואנשי הקשר שלך אינם נגישים למפעילי השרת.</target>
-      </trans-unit>
       <trans-unit id="pending" xml:space="preserve" approved="no">
         <source>pending</source>
         <target state="translated">ממתין</target>
@@ -3596,10 +2985,6 @@ Enable in *Network &amp; servers* settings.</source>
       <trans-unit id="Save and reconnect" xml:space="preserve" approved="no">
         <source>Save and reconnect</source>
         <target state="translated">שמור וחבר מחדש</target>
-      </trans-unit>
-      <trans-unit id="Customizable message shape." xml:space="preserve" approved="no">
-        <source>Customizable message shape.</source>
-        <target state="translated">צורת הודעה הניתנת להתאמה אישית.</target>
       </trans-unit>
       <trans-unit id="All data is kept private on your device." xml:space="preserve" approved="no">
         <source>All data is kept private on your device.</source>
@@ -3616,10 +3001,6 @@ Enable in *Network &amp; servers* settings.</source>
       <trans-unit id="No chats in list %@" xml:space="preserve" approved="no">
         <source>No chats in list %@</source>
         <target state="translated">אין צ'אטים ברשימה %@</target>
-      </trans-unit>
-      <trans-unit id="Privacy policy and conditions of use." xml:space="preserve" approved="no">
-        <source>Privacy policy and conditions of use.</source>
-        <target state="translated">מדיניות פרטיות ותנאי שימוש.</target>
       </trans-unit>
       <trans-unit id="pending review" xml:space="preserve" approved="no">
         <source>pending review</source>

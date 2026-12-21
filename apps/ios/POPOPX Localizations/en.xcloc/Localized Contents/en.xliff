@@ -836,42 +836,6 @@ POPOPX gift card</note>
         <target>, still running %1$d Bluetooth component(s) and %2$d interface component(s)</target>
         <note>Cabin: verified activity counts</note>
       </trans-unit>
-      <trans-unit id="- more stable message delivery.&#10;- a bit better groups.&#10;- and more!" xml:space="preserve">
-        <source>- more stable message delivery.
-- a bit better groups.
-- and more!</source>
-        <target>- more stable message delivery.
-- a bit better groups.
-- and more!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- opt-in to send link previews.&#10;- prevent hyperlink phishing.&#10;- remove link tracking." xml:space="preserve">
-        <source>- opt-in to send link previews.
-- prevent hyperlink phishing.
-- remove link tracking.</source>
-        <target>- opt-in to send link previews.
-- prevent hyperlink phishing.
-- remove link tracking.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- optionally notify deleted contacts.&#10;- profile names with spaces.&#10;- and more!" xml:space="preserve">
-        <source>- optionally notify deleted contacts.
-- profile names with spaces.
-- and more!</source>
-        <target>- optionally notify deleted contacts.
-- profile names with spaces.
-- and more!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="- voice messages up to 5 minutes.&#10;- custom time to disappear.&#10;- editing history." xml:space="preserve">
-        <source>- voice messages up to 5 minutes.
-- custom time to disappear.
-- editing history.</source>
-        <target>- voice messages up to 5 minutes.
-- custom time to disappear.
-- editing history.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="/ %lld days" xml:space="preserve">
         <source>/ %lld days</source>
         <target>/ %lld days</target>
@@ -1051,11 +1015,6 @@ time interval</note>
         <source>A feed arrived under a signing key other than the one this phone stored for your Mac, so it was not shown. Re-pair the Mac to accept the new key.</source>
         <target>A feed arrived under a signing key other than the one this phone stored for your Mac, so it was not shown. Re-pair the Mac to accept the new key.</target>
         <note>discover node feed warning</note>
-      </trans-unit>
-      <trans-unit id="A few more things" xml:space="preserve">
-        <source>A few more things</source>
-        <target>A few more things</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="A five-minute private morning bulletin, no tracking" xml:space="preserve">
         <source>A five-minute private morning bulletin, no tracking</source>
@@ -1353,11 +1312,6 @@ swipe action</note>
         <target>Add address to your profile, so that your POPOPX contacts can share it with other people. Profile update will be sent to your POPOPX contacts.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Add contributors." xml:space="preserve">
-        <source>Add contributors.</source>
-        <target>Add contributors.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Add description" xml:space="preserve">
         <source>Add description</source>
         <target>Add description</target>
@@ -1388,11 +1342,6 @@ swipe action</note>
         <target>Add message</target>
         <note>placeholder for sending contact request</note>
       </trans-unit>
-      <trans-unit id="Add moderators and sign every message." xml:space="preserve">
-        <source>Add moderators and sign every message.</source>
-        <target>Add moderators and sign every message.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Add profile" xml:space="preserve">
         <source>Add profile</source>
         <target>Add profile</target>
@@ -1416,11 +1365,6 @@ swipe action</note>
       <trans-unit id="Add server" xml:space="preserve">
         <source>Add server</source>
         <target>Add server</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Add servers by scanning QR codes." xml:space="preserve">
-        <source>Add servers by scanning QR codes.</source>
-        <target>Add servers by scanning QR codes.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Add team members" xml:space="preserve">
@@ -1548,16 +1492,6 @@ swipe action</note>
         <target>Admin</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Admins can block a member for all." xml:space="preserve">
-        <source>Admins can block a member for all.</source>
-        <target>Admins can block a member for all.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Admins can create the links to join groups." xml:space="preserve">
-        <source>Admins can create the links to join groups.</source>
-        <target>Admins can create the links to join groups.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Advanced network settings" xml:space="preserve">
         <source>Advanced network settings</source>
         <target>Advanced network settings</target>
@@ -1612,11 +1546,6 @@ swipe action</note>
         <source>All chats will be removed from the list %@, and the list deleted.</source>
         <target>All chats will be removed from the list %@, and the list deleted.</target>
         <note>alert message</note>
-      </trans-unit>
-      <trans-unit id="All data is erased when it is entered." xml:space="preserve">
-        <source>All data is erased when it is entered.</source>
-        <target>All data is erased when it is entered.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="All data is kept private on your device." xml:space="preserve">
         <source>All data is kept private on your device.</source>
@@ -1968,16 +1897,6 @@ swipe action</note>
         <target>App build: %@</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="App data migration" xml:space="preserve">
-        <source>App data migration</source>
-        <target>App data migration</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="App encrypts new local files (except videos)." xml:space="preserve">
-        <source>App encrypts new local files (except videos).</source>
-        <target>App encrypts new local files (except videos).</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="App group:" xml:space="preserve">
         <source>App group:</source>
         <target>App group:</target>
@@ -2096,11 +2015,6 @@ swipe action</note>
       <trans-unit id="Archive and upload" xml:space="preserve">
         <source>Archive and upload</source>
         <target>Archive and upload</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Archive contacts to chat later." xml:space="preserve">
-        <source>Archive contacts to chat later.</source>
-        <target>Archive contacts to chat later.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Archive report" xml:space="preserve">
@@ -2241,11 +2155,6 @@ swipe action</note>
       <trans-unit id="Auto-accept" xml:space="preserve">
         <source>Auto-accept</source>
         <target>Auto-accept</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Auto-accept contact requests" xml:space="preserve">
-        <source>Auto-accept contact requests</source>
-        <target>Auto-accept contact requests</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Auto-accept images" xml:space="preserve">
@@ -2443,61 +2352,6 @@ swipe action</note>
         <target>Benefits</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Better calls" xml:space="preserve">
-        <source>Better calls</source>
-        <target>Better calls</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better channels 📢" xml:space="preserve">
-        <source>Better channels 📢</source>
-        <target>Better channels 📢</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better groups" xml:space="preserve">
-        <source>Better groups</source>
-        <target>Better groups</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better groups performance" xml:space="preserve">
-        <source>Better groups performance</source>
-        <target>Better groups performance</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better message dates." xml:space="preserve">
-        <source>Better message dates.</source>
-        <target>Better message dates.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better messages" xml:space="preserve">
-        <source>Better messages</source>
-        <target>Better messages</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better networking" xml:space="preserve">
-        <source>Better networking</source>
-        <target>Better networking</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better notifications" xml:space="preserve">
-        <source>Better notifications</source>
-        <target>Better notifications</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better privacy and security" xml:space="preserve">
-        <source>Better privacy and security</source>
-        <target>Better privacy and security</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better security ✅" xml:space="preserve">
-        <source>Better security ✅</source>
-        <target>Better security ✅</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Better user experience" xml:space="preserve">
-        <source>Better user experience</source>
-        <target>Better user experience</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Bio" xml:space="preserve">
         <source>Bio</source>
         <target>Bio</target>
@@ -2546,11 +2400,6 @@ swipe action</note>
       <trans-unit id="Block for everyone" xml:space="preserve">
         <source>Block for everyone</source>
         <target>Block for everyone</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Block group members" xml:space="preserve">
-        <source>Block group members</source>
-        <target>Block group members</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Block member" xml:space="preserve">
@@ -2626,11 +2475,6 @@ swipe action</note>
       <trans-unit id="Bluetooth permission is missing: turn it on in Settings › Privacy &amp; Security › Bluetooth, then try again" xml:space="preserve">
         <source>Bluetooth permission is missing: turn it on in Settings › Privacy &amp; Security › Bluetooth, then try again</source>
         <target>Bluetooth permission is missing: turn it on in Settings › Privacy &amp; Security › Bluetooth, then try again</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Blur for better privacy." xml:space="preserve">
-        <source>Blur for better privacy.</source>
-        <target>Blur for better privacy.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Blur media" xml:space="preserve">
@@ -2763,11 +2607,6 @@ swipe action</note>
         <target>Build the security brief</target>
         <note>discover menu action</note>
       </trans-unit>
-      <trans-unit id="Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" xml:space="preserve">
-        <source>Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</source>
-        <target>Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Burn after reading" xml:space="preserve">
         <source>Burn after reading</source>
         <target>Burn after reading</target>
@@ -2824,11 +2663,6 @@ composer option</note>
         <target>Business address</target>
         <note>chat link info line</note>
       </trans-unit>
-      <trans-unit id="Business chats" xml:space="preserve">
-        <source>Business chats</source>
-        <target>Business chats</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Business connection" xml:space="preserve">
         <source>Business connection</source>
         <target>Business connection</target>
@@ -2868,11 +2702,6 @@ composer option</note>
         <source>Buy pass</source>
         <target>Buy pass</target>
         <note>paywall button on a one-time pass tier</note>
-      </trans-unit>
-      <trans-unit id="By chat profile (default) or by connection (BETA)." xml:space="preserve">
-        <source>By chat profile (default) or by connection (BETA).</source>
-        <target>By chat profile (default) or by connection (BETA).</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Cabin" xml:space="preserve">
         <source>Cabin</source>
@@ -3463,11 +3292,6 @@ chat toolbar</note>
         <target>Chat with member</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Chat with members before they join." xml:space="preserve">
-        <source>Chat with members before they join.</source>
-        <target>Chat with members before they join.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Chats" xml:space="preserve">
         <source>Chats</source>
         <target>Chats</target>
@@ -3526,11 +3350,6 @@ chat toolbar</note>
       <trans-unit id="Checking your purchases" xml:space="preserve">
         <source>Checking your purchases</source>
         <target>Checking your purchases</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Chinese and Spanish interface" xml:space="preserve">
-        <source>Chinese and Spanish interface</source>
-        <target>Chinese and Spanish interface</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Choose _Migrate from another device_ on the new device and scan QR code." xml:space="preserve">
@@ -3685,11 +3504,6 @@ reader close button</note>
         <target>Closing</target>
         <note>reader closing sheet title</note>
       </trans-unit>
-      <trans-unit id="Color chats with the new themes." xml:space="preserve">
-        <source>Color chats with the new themes.</source>
-        <target>Color chats with the new themes.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Color mode" xml:space="preserve">
         <source>Color mode</source>
         <target>Color mode</target>
@@ -3709,11 +3523,6 @@ reader close button</note>
         <source>Compare file</source>
         <target>Compare file</target>
         <note>server test step</note>
-      </trans-unit>
-      <trans-unit id="Compare security codes with your contacts." xml:space="preserve">
-        <source>Compare security codes with your contacts.</source>
-        <target>Compare security codes with your contacts.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Compare the security codes on both devices in person; the connection counts as verified only when they match." xml:space="preserve">
         <source>Compare the security codes on both devices in person; the connection counts as verified only when they match.</source>
@@ -3895,11 +3704,6 @@ reader close button</note>
         <target>Confirm database upgrades</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Confirm files from unknown servers." xml:space="preserve">
-        <source>Confirm files from unknown servers.</source>
-        <target>Confirm files from unknown servers.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Confirm network settings" xml:space="preserve">
         <source>Confirm network settings</source>
         <target>Confirm network settings</target>
@@ -3966,11 +3770,6 @@ server test step</note>
         <target>Connect automatically</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Connect faster! 🚀" xml:space="preserve">
-        <source>Connect faster! 🚀</source>
-        <target>Connect faster! 🚀</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Connect to %@" xml:space="preserve">
         <source>Connect to %@</source>
         <target>Connect to %@</target>
@@ -3985,11 +3784,6 @@ server test step</note>
         <source>Connect to this account inside the app: no browser, no email.</source>
         <target>Connect to this account inside the app: no browser, no email.</target>
         <note>POPOPX settings tree</note>
-      </trans-unit>
-      <trans-unit id="Connect to your friends faster." xml:space="preserve">
-        <source>Connect to your friends faster.</source>
-        <target>Connect to your friends faster.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Connect to yourself?&#10;This is your own POPOPX address!" xml:space="preserve">
         <source>Connect to yourself?
@@ -4093,11 +3887,6 @@ This is your own one-time link!</target>
       <trans-unit id="Connection address" xml:space="preserve">
         <source>Connection address</source>
         <target>Connection address</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Connection and servers status." xml:space="preserve">
-        <source>Connection and servers status.</source>
-        <target>Connection and servers status.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Connection blocked" xml:space="preserve">
@@ -4433,11 +4222,6 @@ copy toast</note>
         <target>Create POPOPX address</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Create a group using a random profile." xml:space="preserve">
-        <source>Create a group using a random profile.</source>
-        <target>Create a group using a random profile.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Create a webpage to show your channel preview to visitors before they subscribe. Host it yourself or use any static hosting." xml:space="preserve">
         <source>Create a webpage to show your channel preview to visitors before they subscribe. Host it yourself or use any static hosting.</source>
         <target>Create a webpage to show your channel preview to visitors before they subscribe. Host it yourself or use any static hosting.</target>
@@ -4473,11 +4257,6 @@ copy toast</note>
         <target>Create list</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" xml:space="preserve">
-        <source>Create new profile in [desktop app](https://popopx.chat/downloads/). 💻</source>
-        <target>Create new profile in [desktop app](https://popopx.chat/downloads/). 💻</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Create profile" xml:space="preserve">
         <source>Create profile</source>
         <target>Create profile</target>
@@ -4496,16 +4275,6 @@ copy toast</note>
       <trans-unit id="Create the group incognito" xml:space="preserve">
         <source>Create the group incognito</source>
         <target>Create the group incognito</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Create web preview." xml:space="preserve">
-        <source>Create web preview.</source>
-        <target>Create web preview.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Create your address" xml:space="preserve">
-        <source>Create your address</source>
-        <target>Create your address</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Create your link" xml:space="preserve">
@@ -4661,11 +4430,6 @@ copy toast</note>
       <trans-unit id="Custom time" xml:space="preserve">
         <source>Custom time</source>
         <target>Custom time</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Customizable message shape." xml:space="preserve">
-        <source>Customizable message shape.</source>
-        <target>Customizable message shape.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Customize theme" xml:space="preserve">
@@ -5043,11 +4807,6 @@ alert button</note>
         <target>Delete old database?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Delete or moderate up to 200 messages." xml:space="preserve">
-        <source>Delete or moderate up to 200 messages.</source>
-        <target>Delete or moderate up to 200 messages.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Delete pending connection?" xml:space="preserve">
         <source>Delete pending connection?</source>
         <target>Delete pending connection?</target>
@@ -5096,11 +4855,6 @@ alert button</note>
       <trans-unit id="Delete this block" xml:space="preserve">
         <source>Delete this block</source>
         <target>Delete this block</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Delete up to 20 messages at once." xml:space="preserve">
-        <source>Delete up to 20 messages at once.</source>
-        <target>Delete up to 20 messages at once.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Delete user profile?" xml:space="preserve">
@@ -5156,11 +4910,6 @@ alert button</note>
       <trans-unit id="Delivered" xml:space="preserve">
         <source>Delivered</source>
         <target>Delivered</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Delivered even when Apple drops them." xml:space="preserve">
-        <source>Delivered even when Apple drops them.</source>
-        <target>Delivered even when Apple drops them.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Delivered offline over the mesh" xml:space="preserve">
@@ -5302,11 +5051,6 @@ card badge</note>
       <trans-unit id="Did not complete" xml:space="preserve">
         <source>Did not complete</source>
         <target>Did not complete</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Different names, avatars and transport isolation." xml:space="preserve">
-        <source>Different names, avatars and transport isolation.</source>
-        <target>Different names, avatars and transport isolation.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Direct messages" xml:space="preserve">
@@ -5489,11 +5233,6 @@ card badge</note>
         <target>Don't enable</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Don't miss important messages." xml:space="preserve">
-        <source>Don't miss important messages.</source>
-        <target>Don't miss important messages.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Don't save" xml:space="preserve">
         <source>Don't save</source>
         <target>Don't save</target>
@@ -5635,16 +5374,6 @@ chat item action</note>
         <target>Earnings statement</target>
         <note>discover menu action</note>
       </trans-unit>
-      <trans-unit id="Easier to invite your friends 👋" xml:space="preserve">
-        <source>Easier to invite your friends 👋</source>
-        <target>Easier to invite your friends 👋</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Easier to read." xml:space="preserve">
-        <source>Easier to read.</source>
-        <target>Easier to read.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Computing power" xml:space="preserve">
         <source>Computing power</source>
         <target>Computing power</target>
@@ -5750,11 +5479,6 @@ chat item action</note>
         <target>Enable chats with admins?</target>
         <note>alert title</note>
       </trans-unit>
-      <trans-unit id="Enable disappearing messages by default." xml:space="preserve">
-        <source>Enable disappearing messages by default.</source>
-        <target>Enable disappearing messages by default.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Enable dual-code self-destruct" xml:space="preserve">
         <source>Enable dual-code self-destruct</source>
         <target>Enable dual-code self-destruct</target>
@@ -5763,16 +5487,6 @@ chat item action</note>
       <trans-unit id="Enable for all" xml:space="preserve">
         <source>Enable for all</source>
         <target>Enable for all</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Enable in Appearance settings." xml:space="preserve">
-        <source>Enable in Appearance settings.</source>
-        <target>Enable in Appearance settings.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Enable in direct chats (BETA)!" xml:space="preserve">
-        <source>Enable in direct chats (BETA)!</source>
-        <target>Enable in direct chats (BETA)!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Enable instant notifications?" xml:space="preserve">
@@ -5828,11 +5542,6 @@ chat item action</note>
       <trans-unit id="Encrypt local files" xml:space="preserve">
         <source>Encrypt local files</source>
         <target>Encrypt local files</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Encrypt stored files &amp; media" xml:space="preserve">
-        <source>Encrypt stored files &amp; media</source>
-        <target>Encrypt stored files &amp; media</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Encrypted at rest on your Mac" xml:space="preserve">
@@ -6564,11 +6273,6 @@ server test error</note>
         <target>Escalation table</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Even when disabled in the conversation." xml:space="preserve">
-        <source>Even when disabled in the conversation.</source>
-        <target>Even when disabled in the conversation.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Every action below asks you to confirm once first." xml:space="preserve">
         <source>Every action below asks you to confirm once first.</source>
         <target>Every action below asks you to confirm once first.</target>
@@ -6754,26 +6458,6 @@ server test error</note>
         <target>Fall detected, locked</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Fast and no wait until the sender is online!" xml:space="preserve">
-        <source>Fast and no wait until the sender is online!</source>
-        <target>Fast and no wait until the sender is online!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Faster deletion of groups." xml:space="preserve">
-        <source>Faster deletion of groups.</source>
-        <target>Faster deletion of groups.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Faster joining and more reliable messages." xml:space="preserve">
-        <source>Faster joining and more reliable messages.</source>
-        <target>Faster joining and more reliable messages.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Faster sending messages." xml:space="preserve">
-        <source>Faster sending messages.</source>
-        <target>Faster sending messages.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Favorite" xml:space="preserve">
         <source>Favorite</source>
         <target>Favorite</target>
@@ -6948,11 +6632,6 @@ server test error</note>
         <target>Filter services</target>
         <note>discover filter bar</note>
       </trans-unit>
-      <trans-unit id="Filter unread and favorite chats." xml:space="preserve">
-        <source>Filter unread and favorite chats.</source>
-        <target>Filter unread and favorite chats.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Finalize migration" xml:space="preserve">
         <source>Finalize migration</source>
         <target>Finalize migration</target>
@@ -6961,16 +6640,6 @@ server test error</note>
       <trans-unit id="Finalize migration on another device." xml:space="preserve">
         <source>Finalize migration on another device.</source>
         <target>Finalize migration on another device.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Finally, we have them! 🚀" xml:space="preserve">
-        <source>Finally, we have them! 🚀</source>
-        <target>Finally, we have them! 🚀</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Find chats faster" xml:space="preserve">
-        <source>Find chats faster</source>
-        <target>Find chats faster</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Find nearby groups and channels over the Bluetooth mesh" xml:space="preserve">
@@ -7024,11 +6693,6 @@ server test error</note>
         <target>Fix connection?</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Fix encryption after restoring backups." xml:space="preserve">
-        <source>Fix encryption after restoring backups.</source>
-        <target>Fix encryption after restoring backups.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Fix not supported by contact" xml:space="preserve">
         <source>Fix not supported by contact</source>
         <target>Fix not supported by contact</target>
@@ -7048,11 +6712,6 @@ server test error</note>
         <source>Flat</source>
         <target>Flat</target>
         <note>chat layout</note>
-      </trans-unit>
-      <trans-unit id="Flat layout and markdown" xml:space="preserve">
-        <source>Flat layout and markdown</source>
-        <target>Flat layout and markdown</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Follow default" xml:space="preserve">
         <source>Follow default</source>
@@ -7160,11 +6819,6 @@ servers warning</note>
         <target>Forward %d message(s)?</target>
         <note>alert title</note>
       </trans-unit>
-      <trans-unit id="Forward and save messages" xml:space="preserve">
-        <source>Forward and save messages</source>
-        <target>Forward and save messages</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Forward messages" xml:space="preserve">
         <source>Forward messages</source>
         <target>Forward messages</target>
@@ -7174,11 +6828,6 @@ servers warning</note>
         <source>Forward messages without files?</source>
         <target>Forward messages without files?</target>
         <note>alert message</note>
-      </trans-unit>
-      <trans-unit id="Forward up to 20 messages at once." xml:space="preserve">
-        <source>Forward up to 20 messages at once.</source>
-        <target>Forward up to 20 messages at once.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Forwarded" xml:space="preserve">
         <source>Forwarded</source>
@@ -7239,11 +6888,6 @@ Error: %2$@</target>
         <target>Free-fall hit: impact peak G %1$@, weightlessness lasted %2$@ ms</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="French interface" xml:space="preserve">
-        <source>French interface</source>
-        <target>French interface</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Friends keep no destruction timer: they can open your text, images and video as often as they like." xml:space="preserve">
         <source>Friends keep no destruction timer: they can open your text, images and video as often as they like.</source>
         <target>Friends keep no destruction timer: they can open your text, images and video as often as they like.</target>
@@ -7279,24 +6923,9 @@ Error: %2$@</target>
         <target>Fully decentralized – visible only to members.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Fully re-implemented - work in background!" xml:space="preserve">
-        <source>Fully re-implemented - work in background!</source>
-        <target>Fully re-implemented - work in background!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Further reduced battery usage" xml:space="preserve">
-        <source>Further reduced battery usage</source>
-        <target>Further reduced battery usage</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="G &gt; %1$@ and ω &gt; %2$@ rad/s" xml:space="preserve">
         <source>G &gt; %1$@ and ω &gt; %2$@ rad/s</source>
         <target>G &gt; %1$@ and ω &gt; %2$@ rad/s</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="GIFs and stickers" xml:space="preserve">
-        <source>GIFs and stickers</source>
-        <target>GIFs and stickers</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Generate a redemption code" xml:space="preserve">
@@ -7329,11 +6958,6 @@ Error: %2$@</target>
         <target>Generating a redemption code…</target>
         <note>POPOPX gift card</note>
       </trans-unit>
-      <trans-unit id="Get POPOPX name (BETA)" xml:space="preserve">
-        <source>Get POPOPX name (BETA)</source>
-        <target>Get POPOPX name (BETA)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." xml:space="preserve">
         <source>Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile.</source>
         <target>Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile.</target>
@@ -7358,11 +6982,6 @@ Error: %2$@</target>
         <source>Get link</source>
         <target>Get link</target>
         <note>relay test step</note>
-      </trans-unit>
-      <trans-unit id="Get notified when mentioned." xml:space="preserve">
-        <source>Get notified when mentioned.</source>
-        <target>Get notified when mentioned.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Get started" xml:space="preserve">
         <source>Get started</source>
@@ -7529,20 +7148,10 @@ Error: %2$@</target>
         <target>Group link</target>
         <note>chat link info line</note>
       </trans-unit>
-      <trans-unit id="Group links" xml:space="preserve">
-        <source>Group links</source>
-        <target>Group links</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Group message:" xml:space="preserve">
         <source>Group message:</source>
         <target>Group message:</target>
         <note>notification</note>
-      </trans-unit>
-      <trans-unit id="Group moderation" xml:space="preserve">
-        <source>Group moderation</source>
-        <target>Group moderation</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group name" xml:space="preserve">
         <source>Group name</source>
@@ -7577,11 +7186,6 @@ Error: %2$@</target>
       <trans-unit id="Group webpage" xml:space="preserve">
         <source>Group webpage</source>
         <target>Group webpage</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Group welcome message" xml:space="preserve">
-        <source>Group welcome message</source>
-        <target>Group welcome message</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Group will be deleted for all members - this cannot be undone!" xml:space="preserve">
@@ -7629,19 +7233,9 @@ Error: %2$@</target>
         <target>Help &amp; support</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Help admins moderating their groups." xml:space="preserve">
-        <source>Help admins moderating their groups.</source>
-        <target>Help admins moderating their groups.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Hidden" xml:space="preserve">
         <source>Hidden</source>
         <target>Hidden</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Hidden chat profiles" xml:space="preserve">
-        <source>Hidden chat profiles</source>
-        <target>Hidden chat profiles</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Hidden profile password" xml:space="preserve">
@@ -7653,11 +7247,6 @@ Error: %2$@</target>
         <source>Hide</source>
         <target>Hide</target>
         <note>chat item action</note>
-      </trans-unit>
-      <trans-unit id="Hide app screen in the recent apps." xml:space="preserve">
-        <source>Hide app screen in the recent apps.</source>
-        <target>Hide app screen in the recent apps.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Hide functions" xml:space="preserve">
         <source>Hide functions</source>
@@ -7787,11 +7376,6 @@ Error: %2$@</target>
       <trans-unit id="How to use your servers" xml:space="preserve">
         <source>How to use your servers</source>
         <target>How to use your servers</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Hungarian interface" xml:space="preserve">
-        <source>Hungarian interface</source>
-        <target>Hungarian interface</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="I have copied it down. Close" xml:space="preserve">
@@ -7924,28 +7508,6 @@ Error: %2$@</target>
         <target>Importing archive</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Improved delivery, reduced traffic usage.&#10;More improvements are coming soon!" xml:space="preserve">
-        <source>Improved delivery, reduced traffic usage.
-More improvements are coming soon!</source>
-        <target>Improved delivery, reduced traffic usage.
-More improvements are coming soon!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Improved message delivery" xml:space="preserve">
-        <source>Improved message delivery</source>
-        <target>Improved message delivery</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Improved privacy and security" xml:space="preserve">
-        <source>Improved privacy and security</source>
-        <target>Improved privacy and security</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Improved server configuration" xml:space="preserve">
-        <source>Improved server configuration</source>
-        <target>Improved server configuration</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="In offline Bluetooth Mesh mode images and video are filtered out automatically; only the fast text-only encrypted card is pushed." xml:space="preserve">
         <source>In offline Bluetooth Mesh mode images and video are filtered out automatically; only the fast text-only encrypted card is pushed.</source>
         <target>In offline Bluetooth Mesh mode images and video are filtered out automatically; only the fast text-only encrypted card is pushed.</target>
@@ -7959,11 +7521,6 @@ More improvements are coming soon!</target>
       <trans-unit id="In reply to" xml:space="preserve">
         <source>In reply to</source>
         <target>In reply to</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="In-call sounds" xml:space="preserve">
-        <source>In-call sounds</source>
-        <target>In-call sounds</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Inappropriate content" xml:space="preserve">
@@ -7984,11 +7541,6 @@ More improvements are coming soon!</target>
       <trans-unit id="Incognito group: the next step produces the group link directly." xml:space="preserve">
         <source>Incognito group: the next step produces the group link directly.</source>
         <target>Incognito group: the next step produces the group link directly.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Incognito groups" xml:space="preserve">
-        <source>Incognito groups</source>
-        <target>Incognito groups</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Incognito mode" xml:space="preserve">
@@ -8284,11 +7836,6 @@ More improvements are coming soon!</target>
         <target>It only proves that it is you, not which code you used, so it can never lead to self-destruct. After %@ consecutive failures this session accepts only the keypad code.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="It protects your IP address and connections." xml:space="preserve">
-        <source>It protects your IP address and connections.</source>
-        <target>It protects your IP address and connections.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="It seems like you are already connected via this link. If it is not the case, there was an error (%@)." xml:space="preserve">
         <source>It seems like you are already connected via this link. If it is not the case, there was an error (%@).</source>
         <target>It seems like you are already connected via this link. If it is not the case, there was an error (%@).</target>
@@ -8297,16 +7844,6 @@ More improvements are coming soon!</target>
       <trans-unit id="It will be shown to subscribers and used to allow loading the preview." xml:space="preserve">
         <source>It will be shown to subscribers and used to allow loading the preview.</source>
         <target>It will be shown to subscribers and used to allow loading the preview.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Italian interface" xml:space="preserve">
-        <source>Italian interface</source>
-        <target>Italian interface</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Japanese interface" xml:space="preserve">
-        <source>Japanese interface</source>
-        <target>Japanese interface</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Join" xml:space="preserve">
@@ -8376,16 +7913,6 @@ This is your link for group %@!</target>
         <target>Keep unused invitation?</target>
         <note>alert title</note>
       </trans-unit>
-      <trans-unit id="Keep your chats clean" xml:space="preserve">
-        <source>Keep your chats clean</source>
-        <target>Keep your chats clean</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Keep your connections" xml:space="preserve">
-        <source>Keep your connections</source>
-        <target>Keep your connections</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Keeps only the anonymous profile you chose; every other profile, the offline mesh Bluetooth mappings and every chat trace are physically deleted." xml:space="preserve">
         <source>Keeps only the anonymous profile you chose; every other profile, the offline mesh Bluetooth mappings and every chat trace are physically deleted.</source>
         <target>Keeps only the anonymous profile you chose; every other profile, the offline mesh Bluetooth mappings and every chat trace are physically deleted.</target>
@@ -8439,11 +7966,6 @@ This is your link for group %@!</target>
       <trans-unit id="Learn more" xml:space="preserve">
         <source>Learn more</source>
         <target>Learn more</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Learn more." xml:space="preserve">
-        <source>Learn more.</source>
-        <target>Learn more.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Leave" xml:space="preserve">
@@ -8504,11 +8026,6 @@ This is your link for group %@!</target>
       <trans-unit id="Less sensitive" xml:space="preserve">
         <source>Less sensitive</source>
         <target>Less sensitive</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Less traffic on mobile networks." xml:space="preserve">
-        <source>Less traffic on mobile networks.</source>
-        <target>Less traffic on mobile networks.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Let people connect to you via name registered with your POPOPX address." xml:space="preserve">
@@ -8589,11 +8106,6 @@ This is your link for group %@!</target>
       <trans-unit id="Link creation failed: %@" xml:space="preserve">
         <source>Link creation failed: %@</source>
         <target>Link creation failed: %@</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Link mobile and desktop apps! 🔗" xml:space="preserve">
-        <source>Link mobile and desktop apps! 🔗</source>
-        <target>Link mobile and desktop apps! 🔗</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Link signature verified." xml:space="preserve">
@@ -8792,11 +8304,6 @@ node update card</note>
         <target>Mac update available</target>
         <note>node update card</note>
       </trans-unit>
-      <trans-unit id="Make one message disappear" xml:space="preserve">
-        <source>Make one message disappear</source>
-        <target>Make one message disappear</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Make profile private!" xml:space="preserve">
         <source>Make profile private!</source>
         <target>Make profile private!</target>
@@ -8817,11 +8324,6 @@ node update card</note>
         <target>Manage trusted contacts</target>
         <note>discover menu action</note>
       </trans-unit>
-      <trans-unit id="Manage your relays." xml:space="preserve">
-        <source>Manage your relays.</source>
-        <target>Manage your relays.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Mark deleted for everyone" xml:space="preserve">
         <source>Mark deleted for everyone</source>
         <target>Mark deleted for everyone</target>
@@ -8840,11 +8342,6 @@ node update card</note>
       <trans-unit id="Markdown in messages" xml:space="preserve">
         <source>Markdown in messages</source>
         <target>Markdown in messages</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Max 30 seconds, received instantly." xml:space="preserve">
-        <source>Max 30 seconds, received instantly.</source>
-        <target>Max 30 seconds, received instantly.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Maximum supported file size is %1$@, with a %2$@." xml:space="preserve">
@@ -8997,11 +8494,6 @@ node update card</note>
         <target>Members can send voice messages.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Mention members 👋" xml:space="preserve">
-        <source>Mention members 👋</source>
-        <target>Mention members 👋</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Menu" xml:space="preserve">
         <source>Menu</source>
         <target>Menu</target>
@@ -9037,11 +8529,6 @@ node update card</note>
         <target>Message delivery error</target>
         <note>item status text</note>
       </trans-unit>
-      <trans-unit id="Message delivery receipts!" xml:space="preserve">
-        <source>Message delivery receipts!</source>
-        <target>Message delivery receipts!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Message delivery warning" xml:space="preserve">
         <source>Message delivery warning</source>
         <target>Message delivery warning</target>
@@ -9061,11 +8548,6 @@ node update card</note>
         <source>Message forwarded</source>
         <target>Message forwarded</target>
         <note>item status text</note>
-      </trans-unit>
-      <trans-unit id="Message instantly once you tap Connect." xml:space="preserve">
-        <source>Message instantly once you tap Connect.</source>
-        <target>Message instantly once you tap Connect.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Message may be delivered later if member becomes active." xml:space="preserve">
         <source>Message may be delivered later if member becomes active.</source>
@@ -9115,11 +8597,6 @@ node update card</note>
       <trans-unit id="Message signing is required." xml:space="preserve">
         <source>Message signing is required.</source>
         <target>Message signing is required.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Message source remains private." xml:space="preserve">
-        <source>Message source remains private.</source>
-        <target>Message source remains private.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Message status" xml:space="preserve">
@@ -9228,11 +8705,6 @@ POPOPX gift card</note>
         <target>Migrate to another device</target>
         <note>POPOPX settings tree</note>
       </trans-unit>
-      <trans-unit id="Migrate to another device via QR code." xml:space="preserve">
-        <source>Migrate to another device via QR code.</source>
-        <target>Migrate to another device via QR code.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Migrating" xml:space="preserve">
         <source>Migrating</source>
         <target>Migrating</target>
@@ -9323,24 +8795,9 @@ POPOPX gift card</note>
         <target>More functions</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="More improvements are coming soon!" xml:space="preserve">
-        <source>More improvements are coming soon!</source>
-        <target>More improvements are coming soon!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="More privacy" xml:space="preserve">
         <source>More privacy</source>
         <target>More privacy</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="More reliable network connection." xml:space="preserve">
-        <source>More reliable network connection.</source>
-        <target>More reliable network connection.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="More reliable notifications" xml:space="preserve">
-        <source>More reliable notifications</source>
-        <target>More reliable notifications</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="More sensitive" xml:space="preserve">
@@ -9371,11 +8828,6 @@ POPOPX gift card</note>
       <trans-unit id="Move up" xml:space="preserve">
         <source>Move up</source>
         <target>Move up</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Multiple chat profiles" xml:space="preserve">
-        <source>Multiple chat profiles</source>
-        <target>Multiple chat profiles</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Mute" xml:space="preserve">
@@ -9488,11 +8940,6 @@ POPOPX gift card</note>
         <target>Network issues - message expired after many attempts to send it.</target>
         <note>snd error text</note>
       </trans-unit>
-      <trans-unit id="Network management" xml:space="preserve">
-        <source>Network management</source>
-        <target>Network management</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Network mode" xml:space="preserve">
         <source>Network mode</source>
         <target>Network mode</target>
@@ -9558,11 +9005,6 @@ POPOPX gift card</note>
         <target>New chat</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="New chat experience 🎉" xml:space="preserve">
-        <source>New chat experience 🎉</source>
-        <target>New chat experience 🎉</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="New chat relay" xml:space="preserve">
         <source>New chat relay</source>
         <target>New chat relay</target>
@@ -9583,11 +9025,6 @@ POPOPX gift card</note>
         <target>New contact:</target>
         <note>notification</note>
       </trans-unit>
-      <trans-unit id="New desktop app!" xml:space="preserve">
-        <source>New desktop app!</source>
-        <target>New desktop app!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="New display name" xml:space="preserve">
         <source>New display name</source>
         <target>New display name</target>
@@ -9603,19 +9040,9 @@ POPOPX gift card</note>
         <target>New events</target>
         <note>notification</note>
       </trans-unit>
-      <trans-unit id="New group role: Moderator" xml:space="preserve">
-        <source>New group role: Moderator</source>
-        <target>New group role: Moderator</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="New in %@" xml:space="preserve">
         <source>New in %@</source>
         <target>New in %@</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="New media options" xml:space="preserve">
-        <source>New media options</source>
-        <target>New media options</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="New member role" xml:space="preserve">
@@ -10083,11 +9510,6 @@ POPOPX gift card</note>
         <target>Non-owner behaviour</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Non-profit governance" xml:space="preserve">
-        <source>Non-profit governance</source>
-        <target>Non-profit governance</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="None" xml:space="preserve">
         <source>None</source>
         <target>None</target>
@@ -10309,15 +9731,6 @@ credits store</note>
         <source>Notifications status</source>
         <target>Notifications status</target>
         <note>alert title</note>
-      </trans-unit>
-      <trans-unit id="Now admins can:&#10;- delete members' messages.&#10;- disable members (&quot;observer&quot; role)" xml:space="preserve">
-        <source>Now admins can:
-- delete members' messages.
-- disable members ("observer" role)</source>
-        <target>Now admins can:
-- delete members' messages.
-- disable members ("observer" role)</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Numeric passcode keypad" xml:space="preserve">
         <source>Numeric passcode keypad</source>
@@ -10899,11 +10312,6 @@ alert button</note>
         <target>Or use this QR - print or show online.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Organize chats into lists" xml:space="preserve">
-        <source>Organize chats into lists</source>
-        <target>Organize chats into lists</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Other" xml:space="preserve">
         <source>Other</source>
         <target>Other</target>
@@ -10931,11 +10339,6 @@ alert button</note>
         <target>Owners &amp; contributors</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Ownership: you can run your own relays." xml:space="preserve">
-        <source>Ownership: you can run your own relays.</source>
-        <target>Ownership: you can run your own relays.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="PING count" xml:space="preserve">
         <source>PING count</source>
         <target>PING count</target>
@@ -10960,11 +10363,6 @@ alert button</note>
         <source>POPOPX Badge</source>
         <target>POPOPX Badge</target>
         <note>segment: badge plans bought for this device</note>
-      </trans-unit>
-      <trans-unit id="POPOPX Chat security was audited by Trail of Bits." xml:space="preserve">
-        <source>POPOPX Chat security was audited by Trail of Bits.</source>
-        <target>POPOPX Chat security was audited by Trail of Bits.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="POPOPX Compute Credits" xml:space="preserve">
         <source>POPOPX Compute Credits</source>
@@ -11086,21 +10484,6 @@ alert button</note>
         <target>POPOPX one-time invitation</target>
         <note>popopx link type</note>
       </trans-unit>
-      <trans-unit id="POPOPX protocols reviewed by Trail of Bits." xml:space="preserve">
-        <source>POPOPX protocols reviewed by Trail of Bits.</source>
-        <target>POPOPX protocols reviewed by Trail of Bits.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="POPOPX public names" xml:space="preserve">
-        <source>POPOPX public names</source>
-        <target>POPOPX public names</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="POPOPX public names (BETA)" xml:space="preserve">
-        <source>POPOPX public names (BETA)</source>
-        <target>POPOPX public names (BETA)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="POPOPX relay address" xml:space="preserve">
         <source>POPOPX relay address</source>
         <target>POPOPX relay address</target>
@@ -11164,11 +10547,6 @@ alert button</note>
       <trans-unit id="Paste link / Scan" xml:space="preserve">
         <source>Paste link / Scan</source>
         <target>Paste link / Scan</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Paste link to connect!" xml:space="preserve">
-        <source>Paste link to connect!</source>
-        <target>Paste link to connect!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Paste or type a POPOPX invitation link" xml:space="preserve">
@@ -11336,11 +10714,6 @@ alert button</note>
         <target>Pick the chat you opened with your Mac. Commands are sent only there.</target>
         <note>pairing chat picker footnote</note>
       </trans-unit>
-      <trans-unit id="Picture-in-picture calls" xml:space="preserve">
-        <source>Picture-in-picture calls</source>
-        <target>Picture-in-picture calls</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Pioneer Node Trial Badge" xml:space="preserve">
         <source>Pioneer Node Trial Badge</source>
         <target>Pioneer Node Trial Badge</target>
@@ -11355,11 +10728,6 @@ alert button</note>
         <source>Pioneer trial · %@ left</source>
         <target>Pioneer trial · %@ left</target>
         <note>badge remaining, trial tier</note>
-      </trans-unit>
-      <trans-unit id="Play from the chat list." xml:space="preserve">
-        <source>Play from the chat list.</source>
-        <target>Play from the chat list.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Play today's bulletin" xml:space="preserve">
         <source>Play today's bulletin</source>
@@ -11470,11 +10838,6 @@ Error: %@</target>
         <target>Please wait for token to be registered.</target>
         <note>token info</note>
       </trans-unit>
-      <trans-unit id="Polish interface" xml:space="preserve">
-        <source>Polish interface</source>
-        <target>Polish interface</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Port" xml:space="preserve">
         <source>Port</source>
         <target>Port</target>
@@ -11488,11 +10851,6 @@ Error: %@</target>
       <trans-unit id="Preparing the camera…" xml:space="preserve">
         <source>Preparing the camera…</source>
         <target>Preparing the camera…</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Preserve the last message draft, with attachments." xml:space="preserve">
-        <source>Preserve the last message draft, with attachments.</source>
-        <target>Preserve the last message draft, with attachments.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Preset relay address" xml:space="preserve">
@@ -11525,39 +10883,14 @@ Error: %@</target>
         <target>Previously connected servers</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Privacy for your customers." xml:space="preserve">
-        <source>Privacy for your customers.</source>
-        <target>Privacy for your customers.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Privacy node" xml:space="preserve">
         <source>Privacy node</source>
         <target>Privacy node</target>
         <note>badge capsule title</note>
       </trans-unit>
-      <trans-unit id="Privacy: for owners and subscribers." xml:space="preserve">
-        <source>Privacy: for owners and subscribers.</source>
-        <target>Privacy: for owners and subscribers.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Private filenames" xml:space="preserve">
-        <source>Private filenames</source>
-        <target>Private filenames</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Private media file names." xml:space="preserve">
-        <source>Private media file names.</source>
-        <target>Private media file names.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Private message routing" xml:space="preserve">
         <source>Private message routing</source>
         <target>Private message routing</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Private message routing 🚀" xml:space="preserve">
-        <source>Private message routing 🚀</source>
-        <target>Private message routing 🚀</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Private notes" xml:space="preserve">
@@ -11711,18 +11044,6 @@ alert title</note>
         <target>Protect app screen</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Protect your IP address from the messaging relays chosen by your contacts.&#10;Enable in *Network &amp; servers* settings." xml:space="preserve">
-        <source>Protect your IP address from the messaging relays chosen by your contacts.
-Enable in *Network &amp; servers* settings.</source>
-        <target>Protect your IP address from the messaging relays chosen by your contacts.
-Enable in *Network &amp; servers* settings.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Protect your chat profiles with a password!" xml:space="preserve">
-        <source>Protect your chat profiles with a password!</source>
-        <target>Protect your chat profiles with a password!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Protocol background timeout" xml:space="preserve">
         <source>Protocol background timeout</source>
         <target>Protocol background timeout</target>
@@ -11751,16 +11072,6 @@ Enable in *Network &amp; servers* settings.</target>
       <trans-unit id="Proxy requires password" xml:space="preserve">
         <source>Proxy requires password</source>
         <target>Proxy requires password</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Public channels - speak freely 🚀" xml:space="preserve">
-        <source>Public channels - speak freely 🚀</source>
-        <target>Public channels - speak freely 🚀</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Public names for your channel or business." xml:space="preserve">
-        <source>Public names for your channel or business.</source>
-        <target>Public names for your channel or business.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Publish a compute job" xml:space="preserve">
@@ -11862,11 +11173,6 @@ Enable in *Network &amp; servers* settings.</target>
         <source>Quantity</source>
         <target>Quantity</target>
         <note>POPOPX gift badge sheet</note>
-      </trans-unit>
-      <trans-unit id="Quantum resistant encryption" xml:space="preserve">
-        <source>Quantum resistant encryption</source>
-        <target>Quantum resistant encryption</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Questions and feedback" xml:space="preserve">
         <source>Questions and feedback</source>
@@ -12138,11 +11444,6 @@ Enable in *Network &amp; servers* settings.</target>
         <target>Recipient(s) can't see who this message is from.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Recipients see updates as you type them." xml:space="preserve">
-        <source>Recipients see updates as you type them.</source>
-        <target>Recipients see updates as you type them.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Reconnect" xml:space="preserve">
         <source>Reconnect</source>
         <target>Reconnect</target>
@@ -12262,11 +11563,6 @@ Enable in *Network &amp; servers* settings.</target>
         <source>Redemption did not complete</source>
         <target>Redemption did not complete</target>
         <note>signaling fallback</note>
-      </trans-unit>
-      <trans-unit id="Reduced battery usage" xml:space="preserve">
-        <source>Reduced battery usage</source>
-        <target>Reduced battery usage</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Refund clawback" xml:space="preserve">
         <source>Refund clawback</source>
@@ -12390,11 +11686,6 @@ swipe action</note>
         <target>Released %@</target>
         <note>node update card</note>
       </trans-unit>
-      <trans-unit id="Reliability: many relays per channel." xml:space="preserve">
-        <source>Reliability: many relays per channel.</source>
-        <target>Reliability: many relays per channel.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Remaining time is never erased: after an exchange the expiry is the later of the two." xml:space="preserve">
         <source>Remaining time is never erased: after an exchange the expiry is the later of the two.</source>
         <target>Remaining time is never erased: after an exchange the expiry is the later of the two.</target>
@@ -12500,11 +11791,6 @@ node update card</note>
         <source>Removes hidden photo fingerprints</source>
         <target>Removes hidden photo fingerprints</target>
         <note>discover feature highlight</note>
-      </trans-unit>
-      <trans-unit id="Removes messages and blocks members." xml:space="preserve">
-        <source>Removes messages and blocks members.</source>
-        <target>Removes messages and blocks members.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Renaming failed, please try again later" xml:space="preserve">
         <source>Renaming failed, please try again later</source>
@@ -12821,11 +12107,6 @@ node update card</note>
         <target>Review conditions</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Review group members" xml:space="preserve">
-        <source>Review group members</source>
-        <target>Review group members</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Review members" xml:space="preserve">
         <source>Review members</source>
         <target>Review members</target>
@@ -12961,34 +12242,9 @@ node update card</note>
         <target>Safe preview</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Safe web links" xml:space="preserve">
-        <source>Safe web links</source>
-        <target>Safe web links</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Safely receive files" xml:space="preserve">
-        <source>Safely receive files</source>
-        <target>Safely receive files</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Safer channels" xml:space="preserve">
-        <source>Safer channels</source>
-        <target>Safer channels</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Safer groups" xml:space="preserve">
-        <source>Safer groups</source>
-        <target>Safer groups</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Safest: set it down to answer a message and you have to authenticate again." xml:space="preserve">
         <source>Safest: set it down to answer a message and you have to authenticate again.</source>
         <target>Safest: set it down to answer a message and you have to authenticate again.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Sale starts on December 12." xml:space="preserve">
-        <source>Sale starts on December 12.</source>
-        <target>Sale starts on December 12.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Sample %@ frames · 20Hz" xml:space="preserve">
@@ -13283,11 +12539,6 @@ chat item action</note>
         <target>Search</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Search bar accepts invitation links." xml:space="preserve">
-        <source>Search bar accepts invitation links.</source>
-        <target>Search bar accepts invitation links.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Search files" xml:space="preserve">
         <source>Search files</source>
         <target>Search files</target>
@@ -13368,19 +12619,9 @@ chat item action</note>
         <target>Secured</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Security assessment" xml:space="preserve">
-        <source>Security assessment</source>
-        <target>Security assessment</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Security code" xml:space="preserve">
         <source>Security code</source>
         <target>Security code</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Security: owners hold channel keys." xml:space="preserve">
-        <source>Security: owners hold channel keys.</source>
-        <target>Security: owners hold channel keys.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="See badge details" xml:space="preserve">
@@ -13583,11 +12824,6 @@ chat item action</note>
         <target>Send notifications</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Send private reports" xml:space="preserve">
-        <source>Send private reports</source>
-        <target>Send private reports</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Send questions and ideas" xml:space="preserve">
         <source>Send questions and ideas</source>
         <target>Send questions and ideas</target>
@@ -13618,11 +12854,6 @@ chat item action</note>
         <target>Send the receipt again</target>
         <note>POPOPX red packet card</note>
       </trans-unit>
-      <trans-unit id="Send them from gallery or custom keyboards." xml:space="preserve">
-        <source>Send them from gallery or custom keyboards.</source>
-        <target>Send them from gallery or custom keyboards.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Send this address to the other person so they can start a connection with %@" xml:space="preserve">
         <source>Send this address to the other person so they can start a connection with %@</source>
         <target>Send this address to the other person so they can start a connection with %@</target>
@@ -13641,11 +12872,6 @@ chat item action</note>
       <trans-unit id="Send your contact a message first; calls stay closed until you do." xml:space="preserve">
         <source>Send your contact a message first; calls stay closed until you do.</source>
         <target>Send your contact a message first; calls stay closed until you do.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Send your private feedback to groups." xml:space="preserve">
-        <source>Send your private feedback to groups.</source>
-        <target>Send your private feedback to groups.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Send your profile" xml:space="preserve">
@@ -13801,11 +13027,6 @@ chat item action</note>
       <trans-unit id="Sent messages" xml:space="preserve">
         <source>Sent messages</source>
         <target>Sent messages</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Sent messages will be deleted after set time." xml:space="preserve">
-        <source>Sent messages will be deleted after set time.</source>
-        <target>Sent messages will be deleted after set time.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Sent reply" xml:space="preserve">
@@ -13978,19 +13199,9 @@ chat item action</note>
         <target>Set group preferences</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Set it instead of system authentication." xml:space="preserve">
-        <source>Set it instead of system authentication.</source>
-        <target>Set it instead of system authentication.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Set member admission" xml:space="preserve">
         <source>Set member admission</source>
         <target>Set member admission</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Set message expiration in chats." xml:space="preserve">
-        <source>Set message expiration in chats.</source>
-        <target>Set message expiration in chats.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Set passcode" xml:space="preserve">
@@ -14006,16 +13217,6 @@ chat item action</note>
       <trans-unit id="Set passphrase to export" xml:space="preserve">
         <source>Set passphrase to export</source>
         <target>Set passphrase to export</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Set profile bio and welcome message." xml:space="preserve">
-        <source>Set profile bio and welcome message.</source>
-        <target>Set profile bio and welcome message.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Set the message shown to new members!" xml:space="preserve">
-        <source>Set the message shown to new members!</source>
-        <target>Set the message shown to new members!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Set the normal code and the duress code" xml:space="preserve">
@@ -14064,11 +13265,6 @@ POPOPX settings tree</note>
         <target>Paid per task, with a 10 percent service fee</target>
         <note>discover feature highlight</note>
       </trans-unit>
-      <trans-unit id="Shape profile images" xml:space="preserve">
-        <source>Shape profile images</source>
-        <target>Shape profile images</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Share" xml:space="preserve">
         <source>Share</source>
         <target>Share</target>
@@ -14109,11 +13305,6 @@ chat item action</note>
       <trans-unit id="Share channel" xml:space="preserve">
         <source>Share channel</source>
         <target>Share channel</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Share from other apps." xml:space="preserve">
-        <source>Share from other apps.</source>
-        <target>Share from other apps.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Share link" xml:space="preserve">
@@ -14169,16 +13360,6 @@ chat item action</note>
       <trans-unit id="Share with POPOPX contacts" xml:space="preserve">
         <source>Share with POPOPX contacts</source>
         <target>Share with POPOPX contacts</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Share your address" xml:space="preserve">
-        <source>Share your address</source>
-        <target>Share your address</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Short POPOPX address" xml:space="preserve">
-        <source>Short POPOPX address</source>
-        <target>Short POPOPX address</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Short by %lld Compute Credits. Top up first, then come back to this page." xml:space="preserve">
@@ -14312,11 +13493,6 @@ copied message info</note>
         <target>Signing proves you authored this message and can't be denied later.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Simplified incognito mode" xml:space="preserve">
-        <source>Simplified incognito mode</source>
-        <target>Simplified incognito mode</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Simulated decoy" xml:space="preserve">
         <source>Simulated decoy</source>
         <target>Simulated decoy</target>
@@ -14445,11 +13621,6 @@ unlock alert button</note>
         <source>Spotlight</source>
         <target>Spotlight</target>
         <note>secure read mode</note>
-      </trans-unit>
-      <trans-unit id="Square, circle, or anything in between." xml:space="preserve">
-        <source>Square, circle, or anything in between.</source>
-        <target>Square, circle, or anything in between.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Standard" xml:space="preserve">
         <source>Standard</source>
@@ -14794,11 +13965,6 @@ Relay address was used to set up this relay for the channel.</target>
         <note>alert button
 alert title</note>
       </trans-unit>
-      <trans-unit id="Support POPOPX and get a badge." xml:space="preserve">
-        <source>Support POPOPX and get a badge.</source>
-        <target>Support POPOPX and get a badge.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Support POPOPX to send larger files that stay available longer" xml:space="preserve">
         <source>Support POPOPX to send larger files that stay available longer</source>
         <target>Support POPOPX to send larger files that stay available longer</target>
@@ -14813,11 +13979,6 @@ alert title</note>
         <source>Supporter</source>
         <target>Supporter</target>
         <note>badge type</note>
-      </trans-unit>
-      <trans-unit id="Supporter badges" xml:space="preserve">
-        <source>Supporter badges</source>
-        <target>Supporter badges</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Supporter: 2 GB files available for 7 days." xml:space="preserve">
         <source>Supporter: 2 GB files available for 7 days.</source>
@@ -14834,19 +13995,9 @@ alert title</note>
         <target>Switch anonymous identity</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Switch audio and video during the call." xml:space="preserve">
-        <source>Switch audio and video during the call.</source>
-        <target>Switch audio and video during the call.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Switch back to keyboard" xml:space="preserve">
         <source>Switch back to keyboard</source>
         <target>Switch back to keyboard</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Switch chat profile for 1-time invitations." xml:space="preserve">
-        <source>Switch chat profile for 1-time invitations.</source>
-        <target>Switch chat profile for 1-time invitations.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Switch to voice input" xml:space="preserve">
@@ -15083,16 +14234,6 @@ server test failure</note>
       <trans-unit id="Thank you for installing POPOPX Chat!" xml:space="preserve">
         <source>Thank you for installing POPOPX Chat!</source>
         <target>Thank you for installing POPOPX Chat!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" xml:space="preserve">
-        <source>Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</source>
-        <target>Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Thanks to the users – contribute via Weblate!" xml:space="preserve">
-        <source>Thanks to the users – contribute via Weblate!</source>
-        <target>Thanks to the users – contribute via Weblate!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="That code is not a current Mac pairing code" xml:space="preserve">
@@ -15875,11 +15016,6 @@ It can happen because of some bug or when the connection is compromised.</target
       <trans-unit id="The screen is judged suspicious and locked only when the angle stays past the chosen threshold for at least %1$@ s and there are at least %3$@ irregular touches inside %2$@ s. Smaller is more sensitive, and the price of a wrong call is one extra authentication." xml:space="preserve">
         <source>The screen is judged suspicious and locked only when the angle stays past the chosen threshold for at least %1$@ s and there are at least %3$@ irregular touches inside %2$@ s. Smaller is more sensitive, and the price of a wrong call is one extra authentication.</source>
         <target>The screen is judged suspicious and locked only when the angle stays past the chosen threshold for at least %1$@ s and there are at least %3$@ irregular touches inside %2$@ s. Smaller is more sensitive, and the price of a wrong call is one extra authentication.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="The second tick we missed! ✅" xml:space="preserve">
-        <source>The second tick we missed! ✅</source>
-        <target>The second tick we missed! ✅</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="The secure exchange could not be started." xml:space="preserve">
@@ -16908,16 +16044,6 @@ alert subtitle</note>
         <target>To connect, your contact can scan QR code or use the link in the app.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="To hide unwanted messages." xml:space="preserve">
-        <source>To hide unwanted messages.</source>
-        <target>To hide unwanted messages.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="To make POPOPX Network last." xml:space="preserve">
-        <source>To make POPOPX Network last.</source>
-        <target>To make POPOPX Network last.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="To make a new connection" xml:space="preserve">
         <source>To make a new connection</source>
         <target>To make a new connection</target>
@@ -16926,11 +16052,6 @@ alert subtitle</note>
       <trans-unit id="To protect against your link being replaced, you can compare contact security codes." xml:space="preserve">
         <source>To protect against your link being replaced, you can compare contact security codes.</source>
         <target>To protect against your link being replaced, you can compare contact security codes.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="To protect timezone, image/voice files use UTC." xml:space="preserve">
-        <source>To protect timezone, image/voice files use UTC.</source>
-        <target>To protect timezone, image/voice files use UTC.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="To protect your IP address, private routing uses your SMP servers to deliver messages." xml:space="preserve">
@@ -17034,11 +16155,6 @@ You will be prompted to complete authentication before this feature is enabled.<
         <source>Today's finished clips</source>
         <target>Today's finished clips</target>
         <note>discover menu action</note>
-      </trans-unit>
-      <trans-unit id="Toggle incognito when connecting." xml:space="preserve">
-        <source>Toggle incognito when connecting.</source>
-        <target>Toggle incognito when connecting.</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Token header" xml:space="preserve">
         <source>Token header</source>
@@ -17170,11 +16286,6 @@ composer option</note>
         <source>Trying to connect to the server used to receive messages from this connection.</source>
         <target>Trying to connect to the server used to receive messages from this connection.</target>
         <note>subscription status explanation</note>
-      </trans-unit>
-      <trans-unit id="Turkish interface" xml:space="preserve">
-        <source>Turkish interface</source>
-        <target>Turkish interface</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Turn off" xml:space="preserve">
         <source>Turn off</source>
@@ -17583,11 +16694,6 @@ alert title</note>
         <target>Upgrade link</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Upgrade your address" xml:space="preserve">
-        <source>Upgrade your address</source>
-        <target>Upgrade your address</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Upload errors" xml:space="preserve">
         <source>Upload errors</source>
         <target>Upload errors</target>
@@ -17733,16 +16839,6 @@ alert title</note>
         <target>Use the 12-word mnemonic phrase</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Use the app while in the call." xml:space="preserve">
-        <source>Use the app while in the call.</source>
-        <target>Use the app while in the call.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Use the app with one hand." xml:space="preserve">
-        <source>Use the app with one hand.</source>
-        <target>Use the app with one hand.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Use this address in your social media profile, website, or email signature." xml:space="preserve">
         <source>Use this address in your social media profile, website, or email signature.</source>
         <target>Use this address in your social media profile, website, or email signature.</target>
@@ -17833,11 +16929,6 @@ alert title</note>
         <target>Verify connection</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Verify connection security" xml:space="preserve">
-        <source>Verify connection security</source>
-        <target>Verify connection security</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Verify connections" xml:space="preserve">
         <source>Verify connections</source>
         <target>Verify connections</target>
@@ -17888,11 +16979,6 @@ alert title</note>
         <target>Via browser</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Via secure quantum resistant protocol." xml:space="preserve">
-        <source>Via secure quantum resistant protocol.</source>
-        <target>Via secure quantum resistant protocol.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Video" xml:space="preserve">
         <source>Video</source>
         <target>Video</target>
@@ -17928,11 +17014,6 @@ alert title</note>
         <target>Videos</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Videos and files up to 1gb" xml:space="preserve">
-        <source>Videos and files up to 1gb</source>
-        <target>Videos and files up to 1gb</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="View conditions" xml:space="preserve">
         <source>View conditions</source>
         <target>View conditions</target>
@@ -17952,11 +17033,6 @@ alert title</note>
         <source>View the top-secret message</source>
         <target>View the top-secret message</target>
         <note>POPOPX top-secret card</note>
-      </trans-unit>
-      <trans-unit id="View updated conditions" xml:space="preserve">
-        <source>View updated conditions</source>
-        <target>View updated conditions</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Viewing threshold" xml:space="preserve">
         <source>Viewing threshold</source>
@@ -18103,11 +17179,6 @@ alert title</note>
         <target>Watchful</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="We made connecting simpler for new users." xml:space="preserve">
-        <source>We made connecting simpler for new users.</source>
-        <target>We made connecting simpler for new users.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Call connection servers" xml:space="preserve">
         <source>Call connection servers</source>
         <target>Call connection servers</target>
@@ -18136,11 +17207,6 @@ alert title</note>
       <trans-unit id="Welcome message is too long" xml:space="preserve">
         <source>Welcome message is too long</source>
         <target>Welcome message is too long</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Welcome your contacts 👋" xml:space="preserve">
-        <source>Welcome your contacts 👋</source>
-        <target>Welcome your contacts 👋</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="What Compute Credits can be spent on" xml:space="preserve">
@@ -18216,11 +17282,6 @@ alert title</note>
       <trans-unit id="When available" xml:space="preserve">
         <source>When available</source>
         <target>When available</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="When connecting audio and video calls." xml:space="preserve">
-        <source>When connecting audio and video calls.</source>
-        <target>When connecting audio and video calls.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="When it expires on day %lld the badge falls back to the free public SMP relay automatically and the connection stays up." xml:space="preserve">
@@ -18308,11 +17369,6 @@ alert title</note>
         <target>WiFi</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="Will be enabled in direct chats!" xml:space="preserve">
-        <source>Will be enabled in direct chats!</source>
-        <target>Will be enabled in direct chats!</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="Will be sent over online encryption · SMP" xml:space="preserve">
         <source>Will be sent over online encryption · SMP</source>
         <target>Will be sent over online encryption · SMP</target>
@@ -18336,21 +17392,6 @@ alert title</note>
       <trans-unit id="With a redemption code, receive on this device what the other side gifted." xml:space="preserve">
         <source>With a redemption code, receive on this device what the other side gifted.</source>
         <target>With a redemption code, receive on this device what the other side gifted.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="With encrypted files and media." xml:space="preserve">
-        <source>With encrypted files and media.</source>
-        <target>With encrypted files and media.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="With optional welcome message." xml:space="preserve">
-        <source>With optional welcome message.</source>
-        <target>With optional welcome message.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="With reduced battery usage." xml:space="preserve">
-        <source>With reduced battery usage.</source>
-        <target>With reduced battery usage.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="With this level on you accept two things: someone who has an unlocked phone and 10 chances may wipe your identities for you, and you may count to 10 in the dark yourself. The price of an accidental touch, a family member pressing around, a child playing with it, or typing your own mnemonic phrase wrong ten times in a row, is carried by this one deliberate tap." xml:space="preserve">
@@ -18451,11 +17492,6 @@ alert title</note>
       <trans-unit id="You allow" xml:space="preserve">
         <source>You allow</source>
         <target>You allow</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="You already have a badge!" xml:space="preserve">
-        <source>You already have a badge!</source>
-        <target>You already have a badge!</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="You already have a chat profile with the same display name. Please choose another name." xml:space="preserve">
@@ -18992,11 +18028,6 @@ To connect, ask your contact to create a new link.</target>
       <trans-unit id="Your contact was deleted." xml:space="preserve">
         <source>Your contact was deleted.</source>
         <target>Your contact was deleted.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Your contacts can allow full message deletion." xml:space="preserve">
-        <source>Your contacts can allow full message deletion.</source>
-        <target>Your contacts can allow full message deletion.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Your contacts will remain connected." xml:space="preserve">
@@ -20730,8 +19761,8 @@ last received msg: %2$@</target>
         <note>Privacy - Health Share Usage Description</note>
       </trans-unit>
       <trans-unit id="NSLocalNetworkUsageDescription" xml:space="preserve">
-        <source>POPOPX uses local network access to allow using a chat profile through a computer on the same network.</source>
-        <target>POPOPX uses local network access to allow using a chat profile through a computer on the same network.</target>
+        <source>POPOPX uses your local network to discover nearby POPOPX devices and exchange data with them over an end-to-end encrypted connection, such as linking this phone with your Mac to mirror chats on the same Wi-Fi.</source>
+        <target>POPOPX uses your local network to discover nearby POPOPX devices and exchange data with them over an end-to-end encrypted connection, such as linking this phone with your Mac to mirror chats on the same Wi-Fi.</target>
         <note>Privacy - Local Network Usage Description</note>
       </trans-unit>
       <trans-unit id="NSLocationWhenInUseUsageDescription" xml:space="preserve">

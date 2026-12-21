@@ -12,16 +12,12 @@
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- 更稳定的传输！\n- 更好的社群！\n- 以及更多！";
 
 /* No comment provided by engineer. */
-"- opt-in to send link previews.\n- prevent hyperlink phishing.\n- remove link tracking." = "- 选择是否发送链接预览。\n- 防止超链接钓鱼。\n- 移除链接跟踪。";
 
 /* No comment provided by engineer. */
-"- optionally notify deleted contacts.\n- profile names with spaces.\n- and more!" = "- 可选择通知已删除的联系人。\n- 带空格的个人资料名称。\n- 以及更多！";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- 语音消息最长5分钟。\n- 自定义限时消息。\n- 编辑消息历史。";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 种彩色!";
@@ -402,7 +398,6 @@ time interval */
 "A badge is an anonymous credential stored in your profile on your device. This credential is never sent to anyone." = "徽章是存储在你设备上个人资料中的匿名凭证。此凭证永远不会发送给任何人。";
 
 /* No comment provided by engineer. */
-"A few more things" = "一些杂项";
 
 /* No comment provided by engineer. */
 "A link for one person to connect" = "供一人连接的链接";
@@ -535,7 +530,6 @@ swipe action */
 "Add message" = "添加信息";
 
 /* No comment provided by engineer. */
-"Add moderators and sign every message." = "添加协管并签署每条消息。";
 
 /* No comment provided by engineer. */
 "Add profile" = "添加个人资料";
@@ -553,7 +547,6 @@ swipe action */
 "Add server" = "添加服务器";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "扫描二维码来添加服务器。";
 
 /* No comment provided by engineer. */
 "Add team members" = "添加团队成员";
@@ -607,10 +600,8 @@ swipe action */
 "admins" = "管理员";
 
 /* No comment provided by engineer. */
-"Admins can block a member for all." = "管理员可以为所有人封禁一名成员。";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "管理员可以创建链接以加入群组。";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "高级网络设置";
@@ -643,7 +634,6 @@ swipe action */
 "All chats will be removed from the list %@, and the list deleted." = "列表 %@ 和其中全部聊天将被删除。";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "所有数据在输入后将被删除。";
 
 /* No comment provided by engineer. */
 "All data is kept private on your device." = "所有数据都是您设备的私有数据.";
@@ -823,10 +813,8 @@ swipe action */
 "App build: %@" = "应用程序构建：%@";
 
 /* No comment provided by engineer. */
-"App data migration" = "应用数据迁移";
 
 /* No comment provided by engineer. */
-"App encrypts new local files (except videos)." = "应用程序为新的本地文件（视频除外）加密。";
 
 /* No comment provided by engineer. */
 "App group:" = "应用组：";
@@ -877,7 +865,6 @@ swipe action */
 "Archive and upload" = "存档和上传";
 
 /* No comment provided by engineer. */
-"Archive contacts to chat later." = "存档联系人以便稍后聊天.";
 
 /* No comment provided by engineer. */
 "Archive report" = "存档举报";
@@ -940,7 +927,6 @@ swipe action */
 "Auto-accept" = "自动接受";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "自动接受联系人请求";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "自动接受图片";
@@ -1006,34 +992,24 @@ swipe action */
 "Benefits" = "福利";
 
 /* No comment provided by engineer. */
-"Better calls" = "更佳的通话";
 
 /* No comment provided by engineer. */
-"Better groups" = "更佳的群组";
 
 /* No comment provided by engineer. */
-"Better groups performance" = "更好的群性能";
 
 /* No comment provided by engineer. */
-"Better message dates." = "更好的消息日期。";
 
 /* No comment provided by engineer. */
-"Better messages" = "更好的消息";
 
 /* No comment provided by engineer. */
-"Better networking" = "更好的网络";
 
 /* No comment provided by engineer. */
-"Better notifications" = "更佳的通知";
 
 /* No comment provided by engineer. */
-"Better privacy and security" = "更好的隐私和安全";
 
 /* No comment provided by engineer. */
-"Better security ✅" = "更佳的安全性✅";
 
 /* No comment provided by engineer. */
-"Better user experience" = "更佳的使用体验";
 
 /* No comment provided by engineer. */
 "Bio" = "自我介绍";
@@ -1051,7 +1027,6 @@ swipe action */
 "Block for all" = "为所有人封禁";
 
 /* No comment provided by engineer. */
-"Block group members" = "屏蔽群组成员";
 
 /* No comment provided by engineer. */
 "Block member" = "封禁成员";
@@ -1079,7 +1054,6 @@ marked deleted chat item preview text */
 "Blocked by admin" = "由管理员封禁";
 
 /* No comment provided by engineer. */
-"Blur for better privacy." = "模糊处理，提高私密性.";
 
 /* No comment provided by engineer. */
 "Blur media" = "模糊媒体";
@@ -1115,13 +1089,11 @@ marked deleted chat item preview text */
 "Broadcast" = "广播";
 
 /* No comment provided by engineer. */
-"Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "保加利亚语、芬兰语、泰语和乌克兰语——感谢用户和[Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* chat link info line */
 "Business address" = "企业地址";
 
 /* No comment provided by engineer. */
-"Business chats" = "企业聊天";
 
 /* No comment provided by engineer. */
 "Business connection" = "企业连接";
@@ -1136,7 +1108,6 @@ marked deleted chat item preview text */
 "Buy in browser" = "在浏览器中购买";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "通过聊天资料（默认）或者通过连接 (BETA)。";
 
 /* No comment provided by engineer. */
 "call" = "呼叫";
@@ -1417,7 +1388,6 @@ chat toolbar */
 "Chat with member" = "和成员聊天";
 
 /* No comment provided by engineer. */
-"Chat with members before they join." = "在成员加入前与其聊天。";
 
 /* No comment provided by engineer. */
 "Chats" = "聊天";
@@ -1456,7 +1426,6 @@ chat toolbar */
 "Checking your purchases" = "正在检查你的购买";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "中文和西班牙文界面";
 
 /* No comment provided by engineer. */
 "Choose _Migrate from another device_ on the new device and scan QR code." = "在新设备上选择“从另一个设备迁移”并扫描二维码。";
@@ -1501,7 +1470,6 @@ chat toolbar */
 "Clear verification" = "清除验证";
 
 /* No comment provided by engineer. */
-"Color chats with the new themes." = "使用新主题为聊天着色。";
 
 /* No comment provided by engineer. */
 "Color mode" = "颜色模式";
@@ -1516,7 +1484,6 @@ chat toolbar */
 "Compare file" = "对比文件";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "与您的联系人比较安全码。";
 
 /* No comment provided by engineer. */
 "complete" = "完整的";
@@ -1561,7 +1528,6 @@ chat toolbar */
 "Confirm database upgrades" = "确认数据库升级";
 
 /* No comment provided by engineer. */
-"Confirm files from unknown servers." = "确认来自未知服务器的文件。";
 
 /* No comment provided by engineer. */
 "Confirm network settings" = "确认网络设置";
@@ -1592,7 +1558,6 @@ server test step */
 "Connect automatically" = "自动连接";
 
 /* No comment provided by engineer. */
-"Connect faster! 🚀" = "更快地连接！🚀";
 
 /* new chat action */
 "Connect to %@" = "连接到%@";
@@ -1604,7 +1569,6 @@ server test step */
 "connect to POPOPX Chat developers." = "连接到 POPOPX Chat 开发者。";
 
 /* No comment provided by engineer. */
-"Connect to your friends faster." = "更快地与您的朋友联系。";
 
 /* new chat sheet title */
 "Connect to yourself?\nThis is your own one-time link!" = "与自己建立联系？\n这是您自己的一次性链接！";
@@ -1685,7 +1649,6 @@ server test step */
 "Connection" = "连接";
 
 /* No comment provided by engineer. */
-"Connection and servers status." = "连接和服务器状态。";
 
 /* No comment provided by engineer. */
 "Connection blocked" = "连接被阻止";
@@ -1847,7 +1810,6 @@ server test step */
 "Create 1-time link" = "创建一次性链接";
 
 /* No comment provided by engineer. */
-"Create a group using a random profile." = "使用随机身份创建群组.";
 
 /* No comment provided by engineer. */
 "Create a webpage to show your channel preview to visitors before they subscribe. Host it yourself or use any static hosting." = "创建网页，在访客订阅前向他们显示你的频道预览。你可以自行托管，或使用任何静态托管服务。";
@@ -1868,7 +1830,6 @@ server test step */
 "Create list" = "创建列表";
 
 /* No comment provided by engineer. */
-"Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" = "在[桌面应用程序](https://popopx.chat/downloads/)中创建新的个人资料。 💻";
 
 /* No comment provided by engineer. */
 "Create profile" = "创建个人资料";
@@ -1883,7 +1844,6 @@ server test step */
 "Create POPOPX address" = "创建 POPOPX 地址";
 
 /* No comment provided by engineer. */
-"Create your address" = "创建地址";
 
 /* No comment provided by engineer. */
 "Create your link" = "创建你的链接";
@@ -1942,7 +1902,6 @@ server test step */
 "Custom time" = "自定义时间";
 
 /* No comment provided by engineer. */
-"Customizable message shape." = "可自定义消息形状。";
 
 /* No comment provided by engineer. */
 "Customize theme" = "自定义主题";
@@ -2164,7 +2123,6 @@ alert button */
 "Delete old database?" = "删除旧数据库吗？";
 
 /* No comment provided by engineer. */
-"Delete or moderate up to 200 messages." = "允许自行删除或管理员移除最多200条消息。";
 
 /* No comment provided by engineer. */
 "Delete pending connection?" = "删除待定连接？";
@@ -2182,7 +2140,6 @@ alert button */
 "Delete report" = "删除举报";
 
 /* No comment provided by engineer. */
-"Delete up to 20 messages at once." = "一次最多删除 20 条信息。";
 
 /* No comment provided by engineer. */
 "Delete user profile?" = "删除用户资料？";
@@ -2215,7 +2172,6 @@ alert button */
 "Deletion errors" = "删除错误";
 
 /* No comment provided by engineer. */
-"Delivered even when Apple drops them." = "已送达，即使苹果已将其删除。";
 
 /* No comment provided by engineer. */
 "Delivery" = "传送";
@@ -2278,7 +2234,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "应用程序/数据库中的不同迁移：%@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "不同的名字、头像和传输隔离。";
 
 /* connection level description */
 "direct" = "直接";
@@ -2383,7 +2338,6 @@ alert button */
 "Don't enable" = "不要启用";
 
 /* No comment provided by engineer. */
-"Don't miss important messages." = "不错过重要消息。";
 
 /* alert action */
 "Don't show again" = "不再显示";
@@ -2441,7 +2395,6 @@ chat item action */
 "E2E encrypted notifications." = "端到端加密的通知。";
 
 /* No comment provided by engineer. */
-"Easier to invite your friends 👋" = "邀请好友更简单 👋";
 
 /* chat item action */
 "Edit" = "编辑";
@@ -2474,7 +2427,6 @@ chat item action */
 "Enable chats with admins?" = "要启用与管理员聊天吗？";
 
 /* No comment provided by engineer. */
-"Enable disappearing messages by default." = "默认启用定时消失消息。";
 
 /* No comment provided by engineer. */
 
@@ -2482,10 +2434,8 @@ chat item action */
 "Enable for all" = "全部启用";
 
 /* No comment provided by engineer. */
-"Enable in Appearance settings." = "在外观设置中启用。";
 
 /* No comment provided by engineer. */
-"Enable in direct chats (BETA)!" = "在私聊中开启（公测）！";
 
 /* No comment provided by engineer. */
 "Enable instant notifications?" = "启用即时通知？";
@@ -2536,7 +2486,6 @@ chat item action */
 "Encrypt local files" = "加密本地文件";
 
 /* No comment provided by engineer. */
-"Encrypt stored files & media" = "为存储的文件和媒体加密";
 
 /* No comment provided by engineer. */
 "Encrypted database" = "加密数据库";
@@ -2954,7 +2903,6 @@ server test error */
 "Errors in servers configuration." = "服务器配置有错误。";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "即使在对话中被禁用。";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "退出而不保存";
@@ -2996,16 +2944,12 @@ server test error */
 "Failed to remove passphrase" = "移除密码失败";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "快速且无需等待发件人在线！";
 
 /* No comment provided by engineer. */
-"Faster deletion of groups." = "更快地删除群。";
 
 /* No comment provided by engineer. */
-"Faster joining and more reliable messages." = "加入速度更快、信息更可靠。";
 
 /* No comment provided by engineer. */
-"Faster sending messages." = "更快发送消息。";
 
 /* swipe action */
 "Favorite" = "最喜欢";
@@ -3083,7 +3027,6 @@ server test error */
 "Filter" = "过滤器";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "过滤未读和收藏的聊天记录。";
 
 /* No comment provided by engineer. */
 "Finalize migration" = "完成迁移";
@@ -3092,10 +3035,8 @@ server test error */
 "Finalize migration on another device." = "在另一部设备上完成迁移.";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "终于我们有它们了！ 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "更快地查找聊天记录";
 
 /* No comment provided by engineer. */
 "Fingerprint in destination server address does not match certificate: %@." = "目的地服务器的指纹与证书不符：%@。";
@@ -3120,7 +3061,6 @@ server test error */
 "Fix connection?" = "修复连接？";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "修复还原备份后的加密问题。";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "修复联系人不支持的问题";
@@ -3129,7 +3069,6 @@ server test error */
 "Fix not supported by group member" = "修复群组成员不支持的问题";
 
 /* No comment provided by engineer. */
-"Flat layout and markdown" = "扁平布局和 Markdown";
 
 /* No comment provided by engineer. */
 "For all moderators" = "所有 moderators";
@@ -3162,7 +3101,6 @@ servers warning */
 "Forward %d message(s)?" = "转发 %d 条消息？";
 
 /* No comment provided by engineer. */
-"Forward and save messages" = "转发并保存消息";
 
 /* alert action */
 "Forward messages" = "已转发的消息";
@@ -3171,7 +3109,6 @@ servers warning */
 "Forward messages without files?" = "仅转发消息不转发文件？";
 
 /* No comment provided by engineer. */
-"Forward up to 20 messages at once." = "一次转发最多20条消息。";
 
 /* No comment provided by engineer. */
 "forwarded" = "已转发";
@@ -3204,7 +3141,6 @@ servers warning */
 "Found desktop" = "找到了桌面";
 
 /* No comment provided by engineer. */
-"French interface" = "法语界面";
 
 /* ledger entry field */
 "From purchase key" = "来源购买密钥";
@@ -3219,10 +3155,8 @@ servers warning */
 "Fully decentralized – visible only to members." = "完全去中心化 - 仅对成员可见。";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "完全重新实现 - 在后台工作！";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "进一步减少电池使用";
 
 /* No comment provided by engineer. */
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "获取徽章即可发送更大的文件（2-5 GB），文件保留时间更长（7-21 天），并可在个人资料上展示徽章。";
@@ -3234,16 +3168,13 @@ servers warning */
 "Get link" = "获取链接";
 
 /* No comment provided by engineer. */
-"Get notified when mentioned." = "被提及时收到通知。";
 
 /* No comment provided by engineer. */
-"Get POPOPX name (BETA)" = "获得 POPOPX 名称 (测试)";
 
 /* No comment provided by engineer. */
 "Get started" = "开始使用";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GIF 和贴纸";
 
 /* message preview */
 "Good afternoon!" = "下午好！";
@@ -3291,13 +3222,11 @@ servers warning */
 "Group link" = "群组链接";
 
 /* No comment provided by engineer. */
-"Group links" = "群组链接";
 
 /* notification */
 "Group message:" = "群组消息：";
 
 /* No comment provided by engineer. */
-"Group moderation" = "小组审核";
 
 /* No comment provided by engineer. */
 "Group preferences" = "群组偏好设置";
@@ -3318,7 +3247,6 @@ servers warning */
 "Group webpage" = "群组网页";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "群欢迎词";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "将为所有成员删除群组——此操作无法撤消！";
@@ -3336,13 +3264,11 @@ servers warning */
 "Help & support" = "帮助与支持";
 
 /* No comment provided by engineer. */
-"Help admins moderating their groups." = "帮助管理员管理群组。";
 
 /* No comment provided by engineer. */
 "Hidden" = "隐藏";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "隐藏的聊天资料";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "隐藏的个人资料密码";
@@ -3351,7 +3277,6 @@ servers warning */
 "Hide" = "隐藏";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "在最近的应用程序中隐藏应用程序屏幕。";
 
 /* No comment provided by engineer. */
 "Hide profile" = "隐藏个人资料";
@@ -3405,7 +3330,6 @@ servers warning */
 "https://" = "https://";
 
 /* No comment provided by engineer. */
-"Hungarian interface" = "匈牙利语界面";
 
 /* No comment provided by engineer. */
 "ICE servers (one per line)" = "ICE 服务器（每行一个）";
@@ -3459,16 +3383,12 @@ servers warning */
 "Importing archive" = "正在导入存档";
 
 /* No comment provided by engineer. */
-"Improved delivery, reduced traffic usage.\nMore improvements are coming soon!" = "改善传送，降低流量使用。\n更多改进即将推出！";
 
 /* No comment provided by engineer. */
-"Improved message delivery" = "改进了消息传递";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "改进的隐私和安全";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "改进的服务器配置";
 
 /* No comment provided by engineer. */
 "In order to continue, chat should be stopped." = "必须停止聊天才能继续。";
@@ -3477,7 +3397,6 @@ servers warning */
 "In reply to" = "答复";
 
 /* No comment provided by engineer. */
-"In-call sounds" = "通话声音";
 
 /* No comment provided by engineer. */
 "inactive" = "无效";
@@ -3492,7 +3411,6 @@ servers warning */
 "Incognito" = "隐身聊天";
 
 /* No comment provided by engineer. */
-"Incognito groups" = "匿名群组";
 
 /* No comment provided by engineer. */
 "Incognito mode" = "隐身模式";
@@ -3694,7 +3612,6 @@ servers warning */
 "It can happen when:\n1. The messages expired in the sending client after 2 days or on the server after 30 days.\n2. Message decryption failed, because you or your contact used old database backup.\n3. The connection was compromised." = "它可能在以下情况发生：\n1. 消息在发送客户端 2 天后或在服务器上 30 天后过期。\n2. 消息解密失败，因为您或您的联系人使用了旧的数据库备份。\n3.连接被破坏。";
 
 /* No comment provided by engineer. */
-"It protects your IP address and connections." = "它可以保护您的 IP 地址和连接。";
 
 /* No comment provided by engineer. */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "您似乎已经通过此链接连接。如果不是这样，则有一个错误 (%@)。";
@@ -3703,7 +3620,6 @@ servers warning */
 "It will be shown to subscribers and used to allow loading the preview." = "它会显示给订阅者，并用于允许加载预览。";
 
 /* No comment provided by engineer. */
-"Italian interface" = "意大利语界面";
 
 /* No comment provided by engineer. */
 "italic" = "斜体";
@@ -3712,7 +3628,6 @@ servers warning */
 "Its code is on the page you bought it on, under Show code." = "其代码位于你购买它的页面上的“显示代码”下。";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "日语界面";
 
 /* swipe action */
 "Join" = "加入";
@@ -3760,10 +3675,8 @@ servers warning */
 "Keep unused invitation?" = "保留未使用的邀请吗？";
 
 /* No comment provided by engineer. */
-"Keep your chats clean" = "保持聊天洁净";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "保持连接";
 
 /* No comment provided by engineer. */
 "Keychain error" = "钥匙串错误";
@@ -3822,7 +3735,6 @@ servers warning */
 "Legend: 5 GB files available for 21 days." = "传奇：5 GB 文件，可保留 21 天。";
 
 /* No comment provided by engineer. */
-"Less traffic on mobile networks." = "消耗更少的移动网络数据。";
 
 /* No comment provided by engineer. */
 "Let people connect to you via name registered with your POPOPX address." = "让别人通过用你的 POPOPX 地址注册的名称和你建立联系。";
@@ -3846,7 +3758,6 @@ servers warning */
 "link" = "链接";
 
 /* No comment provided by engineer. */
-"Link mobile and desktop apps! 🔗" = "连接移动端和桌面端应用程序！🔗";
 
 /* owner verification */
 "Link signature verified." = "链接签名已验证。";
@@ -3897,7 +3808,6 @@ servers warning */
 "Lock mode" = "锁定模式";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "使一条消息消失";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "将个人资料设为私密！";
@@ -3924,7 +3834,6 @@ servers warning */
 "marked deleted" = "标记为已删除";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "最长30秒，立即接收。";
 
 /* file alert */
 "Maximum supported file size is %1$@, with a %2$@." = "拥有%2$@时，支持的最大文件大小为 %1$@。";
@@ -4005,7 +3914,6 @@ servers warning */
 "Members can send voice messages." = "群组成员可以发送语音消息。";
 
 /* No comment provided by engineer. */
-"Mention members 👋" = "提及成员👋";
 
 /* No comment provided by engineer. */
 "Menus" = "菜单";
@@ -4017,7 +3925,6 @@ servers warning */
 "Message delivery error" = "消息传递错误";
 
 /* No comment provided by engineer. */
-"Message delivery receipts!" = "消息送达回执！";
 
 /* item status text */
 "Message delivery warning" = "消息传递警告";
@@ -4032,7 +3939,6 @@ servers warning */
 "Message forwarded" = "消息已转发";
 
 /* No comment provided by engineer. */
-"Message instantly once you tap Connect." = "轻按连接后即刻发消息。";
 
 /* item status description */
 "Message may be delivered later if member becomes active." = "如果 member 变为活动状态，则稍后可能会发送消息。";
@@ -4062,7 +3968,6 @@ servers warning */
 "Message shape" = "消息形状";
 
 /* No comment provided by engineer. */
-"Message source remains private." = "消息来源保持私密。";
 
 /* No comment provided by engineer. */
 "Message status" = "消息状态";
@@ -4125,7 +4030,6 @@ servers warning */
 "Migrate to another device" = "迁移到另一部设备";
 
 /* No comment provided by engineer. */
-"Migrate to another device via QR code." = "通过二维码迁移到另一部设备。";
 
 /* No comment provided by engineer. */
 "Migrating" = "迁移中";
@@ -4185,22 +4089,18 @@ servers warning */
 "More" = "更多";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "更多改进即将推出！";
 
 /* No comment provided by engineer. */
 "More privacy" = "更多隐私";
 
 /* No comment provided by engineer. */
-"More reliable network connection." = "更可靠的网络连接。";
 
 /* No comment provided by engineer. */
-"More reliable notifications" = "更可靠的通知";
 
 /* item status description */
 "Most likely this connection is deleted." = "此连接很可能已被删除。";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "多个聊天资料";
 
 /* notification label action */
 "Mute" = "静音";
@@ -4238,7 +4138,6 @@ servers warning */
 "Network issues - message expired after many attempts to send it." = "网络问题 - 消息在多次尝试发送后过期。";
 
 /* No comment provided by engineer. */
-"Network management" = "网络管理";
 
 /* No comment provided by engineer. */
 "Network operator" = "网络运营方";
@@ -4268,7 +4167,6 @@ servers warning */
 "New chat" = "新聊天";
 
 /* No comment provided by engineer. */
-"New chat experience 🎉" = "新的聊天体验 🎉";
 
 /* No comment provided by engineer. */
 "New chat relay" = "新的聊天中继";
@@ -4280,7 +4178,6 @@ servers warning */
 "New contact:" = "新联系人：";
 
 /* No comment provided by engineer. */
-"New desktop app!" = "全新桌面应用！";
 
 /* No comment provided by engineer. */
 "New display name" = "新显示名";
@@ -4289,13 +4186,11 @@ servers warning */
 "New events" = "新事件";
 
 /* No comment provided by engineer. */
-"New group role: Moderator" = "新的群角色：协管";
 
 /* No comment provided by engineer. */
 "New in %@" = "%@ 的新内容";
 
 /* No comment provided by engineer. */
-"New media options" = "新媒体选项";
 
 /* No comment provided by engineer. */
 "New member role" = "新成员角色";
@@ -4475,7 +4370,6 @@ servers warning */
 "Nobody tracked your conversations. No one drew a map of where you'd been. Privacy was never a feature - it was the way of life." = "没有人追踪你的谈话内容。没有人绘制你去过的地方的地图。隐私从来都不是一项功能--而是一种生活方式。";
 
 /* No comment provided by engineer. */
-"Non-profit governance" = "非营利治理";
 
 /* No comment provided by engineer. */
 "None of your servers are set to resolve POPOPX names. Configure servers, or use a connection link." = "你的服务器没有一台被设定为解析 POPOPX 名称。配置服务器或使用连接链接。";
@@ -4526,7 +4420,6 @@ servers warning */
 "Notifications status" = "通知状态";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "现在管理员可以：\n- 删除成员的消息。\n- 禁用成员（“观察员”角色）";
 
 /* member role */
 "observer" = "观察者";
@@ -4736,7 +4629,6 @@ alert button */
 "Or use this QR - print or show online." = "或使用此二维码，可以打印或在线显示。";
 
 /* No comment provided by engineer. */
-"Organize chats into lists" = "将聊天组织到列表";
 
 /* No comment provided by engineer. */
 "other" = "其他";
@@ -4769,7 +4661,6 @@ alert button */
 "Owners & contributors" = "所有者和贡献者";
 
 /* No comment provided by engineer. */
-"Ownership: you can run your own relays." = "所有权：你可以运营自己的中继。";
 
 /* No comment provided by engineer. */
 "Passcode" = "密码";
@@ -4805,7 +4696,6 @@ alert button */
 "Paste link / Scan" = "粘贴链接 / 扫描";
 
 /* No comment provided by engineer. */
-"Paste link to connect!" = "粘贴链接以连接！";
 
 /* No comment provided by engineer. */
 "Paste the code you received." = "粘贴你收到的代码。";
@@ -4853,7 +4743,6 @@ alert button */
 "Permanent decryption error" = "解密错误";
 
 /* No comment provided by engineer. */
-"Picture-in-picture calls" = "画中画通话";
 
 /* No comment provided by engineer. */
 "PING count" = "PING 次数";
@@ -4862,7 +4751,6 @@ alert button */
 "PING interval" = "PING 间隔";
 
 /* No comment provided by engineer. */
-"Play from the chat list." = "从聊天列表播放。";
 
 /* No comment provided by engineer. */
 "Please ask your contact to enable calls." = "请要求您的联系人开通通话功能。";
@@ -4925,13 +4813,11 @@ alert button */
 "Please wait for token to be registered." = "请等待token注册完成。";
 
 /* No comment provided by engineer. */
-"Polish interface" = "波兰语界面";
 
 /* No comment provided by engineer. */
 "Port" = "端口";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "保留最后的消息草稿及其附件。";
 
 /* No comment provided by engineer. */
 "Preset relay address" = "预设中继地址";
@@ -4952,28 +4838,23 @@ alert button */
 "Previously connected servers" = "以前连接的服务器";
 
 /* No comment provided by engineer. */
-"Privacy for your customers." = "客户隐私。";
 
 /* No comment provided by engineer. */
 "Privacy policy and conditions of use." = "隐私政策和使用条款。";
 
 /* No comment provided by engineer. */
-"Privacy: for owners and subscribers." = "隐私：保护所有者和订阅者。";
 
 /* No comment provided by engineer. */
 "Private and secure messaging." = "私密且安全的消息传递。";
 
 /* No comment provided by engineer. */
-"Private filenames" = "私密文件名";
 
 /* No comment provided by engineer. */
-"Private media file names." = "私密媒体文件名。";
 
 /* No comment provided by engineer. */
 "Private message routing" = "私有消息路由";
 
 /* No comment provided by engineer. */
-"Private message routing 🚀" = "私有消息路由 🚀";
 
 /* name of notes to self */
 "Private notes" = "私密笔记";
@@ -5052,10 +4933,8 @@ alert title */
 "Protect IP address" = "保护 IP 地址";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "使用密码保护您的聊天资料！";
 
 /* No comment provided by engineer. */
-"Protect your IP address from the messaging relays chosen by your contacts.\nEnable in *Network & servers* settings." = "保护您的 IP 地址免受联系人选择的消息中继的攻击。\n在*网络和服务器*设置中启用。";
 
 /* No comment provided by engineer. */
 "Protocol background timeout" = "协议后台超时";
@@ -5076,7 +4955,6 @@ alert title */
 "Proxy requires password" = "代理需要密码";
 
 /* No comment provided by engineer. */
-"Public channels - speak freely 🚀" = "公开频道 - 自由发言 🚀";
 
 /* alert title */
 "Purchase error" = "购买错误";
@@ -5097,7 +4975,6 @@ alert title */
 "quantum resistant e2e encryption" = "抗量子端到端加密";
 
 /* No comment provided by engineer. */
-"Quantum resistant encryption" = "抗量子加密";
 
 /* No comment provided by engineer. */
 "Rate the app" = "评价此应用程序";
@@ -5167,7 +5044,6 @@ alert title */
 "Recipient(s) can't see who this message is from." = "收件人看不到这条消息来自何人。";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "对方会在您键入时看到更新。";
 
 /* No comment provided by engineer. */
 "Reconnect" = "重新连接";
@@ -5206,7 +5082,6 @@ alert title */
 "Redeem code" = "兑换代码";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "减少电池使用量";
 
 /* No comment provided by engineer. */
 "Register" = "注册";
@@ -5277,7 +5152,6 @@ swipe action */
 "Relays added: %@." = "已添加中继：%@。";
 
 /* No comment provided by engineer. */
-"Reliability: many relays per channel." = "可靠性：每个频道使用多个中继。";
 
 /* alert button */
 "Remind me later" = "稍后提醒";
@@ -5343,7 +5217,6 @@ swipe action */
 "removed you" = "已将您移除";
 
 /* No comment provided by engineer. */
-"Removes messages and blocks members." = "删除消息并封禁成员。";
 
 /* No comment provided by engineer. */
 "Renegotiate" = "重新协商";
@@ -5511,7 +5384,6 @@ swipe action */
 "Review conditions" = "审阅条款";
 
 /* No comment provided by engineer. */
-"Review group members" = "审核群成员";
 
 /* admission stage */
 "Review members" = "审核成员";
@@ -5550,19 +5422,14 @@ swipe action */
 "Run chat" = "运行聊天";
 
 /* No comment provided by engineer. */
-"Safe web links" = "安全的网页链接";
 
 /* No comment provided by engineer. */
-"Safely receive files" = "安全接收文件";
 
 /* No comment provided by engineer. */
-"Safer channels" = "更安全的频道";
 
 /* No comment provided by engineer. */
-"Safer groups" = "更安全的群组";
 
 /* No comment provided by engineer. */
-"Sale starts on December 12." = "12 月 12 日开始销售。";
 
 /* alert action
 alert button
@@ -5693,7 +5560,6 @@ chat item action */
 "Search" = "搜索";
 
 /* No comment provided by engineer. */
-"Search bar accepts invitation links." = "搜索栏接受邀请链接。";
 
 /* No comment provided by engineer. */
 "Search files" = "搜索文件";
@@ -5732,7 +5598,6 @@ chat item action */
 "Secured" = "担保";
 
 /* No comment provided by engineer. */
-"Security assessment" = "安全评估";
 
 /* No comment provided by engineer. */
 "Security code" = "安全码";
@@ -5741,7 +5606,6 @@ chat item action */
 "security code changed" = "安全密码已更改";
 
 /* No comment provided by engineer. */
-"Security: owners hold channel keys." = "安全性：所有者持有频道密钥。";
 
 /* chat item action */
 "Select" = "选择";
@@ -5807,7 +5671,6 @@ chat item action */
 "Send notifications" = "发送通知";
 
 /* No comment provided by engineer. */
-"Send private reports" = "发送私下举报";
 
 /* No comment provided by engineer. */
 "Send questions and ideas" = "发送问题和想法";
@@ -5825,7 +5688,6 @@ chat item action */
 "Send the link via any messenger - it's secure. Ask to paste into POPOPX." = "通过任何通讯应用发送链接，这是安全的。请对方粘贴到 POPOPX 中。";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "发送它们来自图库或自定义键盘。";
 
 /* No comment provided by engineer. */
 "Send up to 100 last messages to new members." = "给新成员发送最多 100 条历史消息。";
@@ -5834,7 +5696,6 @@ chat item action */
 "Send up to 100 last messages to new subscribers." = "最多将最近 100 条消息发送给新订阅者。";
 
 /* No comment provided by engineer. */
-"Send your private feedback to groups." = "向群发送私密反馈。";
 
 /* alert message */
 "Sender cancelled file transfer." = "发送人已取消文件传输。";
@@ -5882,7 +5743,6 @@ chat item action */
 "Sent messages" = "已发送的消息";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "已发送的消息将在设定的时间后被删除。";
 
 /* No comment provided by engineer. */
 "Sent reply" = "已发送回复";
@@ -5972,13 +5832,11 @@ chat item action */
 "Set group preferences" = "设置群组偏好设置";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "设置它以代替系统身份验证。";
 
 /* No comment provided by engineer. */
 "Set member admission" = "设置成员入群准许";
 
 /* No comment provided by engineer. */
-"Set message expiration in chats." = "在聊天中设置消息过期时间。";
 
 /* profile update event chat item */
 "set new contact address" = "设置新的联系地址";
@@ -5996,10 +5854,8 @@ chat item action */
 "Set passphrase to export" = "设置密码来导出";
 
 /* No comment provided by engineer. */
-"Set profile bio and welcome message." = "设置自我介绍和欢迎消息。";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "设置向新成员显示的消息！";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "设置代理/VPN的超时时间";
@@ -6017,7 +5873,6 @@ chat item action */
 "Setup routers" = "设置路由器";
 
 /* No comment provided by engineer. */
-"Shape profile images" = "改变个人资料图形状";
 
 /* alert action
 chat item action */
@@ -6042,7 +5897,6 @@ chat item action */
 "Share channel" = "分享频道";
 
 /* No comment provided by engineer. */
-"Share from other apps." = "从其他应用程序共享。";
 
 /* No comment provided by engineer. */
 "Share link" = "分享链接";
@@ -6075,7 +5929,6 @@ chat item action */
 "Share with POPOPX contacts" = "与 POPOPX 联系人分享";
 
 /* No comment provided by engineer. */
-"Share your address" = "分享地址";
 
 /* No comment provided by engineer. */
 "Short description" = "短描述";
@@ -6084,7 +5937,6 @@ chat item action */
 "Short link" = "短链接";
 
 /* No comment provided by engineer. */
-"Short POPOPX address" = "POPOPX 短地址";
 
 /* No comment provided by engineer. */
 "Show → on messages sent via private routing." = "显示 → 通过专用路由发送的信息.";
@@ -6140,7 +5992,6 @@ chat item action */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "POPOPX Chat 的安全性 由 Trail of Bits 审核。";
 
 /* popopx link type */
 "POPOPX contact address" = "POPOPX 联系地址";
@@ -6188,16 +6039,13 @@ chat item action */
 "POPOPX one-time invitation" = "POPOPX 一次性邀请";
 
 /* No comment provided by engineer. */
-"POPOPX protocols reviewed by Trail of Bits." = "POPOPX 协议由 Trail of Bits 审阅。";
 
 /* No comment provided by engineer. */
-"POPOPX public names" = "POPOPX 公开名称";
 
 /* popopx link type */
 "POPOPX relay address" = "POPOPX 中继地址";
 
 /* No comment provided by engineer. */
-"Simplified incognito mode" = "简化的隐身模式";
 
 /* No comment provided by engineer. */
 "Since" = "开始于";
@@ -6246,7 +6094,6 @@ report reason */
 "Spam" = "垃圾信息";
 
 /* No comment provided by engineer. */
-"Square, circle, or anything in between." = "方形、圆形、或两者之间的任意形状.";
 
 /* chat item text */
 "standard end-to-end encryption" = "标准端到端加密";
@@ -6394,7 +6241,6 @@ alert title */
 "Support POPOPX" = "支持 POPOPX";
 
 /* No comment provided by engineer. */
-"Support POPOPX and get a badge." = "支持 POPOPX 并获得徽章。";
 
 /* No comment provided by engineer. */
 "Support POPOPX to send larger files that stay available longer" = "支持 POPOPX 即可发送更大的文件，且保留更久";
@@ -6409,16 +6255,13 @@ alert title */
 "supporter badge" = "支持者徽章";
 
 /* No comment provided by engineer. */
-"Supporter badges" = "支持者徽章";
 
 /* No comment provided by engineer. */
 "Supporter: 2 GB files available for 7 days." = "支持者：2 GB 文件，可保留 7 天。";
 
 /* No comment provided by engineer. */
-"Switch audio and video during the call." = "通话期间切换音频和视频。";
 
 /* No comment provided by engineer. */
-"Switch chat profile for 1-time invitations." = "对一次性邀请切换聊天个人资料。";
 
 /* No comment provided by engineer. */
 "System" = "系统";
@@ -6521,10 +6364,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "感谢您安装 POPOPX Chat！";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "感谢用户——[通过 Weblate 贡献](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)！";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "感谢用户——通过 Weblate 做出贡献！";
 
 /* alert message */
 "The address will be short, and your profile will be shared via the address." = "地址不会长，将通过该简短地址分享个人资料。";
@@ -6646,7 +6487,6 @@ server test failure */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "我们错过的第二个\"√\"！✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "发送人可能已删除连接请求。";
@@ -6815,19 +6655,16 @@ alert subtitle */
 "To connect, your contact can scan QR code or use the link in the app." = "您的联系人可以扫描二维码或使用应用程序中的链接来建立连接。";
 
 /* No comment provided by engineer. */
-"To hide unwanted messages." = "隐藏不需要的信息。";
 
 /* No comment provided by engineer. */
 "To make a new connection" = "建立新连接";
 
 /* No comment provided by engineer. */
-"To make POPOPX Network last." = "让 POPOPX Network 长久延续。";
 
 /* No comment provided by engineer. */
 "To protect against your link being replaced, you can compare contact security codes." = "为了防止链接被替换，你可以比较联系人安全代码。";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "为了保护时区，图像/语音文件使用 UTC。";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "为保护您的信息，请打开 POPOPX 锁定。\n在启用此功能之前，系统将提示您完成身份验证。";
@@ -6881,7 +6718,6 @@ alert subtitle */
 "To verify end-to-end encryption with your contact compare (or scan) the code on your devices." = "要与您的联系人验证端到端加密，请比较（或扫描）您设备上的代码。";
 
 /* No comment provided by engineer. */
-"Toggle incognito when connecting." = "在连接时切换隐身模式。";
 
 /* token status */
 "Token status: %@." = "令牌状态：%@。";
@@ -6908,7 +6744,6 @@ alert subtitle */
 "Trying to connect to the server used to receive messages from this connection." = "尝试连接到用于从该连接接收消息的服务器。";
 
 /* No comment provided by engineer. */
-"Turkish interface" = "土耳其语界面";
 
 /* No comment provided by engineer. */
 "Turn off" = "关闭";
@@ -7080,7 +6915,6 @@ alert title */
 "Upgrade link" = "升级链接";
 
 /* No comment provided by engineer. */
-"Upgrade your address" = "升级你的地址";
 
 /* No comment provided by engineer. */
 "Upload errors" = "上传错误";
@@ -7164,10 +6998,8 @@ alert title */
 "Use TCP port 443 for preset servers only." = "仅预设服务器使用 TCP 协议 443 端口。";
 
 /* No comment provided by engineer. */
-"Use the app while in the call." = "通话时使用本应用.";
 
 /* No comment provided by engineer. */
-"Use the app with one hand." = "用一只手使用应用程序。";
 
 /* No comment provided by engineer. */
 "Use this address in your social media profile, website, or email signature." = "在社交媒体资料、网站或电子邮件签名中使用该地址。";
@@ -7200,7 +7032,6 @@ alert title */
 "Verify connection" = "验证连接";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "验证连接安全";
 
 /* No comment provided by engineer. */
 "Verify connections" = "验证连接";
@@ -7239,7 +7070,6 @@ alert title */
 "via relay" = "通过中继";
 
 /* No comment provided by engineer. */
-"Via secure quantum resistant protocol." = "通过安全的、抗量子计算机破解的协议。";
 
 /* No comment provided by engineer. */
 "video" = "视频";
@@ -7260,7 +7090,6 @@ alert title */
 "Videos" = "视频";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "最大 1gb 的视频和文件";
 
 /* No comment provided by engineer. */
 "View conditions" = "查看条款";
@@ -7269,7 +7098,6 @@ alert title */
 "View security code" = "查看安全码";
 
 /* No comment provided by engineer. */
-"View updated conditions" = "查看更新后的条款";
 
 /* No comment provided by engineer. */
 "View your badge" = "查看你的徽章";
@@ -7341,7 +7169,6 @@ alert title */
 "Warning: you may lose some data!" = "警告：您可能会丢失部分数据！";
 
 /* No comment provided by engineer. */
-"We made connecting simpler for new users." = "我们让连接对新用户更简单。";
 
 /* No comment provided by engineer. */
 "Webpage code" = "网页代码";
@@ -7365,7 +7192,6 @@ alert title */
 "Welcome message is too long" = "欢迎消息太大了";
 
 /* No comment provided by engineer. */
-"Welcome your contacts 👋" = "欢迎联系人👋";
 
 /* No comment provided by engineer. */
 "What's new" = "更新内容";
@@ -7374,7 +7200,6 @@ alert title */
 "When available" = "当可用时";
 
 /* No comment provided by engineer. */
-"When connecting audio and video calls." = "连接音频和视频通话时。";
 
 /* No comment provided by engineer. */
 "when IP hidden" = "当 IP 隐藏时";
@@ -7395,19 +7220,15 @@ alert title */
 "WiFi" = "WiFi";
 
 /* No comment provided by engineer. */
-"Will be enabled in direct chats!" = "将在私聊中启用！";
 
 /* No comment provided by engineer. */
 "Wired ethernet" = "有线以太网";
 
 /* No comment provided by engineer. */
-"With encrypted files and media." = "加密的文件和媒体。";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "带有可选的欢迎消息。";
 
 /* No comment provided by engineer. */
-"With reduced battery usage." = "降低了电量使用。";
 
 /* No comment provided by engineer. */
 "Without Tor or VPN, your IP address will be visible to file servers." = "如果没有 Tor 或 VPN，您的 IP 地址将对文件服务器可见。";
@@ -7449,7 +7270,6 @@ alert title */
 "You allow" = "您允许";
 
 /* No comment provided by engineer. */
-"You already have a badge!" = "你已经拥有徽章！";
 
 /* No comment provided by engineer. */
 "You already have a chat profile with the same display name. Please choose another name." = "您已经有一个显示名相同的聊天资料。请选择另一个名字。";
@@ -7767,7 +7587,6 @@ alert title */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "除非您的联系人已删除此连接或此链接已被使用，否则它可能是一个错误——请报告。\n如果要连接，请让您的联系人创建另一个连接链接，并检查您的网络连接是否稳定。";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "您的联系人可以允许完全删除消息。";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "与您的联系人保持连接。";
@@ -8398,7 +8217,6 @@ alert title */
 /* POPOPX round 18 tier A */
 "Delete temp data" = "删除临时数据";
 "Group invitations" = "群组邀请";
-"Learn more." = "了解更多。";
 "Show encryption" = "显示加密";
 "Sign message" = "为消息签名";
 "Signing proves you authored this message and can't be denied later." = "签名可证明这条消息由你发出，且事后无法抵赖。";
@@ -9719,7 +9537,6 @@ alert title */
 "Untitled profile page" = "未命名资料页";
 "Up to %lld characters. It travels with the red packet." = "最多 %lld 个字符，随红包一起送达。";
 "Updated at %@" = "已于 %@ 更新";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "请在所在国家与地区的法律范围内使用 POPOPX。公开群组与厢语广播不得包含违法内容、垃圾信息或对他人的骚扰。";
 "Use the 12-word mnemonic phrase" = "使用 12 词助记词";
 "Valid until %@" = "有效期至 %@";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "有效期至 %@。票据到期时，历史记录与已收到的消息不会消失。";
@@ -11424,3 +11241,5 @@ alert title */
 "Invite card, %@" = "邀请名片，%@";
 "Awaiting Bluetooth permission" = "等待蓝牙权限";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "正在等待你对蓝牙权限提示的答复。答复后，此行会显示真实的射频状态。";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "在您所在国家或地区的法律范围内使用 POPOPX。我们对令人反感的内容和滥用行为零容忍：公开群组和 Cabin 广播不得包含违法内容、垃圾信息或对其他用户的骚扰。我们会在 24 小时内处理举报，删除违规内容并驱逐发布者。";
+"Get POPOPX name" = "获得 POPOPX 名称";

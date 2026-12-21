@@ -72,7 +72,7 @@
 	     so the key must be present even though older builds only carried its zh-Hans translation.
 	     No Bonjour service is advertised: the Mac's address arrives inside the scanned QR code. -->
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>POPOPX uses your local network to link this phone with your Mac and mirror chats over an encrypted connection on the same Wi-Fi.</string>
+	<string>POPOPX uses your local network to discover nearby POPOPX devices and exchange data with them over an end-to-end encrypted connection, such as linking this phone with your Mac to mirror chats on the same Wi-Fi.</string>
 	<!-- The on-device assistant. It reads this device's calendar to answer 「查空闲」 and writes to it
 	     only from a card the user taps. Nothing here is uploaded: the assistant runs on this phone, so
 	     the sentence has to be true about the phone, not about a service. Full access is the key

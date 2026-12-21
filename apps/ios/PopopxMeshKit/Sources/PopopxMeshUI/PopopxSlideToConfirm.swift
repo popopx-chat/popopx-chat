@@ -96,7 +96,7 @@ public struct PopopxSlideToConfirm: View {
         ZStack {
             Circle().fill(armed ? tint : tint.opacity(0.16))
             Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(armed ? inkColor : tint)
                 .rotationEffect(.degrees(layoutDirection == .rightToLeft ? 180 : 0))
         }

@@ -12,16 +12,12 @@
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- стабільніша доставка повідомлень.\n- трохи кращі групи.\n- і багато іншого!";
 
 /* No comment provided by engineer. */
-"- opt-in to send link previews.\n- prevent hyperlink phishing.\n- remove link tracking." = "- увімкнути надсилання попереднього перегляду посилань.\n- запобігти фішингу за допомогою гіперпосилань.\n- вимкнути відстеження посилань.";
 
 /* No comment provided by engineer. */
-"- optionally notify deleted contacts.\n- profile names with spaces.\n- and more!" = "- опція сповіщати про видалені контакти.\n- імена профілів з пробілами.\n- та багато іншого!";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- голосові повідомлення до 5 хвилин.\n- користувальницький час зникнення.\n- історія редагування.";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 кольоровий!";
@@ -386,7 +382,6 @@ time interval */
 "A badge is an anonymous credential stored in your profile on your device. This credential is never sent to anyone." = "Значок — це анонімне посвідчення, яке зберігається у вашому профілі на вашому пристрої. Це посвідчення ніколи нікому не надсилається.";
 
 /* No comment provided by engineer. */
-"A few more things" = "Ще кілька речей";
 
 /* No comment provided by engineer. */
 "A link for one person to connect" = "Посилання для підключення однієї особи";
@@ -510,7 +505,6 @@ swipe action */
 "Add message" = "Додати повідомлення";
 
 /* No comment provided by engineer. */
-"Add moderators and sign every message." = "Додавайте модераторів і підписуйте кожне повідомлення.";
 
 /* No comment provided by engineer. */
 "Add profile" = "Додати профіль";
@@ -528,7 +522,6 @@ swipe action */
 "Add server" = "Додати сервер";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "Додайте сервери, відсканувавши QR-код.";
 
 /* No comment provided by engineer. */
 "Add team members" = "Додайте учасників команди";
@@ -582,10 +575,8 @@ swipe action */
 "admins" = "адміністратори";
 
 /* No comment provided by engineer. */
-"Admins can block a member for all." = "Адміністратори можуть заблокувати користувача для всіх.";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "Адміни можуть створювати посилання для приєднання до груп.";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "Розширені налаштування мережі";
@@ -618,7 +609,6 @@ swipe action */
 "All chats will be removed from the list %@, and the list deleted." = "Всі чати будуть видалені з списку %@, і список буде видалений.";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "Всі дані стираються при введенні.";
 
 /* No comment provided by engineer. */
 "All data is kept private on your device." = "Всі дані є приватними для вашого пристрою.";
@@ -798,10 +788,8 @@ swipe action */
 "App build: %@" = "Збірка програми: %@";
 
 /* No comment provided by engineer. */
-"App data migration" = "Міграція даних додатків";
 
 /* No comment provided by engineer. */
-"App encrypts new local files (except videos)." = "Додаток шифрує нові локальні файли (крім відео).";
 
 /* No comment provided by engineer. */
 "App group:" = "Група застосунків:";
@@ -852,7 +840,6 @@ swipe action */
 "Archive and upload" = "Архівування та завантаження";
 
 /* No comment provided by engineer. */
-"Archive contacts to chat later." = "Архівуйте контакти, щоб поспілкуватися пізніше.";
 
 /* No comment provided by engineer. */
 "Archive report" = "Архівувати скаргу";
@@ -915,7 +902,6 @@ swipe action */
 "Auto-accept" = "Автоприйняття";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "Автоматичне прийняття запитів на контакт";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "Автоматичне прийняття зображень";
@@ -972,34 +958,24 @@ swipe action */
 "Benefits" = "Переваги";
 
 /* No comment provided by engineer. */
-"Better calls" = "Кращі дзвінки";
 
 /* No comment provided by engineer. */
-"Better groups" = "Кращі групи";
 
 /* No comment provided by engineer. */
-"Better groups performance" = "Краща продуктивність груп";
 
 /* No comment provided by engineer. */
-"Better message dates." = "Кращі дати повідомлень.";
 
 /* No comment provided by engineer. */
-"Better messages" = "Кращі повідомлення";
 
 /* No comment provided by engineer. */
-"Better networking" = "Краща мережа";
 
 /* No comment provided by engineer. */
-"Better notifications" = "Кращі сповіщення";
 
 /* No comment provided by engineer. */
-"Better privacy and security" = "Краща конфіденційність і безпека";
 
 /* No comment provided by engineer. */
-"Better security ✅" = "Краща безпека ✅";
 
 /* No comment provided by engineer. */
-"Better user experience" = "Покращений користувацький досвід";
 
 /* No comment provided by engineer. */
 "Bio" = "Біо";
@@ -1017,7 +993,6 @@ swipe action */
 "Block for all" = "Заблокувати для всіх";
 
 /* No comment provided by engineer. */
-"Block group members" = "Учасники групи блокування";
 
 /* No comment provided by engineer. */
 "Block member" = "Заблокувати користувача";
@@ -1042,7 +1017,6 @@ marked deleted chat item preview text */
 "Blocked by admin" = "Заблокований адміністратором";
 
 /* No comment provided by engineer. */
-"Blur for better privacy." = "Розмиття для кращої приватності.";
 
 /* No comment provided by engineer. */
 "Blur media" = "Розмиття медіа";
@@ -1066,13 +1040,11 @@ marked deleted chat item preview text */
 "Both you and your contact can send voice messages." = "Надсилати голосові повідомлення можете як ви, так і ваш контакт.";
 
 /* No comment provided by engineer. */
-"Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Болгарською, фінською, тайською та українською мовами - завдяки користувачам та [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* chat link info line */
 "Business address" = "Адреса підприємства";
 
 /* No comment provided by engineer. */
-"Business chats" = "Ділові чати";
 
 /* No comment provided by engineer. */
 "Business connection" = "Бізнес-зв'язок";
@@ -1087,7 +1059,6 @@ marked deleted chat item preview text */
 "Buy in browser" = "Купити в браузері";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "Через профіль чату (за замовчуванням) або за з'єднанням (BETA).";
 
 /* No comment provided by engineer. */
 "call" = "дзвонити";
@@ -1286,7 +1257,6 @@ chat toolbar */
 "Chat with member" = "Чат з учасником";
 
 /* No comment provided by engineer. */
-"Chat with members before they join." = "Спілкуйтеся з учасниками до того, як вони приєднаються.";
 
 /* No comment provided by engineer. */
 "Chats" = "Чати";
@@ -1310,7 +1280,6 @@ chat toolbar */
 "Checking your purchases" = "Перевірка покупок";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "Інтерфейс китайською та іспанською мовами";
 
 /* No comment provided by engineer. */
 "Choose _Migrate from another device_ on the new device and scan QR code." = "Виберіть _Перемістити з іншого пристрою_ на новому пристрої та відскануйте QR-код.";
@@ -1355,7 +1324,6 @@ chat toolbar */
 "Clear verification" = "Очистити перевірку";
 
 /* No comment provided by engineer. */
-"Color chats with the new themes." = "Кольорові чати з новими темами.";
 
 /* No comment provided by engineer. */
 "Color mode" = "Колірний режим";
@@ -1370,7 +1338,6 @@ chat toolbar */
 "Compare file" = "Порівняти файл";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "Порівняйте коди безпеки зі своїми контактами.";
 
 /* No comment provided by engineer. */
 "complete" = "завершено";
@@ -1412,7 +1379,6 @@ chat toolbar */
 "Confirm database upgrades" = "Підтвердити оновлення бази даних";
 
 /* No comment provided by engineer. */
-"Confirm files from unknown servers." = "Підтвердити файли з невідомих серверів.";
 
 /* No comment provided by engineer. */
 "Confirm network settings" = "Підтвердьте налаштування мережі";
@@ -1443,7 +1409,6 @@ server test step */
 "Connect automatically" = "Підключення автоматично";
 
 /* No comment provided by engineer. */
-"Connect faster! 🚀" = "Підключайтеся швидше! 🚀";
 
 /* new chat action */
 "Connect to %@" = "Підключитися до %@";
@@ -1455,7 +1420,6 @@ server test step */
 "connect to POPOPX Chat developers." = "зв'язатися з розробниками POPOPX Chat.";
 
 /* No comment provided by engineer. */
-"Connect to your friends faster." = "Швидше спілкуйтеся з друзями.";
 
 /* new chat sheet title */
 "Connect to yourself?\nThis is your own one-time link!" = "Підключитися до себе?\nЦе ваше власне одноразове посилання!";
@@ -1533,7 +1497,6 @@ server test step */
 "Connection" = "Підключення";
 
 /* No comment provided by engineer. */
-"Connection and servers status." = "Стан з'єднання та серверів.";
 
 /* No comment provided by engineer. */
 "Connection blocked" = "Підключення заблоковано";
@@ -1677,7 +1640,6 @@ server test step */
 "Create 1-time link" = "Створити одноразове посилання";
 
 /* No comment provided by engineer. */
-"Create a group using a random profile." = "Створіть групу, використовуючи випадковий профіль.";
 
 /* server test step */
 "Create file" = "Створити файл";
@@ -1695,7 +1657,6 @@ server test step */
 "Create list" = "Створити список";
 
 /* No comment provided by engineer. */
-"Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" = "Створіть новий профіль у [desktop app](https://popopx.chat/downloads/). 💻";
 
 /* No comment provided by engineer. */
 "Create profile" = "Створити профіль";
@@ -1707,7 +1668,6 @@ server test step */
 "Create POPOPX address" = "Створіть адресу POPOPX";
 
 /* No comment provided by engineer. */
-"Create your address" = "Створіть свою адресу";
 
 /* No comment provided by engineer. */
 "Create your profile" = "Створіть свій профіль";
@@ -1757,7 +1717,6 @@ server test step */
 "Custom time" = "Індивідуальний час";
 
 /* No comment provided by engineer. */
-"Customizable message shape." = "Налаштовується форма повідомлення.";
 
 /* No comment provided by engineer. */
 "Customize theme" = "Налаштувати тему";
@@ -1961,7 +1920,6 @@ alert button */
 "Delete old database?" = "Видалити стару базу даних?";
 
 /* No comment provided by engineer. */
-"Delete or moderate up to 200 messages." = "Видалити або модерувати до 200 повідомлень.";
 
 /* No comment provided by engineer. */
 "Delete pending connection?" = "Видалити очікуване з'єднання?";
@@ -1976,7 +1934,6 @@ alert button */
 "Delete report" = "Видалити скаргу";
 
 /* No comment provided by engineer. */
-"Delete up to 20 messages at once." = "Видаляйте до 20 повідомлень одночасно.";
 
 /* No comment provided by engineer. */
 "Delete user profile?" = "Видалити профіль користувача?";
@@ -2006,7 +1963,6 @@ alert button */
 "Deletion errors" = "Помилки видалення";
 
 /* No comment provided by engineer. */
-"Delivered even when Apple drops them." = "Доставляються навіть тоді, коли Apple кидає їх.";
 
 /* No comment provided by engineer. */
 "Delivery" = "Доставка";
@@ -2066,7 +2022,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "різна міграція в додатку/базі даних: %@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "Різні імена, аватарки та транспортна ізоляція.";
 
 /* connection level description */
 "direct" = "прямо";
@@ -2162,7 +2117,6 @@ alert button */
 "Don't enable" = "Не вмикати";
 
 /* No comment provided by engineer. */
-"Don't miss important messages." = "Не пропускайте важливі повідомлення.";
 
 /* alert action */
 "Don't show again" = "Більше не показувати";
@@ -2241,7 +2195,6 @@ chat item action */
 "Enable camera access" = "Увімкніть доступ до камери";
 
 /* No comment provided by engineer. */
-"Enable disappearing messages by default." = "Увімкнути зникаючі повідомлення за замовчуванням.";
 
 /* No comment provided by engineer. */
 
@@ -2249,10 +2202,8 @@ chat item action */
 "Enable for all" = "Увімкнути для всіх";
 
 /* No comment provided by engineer. */
-"Enable in Appearance settings." = "Увімкніть у налаштуваннях вигляду.";
 
 /* No comment provided by engineer. */
-"Enable in direct chats (BETA)!" = "Увімкнути в прямих чатах (BETA)!";
 
 /* No comment provided by engineer. */
 "Enable instant notifications?" = "Увімкнути миттєві сповіщення?";
@@ -2300,7 +2251,6 @@ chat item action */
 "Encrypt local files" = "Шифрування локальних файлів";
 
 /* No comment provided by engineer. */
-"Encrypt stored files & media" = "Шифрування збережених файлів і носіїв";
 
 /* No comment provided by engineer. */
 "Encrypted database" = "Зашифрована база даних";
@@ -2675,7 +2625,6 @@ snd error text */
 "Errors in servers configuration." = "Помилки в конфігурації серверів.";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "Навіть коли вимкнений у розмові.";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "Вихід без збереження";
@@ -2714,16 +2663,12 @@ snd error text */
 "Failed to remove passphrase" = "Не вдалося видалити парольну фразу";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "Швидко і без очікування, поки відправник буде онлайн!";
 
 /* No comment provided by engineer. */
-"Faster deletion of groups." = "Швидше видалення груп.";
 
 /* No comment provided by engineer. */
-"Faster joining and more reliable messages." = "Швидше приєднання та надійніші повідомлення.";
 
 /* No comment provided by engineer. */
-"Faster sending messages." = "Швидше надсилання повідомлень.";
 
 /* swipe action */
 "Favorite" = "Улюблений";
@@ -2795,7 +2740,6 @@ snd error text */
 "Files up to 5 GB, stored for 21 days." = "Файли до 5 GB, зберігаються 21 день.";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "Фільтруйте непрочитані та улюблені чати.";
 
 /* No comment provided by engineer. */
 "Finalize migration" = "Завершити міграцію";
@@ -2804,10 +2748,8 @@ snd error text */
 "Finalize migration on another device." = "Завершіть міграцію на іншому пристрої.";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "Нарешті, вони у нас є! 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "Швидше знаходьте чати";
 
 /* relay test error
 server test error */
@@ -2823,7 +2765,6 @@ server test error */
 "Fix connection?" = "Полагодити зв'язок?";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "Виправити шифрування після відновлення резервних копій.";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "Виправлення не підтримується контактом";
@@ -2832,7 +2773,6 @@ server test error */
 "Fix not supported by group member" = "Виправлення не підтримується учасником групи";
 
 /* No comment provided by engineer. */
-"Flat layout and markdown" = "Плаский дизайн і markdown";
 
 /* No comment provided by engineer. */
 "For all moderators" = "Для всіх модераторів";
@@ -2862,7 +2802,6 @@ servers warning */
 "Forward %d message(s)?" = "Переслати %d повідомлення(ь)?";
 
 /* No comment provided by engineer. */
-"Forward and save messages" = "Пересилання та збереження повідомлень";
 
 /* alert action */
 "Forward messages" = "Пересилання повідомлень";
@@ -2871,7 +2810,6 @@ servers warning */
 "Forward messages without files?" = "Пересилати повідомлення без файлів?";
 
 /* No comment provided by engineer. */
-"Forward up to 20 messages at once." = "Пересилайте до 20 повідомлень одночасно.";
 
 /* No comment provided by engineer. */
 "forwarded" = "переслано";
@@ -2904,7 +2842,6 @@ servers warning */
 "Found desktop" = "Знайдено робочий стіл";
 
 /* No comment provided by engineer. */
-"French interface" = "Французький інтерфейс";
 
 /* ledger entry field */
 "From purchase key" = "З ключа покупки";
@@ -2919,10 +2856,8 @@ servers warning */
 "Fully decentralized – visible only to members." = "Повністю децентралізована - видима лише для учасників.";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "Повністю перероблено - робота у фоновому режимі!";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "Подальше зменшення використання акумулятора";
 
 /* No comment provided by engineer. */
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "Отримайте значок, щоб надсилати більші файли (2-5GB), які доступні довше (7-21 день), і показувати його у своєму профілі.";
@@ -2931,13 +2866,10 @@ servers warning */
 "Get badge + better files" = "Отримайте значок + більші файли";
 
 /* No comment provided by engineer. */
-"Get notified when mentioned." = "Отримуйте сповіщення, коли вас згадують.";
 
 /* No comment provided by engineer. */
-"Get POPOPX name (BETA)" = "Отримати ім'я POPOPX (BETA)";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GIF-файли та наклейки";
 
 /* message preview */
 "Good afternoon!" = "Доброго дня!";
@@ -2985,13 +2917,11 @@ servers warning */
 "Group link" = "Посилання на групу";
 
 /* No comment provided by engineer. */
-"Group links" = "Групові посилання";
 
 /* notification */
 "Group message:" = "Групове повідомлення:";
 
 /* No comment provided by engineer. */
-"Group moderation" = "Модерація груп";
 
 /* No comment provided by engineer. */
 "Group preferences" = "Параметри груп";
@@ -3009,7 +2939,6 @@ servers warning */
 "Group profile was changed. If you save it, the updated profile will be sent to group members." = "Профіль групи було змінено. Якщо ви збережете його, оновлений профіль буде надіслано учасникам групи.";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "Привітальне повідомлення групи";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "Група буде видалена для всіх учасників - це неможливо скасувати!";
@@ -3024,13 +2953,11 @@ servers warning */
 "Help" = "Довідка";
 
 /* No comment provided by engineer. */
-"Help admins moderating their groups." = "Допоможіть адміністраторам модерувати їхні групи.";
 
 /* No comment provided by engineer. */
 "Hidden" = "Приховано";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "Приховані профілі чату";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "Прихований пароль до профілю";
@@ -3039,7 +2966,6 @@ servers warning */
 "Hide" = "Приховати";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "Приховати екран програми в останніх програмах.";
 
 /* No comment provided by engineer. */
 "Hide profile" = "Приховати профіль";
@@ -3087,7 +3013,6 @@ servers warning */
 "How to use your servers" = "Як користуватися вашими серверами";
 
 /* No comment provided by engineer. */
-"Hungarian interface" = "Інтерфейс угорською мовою";
 
 /* No comment provided by engineer. */
 "ICE servers (one per line)" = "Сервери ICE (по одному на лінію)";
@@ -3135,16 +3060,12 @@ servers warning */
 "Importing archive" = "Імпорт архіву";
 
 /* No comment provided by engineer. */
-"Improved delivery, reduced traffic usage.\nMore improvements are coming soon!" = "Покращена доставка, зменшене використання трафіку.\nНезабаром з'являться нові покращення!";
 
 /* No comment provided by engineer. */
-"Improved message delivery" = "Покращена доставка повідомлень";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "Покращена конфіденційність та безпека";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "Покращена конфігурація сервера";
 
 /* No comment provided by engineer. */
 "In order to continue, chat should be stopped." = "Для того, щоб продовжити, чат слід зупинити.";
@@ -3153,7 +3074,6 @@ servers warning */
 "In reply to" = "У відповідь на";
 
 /* No comment provided by engineer. */
-"In-call sounds" = "Звуки вхідного дзвінка";
 
 /* No comment provided by engineer. */
 "inactive" = "неактивний";
@@ -3168,7 +3088,6 @@ servers warning */
 "Incognito" = "Інкогніто";
 
 /* No comment provided by engineer. */
-"Incognito groups" = "Групи інкогніто";
 
 /* No comment provided by engineer. */
 "Incognito mode" = "Режим інкогніто";
@@ -3358,13 +3277,11 @@ servers warning */
 "It can happen when:\n1. The messages expired in the sending client after 2 days or on the server after 30 days.\n2. Message decryption failed, because you or your contact used old database backup.\n3. The connection was compromised." = "Це може статися, коли:\n1. Термін дії повідомлень закінчився в клієнті-відправнику через 2 дні або на сервері через 30 днів.\n2. Не вдалося розшифрувати повідомлення, тому що ви або ваш контакт використовували стару резервну копію бази даних.\n3. З'єднання було скомпрометовано.";
 
 /* No comment provided by engineer. */
-"It protects your IP address and connections." = "Він захищає вашу IP-адресу та з'єднання.";
 
 /* No comment provided by engineer. */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "Схоже, що ви вже підключені за цим посиланням. Якщо це не так, сталася помилка (%@).";
 
 /* No comment provided by engineer. */
-"Italian interface" = "Італійський інтерфейс";
 
 /* No comment provided by engineer. */
 "italic" = "курсив";
@@ -3373,7 +3290,6 @@ servers warning */
 "Its code is on the page you bought it on, under Show code." = "Його код є на сторінці, де ви його купили, у розділі «Show code».";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "Японський інтерфейс";
 
 /* swipe action */
 "Join" = "Приєднуйтесь";
@@ -3418,10 +3334,8 @@ servers warning */
 "Keep unused invitation?" = "Зберігати невикористані запрошення?";
 
 /* No comment provided by engineer. */
-"Keep your chats clean" = "Підтримуйте чистоту в чатах";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "Зберігайте свої зв'язки";
 
 /* No comment provided by engineer. */
 "Keychain error" = "помилка KeyChain";
@@ -3474,7 +3388,6 @@ servers warning */
 "Legend: 5 GB files available for 21 days." = "Легенда: файли до 5 GB доступні 21 день.";
 
 /* No comment provided by engineer. */
-"Less traffic on mobile networks." = "Менше трафіку в мобільних мережах.";
 
 /* No comment provided by engineer. */
 "Let people connect to you via name registered with your POPOPX address." = "Дозвольте людям підключатися до вас через ім'я, зареєстроване з вашою адресою POPOPX.";
@@ -3495,7 +3408,6 @@ servers warning */
 "link" = "посилання";
 
 /* No comment provided by engineer. */
-"Link mobile and desktop apps! 🔗" = "Зв'яжіть мобільні та десктопні додатки! 🔗";
 
 /* No comment provided by engineer. */
 "Linked desktop options" = "Параметри пов'язаного робочого столу";
@@ -3540,7 +3452,6 @@ servers warning */
 "Lock mode" = "Режим блокування";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "Зробити так, щоб одне повідомлення зникло";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "Зробіть профіль приватним!";
@@ -3567,7 +3478,6 @@ servers warning */
 "marked deleted" = "з позначкою видалено";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "Максимум 30 секунд, отримується миттєво.";
 
 /* file alert */
 "Maximum supported file size is %1$@, with a %2$@." = "Максимальний підтримуваний розмір файлу: %1$@, якщо у вас є %2$@.";
@@ -3636,7 +3546,6 @@ servers warning */
 "Members can send voice messages." = "Учасники групи можуть надсилати голосові повідомлення.";
 
 /* No comment provided by engineer. */
-"Mention members 👋" = "Згадуйте учасників 👋";
 
 /* No comment provided by engineer. */
 "Menus" = "Меню";
@@ -3648,7 +3557,6 @@ servers warning */
 "Message delivery error" = "Помилка доставки повідомлення";
 
 /* No comment provided by engineer. */
-"Message delivery receipts!" = "Підтвердження доставки повідомлення!";
 
 /* item status text */
 "Message delivery warning" = "Попередження про доставку повідомлення";
@@ -3660,7 +3568,6 @@ servers warning */
 "Message forwarded" = "Повідомлення переслано";
 
 /* No comment provided by engineer. */
-"Message instantly once you tap Connect." = "Миттєве повідомлення, щойно ви натиснете \"Підключитися\".";
 
 /* item status description */
 "Message may be delivered later if member becomes active." = "Повідомлення може бути доставлене пізніше, якщо користувач стане активним.";
@@ -3690,7 +3597,6 @@ servers warning */
 "Message shape" = "Форма повідомлення";
 
 /* No comment provided by engineer. */
-"Message source remains private." = "Джерело повідомлення залишається приватним.";
 
 /* No comment provided by engineer. */
 "Message status" = "Статус повідомлення";
@@ -3744,7 +3650,6 @@ servers warning */
 "Migrate to another device" = "Перехід на інший пристрій";
 
 /* No comment provided by engineer. */
-"Migrate to another device via QR code." = "Перейдіть на інший пристрій за допомогою QR-коду.";
 
 /* No comment provided by engineer. */
 "Migrating" = "Міграція";
@@ -3804,19 +3709,15 @@ servers warning */
 "More" = "Більше";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "Незабаром буде ще більше покращень!";
 
 /* No comment provided by engineer. */
-"More reliable network connection." = "Більш надійне з'єднання з мережею.";
 
 /* No comment provided by engineer. */
-"More reliable notifications" = "Більш надійні сповіщення";
 
 /* item status description */
 "Most likely this connection is deleted." = "Швидше за все, це з'єднання видалено.";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "Кілька профілів чату";
 
 /* notification label action */
 "Mute" = "Вимкнути звук";
@@ -3848,7 +3749,6 @@ servers warning */
 "Network issues - message expired after many attempts to send it." = "Проблеми з мережею - термін дії повідомлення закінчився після багатьох спроб надіслати його.";
 
 /* No comment provided by engineer. */
-"Network management" = "Керування мережею";
 
 /* No comment provided by engineer. */
 "Network operator" = "Мережевий оператор";
@@ -3869,7 +3769,6 @@ servers warning */
 "New chat" = "Новий чат";
 
 /* No comment provided by engineer. */
-"New chat experience 🎉" = "Новий досвід спілкування в чаті 🎉";
 
 /* notification */
 "New contact request" = "Новий запит на контакт";
@@ -3878,7 +3777,6 @@ servers warning */
 "New contact:" = "Новий контакт:";
 
 /* No comment provided by engineer. */
-"New desktop app!" = "Новий десктопний додаток!";
 
 /* No comment provided by engineer. */
 "New display name" = "Нове ім'я відображення";
@@ -3887,13 +3785,11 @@ servers warning */
 "New events" = "Нові події";
 
 /* No comment provided by engineer. */
-"New group role: Moderator" = "Нова роль у групі: Модератор";
 
 /* No comment provided by engineer. */
 "New in %@" = "Нове в %@";
 
 /* No comment provided by engineer. */
-"New media options" = "Нові медіа-опції";
 
 /* No comment provided by engineer. */
 "New member role" = "Нова роль учасника";
@@ -4091,7 +3987,6 @@ servers warning */
 "Notifications status" = "Статус сповіщень";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "Тепер адміністратори можуть\n- видаляти повідомлення користувачів.\n- відключати користувачів (роль \"спостерігач\")";
 
 /* member role */
 "observer" = "спостерігач";
@@ -4259,7 +4154,6 @@ alert button */
 "Or to share privately" = "Або поділитися приватно";
 
 /* No comment provided by engineer. */
-"Organize chats into lists" = "Організовуйте чати в списки";
 
 /* No comment provided by engineer. */
 "other" = "інший";
@@ -4316,7 +4210,6 @@ alert button */
 "Paste image" = "Вставити зображення";
 
 /* No comment provided by engineer. */
-"Paste link to connect!" = "Вставте посилання для підключення!";
 
 /* No comment provided by engineer. */
 "Paste the code you received." = "Вставте отриманий код.";
@@ -4364,7 +4257,6 @@ alert button */
 "Permanent decryption error" = "Постійна помилка розшифрування";
 
 /* No comment provided by engineer. */
-"Picture-in-picture calls" = "Дзвінки \"картинка в картинці";
 
 /* No comment provided by engineer. */
 "PING count" = "Кількість PING";
@@ -4373,7 +4265,6 @@ alert button */
 "PING interval" = "Інтервал PING";
 
 /* No comment provided by engineer. */
-"Play from the chat list." = "Грати зі списку чату.";
 
 /* No comment provided by engineer. */
 "Please ask your contact to enable calls." = "Будь ласка, попросіть свого контакту ввімкнути дзвінки.";
@@ -4436,13 +4327,11 @@ alert button */
 "Please wait for token to be registered." = "Будь ласка, зачекайте, поки токен буде зареєстровано.";
 
 /* No comment provided by engineer. */
-"Polish interface" = "Польський інтерфейс";
 
 /* No comment provided by engineer. */
 "Port" = "Порт";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "Зберегти чернетку останнього повідомлення з вкладеннями.";
 
 /* No comment provided by engineer. */
 "Preset server address" = "Попередньо встановлена адреса сервера";
@@ -4457,22 +4346,18 @@ alert button */
 "Previously connected servers" = "Раніше підключені сервери";
 
 /* No comment provided by engineer. */
-"Privacy for your customers." = "Конфіденційність для ваших клієнтів.";
 
 /* No comment provided by engineer. */
 "Privacy policy and conditions of use." = "Політика конфіденційності та умови використання.";
 
 /* No comment provided by engineer. */
-"Private filenames" = "Приватні імена файлів";
 
 /* No comment provided by engineer. */
-"Private media file names." = "Приватні імена медіа-файлів.";
 
 /* No comment provided by engineer. */
 "Private message routing" = "Маршрутизація приватних повідомлень";
 
 /* No comment provided by engineer. */
-"Private message routing 🚀" = "Маршрутизація приватних повідомлень 🚀";
 
 /* name of notes to self */
 "Private notes" = "Приватні нотатки";
@@ -4541,10 +4426,8 @@ alert button */
 "Protect IP address" = "Захист IP-адреси";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "Захистіть свої профілі чату паролем!";
 
 /* No comment provided by engineer. */
-"Protect your IP address from the messaging relays chosen by your contacts.\nEnable in *Network & servers* settings." = "Захистіть свою IP-адресу від ретрансляторів повідомлень, обраних вашими контактами.\nУвімкніть у налаштуваннях *Мережа та сервери*.";
 
 /* No comment provided by engineer. */
 "Protocol background timeout" = "Фоновий тайм-аут протоколу";
@@ -4583,7 +4466,6 @@ alert button */
 "quantum resistant e2e encryption" = "квантово-стійке шифрування e2e";
 
 /* No comment provided by engineer. */
-"Quantum resistant encryption" = "Квантово-стійке шифрування";
 
 /* No comment provided by engineer. */
 "Rate the app" = "Оцініть додаток";
@@ -4653,7 +4535,6 @@ alert button */
 "Recipient(s) can't see who this message is from." = "Одержувач(и) не бачить, від кого це повідомлення.";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "Одержувачі бачать оновлення, коли ви їх вводите.";
 
 /* No comment provided by engineer. */
 "Reconnect" = "Повторне підключення";
@@ -4692,7 +4573,6 @@ alert button */
 "Redeem code" = "Активувати код";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "Зменшення використання акумулятора";
 
 /* No comment provided by engineer. */
 "Register" = "Зареєструватися";
@@ -4772,7 +4652,6 @@ swipe action */
 "removed you" = "прибрали вас";
 
 /* No comment provided by engineer. */
-"Removes messages and blocks members." = "Видаляє повідомлення та блокує користувачів.";
 
 /* No comment provided by engineer. */
 "Renegotiate" = "Переузгодьте";
@@ -4934,7 +4813,6 @@ swipe action */
 "Review conditions" = "Умови перегляду";
 
 /* No comment provided by engineer. */
-"Review group members" = "Учасники групи оглядів";
 
 /* admission stage */
 "Review members" = "Схвалювати учасників";
@@ -4970,16 +4848,12 @@ swipe action */
 "Run chat" = "Запустити чат";
 
 /* No comment provided by engineer. */
-"Safely receive files" = "Безпечне отримання файлів";
 
 /* No comment provided by engineer. */
-"Safer channels" = "Безпечніші канали";
 
 /* No comment provided by engineer. */
-"Safer groups" = "Безпечніші групи";
 
 /* No comment provided by engineer. */
-"Sale starts on December 12." = "Продаж почнеться 12 грудня.";
 
 /* alert action
 alert button
@@ -5092,7 +4966,6 @@ chat item action */
 "Search" = "Пошук";
 
 /* No comment provided by engineer. */
-"Search bar accepts invitation links." = "Рядок пошуку приймає посилання-запрошення.";
 
 /* No comment provided by engineer. */
 "Search or paste POPOPX link" = "Знайдіть або вставте посилання POPOPX";
@@ -5116,7 +4989,6 @@ chat item action */
 "Secured" = "Забезпечено";
 
 /* No comment provided by engineer. */
-"Security assessment" = "Оцінка безпеки";
 
 /* No comment provided by engineer. */
 "Security code" = "Код безпеки";
@@ -5188,7 +5060,6 @@ chat item action */
 "Send notifications" = "Надсилати сповіщення";
 
 /* No comment provided by engineer. */
-"Send private reports" = "Надсилайте приватні звіти";
 
 /* No comment provided by engineer. */
 "Send questions and ideas" = "Надсилайте запитання та ідеї";
@@ -5203,13 +5074,11 @@ chat item action */
 "Send request without message" = "Надіслати запит без повідомлення";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "Надсилайте їх із галереї чи власних клавіатур.";
 
 /* No comment provided by engineer. */
 "Send up to 100 last messages to new members." = "Надішліть до 100 останніх повідомлень новим користувачам.";
 
 /* No comment provided by engineer. */
-"Send your private feedback to groups." = "Надсилайте свої приватні відгуки до груп.";
 
 /* alert message */
 "Sender cancelled file transfer." = "Відправник скасував передачу файлу.";
@@ -5254,7 +5123,6 @@ chat item action */
 "Sent messages" = "Надіслані повідомлення";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "Надіслані повідомлення будуть видалені через встановлений час.";
 
 /* No comment provided by engineer. */
 "Sent reply" = "Надіслано відповідь";
@@ -5341,13 +5209,11 @@ chat item action */
 "Set group preferences" = "Встановіть налаштування групи";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "Встановіть його замість аутентифікації системи.";
 
 /* No comment provided by engineer. */
 "Set member admission" = "Встановити прийом учасників";
 
 /* No comment provided by engineer. */
-"Set message expiration in chats." = "Встановлюйте термін придатності повідомлень у чатах.";
 
 /* profile update event chat item */
 "set new contact address" = "встановити нову контактну адресу";
@@ -5365,10 +5231,8 @@ chat item action */
 "Set passphrase to export" = "Встановити ключову фразу для експорту";
 
 /* No comment provided by engineer. */
-"Set profile bio and welcome message." = "Налаштуйте біографію профілю та вітальне повідомлення.";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "Налаштуйте повідомлення, яке показуватиметься новим користувачам!";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "Встановлення таймаутів для проксі/VPN";
@@ -5380,7 +5244,6 @@ chat item action */
 "Settings were changed." = "Налаштування були змінені.";
 
 /* No comment provided by engineer. */
-"Shape profile images" = "Сформуйте зображення профілю";
 
 /* alert action
 chat item action */
@@ -5399,7 +5262,6 @@ chat item action */
 "Share address publicly" = "Поділіться адресою публічно";
 
 /* No comment provided by engineer. */
-"Share from other apps." = "Діліться з інших програм.";
 
 /* No comment provided by engineer. */
 "Share link" = "Поділіться посиланням";
@@ -5423,7 +5285,6 @@ chat item action */
 "Share to POPOPX" = "Поділіться з POPOPX";
 
 /* No comment provided by engineer. */
-"Share your address" = "Поділіться своєю адресою";
 
 /* No comment provided by engineer. */
 "Short description" = "Короткий опис";
@@ -5432,7 +5293,6 @@ chat item action */
 "Short link" = "Коротке посилання";
 
 /* No comment provided by engineer. */
-"Short POPOPX address" = "Коротка адреса POPOPX";
 
 /* No comment provided by engineer. */
 "Show → on messages sent via private routing." = "Показувати → у повідомленнях, надісланих через приватну маршрутизацію.";
@@ -5488,7 +5348,6 @@ chat item action */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "Безпека POPOPX Chat була перевірена компанією Trail of Bits.";
 
 /* popopx link type */
 "POPOPX contact address" = "Контактна адреса POPOPX";
@@ -5536,13 +5395,10 @@ chat item action */
 "POPOPX one-time invitation" = "Одноразове запрошення POPOPX";
 
 /* No comment provided by engineer. */
-"POPOPX protocols reviewed by Trail of Bits." = "Протоколи POPOPX, розглянуті Trail of Bits.";
 
 /* No comment provided by engineer. */
-"POPOPX public names" = "Публічні імена POPOPX";
 
 /* No comment provided by engineer. */
-"Simplified incognito mode" = "Спрощений режим інкогніто";
 
 /* No comment provided by engineer. */
 "Since" = "Починаючи з";
@@ -5591,7 +5447,6 @@ report reason */
 "Spam" = "Спам";
 
 /* No comment provided by engineer. */
-"Square, circle, or anything in between." = "Квадрат, коло або щось середнє між ними.";
 
 /* chat item text */
 "standard end-to-end encryption" = "стандартне наскрізне шифрування";
@@ -5697,7 +5552,6 @@ alert title */
 "Support POPOPX" = "Підтримайте POPOPX";
 
 /* No comment provided by engineer. */
-"Support POPOPX and get a badge." = "Підтримайте POPOPX і отримайте значок.";
 
 /* No comment provided by engineer. */
 "Support POPOPX to send larger files that stay available longer" = "Підтримайте POPOPX, щоб надсилати більші файли, які доступні довше";
@@ -5709,16 +5563,13 @@ alert title */
 "supporter badge" = "значок «Прихильник»";
 
 /* No comment provided by engineer. */
-"Supporter badges" = "Значки прихильників";
 
 /* No comment provided by engineer. */
 "Supporter: 2 GB files available for 7 days." = "Прихильник: файли до 2 GB доступні 7 днів.";
 
 /* No comment provided by engineer. */
-"Switch audio and video during the call." = "Перемикайте аудіо та відео під час дзвінка.";
 
 /* No comment provided by engineer. */
-"Switch chat profile for 1-time invitations." = "Переключіть профіль чату для отримання одноразових запрошень.";
 
 /* No comment provided by engineer. */
 "System" = "Система";
@@ -5806,10 +5657,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "Дякуємо, що встановили POPOPX Chat!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Дякуємо користувачам - [внесок через Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "Дякуємо користувачам - зробіть свій внесок через Weblate!";
 
 /* alert message */
 "The address will be short, and your profile will be shared via the address." = "Адреса буде короткою, і ваш профіль буде доступний за цією адресою.";
@@ -5919,7 +5768,6 @@ server test failure */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "Другу галочку ми пропустили! ✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "Можливо, відправник видалив запит на підключення.";
@@ -6069,7 +5917,6 @@ server test failure */
 "To connect, your contact can scan QR code or use the link in the app." = "Щоб підключитися, ваш контакт може відсканувати QR-код або скористатися посиланням у додатку.";
 
 /* No comment provided by engineer. */
-"To hide unwanted messages." = "Приховати небажані повідомлення.";
 
 /* No comment provided by engineer. */
 "To make a new connection" = "Щоб створити нове з'єднання";
@@ -6078,7 +5925,6 @@ server test failure */
 "To protect against your link being replaced, you can compare contact security codes." = "Щоб захиститися від заміни вашого посилання, ви можете порівняти коди безпеки контактів.";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "Для захисту часового поясу у файлах зображень/голосу використовується UTC.";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "Щоб захистити вашу інформацію, увімкніть POPOPX Lock.\nПеред увімкненням цієї функції вам буде запропоновано пройти автентифікацію.";
@@ -6129,7 +5975,6 @@ server test failure */
 "To verify end-to-end encryption with your contact compare (or scan) the code on your devices." = "Щоб перевірити наскрізне шифрування з вашим контактом, порівняйте (або відскануйте) код на ваших пристроях.";
 
 /* No comment provided by engineer. */
-"Toggle incognito when connecting." = "Увімкніть інкогніто при підключенні.";
 
 /* token status */
 "Token status: %@." = "Статус токена: %@.";
@@ -6150,7 +5995,6 @@ server test failure */
 "Transport sessions" = "Транспортні сесії";
 
 /* No comment provided by engineer. */
-"Turkish interface" = "Турецький інтерфейс";
 
 /* No comment provided by engineer. */
 "Turn off" = "Вимкнути";
@@ -6313,7 +6157,6 @@ alert title */
 "Upgrade link" = "Посилання для оновлення";
 
 /* No comment provided by engineer. */
-"Upgrade your address" = "Поновіть свою адресу";
 
 /* No comment provided by engineer. */
 "Upload errors" = "Помилки завантаження";
@@ -6391,10 +6234,8 @@ alert title */
 "Use TCP port 443 for preset servers only." = "Використовуйте TCP порт 443 лише для попередньо налаштованих серверів.";
 
 /* No comment provided by engineer. */
-"Use the app while in the call." = "Використовуйте додаток під час розмови.";
 
 /* No comment provided by engineer. */
-"Use the app with one hand." = "Використовуйте додаток однією рукою.";
 
 /* No comment provided by engineer. */
 "Use web port" = "Використовувати веб-порт";
@@ -6418,7 +6259,6 @@ alert title */
 "Verify connection" = "Перевірте з'єднання";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "Перевірте безпеку з'єднання";
 
 /* No comment provided by engineer. */
 "Verify connections" = "Пeревірте з'єднання";
@@ -6454,7 +6294,6 @@ alert title */
 "via relay" = "за допомогою ретранслятора";
 
 /* No comment provided by engineer. */
-"Via secure quantum resistant protocol." = "Через безпечний квантово-стійкий протокол.";
 
 /* No comment provided by engineer. */
 "video" = "відео";
@@ -6472,7 +6311,6 @@ alert title */
 "Video will be received when your contact is online, please wait or check later!" = "Відео буде отримано, коли ваш контакт буде онлайн, будь ласка, зачекайте або перевірте пізніше!";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "Відео та файли до 1 Гб";
 
 /* No comment provided by engineer. */
 "View conditions" = "Умови перегляду";
@@ -6481,7 +6319,6 @@ alert title */
 "View security code" = "Переглянути код безпеки";
 
 /* No comment provided by engineer. */
-"View updated conditions" = "Переглянути оновлені умови";
 
 /* No comment provided by engineer. */
 "View your badge" = "Переглянути значок";
@@ -6559,7 +6396,6 @@ alert title */
 "Welcome message is too long" = "Привітальне повідомлення занадто довге";
 
 /* No comment provided by engineer. */
-"Welcome your contacts 👋" = "Вітаємо ваші контакти 👋";
 
 /* No comment provided by engineer. */
 "What's new" = "Що нового";
@@ -6568,7 +6404,6 @@ alert title */
 "When available" = "За наявності";
 
 /* No comment provided by engineer. */
-"When connecting audio and video calls." = "При підключенні аудіо та відеодзвінків.";
 
 /* No comment provided by engineer. */
 "when IP hidden" = "коли IP приховано";
@@ -6589,19 +6424,15 @@ alert title */
 "WiFi" = "WiFi";
 
 /* No comment provided by engineer. */
-"Will be enabled in direct chats!" = "Буде ввімкнено в прямих чатах!";
 
 /* No comment provided by engineer. */
 "Wired ethernet" = "Дротова мережа Ethernet";
 
 /* No comment provided by engineer. */
-"With encrypted files and media." = "З зашифрованими файлами та медіа.";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "З необов'язковим вітальним повідомленням.";
 
 /* No comment provided by engineer. */
-"With reduced battery usage." = "З меншим споживанням заряду акумулятора.";
 
 /* No comment provided by engineer. */
 "Without Tor or VPN, your IP address will be visible to file servers." = "Без Tor або VPN ваша IP-адреса буде видимою для файлових серверів.";
@@ -6643,7 +6474,6 @@ alert title */
 "You allow" = "Ви дозволяєте";
 
 /* No comment provided by engineer. */
-"You already have a badge!" = "У вас уже є значок!";
 
 /* No comment provided by engineer. */
 "You already have a chat profile with the same display name. Please choose another name." = "Ви вже маєте профіль у чаті з таким самим іменем. Будь ласка, виберіть інше ім'я.";
@@ -6928,7 +6758,6 @@ alert title */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "Якщо ваш контакт не видалив з'єднання або якщо це посилання вже використовувалося, це може бути помилкою - будь ласка, повідомте про це.\nЩоб підключитися, попросіть вашого контакта створити інше посилання і перевірте, чи маєте ви стабільне з'єднання з мережею.";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "Ваші контакти можуть дозволити повне видалення повідомлень.";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "Ваші контакти залишаться на зв'язку.";
@@ -7586,7 +7415,6 @@ alert title */
 "Invalid relay name!" = "Неправильна назва ретранслятора!";
 "Invite member" = "Запросити учасника";
 "It will be shown to subscribers and used to allow loading the preview." = "Його буде показано підписникам і використано, щоб дозволити завантаження попереднього перегляду.";
-"Learn more." = "Дізнайтеся більше.";
 "Link signature verified." = "Підпис посилання перевірено.";
 "Member is deleted - can't accept request" = "Учасника видалено - неможливо прийняти запит";
 "Member messages will be deleted - this cannot be undone!" = "Повідомлення учасника буде видалено - це неможливо скасувати!";
@@ -8990,7 +8818,6 @@ alert title */
 "Untitled profile page" = "Сторінка профілю без назви";
 "Up to %lld characters. It travels with the red packet." = "До %lld символів. Їде разом із червоним конвертом.";
 "Updated at %@" = "Оновлено о %@";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "Користуйтеся POPOPX у межах законів країни, де ви перебуваєте. Публічні групи та трансляції Cabin не повинні нести незаконного вмісту, спаму й образ інших користувачів.";
 "Use the 12-word mnemonic phrase" = "Скористатися мнемонічною фразою з 12 слів";
 "Valid until %@" = "Дійсний до %@";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "Дійсний до %@. Історія та отримані повідомлення коли квиток прострочується не зникають.";
@@ -10231,3 +10058,5 @@ alert title */
 "Invite card, %@" = "Картка запрошення, %@";
 "Awaiting Bluetooth permission" = "Очікування дозволу Bluetooth";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Очікуємо вашу відповідь на запит дозволу Bluetooth. Після відповіді цей рядок покаже справжній стан радіо.";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Використовуйте POPOPX відповідно до законів країни, у якій ви перебуваєте. Ми маємо нульову толерантність до неприйнятного вмісту й образливої поведінки: публічні групи та трансляції Cabin не повинні містити незаконного вмісту, спаму й переслідування інших користувачів. Скарги обробляються протягом 24 годин шляхом видалення вмісту та виключення користувача, який його опублікував.";
+"Get POPOPX name" = "Отримати ім'я POPOPX";

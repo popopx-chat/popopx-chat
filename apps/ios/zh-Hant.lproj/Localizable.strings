@@ -12,16 +12,12 @@
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- 更穩定的傳輸！\n- 更好的社羣！\n- 以及更多！";
 
 /* No comment provided by engineer. */
-"- opt-in to send link previews.\n- prevent hyperlink phishing.\n- remove link tracking." = "- 選擇是否發送鏈接預覽。\n- 防止超鏈接釣魚。\n- 移除鏈接跟蹤。";
 
 /* No comment provided by engineer. */
-"- optionally notify deleted contacts.\n- profile names with spaces.\n- and more!" = "- 可選擇通知已刪除的聯繫人。\n- 帶空格的個人資料名稱。\n- 以及更多！";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- 語音訊息最長5分鐘。\n- 自定義限時訊息。\n- 編輯訊息歷史。";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 種彩色!";
@@ -398,7 +394,6 @@ time interval */
 "A badge is an anonymous credential stored in your profile on your device. This credential is never sent to anyone." = "徽章是存儲在你設備上個人資料中的匿名憑證。此憑證永遠不會發送給任何人。";
 
 /* No comment provided by engineer. */
-"A few more things" = "一些雜項";
 
 /* No comment provided by engineer. */
 "A link for one person to connect" = "供一人連接的鏈接";
@@ -531,7 +526,6 @@ swipe action */
 "Add message" = "添加信息";
 
 /* No comment provided by engineer. */
-"Add moderators and sign every message." = "添加協管並簽署每條訊息。";
 
 /* No comment provided by engineer. */
 "Add profile" = "添加個人資料";
@@ -549,7 +543,6 @@ swipe action */
 "Add server" = "添加服務器";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "掃描二維碼來添加服務器。";
 
 /* No comment provided by engineer. */
 "Add team members" = "添加團隊成員";
@@ -603,10 +596,8 @@ swipe action */
 "admins" = "管理員";
 
 /* No comment provided by engineer. */
-"Admins can block a member for all." = "管理員可以為所有人封禁一名成員。";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "管理員可以創建鏈接以加入羣組。";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "高級網絡設置";
@@ -639,7 +630,6 @@ swipe action */
 "All chats will be removed from the list %@, and the list deleted." = "列表 %@ 和其中全部聊天將被刪除。";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "所有數據在輸入後將被刪除。";
 
 /* No comment provided by engineer. */
 "All data is kept private on your device." = "所有數據都是您設備的私有數據.";
@@ -819,10 +809,8 @@ swipe action */
 "App build: %@" = "應用程式構建：%@";
 
 /* No comment provided by engineer. */
-"App data migration" = "應用數據遷移";
 
 /* No comment provided by engineer. */
-"App encrypts new local files (except videos)." = "應用程式為新的本地檔案（視頻除外）加密。";
 
 /* No comment provided by engineer. */
 "App group:" = "應用組：";
@@ -873,7 +861,6 @@ swipe action */
 "Archive and upload" = "存檔和上傳";
 
 /* No comment provided by engineer. */
-"Archive contacts to chat later." = "存檔聯繫人以便稍後聊天.";
 
 /* No comment provided by engineer. */
 "Archive report" = "存檔舉報";
@@ -936,7 +923,6 @@ swipe action */
 "Auto-accept" = "自動接受";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "自動接受聯繫人請求";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "自動接受圖片";
@@ -1002,34 +988,24 @@ swipe action */
 "Benefits" = "福利";
 
 /* No comment provided by engineer. */
-"Better calls" = "更佳的通話";
 
 /* No comment provided by engineer. */
-"Better groups" = "更佳的羣組";
 
 /* No comment provided by engineer. */
-"Better groups performance" = "更好的羣性能";
 
 /* No comment provided by engineer. */
-"Better message dates." = "更好的訊息日期。";
 
 /* No comment provided by engineer. */
-"Better messages" = "更好的訊息";
 
 /* No comment provided by engineer. */
-"Better networking" = "更好的網絡";
 
 /* No comment provided by engineer. */
-"Better notifications" = "更佳的通知";
 
 /* No comment provided by engineer. */
-"Better privacy and security" = "更好的隱私和安全";
 
 /* No comment provided by engineer. */
-"Better security ✅" = "更佳的安全性✅";
 
 /* No comment provided by engineer. */
-"Better user experience" = "更佳的使用體驗";
 
 /* No comment provided by engineer. */
 "Bio" = "自我介紹";
@@ -1047,7 +1023,6 @@ swipe action */
 "Block for all" = "為所有人封禁";
 
 /* No comment provided by engineer. */
-"Block group members" = "屏蔽羣組成員";
 
 /* No comment provided by engineer. */
 "Block member" = "封禁成員";
@@ -1075,7 +1050,6 @@ marked deleted chat item preview text */
 "Blocked by admin" = "由管理員封禁";
 
 /* No comment provided by engineer. */
-"Blur for better privacy." = "模糊處理，提高私密性.";
 
 /* No comment provided by engineer. */
 "Blur media" = "模糊媒體";
@@ -1111,13 +1085,11 @@ marked deleted chat item preview text */
 "Broadcast" = "廣播";
 
 /* No comment provided by engineer. */
-"Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "保加利亞語、芬蘭語、泰語和烏克蘭語——感謝使用者和[Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* chat link info line */
 "Business address" = "企業地址";
 
 /* No comment provided by engineer. */
-"Business chats" = "企業聊天";
 
 /* No comment provided by engineer. */
 "Business connection" = "企業連接";
@@ -1132,7 +1104,6 @@ marked deleted chat item preview text */
 "Buy in browser" = "在瀏覽器中購買";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "通過聊天資料（默認）或者通過連接 (BETA)。";
 
 /* No comment provided by engineer. */
 "call" = "呼叫";
@@ -1413,7 +1384,6 @@ chat toolbar */
 "Chat with member" = "和成員聊天";
 
 /* No comment provided by engineer. */
-"Chat with members before they join." = "在成員加入前與其聊天。";
 
 /* No comment provided by engineer. */
 "Chats" = "聊天";
@@ -1452,7 +1422,6 @@ chat toolbar */
 "Checking your purchases" = "正在檢查你的購買";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "中文和西班牙文介面";
 
 /* No comment provided by engineer. */
 "Choose _Migrate from another device_ on the new device and scan QR code." = "在新設備上選擇“從另一個設備遷移”並掃描二維碼。";
@@ -1497,7 +1466,6 @@ chat toolbar */
 "Clear verification" = "清除驗證";
 
 /* No comment provided by engineer. */
-"Color chats with the new themes." = "使用新主題為聊天着色。";
 
 /* No comment provided by engineer. */
 "Color mode" = "顏色模式";
@@ -1512,7 +1480,6 @@ chat toolbar */
 "Compare file" = "對比檔案";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "與您的聯繫人比較安全碼。";
 
 /* No comment provided by engineer. */
 "complete" = "完整的";
@@ -1557,7 +1524,6 @@ chat toolbar */
 "Confirm database upgrades" = "確認數據庫升級";
 
 /* No comment provided by engineer. */
-"Confirm files from unknown servers." = "確認來自未知服務器的檔案。";
 
 /* No comment provided by engineer. */
 "Confirm network settings" = "確認網絡設置";
@@ -1588,7 +1554,6 @@ server test step */
 "Connect automatically" = "自動連接";
 
 /* No comment provided by engineer. */
-"Connect faster! 🚀" = "更快地連接！🚀";
 
 /* new chat action */
 "Connect to %@" = "連接到%@";
@@ -1600,7 +1565,6 @@ server test step */
 "connect to POPOPX Chat developers." = "連接到 POPOPX Chat 開發者。";
 
 /* No comment provided by engineer. */
-"Connect to your friends faster." = "更快地與您的朋友聯繫。";
 
 /* new chat sheet title */
 "Connect to yourself?\nThis is your own one-time link!" = "與自己建立聯繫？\n這是您自己的一次性鏈接！";
@@ -1681,7 +1645,6 @@ server test step */
 "Connection" = "連接";
 
 /* No comment provided by engineer. */
-"Connection and servers status." = "連接和服務器狀態。";
 
 /* No comment provided by engineer. */
 "Connection blocked" = "連接被阻止";
@@ -1843,7 +1806,6 @@ server test step */
 "Create 1-time link" = "創建一次性鏈接";
 
 /* No comment provided by engineer. */
-"Create a group using a random profile." = "使用隨機身分創建羣組.";
 
 /* No comment provided by engineer. */
 "Create a webpage to show your channel preview to visitors before they subscribe. Host it yourself or use any static hosting." = "創建網頁，在訪客訂閲前向他們顯示你的頻道預覽。你可以自行託管，或使用任何靜態託管服務。";
@@ -1864,7 +1826,6 @@ server test step */
 "Create list" = "創建列表";
 
 /* No comment provided by engineer. */
-"Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" = "在[桌面應用程式](https://popopx.chat/downloads/)中創建新的個人資料。 💻";
 
 /* No comment provided by engineer. */
 "Create profile" = "創建個人資料";
@@ -1879,7 +1840,6 @@ server test step */
 "Create POPOPX address" = "創建 POPOPX 地址";
 
 /* No comment provided by engineer. */
-"Create your address" = "創建地址";
 
 /* No comment provided by engineer. */
 "Create your link" = "創建你的鏈接";
@@ -1938,7 +1898,6 @@ server test step */
 "Custom time" = "自定義時間";
 
 /* No comment provided by engineer. */
-"Customizable message shape." = "可自定義訊息形狀。";
 
 /* No comment provided by engineer. */
 "Customize theme" = "自定義主題";
@@ -2160,7 +2119,6 @@ alert button */
 "Delete old database?" = "刪除舊數據庫嗎？";
 
 /* No comment provided by engineer. */
-"Delete or moderate up to 200 messages." = "允許自行刪除或管理員移除最多200條訊息。";
 
 /* No comment provided by engineer. */
 "Delete pending connection?" = "刪除待定連接？";
@@ -2178,7 +2136,6 @@ alert button */
 "Delete report" = "刪除舉報";
 
 /* No comment provided by engineer. */
-"Delete up to 20 messages at once." = "一次最多刪除 20 條信息。";
 
 /* No comment provided by engineer. */
 "Delete user profile?" = "刪除使用者資料？";
@@ -2211,7 +2168,6 @@ alert button */
 "Deletion errors" = "刪除錯誤";
 
 /* No comment provided by engineer. */
-"Delivered even when Apple drops them." = "已送達，即使蘋果已將其刪除。";
 
 /* No comment provided by engineer. */
 "Delivery" = "傳送";
@@ -2274,7 +2230,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "應用程式/數據庫中的不同遷移：%@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "不同的名字、頭像和傳輸隔離。";
 
 /* connection level description */
 "direct" = "直接";
@@ -2379,7 +2334,6 @@ alert button */
 "Don't enable" = "不要啓用";
 
 /* No comment provided by engineer. */
-"Don't miss important messages." = "不錯過重要訊息。";
 
 /* alert action */
 "Don't show again" = "不再顯示";
@@ -2437,7 +2391,6 @@ chat item action */
 "E2E encrypted notifications." = "端到端加密的通知。";
 
 /* No comment provided by engineer. */
-"Easier to invite your friends 👋" = "邀請好友更簡單 👋";
 
 /* chat item action */
 "Edit" = "編輯";
@@ -2470,7 +2423,6 @@ chat item action */
 "Enable chats with admins?" = "要啓用與管理員聊天嗎？";
 
 /* No comment provided by engineer. */
-"Enable disappearing messages by default." = "默認啓用定時消失訊息。";
 
 /* No comment provided by engineer. */
 
@@ -2478,10 +2430,8 @@ chat item action */
 "Enable for all" = "全部啓用";
 
 /* No comment provided by engineer. */
-"Enable in Appearance settings." = "在外觀設置中啓用。";
 
 /* No comment provided by engineer. */
-"Enable in direct chats (BETA)!" = "在私聊中開啓（公測）！";
 
 /* No comment provided by engineer. */
 "Enable instant notifications?" = "啓用即時通知？";
@@ -2532,7 +2482,6 @@ chat item action */
 "Encrypt local files" = "加密本地檔案";
 
 /* No comment provided by engineer. */
-"Encrypt stored files & media" = "為存儲的檔案和媒體加密";
 
 /* No comment provided by engineer. */
 "Encrypted database" = "加密數據庫";
@@ -2950,7 +2899,6 @@ server test error */
 "Errors in servers configuration." = "服務器配置有錯誤。";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "即使在對話中被禁用。";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "退出而不保存";
@@ -2992,16 +2940,12 @@ server test error */
 "Failed to remove passphrase" = "移除密碼失敗";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "快速且無需等待發件人在線！";
 
 /* No comment provided by engineer. */
-"Faster deletion of groups." = "更快地刪除羣。";
 
 /* No comment provided by engineer. */
-"Faster joining and more reliable messages." = "加入速度更快、信息更可靠。";
 
 /* No comment provided by engineer. */
-"Faster sending messages." = "更快發送訊息。";
 
 /* swipe action */
 "Favorite" = "最喜歡";
@@ -3079,7 +3023,6 @@ server test error */
 "Filter" = "過濾器";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "過濾未讀和收藏的聊天記錄。";
 
 /* No comment provided by engineer. */
 "Finalize migration" = "完成遷移";
@@ -3088,10 +3031,8 @@ server test error */
 "Finalize migration on another device." = "在另一部設備上完成遷移.";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "終於我們有它們了！ 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "更快地查找聊天記錄";
 
 /* No comment provided by engineer. */
 "Fingerprint in destination server address does not match certificate: %@." = "目的地服務器的指紋與證書不符：%@。";
@@ -3116,7 +3057,6 @@ server test error */
 "Fix connection?" = "修復連接？";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "修復還原備份後的加密問題。";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "修復聯繫人不支持的問題";
@@ -3125,7 +3065,6 @@ server test error */
 "Fix not supported by group member" = "修復羣組成員不支持的問題";
 
 /* No comment provided by engineer. */
-"Flat layout and markdown" = "扁平佈局和 Markdown";
 
 /* No comment provided by engineer. */
 "For all moderators" = "所有 moderators";
@@ -3158,7 +3097,6 @@ servers warning */
 "Forward %d message(s)?" = "轉發 %d 條訊息？";
 
 /* No comment provided by engineer. */
-"Forward and save messages" = "轉發並保存訊息";
 
 /* alert action */
 "Forward messages" = "已轉發的訊息";
@@ -3167,7 +3105,6 @@ servers warning */
 "Forward messages without files?" = "僅轉發訊息不轉發檔案？";
 
 /* No comment provided by engineer. */
-"Forward up to 20 messages at once." = "一次轉發最多20條訊息。";
 
 /* No comment provided by engineer. */
 "forwarded" = "已轉發";
@@ -3200,7 +3137,6 @@ servers warning */
 "Found desktop" = "找到了桌面";
 
 /* No comment provided by engineer. */
-"French interface" = "法語介面";
 
 /* ledger entry field */
 "From purchase key" = "來源購買密鑰";
@@ -3215,10 +3151,8 @@ servers warning */
 "Fully decentralized – visible only to members." = "完全去中心化 - 僅對成員可見。";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "完全重新實現 - 在後台工作！";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "進一步減少電池使用";
 
 /* No comment provided by engineer. */
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "獲取徽章即可發送更大的檔案（2-5 GB），檔案保留時間更長（7-21 天），並可在個人資料上展示徽章。";
@@ -3230,16 +3164,13 @@ servers warning */
 "Get link" = "獲取鏈接";
 
 /* No comment provided by engineer. */
-"Get notified when mentioned." = "被提及時收到通知。";
 
 /* No comment provided by engineer. */
-"Get POPOPX name (BETA)" = "獲得 POPOPX 名稱 (測試)";
 
 /* No comment provided by engineer. */
 "Get started" = "開始使用";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GIF 和貼紙";
 
 /* message preview */
 "Good afternoon!" = "下午好！";
@@ -3287,13 +3218,11 @@ servers warning */
 "Group link" = "羣組鏈接";
 
 /* No comment provided by engineer. */
-"Group links" = "羣組鏈接";
 
 /* notification */
 "Group message:" = "羣組訊息：";
 
 /* No comment provided by engineer. */
-"Group moderation" = "小組審核";
 
 /* No comment provided by engineer. */
 "Group preferences" = "羣組偏好設置";
@@ -3314,7 +3243,6 @@ servers warning */
 "Group webpage" = "羣組網頁";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "羣歡迎詞";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "將為所有成員刪除羣組——此操作無法撤消！";
@@ -3332,13 +3260,11 @@ servers warning */
 "Help & support" = "幫助與支持";
 
 /* No comment provided by engineer. */
-"Help admins moderating their groups." = "幫助管理員管理羣組。";
 
 /* No comment provided by engineer. */
 "Hidden" = "隱藏";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "隱藏的聊天資料";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "隱藏的個人資料密碼";
@@ -3347,7 +3273,6 @@ servers warning */
 "Hide" = "隱藏";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "在最近的應用程式中隱藏應用程式屏幕。";
 
 /* No comment provided by engineer. */
 "Hide profile" = "隱藏個人資料";
@@ -3401,7 +3326,6 @@ servers warning */
 "https://" = "https://";
 
 /* No comment provided by engineer. */
-"Hungarian interface" = "匈牙利語介面";
 
 /* No comment provided by engineer. */
 "ICE servers (one per line)" = "ICE 服務器（每行一個）";
@@ -3455,16 +3379,12 @@ servers warning */
 "Importing archive" = "正在導入存檔";
 
 /* No comment provided by engineer. */
-"Improved delivery, reduced traffic usage.\nMore improvements are coming soon!" = "改善傳送，降低流量使用。\n更多改進即將推出！";
 
 /* No comment provided by engineer. */
-"Improved message delivery" = "改進了訊息傳遞";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "改進的隱私和安全";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "改進的服務器配置";
 
 /* No comment provided by engineer. */
 "In order to continue, chat should be stopped." = "必須停止聊天才能繼續。";
@@ -3473,7 +3393,6 @@ servers warning */
 "In reply to" = "答覆";
 
 /* No comment provided by engineer. */
-"In-call sounds" = "通話聲音";
 
 /* No comment provided by engineer. */
 "inactive" = "無效";
@@ -3488,7 +3407,6 @@ servers warning */
 "Incognito" = "隱身聊天";
 
 /* No comment provided by engineer. */
-"Incognito groups" = "匿名羣組";
 
 /* No comment provided by engineer. */
 "Incognito mode" = "隱身模式";
@@ -3690,7 +3608,6 @@ servers warning */
 "It can happen when:\n1. The messages expired in the sending client after 2 days or on the server after 30 days.\n2. Message decryption failed, because you or your contact used old database backup.\n3. The connection was compromised." = "它可能在以下情況發生：\n1. 訊息在發送客户端 2 天后或在服務器上 30 天后過期。\n2. 訊息解密失敗，因為您或您的聯繫人使用了舊的數據庫備份。\n3.連接被破壞。";
 
 /* No comment provided by engineer. */
-"It protects your IP address and connections." = "它可以保護您的 IP 地址和連接。";
 
 /* No comment provided by engineer. */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "您似乎已經通過此鏈接連接。如果不是這樣，則有一個錯誤 (%@)。";
@@ -3699,7 +3616,6 @@ servers warning */
 "It will be shown to subscribers and used to allow loading the preview." = "它會顯示給訂閲者，並用於允許加載預覽。";
 
 /* No comment provided by engineer. */
-"Italian interface" = "意大利語介面";
 
 /* No comment provided by engineer. */
 "italic" = "斜體";
@@ -3708,7 +3624,6 @@ servers warning */
 "Its code is on the page you bought it on, under Show code." = "其代碼位於你購買它的頁面上的“顯示代碼”下。";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "日語介面";
 
 /* swipe action */
 "Join" = "加入";
@@ -3756,10 +3671,8 @@ servers warning */
 "Keep unused invitation?" = "保留未使用的邀請嗎？";
 
 /* No comment provided by engineer. */
-"Keep your chats clean" = "保持聊天潔淨";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "保持連接";
 
 /* No comment provided by engineer. */
 "Keychain error" = "鑰匙串錯誤";
@@ -3818,7 +3731,6 @@ servers warning */
 "Legend: 5 GB files available for 21 days." = "傳奇：5 GB 檔案，可保留 21 天。";
 
 /* No comment provided by engineer. */
-"Less traffic on mobile networks." = "消耗更少的移動網絡數據。";
 
 /* No comment provided by engineer. */
 "Let people connect to you via name registered with your POPOPX address." = "讓別人通過用你的 POPOPX 地址註冊的名稱和你建立聯繫。";
@@ -3842,7 +3754,6 @@ servers warning */
 "link" = "鏈接";
 
 /* No comment provided by engineer. */
-"Link mobile and desktop apps! 🔗" = "連接移動端和桌面端應用程式！🔗";
 
 /* owner verification */
 "Link signature verified." = "鏈接簽名已驗證。";
@@ -3893,7 +3804,6 @@ servers warning */
 "Lock mode" = "鎖定模式";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "使一條訊息消失";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "將個人資料設為私密！";
@@ -3920,7 +3830,6 @@ servers warning */
 "marked deleted" = "標記為已刪除";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "最長30秒，立即接收。";
 
 /* file alert */
 "Maximum supported file size is %1$@, with a %2$@." = "擁有%2$@時，支持的最大檔案大小為 %1$@。";
@@ -4001,7 +3910,6 @@ servers warning */
 "Members can send voice messages." = "羣組成員可以發送語音訊息。";
 
 /* No comment provided by engineer. */
-"Mention members 👋" = "提及成員👋";
 
 /* No comment provided by engineer. */
 "Menus" = "菜單";
@@ -4013,7 +3921,6 @@ servers warning */
 "Message delivery error" = "訊息傳遞錯誤";
 
 /* No comment provided by engineer. */
-"Message delivery receipts!" = "訊息送達回執！";
 
 /* item status text */
 "Message delivery warning" = "訊息傳遞警告";
@@ -4028,7 +3935,6 @@ servers warning */
 "Message forwarded" = "訊息已轉發";
 
 /* No comment provided by engineer. */
-"Message instantly once you tap Connect." = "輕按連接後即刻發訊息。";
 
 /* item status description */
 "Message may be delivered later if member becomes active." = "如果 member 變為活動狀態，則稍後可能會發送訊息。";
@@ -4058,7 +3964,6 @@ servers warning */
 "Message shape" = "訊息形狀";
 
 /* No comment provided by engineer. */
-"Message source remains private." = "訊息來源保持私密。";
 
 /* No comment provided by engineer. */
 "Message status" = "訊息狀態";
@@ -4121,7 +4026,6 @@ servers warning */
 "Migrate to another device" = "遷移到另一部設備";
 
 /* No comment provided by engineer. */
-"Migrate to another device via QR code." = "通過二維碼遷移到另一部設備。";
 
 /* No comment provided by engineer. */
 "Migrating" = "遷移中";
@@ -4181,22 +4085,18 @@ servers warning */
 "More" = "更多";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "更多改進即將推出！";
 
 /* No comment provided by engineer. */
 "More privacy" = "更多隱私";
 
 /* No comment provided by engineer. */
-"More reliable network connection." = "更可靠的網絡連接。";
 
 /* No comment provided by engineer. */
-"More reliable notifications" = "更可靠的通知";
 
 /* item status description */
 "Most likely this connection is deleted." = "此連接很可能已被刪除。";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "多個聊天資料";
 
 /* notification label action */
 "Mute" = "靜音";
@@ -4234,7 +4134,6 @@ servers warning */
 "Network issues - message expired after many attempts to send it." = "網絡問題 - 訊息在多次嘗試發送後過期。";
 
 /* No comment provided by engineer. */
-"Network management" = "網絡管理";
 
 /* No comment provided by engineer. */
 "Network operator" = "網絡運營方";
@@ -4264,7 +4163,6 @@ servers warning */
 "New chat" = "新聊天";
 
 /* No comment provided by engineer. */
-"New chat experience 🎉" = "新的聊天體驗 🎉";
 
 /* No comment provided by engineer. */
 "New chat relay" = "新的聊天中繼";
@@ -4276,7 +4174,6 @@ servers warning */
 "New contact:" = "新聯繫人：";
 
 /* No comment provided by engineer. */
-"New desktop app!" = "全新桌面應用！";
 
 /* No comment provided by engineer. */
 "New display name" = "新顯示名";
@@ -4285,13 +4182,11 @@ servers warning */
 "New events" = "新事件";
 
 /* No comment provided by engineer. */
-"New group role: Moderator" = "新的羣角色：協管";
 
 /* No comment provided by engineer. */
 "New in %@" = "%@ 的新內容";
 
 /* No comment provided by engineer. */
-"New media options" = "新媒體選項";
 
 /* No comment provided by engineer. */
 "New member role" = "新成員角色";
@@ -4471,7 +4366,6 @@ servers warning */
 "Nobody tracked your conversations. No one drew a map of where you'd been. Privacy was never a feature - it was the way of life." = "沒有人追蹤你的談話內容。沒有人繪製你去過的地方的地圖。隱私從來都不是一項功能--而是一種生活方式。";
 
 /* No comment provided by engineer. */
-"Non-profit governance" = "非營利治理";
 
 /* No comment provided by engineer. */
 "None of your servers are set to resolve POPOPX names. Configure servers, or use a connection link." = "你的服務器沒有一台被設定為解析 POPOPX 名稱。配置服務器或使用連接鏈接。";
@@ -4522,7 +4416,6 @@ servers warning */
 "Notifications status" = "通知狀態";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "現在管理員可以：\n- 刪除成員的訊息。\n- 禁用成員（“觀察員”角色）";
 
 /* member role */
 "observer" = "觀察者";
@@ -4732,7 +4625,6 @@ alert button */
 "Or use this QR - print or show online." = "或使用此二維碼，可以打印或在線顯示。";
 
 /* No comment provided by engineer. */
-"Organize chats into lists" = "將聊天組織到列表";
 
 /* No comment provided by engineer. */
 "other" = "其他";
@@ -4765,7 +4657,6 @@ alert button */
 "Owners & contributors" = "所有者和貢獻者";
 
 /* No comment provided by engineer. */
-"Ownership: you can run your own relays." = "所有權：你可以運營自己的中繼。";
 
 /* No comment provided by engineer. */
 "Passcode" = "密碼";
@@ -4801,7 +4692,6 @@ alert button */
 "Paste link / Scan" = "粘貼鏈接 / 掃描";
 
 /* No comment provided by engineer. */
-"Paste link to connect!" = "粘貼鏈接以連接！";
 
 /* No comment provided by engineer. */
 "Paste the code you received." = "粘貼你收到的代碼。";
@@ -4849,7 +4739,6 @@ alert button */
 "Permanent decryption error" = "解密錯誤";
 
 /* No comment provided by engineer. */
-"Picture-in-picture calls" = "畫中畫通話";
 
 /* No comment provided by engineer. */
 "PING count" = "PING 次數";
@@ -4858,7 +4747,6 @@ alert button */
 "PING interval" = "PING 間隔";
 
 /* No comment provided by engineer. */
-"Play from the chat list." = "從聊天列表播放。";
 
 /* No comment provided by engineer. */
 "Please ask your contact to enable calls." = "請要求您的聯繫人開通通話功能。";
@@ -4921,13 +4809,11 @@ alert button */
 "Please wait for token to be registered." = "請等待token註冊完成。";
 
 /* No comment provided by engineer. */
-"Polish interface" = "波蘭語介面";
 
 /* No comment provided by engineer. */
 "Port" = "端口";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "保留最後的訊息草稿及其附件。";
 
 /* No comment provided by engineer. */
 "Preset relay address" = "預設中繼地址";
@@ -4948,28 +4834,23 @@ alert button */
 "Previously connected servers" = "以前連接的服務器";
 
 /* No comment provided by engineer. */
-"Privacy for your customers." = "客户隱私。";
 
 /* No comment provided by engineer. */
 "Privacy policy and conditions of use." = "隱私政策和使用條款。";
 
 /* No comment provided by engineer. */
-"Privacy: for owners and subscribers." = "隱私：保護所有者和訂閲者。";
 
 /* No comment provided by engineer. */
 "Private and secure messaging." = "私密且安全的訊息傳遞。";
 
 /* No comment provided by engineer. */
-"Private filenames" = "私密檔案名";
 
 /* No comment provided by engineer. */
-"Private media file names." = "私密媒體檔案名。";
 
 /* No comment provided by engineer. */
 "Private message routing" = "私有訊息路由";
 
 /* No comment provided by engineer. */
-"Private message routing 🚀" = "私有訊息路由 🚀";
 
 /* name of notes to self */
 "Private notes" = "私密筆記";
@@ -5048,10 +4929,8 @@ alert title */
 "Protect IP address" = "保護 IP 地址";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "使用密碼保護您的聊天資料！";
 
 /* No comment provided by engineer. */
-"Protect your IP address from the messaging relays chosen by your contacts.\nEnable in *Network & servers* settings." = "保護您的 IP 地址免受聯繫人選擇的訊息中繼的攻擊。\n在*網絡和服務器*設置中啓用。";
 
 /* No comment provided by engineer. */
 "Protocol background timeout" = "協議後台超時";
@@ -5072,7 +4951,6 @@ alert title */
 "Proxy requires password" = "proxy需要密碼";
 
 /* No comment provided by engineer. */
-"Public channels - speak freely 🚀" = "公開頻道 - 自由發言 🚀";
 
 /* alert title */
 "Purchase error" = "購買錯誤";
@@ -5093,7 +4971,6 @@ alert title */
 "quantum resistant e2e encryption" = "抗量子端到端加密";
 
 /* No comment provided by engineer. */
-"Quantum resistant encryption" = "抗量子加密";
 
 /* No comment provided by engineer. */
 "Rate the app" = "評價此應用程式";
@@ -5163,7 +5040,6 @@ alert title */
 "Recipient(s) can't see who this message is from." = "收件人看不到這條訊息來自何人。";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "對方會在您鍵入時看到更新。";
 
 /* No comment provided by engineer. */
 "Reconnect" = "重新連接";
@@ -5202,7 +5078,6 @@ alert title */
 "Redeem code" = "兑換代碼";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "減少電池使用量";
 
 /* No comment provided by engineer. */
 "Register" = "註冊";
@@ -5270,7 +5145,6 @@ swipe action */
 "Relays added: %@." = "已添加中繼：%@。";
 
 /* No comment provided by engineer. */
-"Reliability: many relays per channel." = "可靠性：每個頻道使用多箇中繼。";
 
 /* alert button */
 "Remind me later" = "稍後提醒";
@@ -5336,7 +5210,6 @@ swipe action */
 "removed you" = "已將您移除";
 
 /* No comment provided by engineer. */
-"Removes messages and blocks members." = "刪除訊息並封禁成員。";
 
 /* No comment provided by engineer. */
 "Renegotiate" = "重新協商";
@@ -5504,7 +5377,6 @@ swipe action */
 "Review conditions" = "審閲條款";
 
 /* No comment provided by engineer. */
-"Review group members" = "審核羣成員";
 
 /* admission stage */
 "Review members" = "審核成員";
@@ -5543,19 +5415,14 @@ swipe action */
 "Run chat" = "運行聊天";
 
 /* No comment provided by engineer. */
-"Safe web links" = "安全的網頁鏈接";
 
 /* No comment provided by engineer. */
-"Safely receive files" = "安全接收檔案";
 
 /* No comment provided by engineer. */
-"Safer channels" = "更安全的頻道";
 
 /* No comment provided by engineer. */
-"Safer groups" = "更安全的羣組";
 
 /* No comment provided by engineer. */
-"Sale starts on December 12." = "12 月 12 日開始銷售。";
 
 /* alert action
 alert button
@@ -5686,7 +5553,6 @@ chat item action */
 "Search" = "搜索";
 
 /* No comment provided by engineer. */
-"Search bar accepts invitation links." = "搜索欄接受邀請鏈接。";
 
 /* No comment provided by engineer. */
 "Search files" = "搜索檔案";
@@ -5725,7 +5591,6 @@ chat item action */
 "Secured" = "擔保";
 
 /* No comment provided by engineer. */
-"Security assessment" = "安全評估";
 
 /* No comment provided by engineer. */
 "Security code" = "安全碼";
@@ -5734,7 +5599,6 @@ chat item action */
 "security code changed" = "安全密碼已更改";
 
 /* No comment provided by engineer. */
-"Security: owners hold channel keys." = "安全性：所有者持有頻道密鑰。";
 
 /* chat item action */
 "Select" = "選擇";
@@ -5800,7 +5664,6 @@ chat item action */
 "Send notifications" = "發送通知";
 
 /* No comment provided by engineer. */
-"Send private reports" = "發送私下舉報";
 
 /* No comment provided by engineer. */
 "Send questions and ideas" = "發送問題和想法";
@@ -5818,7 +5681,6 @@ chat item action */
 "Send the link via any messenger - it's secure. Ask to paste into POPOPX." = "通過任何通訊應用發送鏈接，這是安全的。請對方粘貼到 POPOPX 中。";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "發送它們來自圖庫或自定義鍵盤。";
 
 /* No comment provided by engineer. */
 "Send up to 100 last messages to new members." = "給新成員發送最多 100 條歷史訊息。";
@@ -5827,7 +5689,6 @@ chat item action */
 "Send up to 100 last messages to new subscribers." = "最多將最近 100 條訊息發送給新訂閲者。";
 
 /* No comment provided by engineer. */
-"Send your private feedback to groups." = "向羣發送私密反饋。";
 
 /* alert message */
 "Sender cancelled file transfer." = "發送人已取消檔案傳輸。";
@@ -5875,7 +5736,6 @@ chat item action */
 "Sent messages" = "已發送的訊息";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "已發送的訊息將在設定的時間後被刪除。";
 
 /* No comment provided by engineer. */
 "Sent reply" = "已發送回覆";
@@ -5965,13 +5825,11 @@ chat item action */
 "Set group preferences" = "設置羣組偏好設置";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "設置它以代替系統身分驗證。";
 
 /* No comment provided by engineer. */
 "Set member admission" = "設置成員入羣准許";
 
 /* No comment provided by engineer. */
-"Set message expiration in chats." = "在聊天中設置訊息過期時間。";
 
 /* profile update event chat item */
 "set new contact address" = "設置新的聯繫地址";
@@ -5989,10 +5847,8 @@ chat item action */
 "Set passphrase to export" = "設置密碼來導出";
 
 /* No comment provided by engineer. */
-"Set profile bio and welcome message." = "設置自我介紹和歡迎訊息。";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "設置向新成員顯示的訊息！";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "設置proxy/安全連線的超時時間";
@@ -6010,7 +5866,6 @@ chat item action */
 "Setup routers" = "設置路由器";
 
 /* No comment provided by engineer. */
-"Shape profile images" = "改變個人資料圖形狀";
 
 /* alert action
 chat item action */
@@ -6035,7 +5890,6 @@ chat item action */
 "Share channel" = "分享頻道";
 
 /* No comment provided by engineer. */
-"Share from other apps." = "從其他應用程式共享。";
 
 /* No comment provided by engineer. */
 "Share link" = "分享鏈接";
@@ -6068,7 +5922,6 @@ chat item action */
 "Share with POPOPX contacts" = "與 POPOPX 聯繫人分享";
 
 /* No comment provided by engineer. */
-"Share your address" = "分享地址";
 
 /* No comment provided by engineer. */
 "Short description" = "短描述";
@@ -6077,7 +5930,6 @@ chat item action */
 "Short link" = "短鏈接";
 
 /* No comment provided by engineer. */
-"Short POPOPX address" = "POPOPX 短地址";
 
 /* No comment provided by engineer. */
 "Show → on messages sent via private routing." = "顯示 → 通過專用路由發送的信息.";
@@ -6133,7 +5985,6 @@ chat item action */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "POPOPX Chat 的安全性 由 Trail of Bits 審核。";
 
 /* popopx link type */
 "POPOPX contact address" = "POPOPX 聯繫地址";
@@ -6181,16 +6032,13 @@ chat item action */
 "POPOPX one-time invitation" = "POPOPX 一次性邀請";
 
 /* No comment provided by engineer. */
-"POPOPX protocols reviewed by Trail of Bits." = "POPOPX 協議由 Trail of Bits 審閲。";
 
 /* No comment provided by engineer. */
-"POPOPX public names" = "POPOPX 公開名稱";
 
 /* popopx link type */
 "POPOPX relay address" = "POPOPX 中繼地址";
 
 /* No comment provided by engineer. */
-"Simplified incognito mode" = "簡化的隱身模式";
 
 /* No comment provided by engineer. */
 "Since" = "開始於";
@@ -6239,7 +6087,6 @@ report reason */
 "Spam" = "垃圾信息";
 
 /* No comment provided by engineer. */
-"Square, circle, or anything in between." = "方形、圓形、或兩者之間的任意形狀.";
 
 /* chat item text */
 "standard end-to-end encryption" = "標準端到端加密";
@@ -6387,7 +6234,6 @@ alert title */
 "Support POPOPX" = "支持 POPOPX";
 
 /* No comment provided by engineer. */
-"Support POPOPX and get a badge." = "支持 POPOPX 並獲得徽章。";
 
 /* No comment provided by engineer. */
 "Support POPOPX to send larger files that stay available longer" = "支持 POPOPX 即可發送更大的檔案，且保留更久";
@@ -6402,16 +6248,13 @@ alert title */
 "supporter badge" = "支持者徽章";
 
 /* No comment provided by engineer. */
-"Supporter badges" = "支持者徽章";
 
 /* No comment provided by engineer. */
 "Supporter: 2 GB files available for 7 days." = "支持者：2 GB 檔案，可保留 7 天。";
 
 /* No comment provided by engineer. */
-"Switch audio and video during the call." = "通話期間切換音頻和視頻。";
 
 /* No comment provided by engineer. */
-"Switch chat profile for 1-time invitations." = "對一次性邀請切換聊天個人資料。";
 
 /* No comment provided by engineer. */
 "System" = "系統";
@@ -6514,10 +6357,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "感謝您安裝 POPOPX Chat！";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "感謝使用者——[通過 Weblate 貢獻](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)！";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "感謝使用者——通過 Weblate 做出貢獻！";
 
 /* alert message */
 "The address will be short, and your profile will be shared via the address." = "地址不會長，將通過該簡短地址分享個人資料。";
@@ -6639,7 +6480,6 @@ server test failure */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "我們錯過的第二個\"√\"！✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "發送人可能已刪除連接請求。";
@@ -6808,19 +6648,16 @@ alert subtitle */
 "To connect, your contact can scan QR code or use the link in the app." = "您的聯繫人可以掃描二維碼或使用應用程式中的鏈接來建立連接。";
 
 /* No comment provided by engineer. */
-"To hide unwanted messages." = "隱藏不需要的信息。";
 
 /* No comment provided by engineer. */
 "To make a new connection" = "建立新連接";
 
 /* No comment provided by engineer. */
-"To make POPOPX Network last." = "讓 POPOPX Network 長久延續。";
 
 /* No comment provided by engineer. */
 "To protect against your link being replaced, you can compare contact security codes." = "為了防止鏈接被替換，你可以比較聯繫人安全代碼。";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "為了保護時區，圖像/語音檔案使用 UTC。";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "為保護您的信息，請打開 POPOPX 鎖定。\n在啓用此功能之前，系統將提示您完成身分驗證。";
@@ -6874,7 +6711,6 @@ alert subtitle */
 "To verify end-to-end encryption with your contact compare (or scan) the code on your devices." = "要與您的聯繫人驗證端到端加密，請比較（或掃描）您設備上的代碼。";
 
 /* No comment provided by engineer. */
-"Toggle incognito when connecting." = "在連接時切換隱身模式。";
 
 /* token status */
 "Token status: %@." = "令牌狀態：%@。";
@@ -6901,7 +6737,6 @@ alert subtitle */
 "Trying to connect to the server used to receive messages from this connection." = "嘗試連接到用於從該連接接收訊息的服務器。";
 
 /* No comment provided by engineer. */
-"Turkish interface" = "土耳其語介面";
 
 /* No comment provided by engineer. */
 "Turn off" = "關閉";
@@ -7073,7 +6908,6 @@ alert title */
 "Upgrade link" = "升級鏈接";
 
 /* No comment provided by engineer. */
-"Upgrade your address" = "升級你的地址";
 
 /* No comment provided by engineer. */
 "Upload errors" = "上傳錯誤";
@@ -7157,10 +6991,8 @@ alert title */
 "Use TCP port 443 for preset servers only." = "僅預設服務器使用 TCP 協議 443 端口。";
 
 /* No comment provided by engineer. */
-"Use the app while in the call." = "通話時使用本應用.";
 
 /* No comment provided by engineer. */
-"Use the app with one hand." = "用一隻手使用應用程式。";
 
 /* No comment provided by engineer. */
 "Use this address in your social media profile, website, or email signature." = "在社交媒體資料、網站或電子郵件簽名中使用該地址。";
@@ -7193,7 +7025,6 @@ alert title */
 "Verify connection" = "驗證連接";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "驗證連接安全";
 
 /* No comment provided by engineer. */
 "Verify connections" = "驗證連接";
@@ -7232,7 +7063,6 @@ alert title */
 "via relay" = "通過中繼";
 
 /* No comment provided by engineer. */
-"Via secure quantum resistant protocol." = "通過安全的、抗量子計算機破解的協議。";
 
 /* No comment provided by engineer. */
 "video" = "視頻";
@@ -7253,7 +7083,6 @@ alert title */
 "Videos" = "視頻";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "最大 1gb 的視頻和檔案";
 
 /* No comment provided by engineer. */
 "View conditions" = "查看條款";
@@ -7262,7 +7091,6 @@ alert title */
 "View security code" = "查看安全碼";
 
 /* No comment provided by engineer. */
-"View updated conditions" = "查看更新後的條款";
 
 /* No comment provided by engineer. */
 "View your badge" = "查看你的徽章";
@@ -7334,7 +7162,6 @@ alert title */
 "Warning: you may lose some data!" = "警告：您可能會丟失部分數據！";
 
 /* No comment provided by engineer. */
-"We made connecting simpler for new users." = "我們讓連接對新使用者更簡單。";
 
 /* No comment provided by engineer. */
 "Webpage code" = "網頁代碼";
@@ -7358,7 +7185,6 @@ alert title */
 "Welcome message is too long" = "歡迎訊息太大了";
 
 /* No comment provided by engineer. */
-"Welcome your contacts 👋" = "歡迎聯繫人👋";
 
 /* No comment provided by engineer. */
 "What's new" = "更新內容";
@@ -7367,7 +7193,6 @@ alert title */
 "When available" = "當可用時";
 
 /* No comment provided by engineer. */
-"When connecting audio and video calls." = "連接音頻和視頻通話時。";
 
 /* No comment provided by engineer. */
 "when IP hidden" = "當 IP 隱藏時";
@@ -7388,19 +7213,15 @@ alert title */
 "WiFi" = "WiFi";
 
 /* No comment provided by engineer. */
-"Will be enabled in direct chats!" = "將在私聊中啓用！";
 
 /* No comment provided by engineer. */
 "Wired ethernet" = "有線以太網";
 
 /* No comment provided by engineer. */
-"With encrypted files and media." = "加密的檔案和媒體。";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "帶有可選的歡迎訊息。";
 
 /* No comment provided by engineer. */
-"With reduced battery usage." = "降低了電量使用。";
 
 /* No comment provided by engineer. */
 "Without Tor or VPN, your IP address will be visible to file servers." = "如果沒有 Tor 或 安全連線，您的 IP 地址將對檔案服務器可見。";
@@ -7442,7 +7263,6 @@ alert title */
 "You allow" = "您允許";
 
 /* No comment provided by engineer. */
-"You already have a badge!" = "你已經擁有徽章！";
 
 /* No comment provided by engineer. */
 "You already have a chat profile with the same display name. Please choose another name." = "您已經有一個顯示名相同的聊天資料。請選擇另一個名字。";
@@ -7760,7 +7580,6 @@ alert title */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "除非您的聯繫人已刪除此連接或此鏈接已被使用，否則它可能是一個錯誤——請報告。\n如果要連接，請讓您的聯繫人創建另一個連接鏈接，並檢查您的網絡連接是否穩定。";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "您的聯繫人可以允許完全刪除訊息。";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "與您的聯繫人保持連接。";
@@ -8390,7 +8209,6 @@ alert title */
 /* POPOPX round 18 tier A */
 "Delete temp data" = "刪除臨時數據";
 "Group invitations" = "羣組邀請";
-"Learn more." = "瞭解更多。";
 "Show encryption" = "顯示加密";
 "Sign message" = "為訊息簽名";
 "Signing proves you authored this message and can't be denied later." = "簽名可證明這條訊息由你發出，且事後無法抵賴。";
@@ -9711,7 +9529,6 @@ alert title */
 "Untitled profile page" = "未命名資料頁";
 "Up to %lld characters. It travels with the red packet." = "最多 %lld 個字符，隨紅包一起送達。";
 "Updated at %@" = "已於 %@ 更新";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "請在所在國家與地區的法律範圍內使用 POPOPX。公開羣組與廂語廣播不得包含違法內容、垃圾信息或對他人的騷擾。";
 "Use the 12-word mnemonic phrase" = "使用 12 詞助記詞";
 "Valid until %@" = "有效期至 %@";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "有效期至 %@。票據到期時，歷史記錄與已收到的訊息不會消失。";
@@ -11038,3 +10855,5 @@ alert title */
 "Invite card, %@" = "邀請名片，%@";
 "Awaiting Bluetooth permission" = "等待藍牙權限";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "正在等待你對藍牙權限提示的答覆。答覆後，此行會顯示真實的射頻狀態。";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "在您所在國家或地區的法律範圍內使用 POPOPX。我們對令人反感的內容與濫用行為零容忍：公開群組與 Cabin 廣播不得包含違法內容、垃圾訊息或對其他使用者的騷擾。我們會在 24 小時內處理檢舉，移除違規內容並逐出發布者。";
+"Get POPOPX name" = "獲得 POPOPX 名稱";

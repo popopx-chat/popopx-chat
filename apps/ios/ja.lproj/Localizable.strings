@@ -12,13 +12,10 @@
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- より安定したメッセージ配信。\n- 改良されたグループ。\n- などなど！";
 
 /* No comment provided by engineer. */
-"- optionally notify deleted contacts.\n- profile names with spaces.\n- and more!" = "- 任意で削除された連絡先へ通知します。\n- プロフィール名に空白を含めることができます。\n- and more!";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- 最長 5 分間の音声メッセージ。\n- 消えるまでのカスタム時間。\n- 編集履歴。";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 色付き!";
@@ -333,7 +330,6 @@ time interval */
 "30 seconds" = "30秒";
 
 /* No comment provided by engineer. */
-"A few more things" = "その他";
 
 /* notification title */
 "A new contact" = "新しい連絡先";
@@ -421,7 +417,6 @@ swipe action */
 "Add server" = "サーバを追加";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "QRコードでサーバを追加する。";
 
 /* No comment provided by engineer. */
 "Add team members" = "チームメンバーを追加";
@@ -454,7 +449,6 @@ swipe action */
 "admin" = "管理者";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "管理者はグループの参加リンクを生成できます。";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "ネットワーク詳細設定";
@@ -478,7 +472,6 @@ swipe action */
 "All chats and messages will be deleted - this cannot be undone!" = "全チャットとメッセージが削除されます(※元に戻せません※)！";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "入力するとすべてのデータが消去されます。";
 
 /* No comment provided by engineer. */
 "All group members will remain connected." = "グループ全員の接続が継続します。";
@@ -598,10 +591,8 @@ swipe action */
 "App build: %@" = "アプリのビルド: %@";
 
 /* No comment provided by engineer. */
-"App data migration" = "アプリデータの移行";
 
 /* No comment provided by engineer. */
-"App encrypts new local files (except videos)." = "アプリは新しいローカルファイル（ビデオを除く）を暗号化します。";
 
 /* No comment provided by engineer. */
 "App icon" = "アプリのアイコン";
@@ -670,7 +661,6 @@ swipe action */
 "Auto-accept" = "自動承認";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "連絡先を自動的に承諾";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "画像を自動的に受信";
@@ -691,7 +681,6 @@ swipe action */
 "Bad message ID" = "メッセージ ID が正しくありません";
 
 /* No comment provided by engineer. */
-"Better messages" = "より良いメッセージ";
 
 /* No comment provided by engineer. */
 "bold" = "太文字";
@@ -712,10 +701,8 @@ swipe action */
 "Both you and your contact can send voice messages." = "あなたと連絡相手が音声メッセージを送信できます。";
 
 /* No comment provided by engineer. */
-"Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "ブルガリア語、フィンランド語、タイ語、ウクライナ語 - ユーザーと [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)に感謝します！";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "チャット プロファイル経由 (デフォルト) または 接続経由 (BETA).";
 
 /* No comment provided by engineer. */
 "Call already ended!" = "通話は既に終了してます！";
@@ -844,7 +831,6 @@ set passcode view */
 "Check server address and try again." = "サーバのアドレスを確認してから再度試してください。";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "中国語とスペイン語UI";
 
 /* No comment provided by engineer. */
 "Choose file" = "ファイルを選択";
@@ -883,7 +869,6 @@ set passcode view */
 "Compare file" = "ファイルを比較";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "連絡先とセキュリティコードを確認する。";
 
 /* No comment provided by engineer. */
 "complete" = "完了";
@@ -920,7 +905,6 @@ server test step */
 "connect to POPOPX Chat developers." = "POPOPX Chat 開発者に接続します。";
 
 /* No comment provided by engineer. */
-"Connect to your friends faster." = "友達ともっと速くつながりましょう。";
 
 /* new chat sheet title */
 "Connect via link" = "リンク経由で接続";
@@ -986,7 +970,6 @@ server test step */
 "Connection" = "接続";
 
 /* No comment provided by engineer. */
-"Connection and servers status." = "接続とサーバーのステータス。";
 
 /* alert title */
 "Connection error" = "接続エラー";
@@ -1061,7 +1044,6 @@ server test step */
 "Create link" = "リンクを生成する";
 
 /* No comment provided by engineer. */
-"Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" = "[デスクトップアプリ](https://popopx.chat/downloads/)で新しいプロファイルを作成します。 💻";
 
 /* No comment provided by engineer. */
 "Create profile" = "プロフィールを作成する";
@@ -1316,7 +1298,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "アプリ/データベースで異なる移行：%@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "異なった名前、アバター、トランスポート隔離。";
 
 /* connection level description */
 "direct" = "直接";
@@ -1475,7 +1456,6 @@ alert button */
 "Encrypt local files" = "ローカルファイルを暗号化する";
 
 /* No comment provided by engineer. */
-"Encrypt stored files & media" = "保存されたファイルとメディアを暗号化する";
 
 /* No comment provided by engineer. */
 "Encrypted database" = "暗号化済みデータベース";
@@ -1697,7 +1677,6 @@ snd error text */
 "Error: URL is invalid" = "エラー: 無効なURL";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "会話中に無効になっている場合でも。";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "保存せずに閉じる";
@@ -1718,7 +1697,6 @@ snd error text */
 "Failed to remove passphrase" = "パスフレーズの削除に失敗";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "送信者がオンラインになるまでの待ち時間がなく、速い！";
 
 /* swipe action */
 "Favorite" = "お気に入り";
@@ -1748,13 +1726,10 @@ snd error text */
 "Files and media prohibited!" = "ファイルとメディアは禁止されています!";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "未読とお気に入りをフィルターします。";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "ついに、私たちはそれらを手に入れました! 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "チャットを素早く検索";
 
 /* relay test error
 server test error */
@@ -1770,7 +1745,6 @@ server test error */
 "Fix connection?" = "接続を修正しますか?";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "バックアップの復元後に暗号化を修正します。";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "連絡先による修正はサポートされていません";
@@ -1782,7 +1756,6 @@ server test error */
 "For console" = "コンソール";
 
 /* No comment provided by engineer. */
-"French interface" = "フランス語UI";
 
 /* No comment provided by engineer. */
 "Full link" = "フルリンク";
@@ -1791,13 +1764,10 @@ server test error */
 "Full name (optional)" = "フルネーム (任意)：";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "完全に再実装されました - バックグラウンドで動作します!";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "バッテリー使用量をさらに削減";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GIFとステッカー";
 
 /* No comment provided by engineer. */
 "Group" = "グループ";
@@ -1827,13 +1797,11 @@ server test error */
 "Group link" = "グループのリンク";
 
 /* No comment provided by engineer. */
-"Group links" = "グループのリンク";
 
 /* notification */
 "Group message:" = "グループメッセージ:";
 
 /* No comment provided by engineer. */
-"Group moderation" = "グループのモデレーション";
 
 /* No comment provided by engineer. */
 "Group preferences" = "グループの設定";
@@ -1848,7 +1816,6 @@ server test error */
 "group profile updated" = "グループのプロフィールが更新されました";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "グループのウェルカムメッセージ";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "全員にとってグループが削除されます (※元に戻せません※)！";
@@ -1863,7 +1830,6 @@ server test error */
 "Hidden" = "プライベート";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "非表示のチャット プロフィール";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "非表示のプロフィールのパスワード";
@@ -1872,7 +1838,6 @@ server test error */
 "Hide" = "プライベートにする";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "起動中アプリリストに出ないようにする。";
 
 /* No comment provided by engineer. */
 "Hide profile" = "プロフィールを隠す";
@@ -1935,10 +1900,8 @@ server test error */
 "Import database" = "データベースを読み込む";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "プライバシーとセキュリティ強化";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "サーバ設定の向上";
 
 /* No comment provided by engineer. */
 "In reply to" = "返信先";
@@ -2076,13 +2039,11 @@ server test error */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "このリンクからすでに接続されているようです。そうでない場合は、エラー(%@)が発生しました。";
 
 /* No comment provided by engineer. */
-"Italian interface" = "イタリア語UI";
 
 /* No comment provided by engineer. */
 "italic" = "斜体";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "日本語UI";
 
 /* swipe action */
 "Join" = "参加";
@@ -2100,7 +2061,6 @@ server test error */
 "Joining group" = "グループに参加";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "接続を維持";
 
 /* No comment provided by engineer. */
 "Keychain error" = "キーチェーンのエラー";
@@ -2157,7 +2117,6 @@ server test error */
 "Lock mode" = "ロックモード";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "メッセージを1つ消す";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "プロフィールを非表示にできます！";
@@ -2181,7 +2140,6 @@ server test error */
 "marked deleted" = "削除済みとマーク";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "最大 30 秒で即時受信します。";
 
 /* member role */
 "member" = "メンバー";
@@ -2286,13 +2244,11 @@ server test error */
 "months" = "月";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "まだまだ改善してまいります！";
 
 /* item status description */
 "Most likely this connection is deleted." = "おそらく、この接続は削除されています。";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "複数チャットのプロフィール";
 
 /* notification label action */
 "Mute" = "ミュート";
@@ -2322,7 +2278,6 @@ server test error */
 "New contact:" = "新しい連絡先：";
 
 /* No comment provided by engineer. */
-"New desktop app!" = "新しいデスクトップアプリ！";
 
 /* No comment provided by engineer. */
 "New display name" = "新たな表示名";
@@ -2397,7 +2352,6 @@ server test error */
 "Notifications are disabled!" = "通知が無効になっています!";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "管理者は次のことができます。\n- メンバーのメッセージを削除します。\n- メンバーを無効にする (メッセージの送信不可)";
 
 /* member role */
 "observer" = "オブザーバー";
@@ -2571,10 +2525,8 @@ alert button */
 "Please store passphrase securely, you will NOT be able to change it if you lose it." = "パスフレーズを失くさないように保管してください。失くすと変更できなくなります。";
 
 /* No comment provided by engineer. */
-"Polish interface" = "ポーランド語UI";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "添付を含めて、下書きを保存する。";
 
 /* No comment provided by engineer. */
 "Preset server address" = "プレセットサーバのアドレス";
@@ -2583,7 +2535,6 @@ alert button */
 "Preview" = "プレビュー";
 
 /* No comment provided by engineer. */
-"Private filenames" = "プライベートなファイル名";
 
 /* name of notes to self */
 "Private notes" = "プライベートノート";
@@ -2625,7 +2576,6 @@ alert button */
 "Protect app screen" = "アプリ画面を守る";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "チャットのプロフィールをパスワードで保護します！";
 
 /* No comment provided by engineer. */
 "Protocol timeout" = "プロトコル・タイムアウト";
@@ -2679,7 +2629,6 @@ alert button */
 "Receiving via" = "経由で受信";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "受信者には、入力時に更新内容が表示されます。";
 
 /* No comment provided by engineer. */
 "Reconnect all connected servers to force message delivery. It uses additional traffic." = "接続されているすべてのサーバーを再接続して、メッセージを強制的に配信します。 追加のトラフィックを使用します。";
@@ -2694,7 +2643,6 @@ alert button */
 "Record updated at: %@" = "レコード更新日時: %@";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "電池使用量低減";
 
 /* alert action
 reject incoming call via notification
@@ -2875,7 +2823,6 @@ chat item action */
 "Secure queue" = "待ち行列セキュリティ確認";
 
 /* No comment provided by engineer. */
-"Security assessment" = "セキュリティ評価";
 
 /* No comment provided by engineer. */
 "Security code" = "セキュリティコード";
@@ -2923,7 +2870,6 @@ chat item action */
 "Send questions and ideas" = "質問やアイデアを送る";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "ギャラリーまたはカスタム キーボードから送信します。";
 
 /* alert message */
 "Sender cancelled file transfer." = "送信者がファイル転送をキャンセルしました。";
@@ -2944,7 +2890,6 @@ chat item action */
 "Sent message" = "送信";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "一定時間が経ったら送信されたメッセージが削除されます。";
 
 /* server test error */
 "Server requires authorization to create queues, check password." = "キューを作成するにはサーバーの認証が必要です。パスワードを確認してください。";
@@ -2968,7 +2913,6 @@ chat item action */
 "Set group preferences" = "グループの設定を行う";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "システム認証の代わりに設定します。";
 
 /* No comment provided by engineer. */
 "Set passcode" = "パスコードを設定する";
@@ -2977,7 +2921,6 @@ chat item action */
 "Set passphrase to export" = "暗証フレーズを設定してからエクスポート";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "新しいメンバーに表示されるメッセージを設定してください!";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "プロキシ/VPN のタイムアウトを設定する";
@@ -3020,7 +2963,6 @@ chat item action */
 "POPOPX Address" = "POPOPXアドレス";
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "POPOPX Chat のセキュリティは Trail of Bits によって監査されました。";
 
 /* popopx link type */
 "POPOPX contact address" = "POPOPX連絡先アドレス";
@@ -3050,7 +2992,6 @@ chat item action */
 "POPOPX one-time invitation" = "POPOPX使い捨て招待リンク";
 
 /* No comment provided by engineer. */
-"Simplified incognito mode" = "シークレットモードの簡素化";
 
 /* No comment provided by engineer. */
 "Skip" = "スキップ";
@@ -3162,10 +3103,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "POPOPX Chatをインストールしていただき、ありがとうございます！";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "ユーザーに感謝します – [Weblate 経由で貢献してください](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)！";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "ユーザーに感謝します – Weblate 経由で貢献してください!";
 
 /* No comment provided by engineer. */
 "The app can notify you when you receive messages or contact requests - please open settings to enable." = "アプリは、メッセージや連絡先のリクエストを受信したときに通知することができます - 設定を開いて有効にしてください。";
@@ -3201,7 +3140,6 @@ server test failure */
 "The old database was not removed during the migration, it can be deleted." = "古いデータベースは移行時に削除されなかったので、削除することができます。";
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "長らくお待たせしました！ ✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "送信元が繋がりリクエストを削除したかもしれません。";
@@ -3246,7 +3184,6 @@ server test failure */
 "To make a new connection" = "新規に接続する場合";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "時間帯を漏らさないために、画像と音声ファイルはUTCを使います。";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "あなたのデータを守るために、POPOPXロックをオンにしてください。\nオンにするには、認証ステップが行われます。";
@@ -3372,7 +3309,6 @@ server test failure */
 "Using POPOPX Chat servers." = "POPOPX チャット サーバーを使用する。";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "接続のセキュリティを確認";
 
 /* No comment provided by engineer. */
 "Verify security code" = "セキュリティコードを確認";
@@ -3405,7 +3341,6 @@ server test failure */
 "Video will be received when your contact is online, please wait or check later!" = "動画は相手がオンラインになったら受信されます。しばらくお待ちください！";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "1GBまでのビデオとファイル";
 
 /* No comment provided by engineer. */
 "View security code" = "セキュリティコードを確認";
@@ -3468,7 +3403,6 @@ server test failure */
 "When you share an incognito profile with somebody, this profile will be used for the groups they invite you to." = "連絡相手にシークレットモードのプロフィールを共有すると、その連絡相手に招待されたグループでも同じプロフィールが使われます。";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "任意のウェルカムメッセージ付き。";
 
 /* No comment provided by engineer. */
 "Wrong database passphrase" = "データベースのパスフレーズが違います";
@@ -3642,7 +3576,6 @@ server test failure */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "連絡先が接続を削除したか、このリンクがすでに使用されている場合を除き、バグである可能性がありますので、報告してください。\n接続するには、連絡先に別の接続リンクを作成するよう依頼し、ネットワーク接続が安定していることを確認してください。";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "連絡先がメッセージの完全削除を許可できます。";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "連絡先は接続されたままになります。";
@@ -4344,7 +4277,6 @@ server test failure */
 "Correct name to %@?" = "名前を %@ に訂正しますか？";
 "Create 1-time link" = "使い捨てリンクを作成";
 "Create list" = "リストを作成";
-"Create your address" = "あなたのアドレスを作成";
 "Created at: %@" = "作成日時: %@";
 "Creating archive link" = "アーカイブリンクを作成しています";
 "Credential" = "認証情報";
@@ -4452,7 +4384,6 @@ server test failure */
 "Found desktop" = "見つかったデスクトップ";
 "From purchase key" = "購入キーから";
 "Fully decentralized – visible only to members." = "完全分散型 - メンバーにのみ表示されます。";
-"Get POPOPX name (BETA)" = "POPOPX 名を取得 (ベータ)";
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "バッジを取得すると、より大きなファイル (2〜5GB) をより長い期間 (7〜21日) 利用可能にでき、プロフィールにそれが表示されます。";
 "Get link" = "リンクを取得";
 "Get started" = "使い始める";
@@ -4491,7 +4422,6 @@ server test failure */
 "Keep unused invitation?" = "未使用の招待を保持しますか？";
 "Larger files available for longer." = "より大きなファイルをより長い期間利用できます。";
 "Larger files that stay available longer." = "より長く利用可能なより大きなファイル。";
-"Learn more." = "詳しくはこちら。";
 "Legend" = "凡例";
 "Link signature verified." = "リンクの署名が検証されました。";
 "Linked desktop options" = "連携しているデスクトップのオプション";
@@ -4713,8 +4643,6 @@ server test failure */
 "Share this 1-time invite link" = "この使い捨て招待リンクを共有";
 "Share via chat" = "チャット経由で共有";
 "Share with POPOPX contacts" = "POPOPX の連絡先と共有";
-"Share your address" = "あなたのアドレスを共有";
-"Short POPOPX address" = "POPOPX ショートアドレス";
 "Show QR code" = "QRコードを表示";
 "Show encryption" = "暗号化を表示";
 "Show message status" = "メッセージの状態を表示";
@@ -4742,11 +4670,9 @@ server test failure */
 "Subscription" = "購読";
 "Subscription cancelled" = "購読をキャンセルしました";
 "Support POPOPX" = "POPOPX をサポート";
-"Support POPOPX and get a badge." = "POPOPX をサポートしてバッジを入手しましょう。";
 "Support POPOPX to send larger files that stay available longer" = "POPOPX をサポートすると、より大きなファイルをより長く利用可能にできます";
 "Support the project" = "プロジェクトをサポート";
 "Supporter" = "サポーター";
-"Supporter badges" = "サポーターバッジ";
 "TCP port for messaging" = "メッセージ送信用の TCP ポート";
 "Tail" = "テール";
 "Tap to Connect" = "タップして接続";
@@ -4830,7 +4756,6 @@ server test failure */
 "Upgrade address?" = "アドレスをアップグレードしますか？";
 "Upgrade group link?" = "グループリンクをアップグレードしますか？";
 "Upgrade link" = "リンクをアップグレード";
-"Upgrade your address" = "あなたのアドレスをアップグレード";
 "Upload failed" = "アップロードに失敗しました";
 "Uploading archive" = "アーカイブをアップロード中";
 "Use SOCKS proxy" = "SOCKS プロキシを使用";
@@ -4849,7 +4774,6 @@ server test failure */
 "Verify database passphrase" = "データベースのパスフレーズを検証";
 "Verify name" = "名前を検証";
 "Verify passphrase" = "パスフレーズを検証";
-"View updated conditions" = "更新された利用条件を見る";
 "Wait" = "待機";
 "Wait response" = "応答を待機";
 "Waiting for channel owner to add relays." = "チャンネルのオーナーがリレーを追加するのを待っています。";
@@ -4864,7 +4788,6 @@ server test failure */
 "Without Tor or VPN, your IP address will be visible to file servers." = "Tor や仮想プライベートネットワークを使わない場合、あなたの IP アドレスはファイルサーバーに見られます。";
 "Without Tor or VPN, your IP address will be visible to these XFTP relays: %@." = "Tor や仮想プライベートネットワークを使わない場合、あなたの IP アドレスはこれらの XFTP リレーに見られます: %@.";
 "You **must not** use the same database on two devices." = "2 台のデバイスで同じデータベースを使うことは **絶対にできません**。";
-"You already have a badge!" = "あなたはすでにバッジを持っています！";
 "You are a contributor" = "あなたは貢献者です";
 "You are a moderator" = "あなたはモデレーターです";
 "You are a subscriber" = "あなたは購読者です";
@@ -6243,7 +6166,6 @@ server test failure */
 "Untitled profile page" = "名称なしのプロフィールページ";
 "Up to %lld characters. It travels with the red packet." = "最大 %lld 文字まで。紅包とともに届きます。";
 "Updated at %@" = "%@ に更新";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "所在する国の法律の範囲内で POPOPX を利用してください。公開グループと Cabin のブロードキャストに、違法な内容、スパム、他のユーザーへの嫌がらせを含めてはなりません。";
 "Use the 12-word mnemonic phrase" = "12 ワードの復元フレーズを使う";
 "Valid until %@" = "%@ まで有効";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "%@ まで有効です。チケットが期限切れでも、履歴と受信メッセージは消えません。";
@@ -7502,3 +7424,5 @@ server test failure */
 "Invite card, %@" = "招待カード、%@";
 "Awaiting Bluetooth permission" = "Bluetooth の許可を待機中";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Bluetooth の許可リクエストへの回答を待っています。回答すると、この行に実際の無線状態が表示されます。";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "お住まいの国の法律に従って POPOPX を使用してください。当社は不適切なコンテンツや虐待的な行為を一切許容しません。公開グループおよび Cabin のブロードキャストには、違法なコンテンツ、スパム、他のユーザーへの嫌がらせを含めないでください。通報を受け付けた場合は 24 時間以内にコンテンツを削除し、投稿したユーザーを退会させます。";
+"Get POPOPX name" = "POPOPX 名を取得";

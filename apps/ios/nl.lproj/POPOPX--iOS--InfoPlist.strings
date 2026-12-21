@@ -8,7 +8,7 @@
 "NSFaceIDUsageDescription" = "POPOPX gebruikt Face-ID voor lokale authenticatie";
 
 /* Privacy - Local Network Usage Description */
-"NSLocalNetworkUsageDescription" = "POPOPX maakt gebruik van lokale netwerktoegang om het gebruik van een gebruikerschatprofiel via de desktop-app op hetzelfde netwerk mogelijk te maken.";
+"NSLocalNetworkUsageDescription" = "POPOPX gebruikt je lokale netwerk om POPOPX-apparaten in de buurt te vinden en er gegevens mee uit te wisselen via een end-to-end versleutelde verbinding, bijvoorbeeld om deze iPhone aan je Mac te koppelen en chats op hetzelfde Wi-Fi-netwerk te spiegelen.";
 
 /* Privacy - Microphone Usage Description */
 "NSMicrophoneUsageDescription" = "POPOPX heeft microfoon toegang nodig voor audio en video oproepen en om spraak berichten op te nemen.";

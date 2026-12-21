@@ -2176,7 +2176,7 @@ struct ChatsListView: View {
         return Copy.emptyFilteredTitle
     }
 
-    /// The empty state must say clearly 'why it is empty': the four settings have different explanations, and none of them gets a 'coming soon'.
+    /// The empty state must say clearly 'why it is empty': the four settings have different explanations, and none of them may promise features that do not exist yet.
     private var detail: String {
         if searching { return Copy.emptySearchDetail(query) }
         if !hasAnyChat { return Copy.emptyNoneDetail }

@@ -12,16 +12,12 @@
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- une diffusion plus stable des messages.\n- des groupes un peu plus performants.\n- et bien d'autres choses encore !";
 
 /* No comment provided by engineer. */
-"- opt-in to send link previews.\n- prevent hyperlink phishing.\n- remove link tracking." = "- choisir d'envoyer des aperçus de lien.\n- empêcher l'hameçonnage par hyperlien.\n- retirer le traçage par liens.";
 
 /* No comment provided by engineer. */
-"- optionally notify deleted contacts.\n- profile names with spaces.\n- and more!" = "- option pour notifier les contacts supprimés.\n- noms de profil avec espaces.\n- et plus encore !";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- messages vocaux pouvant durer jusqu'à 5 minutes.\n- délai personnalisé de disparition.\n- l'historique de modification.";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 coloré!";
@@ -407,7 +403,6 @@ time interval */
 "A badge is an anonymous credential stored in your profile on your device. This credential is never sent to anyone." = "Un badge est un justificatif anonyme stocké dans votre profil sur votre appareil. Ce justificatif n’est jamais envoyé à qui que ce soit.";
 
 /* No comment provided by engineer. */
-"A few more things" = "Encore quelques points";
 
 /* No comment provided by engineer. */
 "A link for one person to connect" = "Un lien pour qu'une personne se connecte";
@@ -531,7 +526,6 @@ swipe action */
 "Add badge to your profile?" = "Ajouter un badge à votre profil ?";
 
 /* No comment provided by engineer. */
-"Add contributors." = "Ajouter des contributeurs.";
 
 /* No comment provided by engineer. */
 "Add description" = "Ajouter une description";
@@ -546,7 +540,6 @@ swipe action */
 "Add message" = "Ajouter un message";
 
 /* No comment provided by engineer. */
-"Add moderators and sign every message." = "Ajoutez des modérateurs et signez chaque message.";
 
 /* No comment provided by engineer. */
 "Add profile" = "Ajouter un profil";
@@ -564,7 +557,6 @@ swipe action */
 "Add server" = "Ajouter un serveur";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "Ajoutez des serveurs en scannant des codes QR.";
 
 /* No comment provided by engineer. */
 "Add team members" = "Ajouter des membres à l'équipe";
@@ -618,10 +610,8 @@ swipe action */
 "admins" = "admins";
 
 /* No comment provided by engineer. */
-"Admins can block a member for all." = "Les admins peuvent bloquer un membre pour tous.";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "Les admins peuvent créer les liens qui permettent de rejoindre les groupes.";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "Paramètres réseau avancés";
@@ -654,7 +644,6 @@ swipe action */
 "All chats will be removed from the list %@, and the list deleted." = "Toutes les conversations seront supprimées de la liste %@ et la liste sera supprimée.";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "Toutes les données sont effacées lorsqu'il est saisi.";
 
 /* No comment provided by engineer. */
 "All data is kept private on your device." = "Toutes les données restent confinées dans votre appareil.";
@@ -834,10 +823,8 @@ swipe action */
 "App build: %@" = "Build de l'app : %@";
 
 /* No comment provided by engineer. */
-"App data migration" = "Transfert des données de l'application";
 
 /* No comment provided by engineer. */
-"App encrypts new local files (except videos)." = "L'application chiffre les nouveaux fichiers locaux (sauf les vidéos).";
 
 /* No comment provided by engineer. */
 "App group:" = "Groupe de l'appli :";
@@ -888,7 +875,6 @@ swipe action */
 "Archive and upload" = "Archiver et téléverser";
 
 /* No comment provided by engineer. */
-"Archive contacts to chat later." = "Archiver les contacts pour discuter plus tard.";
 
 /* No comment provided by engineer. */
 "Archive report" = "Archiver le rapport";
@@ -951,7 +937,6 @@ swipe action */
 "Auto-accept" = "Auto-accepter";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "Demandes de contact auto-acceptées";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "Images auto-acceptées";
@@ -1017,37 +1002,26 @@ swipe action */
 "Benefits" = "Avantages";
 
 /* No comment provided by engineer. */
-"Better calls" = "Appels améliorés";
 
 /* No comment provided by engineer. */
-"Better channels 📢" = "De meilleurs canaux 📢";
 
 /* No comment provided by engineer. */
-"Better groups" = "Des groupes plus performants";
 
 /* No comment provided by engineer. */
-"Better groups performance" = "Meilleure performance des groupes";
 
 /* No comment provided by engineer. */
-"Better message dates." = "Meilleures dates de messages.";
 
 /* No comment provided by engineer. */
-"Better messages" = "Meilleurs messages";
 
 /* No comment provided by engineer. */
-"Better networking" = "Meilleure gestion de réseau";
 
 /* No comment provided by engineer. */
-"Better notifications" = "Notifications améliorées";
 
 /* No comment provided by engineer. */
-"Better privacy and security" = "Meilleure protection de la privacité et de la sécurité";
 
 /* No comment provided by engineer. */
-"Better security ✅" = "Sécurité accrue ✅";
 
 /* No comment provided by engineer. */
-"Better user experience" = "Une meilleure expérience pour l'utilisateur";
 
 /* No comment provided by engineer. */
 "Bio" = "Biographie";
@@ -1065,7 +1039,6 @@ swipe action */
 "Block for all" = "Bloqué pour tous";
 
 /* No comment provided by engineer. */
-"Block group members" = "Bloquer des membres d'un groupe";
 
 /* No comment provided by engineer. */
 "Block member" = "Bloquer ce membre";
@@ -1093,7 +1066,6 @@ marked deleted chat item preview text */
 "Blocked by admin" = "Bloqué par l'administrateur";
 
 /* No comment provided by engineer. */
-"Blur for better privacy." = "Rendez les images floues et protégez-les contre les regards indiscrets.";
 
 /* No comment provided by engineer. */
 "Blur media" = "Flouter les médias";
@@ -1129,13 +1101,11 @@ marked deleted chat item preview text */
 "Broadcast" = "Diffusion";
 
 /* No comment provided by engineer. */
-"Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Bulgare, finnois, thaï et ukrainien - grâce aux utilisateurs et à [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat) !";
 
 /* chat link info line */
 "Business address" = "Adresse professionnelle";
 
 /* No comment provided by engineer. */
-"Business chats" = "Conversations professionnelles";
 
 /* No comment provided by engineer. */
 "Business connection" = "Connexion pro";
@@ -1150,7 +1120,6 @@ marked deleted chat item preview text */
 "Buy in browser" = "Acheter dans le navigateur";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "Par profil de messagerie (par défaut) ou par connexion (BÊTA).";
 
 /* No comment provided by engineer. */
 "call" = "appeler";
@@ -1437,7 +1406,6 @@ chat toolbar */
 "Chat with member" = "Discuter avec un membre";
 
 /* No comment provided by engineer. */
-"Chat with members before they join." = "Discuter avec les membres avant qu'ils rejoignent le canal.";
 
 /* No comment provided by engineer. */
 "Chats" = "Conversations";
@@ -1476,7 +1444,6 @@ chat toolbar */
 "Checking your purchases" = "Vérification de vos achats";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "Interface en chinois et en espagnol";
 
 /* No comment provided by engineer. */
 "Choose _Migrate from another device_ on the new device and scan QR code." = "Choisissez _Transferer depuis un autre appareil_ sur le nouvel appareil et scannez le code QR.";
@@ -1521,7 +1488,6 @@ chat toolbar */
 "Clear verification" = "Retirer la vérification";
 
 /* No comment provided by engineer. */
-"Color chats with the new themes." = "Colorez vos conversations avec les nouveaux thèmes.";
 
 /* No comment provided by engineer. */
 "Color mode" = "Mode de couleur";
@@ -1536,7 +1502,6 @@ chat toolbar */
 "Compare file" = "Comparer le fichier";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "Comparez les codes de sécurité avec vos contacts.";
 
 /* No comment provided by engineer. */
 "complete" = "complet";
@@ -1581,7 +1546,6 @@ chat toolbar */
 "Confirm database upgrades" = "Confirmer la mise à niveau de la base de données";
 
 /* No comment provided by engineer. */
-"Confirm files from unknown servers." = "Confirmer les fichiers provenant de serveurs inconnus.";
 
 /* No comment provided by engineer. */
 "Confirm network settings" = "Confirmer les paramètres réseau";
@@ -1612,7 +1576,6 @@ server test step */
 "Connect automatically" = "Connexion automatique";
 
 /* No comment provided by engineer. */
-"Connect faster! 🚀" = "Connectez-vous plus vite ! 🚀";
 
 /* new chat action */
 "Connect to %@" = "Se connecter à %@";
@@ -1624,7 +1587,6 @@ server test step */
 "connect to POPOPX Chat developers." = "se connecter aux développeurs de POPOPX Chat.";
 
 /* No comment provided by engineer. */
-"Connect to your friends faster." = "Connectez-vous à vos amis plus rapidement.";
 
 /* new chat sheet title */
 "Connect to yourself?\nThis is your own one-time link!" = "Se connecter à soi-même ?\nIl s'agit de votre propre lien unique !";
@@ -1705,7 +1667,6 @@ server test step */
 "Connection" = "Connexion";
 
 /* No comment provided by engineer. */
-"Connection and servers status." = "État de la connexion et des serveurs.";
 
 /* No comment provided by engineer. */
 "Connection blocked" = "Connexion bloquée";
@@ -1870,7 +1831,6 @@ server test step */
 "Create 1-time link" = "Créer un lien unique";
 
 /* No comment provided by engineer. */
-"Create a group using a random profile." = "Création de groupes via un profil aléatoire.";
 
 /* No comment provided by engineer. */
 "Create a webpage to show your channel preview to visitors before they subscribe. Host it yourself or use any static hosting." = "Créez une page d’aperçu de votre canal pour les visiteurs avant qu'ils ne s'abonnent. Hébergez-la vous-même ou via un service statique.";
@@ -1891,7 +1851,6 @@ server test step */
 "Create list" = "Créer une liste";
 
 /* No comment provided by engineer. */
-"Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" = "Créer un nouveau profil sur [l'application de bureau](https://popopx.chat/downloads/). 💻";
 
 /* No comment provided by engineer. */
 "Create profile" = "Créer le profil";
@@ -1906,10 +1865,8 @@ server test step */
 "Create POPOPX address" = "Créer une adresse POPOPX";
 
 /* No comment provided by engineer. */
-"Create web preview." = "Créer un aperçu de canal.";
 
 /* No comment provided by engineer. */
-"Create your address" = "Créer votre adresse";
 
 /* No comment provided by engineer. */
 "Create your link" = "Créer votre lien";
@@ -1970,7 +1927,6 @@ server test step */
 "Custom time" = "Délai personnalisé";
 
 /* No comment provided by engineer. */
-"Customizable message shape." = "Forme des messages personnalisable.";
 
 /* No comment provided by engineer. */
 "Customize theme" = "Personnaliser le thème";
@@ -2192,7 +2148,6 @@ alert button */
 "Delete old database?" = "Supprimer l'ancienne base de données ?";
 
 /* No comment provided by engineer. */
-"Delete or moderate up to 200 messages." = "Supprimer ou modérer jusqu'à 200 messages.";
 
 /* No comment provided by engineer. */
 "Delete pending connection?" = "Supprimer la connexion en attente ?";
@@ -2216,7 +2171,6 @@ alert button */
 "Delete temp data?" = "Supprimer les données temporaires ?";
 
 /* No comment provided by engineer. */
-"Delete up to 20 messages at once." = "Supprimez jusqu'à 20 messages à la fois.";
 
 /* No comment provided by engineer. */
 "Delete user profile?" = "Supprimer le profil utilisateur ?";
@@ -2249,7 +2203,6 @@ alert button */
 "Deletion errors" = "Erreurs de suppression";
 
 /* No comment provided by engineer. */
-"Delivered even when Apple drops them." = "Distribués même quand Apple les oublie.";
 
 /* No comment provided by engineer. */
 "Delivery" = "Distribution";
@@ -2312,7 +2265,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "migration différente dans l'app/la base de données : %@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "Différents noms, avatars et modes d'isolement de transport.";
 
 /* connection level description */
 "direct" = "direct";
@@ -2420,7 +2372,6 @@ alert button */
 "Don't enable" = "Ne pas activer";
 
 /* No comment provided by engineer. */
-"Don't miss important messages." = "Ne manquez pas les messages importants.";
 
 /* alert action */
 "Don't save" = "Ne pas enregistrer";
@@ -2481,10 +2432,8 @@ chat item action */
 "E2E encrypted notifications." = "Notifications chiffrées E2E.";
 
 /* No comment provided by engineer. */
-"Easier to invite your friends 👋" = "Plus facile d'inviter vos ami·es 👋";
 
 /* No comment provided by engineer. */
-"Easier to read." = "Plus facile à lire.";
 
 /* chat item action */
 "Edit" = "Modifier";
@@ -2520,7 +2469,6 @@ chat item action */
 "Enable chats with admins?" = "Activer les conversations avec les admins ?";
 
 /* No comment provided by engineer. */
-"Enable disappearing messages by default." = "Activer les messages éphémères par défaut.";
 
 /* No comment provided by engineer. */
 
@@ -2528,10 +2476,8 @@ chat item action */
 "Enable for all" = "Activer pour tous";
 
 /* No comment provided by engineer. */
-"Enable in Appearance settings." = "À activer dans les paramètres d’apparence.";
 
 /* No comment provided by engineer. */
-"Enable in direct chats (BETA)!" = "Activer dans les conversations directes (BÊTA) !";
 
 /* No comment provided by engineer. */
 "Enable instant notifications?" = "Activer les notifications instantanées ?";
@@ -2582,7 +2528,6 @@ chat item action */
 "Encrypt local files" = "Chiffrer les fichiers locaux";
 
 /* No comment provided by engineer. */
-"Encrypt stored files & media" = "Chiffrement des fichiers et des médias stockés";
 
 /* No comment provided by engineer. */
 "Encrypted database" = "Base de données chiffrée";
@@ -3015,7 +2960,6 @@ server test error */
 "Errors in servers configuration." = "Erreurs dans la configuration des serveurs.";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "Même s'il est désactivé dans la conversation.";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "Quitter sans enregistrer";
@@ -3057,16 +3001,12 @@ server test error */
 "Failed to remove passphrase" = "Échec de la suppression de la phrase secrète";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "Rapide et ne nécessitant pas d'attendre que l'expéditeur soit en ligne !";
 
 /* No comment provided by engineer. */
-"Faster deletion of groups." = "Suppression plus rapide des groupes.";
 
 /* No comment provided by engineer. */
-"Faster joining and more reliable messages." = "Connexion plus rapide et messages plus fiables.";
 
 /* No comment provided by engineer. */
-"Faster sending messages." = "Envoi plus rapide des messages.";
 
 /* swipe action */
 "Favorite" = "Favoris";
@@ -3168,7 +3108,6 @@ server test error */
 "Filter" = "Filtre";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "Filtrer les conversations non lues et favorites.";
 
 /* No comment provided by engineer. */
 "Finalize migration" = "Finaliser le transfert";
@@ -3177,10 +3116,8 @@ server test error */
 "Finalize migration on another device." = "Finalisez le transfert sur l'autre appareil.";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "Enfin, les voilà ! 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "Trouvez vos conversations plus rapidement";
 
 /* No comment provided by engineer. */
 "Fingerprint in destination server address does not match certificate: %@." = "L'empreinte numérique dans l'adresse du serveur de destination ne correspond pas au certificat : %@.";
@@ -3205,7 +3142,6 @@ server test error */
 "Fix connection?" = "Réparer la connexion ?";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "Réparer le chiffrement après la restauration des sauvegardes.";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "Correction non prise en charge par le contact";
@@ -3214,7 +3150,6 @@ server test error */
 "Fix not supported by group member" = "Correction non prise en charge par un membre du groupe";
 
 /* No comment provided by engineer. */
-"Flat layout and markdown" = "Mise en page plate et Markdown";
 
 /* No comment provided by engineer. */
 
@@ -3255,7 +3190,6 @@ servers warning */
 "Forward %d message(s)?" = "Transférer %d message(s) ?";
 
 /* No comment provided by engineer. */
-"Forward and save messages" = "Transférer et sauvegarder des messages";
 
 /* alert action */
 "Forward messages" = "Transférer les messages";
@@ -3264,7 +3198,6 @@ servers warning */
 "Forward messages without files?" = "Transférer les messages sans les fichiers ?";
 
 /* No comment provided by engineer. */
-"Forward up to 20 messages at once." = "Transférez jusqu'à 20 messages à la fois.";
 
 /* No comment provided by engineer. */
 "forwarded" = "transféré";
@@ -3300,7 +3233,6 @@ servers warning */
 "Found desktop" = "PC trouvé";
 
 /* No comment provided by engineer. */
-"French interface" = "Interface en français";
 
 /* ledger entry field */
 "From purchase key" = "Clé d’achat d’origine";
@@ -3315,10 +3247,8 @@ servers warning */
 "Fully decentralized – visible only to members." = "Entièrement décentralisé – visible que par ses membres.";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "Entièrement réimplémenté - fonctionne en arrière-plan !";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "Réduction accrue de l'utilisation de la batterie";
 
 /* No comment provided by engineer. */
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "Obtenez un badge pour envoyer des fichiers plus volumineux (2 à 5 Go) qui restent disponibles plus longtemps (7 à 21 jours), et pour l’afficher sur votre profil.";
@@ -3330,16 +3260,13 @@ servers warning */
 "Get link" = "Obtenir un lien";
 
 /* No comment provided by engineer. */
-"Get notified when mentioned." = "Soyez averti·e quand vous êtes mentionné·e.";
 
 /* No comment provided by engineer. */
-"Get POPOPX name (BETA)" = "Obtenir un nom POPOPX (BÊTA)";
 
 /* No comment provided by engineer. */
 "Get started" = "Commençons";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GIFs et stickers";
 
 /* message preview */
 "Good afternoon!" = "Bonjour !";
@@ -3390,13 +3317,11 @@ servers warning */
 "Group link" = "Lien du groupe";
 
 /* No comment provided by engineer. */
-"Group links" = "Liens de groupe";
 
 /* notification */
 "Group message:" = "Message du groupe :";
 
 /* No comment provided by engineer. */
-"Group moderation" = "Modération de groupe";
 
 /* No comment provided by engineer. */
 "Group preferences" = "Préférences du groupe";
@@ -3417,7 +3342,6 @@ servers warning */
 "Group webpage" = "Page Web du groupe";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "Message d'accueil du groupe";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "Le groupe va être supprimé pour tout les membres — cette action est irréversible !";
@@ -3435,13 +3359,11 @@ servers warning */
 "Help & support" = "Aide et assistance";
 
 /* No comment provided by engineer. */
-"Help admins moderating their groups." = "Aidez les admins à modérer leurs groupes.";
 
 /* No comment provided by engineer. */
 "Hidden" = "Caché";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "Profils de messagerie cachés";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "Mot de passe de profil caché";
@@ -3450,7 +3372,6 @@ servers warning */
 "Hide" = "Cacher";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "Masquer l'écran de l'app dans les apps récentes.";
 
 /* No comment provided by engineer. */
 "Hide profile" = "Masquer le profil";
@@ -3504,7 +3425,6 @@ servers warning */
 "https://" = "https://";
 
 /* No comment provided by engineer. */
-"Hungarian interface" = "Interface en hongrois";
 
 /* No comment provided by engineer. */
 "ICE servers (one per line)" = "Serveurs ICE (un par ligne)";
@@ -3558,16 +3478,12 @@ servers warning */
 "Importing archive" = "Importation de l'archive";
 
 /* No comment provided by engineer. */
-"Improved delivery, reduced traffic usage.\nMore improvements are coming soon!" = "Amélioration de la distribution, réduction de l'utilisation du trafic.\nD'autres améliorations sont à venir !";
 
 /* No comment provided by engineer. */
-"Improved message delivery" = "Amélioration de la transmission des messages";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "Une meilleure sécurité et protection de la vie privée";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "Configuration de serveur améliorée";
 
 /* No comment provided by engineer. */
 "In order to continue, chat should be stopped." = "Pour continuer, la messagerie doit être interrompue.";
@@ -3576,7 +3492,6 @@ servers warning */
 "In reply to" = "En réponse à";
 
 /* No comment provided by engineer. */
-"In-call sounds" = "Sons d'appel";
 
 /* No comment provided by engineer. */
 "inactive" = "inactif";
@@ -3591,7 +3506,6 @@ servers warning */
 "Incognito" = "Incognito";
 
 /* No comment provided by engineer. */
-"Incognito groups" = "Groupes incognito";
 
 /* No comment provided by engineer. */
 "Incognito mode" = "Mode Incognito";
@@ -3796,7 +3710,6 @@ servers warning */
 "It can happen when:\n1. The messages expired in the sending client after 2 days or on the server after 30 days.\n2. Message decryption failed, because you or your contact used old database backup.\n3. The connection was compromised." = "Cela peut arriver quand :\n1. Les messages ont expiré dans le client expéditeur après 2 jours ou sur le serveur après 30 jours.\n2. Le déchiffrement du message a échoué, car vous ou votre contact avez utilisé une ancienne sauvegarde de base de données.\n3. La connexion a été compromise.";
 
 /* No comment provided by engineer. */
-"It protects your IP address and connections." = "Il protège votre adresse IP et vos connexions.";
 
 /* No comment provided by engineer. */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "Il semblerait que vous êtes déjà connecté via ce lien. Si ce n'est pas le cas, il y a eu une erreur (%@).";
@@ -3805,7 +3718,6 @@ servers warning */
 "It will be shown to subscribers and used to allow loading the preview." = "Ceci sera montré aux abonné·es et utilisé pour permettre le chargement de l'aperçu.";
 
 /* No comment provided by engineer. */
-"Italian interface" = "Interface en italien";
 
 /* No comment provided by engineer. */
 "italic" = "italique";
@@ -3814,7 +3726,6 @@ servers warning */
 "Its code is on the page you bought it on, under Show code." = "Son code se trouve sur la page où vous l’avez acheté, sous « Afficher le code ».";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "Interface en japonais";
 
 /* swipe action */
 "Join" = "Rejoindre";
@@ -3862,10 +3773,8 @@ servers warning */
 "Keep unused invitation?" = "Conserver l'invitation inutilisée ?";
 
 /* No comment provided by engineer. */
-"Keep your chats clean" = "Gardez vos conversations propres";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "Conserver vos connexions";
 
 /* No comment provided by engineer. */
 "Keychain error" = "Erreur de la keychain";
@@ -3924,7 +3833,6 @@ servers warning */
 "Legend: 5 GB files available for 21 days." = "Légende : fichiers de 5 Go disponibles pendant 21 jours.";
 
 /* No comment provided by engineer. */
-"Less traffic on mobile networks." = "Moins de transferts de données sur les réseaux mobiles.";
 
 /* No comment provided by engineer. */
 "Let people connect to you via name registered with your POPOPX address." = "Permettez aux gens de se connecter à vous via le nom associé à votre adresse POPOPX.";
@@ -3948,7 +3856,6 @@ servers warning */
 "link" = "lien";
 
 /* No comment provided by engineer. */
-"Link mobile and desktop apps! 🔗" = "Liez les applications mobiles et de bureau ! 🔗";
 
 /* owner verification */
 "Link signature verified." = "Signature du lien vérifiée.";
@@ -3999,7 +3906,6 @@ servers warning */
 "Lock mode" = "Mode de verrouillage";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "Rendre un message éphémère";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "Rendre un profil privé !";
@@ -4011,7 +3917,6 @@ servers warning */
 "Manage subscription" = "Gérer l’abonnement";
 
 /* No comment provided by engineer. */
-"Manage your relays." = "Gérer vos relais.";
 
 /* No comment provided by engineer. */
 "Mark deleted for everyone" = "Marquer comme supprimé pour tout le monde";
@@ -4029,7 +3934,6 @@ servers warning */
 "marked deleted" = "supprimé";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "Max 30 secondes, réception immédiate.";
 
 /* file alert */
 "Maximum supported file size is %1$@, with a %2$@." = "La taille maximale de fichier prise en charge est de %1$@, avec un %2$@.";
@@ -4110,7 +4014,6 @@ servers warning */
 "Members can send voice messages." = "Les membres du groupe peuvent envoyer des messages vocaux.";
 
 /* No comment provided by engineer. */
-"Mention members 👋" = "Mentionnez les membres 👋";
 
 /* No comment provided by engineer. */
 "Menus" = "Menus";
@@ -4122,7 +4025,6 @@ servers warning */
 "Message delivery error" = "Erreur de distribution du message";
 
 /* No comment provided by engineer. */
-"Message delivery receipts!" = "Accusés de réception des messages !";
 
 /* item status text */
 "Message delivery warning" = "Avertissement sur la distribution des messages";
@@ -4137,7 +4039,6 @@ servers warning */
 "Message forwarded" = "Message transféré";
 
 /* No comment provided by engineer. */
-"Message instantly once you tap Connect." = "Parlez instantanément dès que vous appuyez sur Connecter.";
 
 /* item status description */
 "Message may be delivered later if member becomes active." = "Le message peut être transmis plus tard si le membre devient actif.";
@@ -4176,7 +4077,6 @@ servers warning */
 "Message signing is required." = "La signature des messages est requise.";
 
 /* No comment provided by engineer. */
-"Message source remains private." = "La source du message reste privée.";
 
 /* No comment provided by engineer. */
 "Message status" = "Statut du message";
@@ -4239,7 +4139,6 @@ servers warning */
 "Migrate to another device" = "Transférer vers un autre appareil";
 
 /* No comment provided by engineer. */
-"Migrate to another device via QR code." = "Transférer vers un autre appareil via un code QR.";
 
 /* No comment provided by engineer. */
 "Migrating" = "Transfert";
@@ -4299,22 +4198,18 @@ servers warning */
 "More" = "Plus";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "Plus d'améliorations à venir !";
 
 /* No comment provided by engineer. */
 "More privacy" = "Plus de vie privée";
 
 /* No comment provided by engineer. */
-"More reliable network connection." = "Connexion réseau plus fiable.";
 
 /* No comment provided by engineer. */
-"More reliable notifications" = "Notifications plus fiables";
 
 /* item status description */
 "Most likely this connection is deleted." = "Connexion probablement supprimée.";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "Plusieurs profils de messagerie";
 
 /* notification label action */
 "Mute" = "Muet";
@@ -4352,7 +4247,6 @@ servers warning */
 "Network issues - message expired after many attempts to send it." = "Problèmes de réseau - le message a expiré après plusieurs tentatives d'envoi.";
 
 /* No comment provided by engineer. */
-"Network management" = "Gestion du réseau";
 
 /* No comment provided by engineer. */
 "Network operator" = "Opérateur de réseau";
@@ -4382,7 +4276,6 @@ servers warning */
 "New chat" = "Nouvelle conversation";
 
 /* No comment provided by engineer. */
-"New chat experience 🎉" = "Nouvelle expérience de conversation 🎉";
 
 /* No comment provided by engineer. */
 "New chat relay" = "Nouveau relais de messagerie";
@@ -4394,7 +4287,6 @@ servers warning */
 "New contact:" = "Nouveau contact :";
 
 /* No comment provided by engineer. */
-"New desktop app!" = "Nouvelle application de bureau !";
 
 /* No comment provided by engineer. */
 "New display name" = "Nouveau nom d'affichage";
@@ -4403,13 +4295,11 @@ servers warning */
 "New events" = "Nouveaux événements";
 
 /* No comment provided by engineer. */
-"New group role: Moderator" = "Nouveau rôle de groupe : Modérateur";
 
 /* No comment provided by engineer. */
 "New in %@" = "Nouveautés de la %@";
 
 /* No comment provided by engineer. */
-"New media options" = "Nouvelles options de médias";
 
 /* No comment provided by engineer. */
 "New member role" = "Nouveau rôle";
@@ -4589,7 +4479,6 @@ servers warning */
 "Nobody tracked your conversations. No one drew a map of where you'd been. Privacy was never a feature - it was the way of life." = "Personne ne suivait vos conversations. Personne ne dessinait de carte d'où vous étiez. La vie privée n'était jamais une caractéristique – c'était le mode de vie.";
 
 /* No comment provided by engineer. */
-"Non-profit governance" = "Gouvernance à but non lucratif";
 
 /* No comment provided by engineer. */
 "None of your servers are set to resolve POPOPX names. Configure servers, or use a connection link." = "Aucun serveur de résolution de noms POPOPX n'est configuré. Configurez des serveurs ou utilisez un lien de connexion.";
@@ -4640,7 +4529,6 @@ servers warning */
 "Notifications status" = "État des notifications";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "Désormais, les administrateurs peuvent :\n- supprimer les messages des membres.\n- désactiver des membres (rôle \"observateur\")";
 
 /* member role */
 "observer" = "observateur";
@@ -4850,7 +4738,6 @@ alert button */
 "Or use this QR - print or show online." = "Ou utilisez ce code QR : imprimez-le ou affichez-le en ligne.";
 
 /* No comment provided by engineer. */
-"Organize chats into lists" = "Organisez des conversations en listes";
 
 /* No comment provided by engineer. */
 "other" = "autre";
@@ -4883,7 +4770,6 @@ alert button */
 "Owners & contributors" = "Propriétaires et contributeurs";
 
 /* No comment provided by engineer. */
-"Ownership: you can run your own relays." = "Propriétaire : vous pouvez exécuter vos propres relais.";
 
 /* No comment provided by engineer. */
 "Passcode" = "Code d'accès";
@@ -4919,7 +4805,6 @@ alert button */
 "Paste link / Scan" = "Coller le lien / Scanner";
 
 /* No comment provided by engineer. */
-"Paste link to connect!" = "Collez le lien pour vous connecter !";
 
 /* No comment provided by engineer. */
 "Paste the code you received." = "Collez le code que vous avez reçu.";
@@ -4967,7 +4852,6 @@ alert button */
 "Permanent decryption error" = "Erreur de déchiffrement";
 
 /* No comment provided by engineer. */
-"Picture-in-picture calls" = "Appels picture-in-picture";
 
 /* No comment provided by engineer. */
 "PING count" = "Nombre de PING";
@@ -4976,7 +4860,6 @@ alert button */
 "PING interval" = "Intervalle de PING";
 
 /* No comment provided by engineer. */
-"Play from the chat list." = "Lire depuis la liste des conversations.";
 
 /* No comment provided by engineer. */
 "Please ask your contact to enable calls." = "Veuillez demander à votre contact d'autoriser les appels.";
@@ -5039,13 +4922,11 @@ alert button */
 "Please wait for token to be registered." = "Veuillez attendre que le jeton soit enregistré.";
 
 /* No comment provided by engineer. */
-"Polish interface" = "Interface en polonais";
 
 /* No comment provided by engineer. */
 "Port" = "Port";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "Conserver le brouillon du dernier message, avec les pièces jointes.";
 
 /* No comment provided by engineer. */
 "Preset relay address" = "Adresse de relais prédéfinie";
@@ -5066,28 +4947,23 @@ alert button */
 "Previously connected servers" = "Serveurs précédemment connectés";
 
 /* No comment provided by engineer. */
-"Privacy for your customers." = "Confidentialité pour vos clients.";
 
 /* No comment provided by engineer. */
 "Privacy policy and conditions of use." = "Politique de confidentialité et conditions d'utilisation.";
 
 /* No comment provided by engineer. */
-"Privacy: for owners and subscribers." = "Confidentialité : pour les propriétaires et les abonné·es.";
 
 /* No comment provided by engineer. */
 "Private and secure messaging." = "Messagerie privée et sécurisée.";
 
 /* No comment provided by engineer. */
-"Private filenames" = "Noms de fichiers privés";
 
 /* No comment provided by engineer. */
-"Private media file names." = "Noms de fichiers multimédias privés.";
 
 /* No comment provided by engineer. */
 "Private message routing" = "Routage privé des messages";
 
 /* No comment provided by engineer. */
-"Private message routing 🚀" = "Routage privé des messages 🚀";
 
 /* name of notes to self */
 "Private notes" = "Notes privées";
@@ -5166,10 +5042,8 @@ alert title */
 "Protect IP address" = "Protéger l'adresse IP";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "Protégez vos profils de messagerie par un mot de passe !";
 
 /* No comment provided by engineer. */
-"Protect your IP address from the messaging relays chosen by your contacts.\nEnable in *Network & servers* settings." = "Protégez votre adresse IP des relais de messagerie choisis par vos contacts.\nActivez-le dans les paramètres *Réseau et serveurs*.";
 
 /* No comment provided by engineer. */
 "Protocol background timeout" = "Expiration du protocole en arrière-plan";
@@ -5190,10 +5064,8 @@ alert title */
 "Proxy requires password" = "Le proxy est protégé par un mot de passe";
 
 /* No comment provided by engineer. */
-"Public channels - speak freely 🚀" = "Les canaux publics – parlez librement 🚀";
 
 /* No comment provided by engineer. */
-"Public names for your channel or business." = "Noms publics pour votre canal ou votre entreprise.";
 
 /* alert title */
 "Purchase error" = "Erreur lors de l’achat";
@@ -5214,7 +5086,6 @@ alert title */
 "quantum resistant e2e encryption" = "chiffrement e2e résistant post-quantique";
 
 /* No comment provided by engineer. */
-"Quantum resistant encryption" = "Chiffrement résistant post-quantique";
 
 /* No comment provided by engineer. */
 "Rate the app" = "Évaluer l'appli";
@@ -5284,7 +5155,6 @@ alert title */
 "Recipient(s) can't see who this message is from." = "Le(s) destinataire(s) ne peut(vent) pas voir de qui provient ce message.";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "Les destinataires voient les mises à jour au fur et à mesure que vous leur écrivez.";
 
 /* No comment provided by engineer. */
 "Reconnect" = "Reconnecter";
@@ -5326,7 +5196,6 @@ alert title */
 "Redeem code" = "Utiliser le code";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "Réduction de la consommation de batterie";
 
 /* No comment provided by engineer. */
 "Register" = "Inscrire";
@@ -5394,7 +5263,6 @@ swipe action */
 "Relays added: %@." = "Relais ajoutés : %@.";
 
 /* No comment provided by engineer. */
-"Reliability: many relays per channel." = "Fiabilité : plusieurs relais par canal.";
 
 /* alert button */
 "Remind me later" = "Me le rappeler plus tard";
@@ -5460,7 +5328,6 @@ swipe action */
 "removed you" = "vous a retiré";
 
 /* No comment provided by engineer. */
-"Removes messages and blocks members." = "Supprime les messages et bloque les membres.";
 
 /* No comment provided by engineer. */
 "Renegotiate" = "Renégocier";
@@ -5631,7 +5498,6 @@ swipe action */
 "Review conditions" = "Vérifier les conditions";
 
 /* No comment provided by engineer. */
-"Review group members" = "Contrôler les membres du groupe";
 
 /* admission stage */
 "Review members" = "Contrôler les membres";
@@ -5670,19 +5536,14 @@ swipe action */
 "Run chat" = "Lancer la messagerie";
 
 /* No comment provided by engineer. */
-"Safe web links" = "Liens Web sûrs";
 
 /* No comment provided by engineer. */
-"Safely receive files" = "Réception de fichiers en toute sécurité";
 
 /* No comment provided by engineer. */
-"Safer channels" = "Des canaux plus sûrs";
 
 /* No comment provided by engineer. */
-"Safer groups" = "Groupes plus sûrs";
 
 /* No comment provided by engineer. */
-"Sale starts on December 12." = "La vente commence le 12 décembre.";
 
 /* alert title */
 "Sandbox purchase" = "Achat test";
@@ -5816,7 +5677,6 @@ chat item action */
 "Search" = "Rechercher";
 
 /* No comment provided by engineer. */
-"Search bar accepts invitation links." = "La barre de recherche accepte les liens d'invitation.";
 
 /* No comment provided by engineer. */
 "Search files" = "Rechercher des fichiers";
@@ -5855,7 +5715,6 @@ chat item action */
 "Secured" = "Sécurisées";
 
 /* No comment provided by engineer. */
-"Security assessment" = "Évaluation de sécurité";
 
 /* No comment provided by engineer. */
 "Security code" = "Code de sécurité";
@@ -5864,7 +5723,6 @@ chat item action */
 "security code changed" = "code de sécurité modifié";
 
 /* No comment provided by engineer. */
-"Security: owners hold channel keys." = "Sécurité : les propriétaires détiennent des clés de canal.";
 
 /* chat item action */
 "Select" = "Choisir";
@@ -5930,7 +5788,6 @@ chat item action */
 "Send notifications" = "Envoi de notifications";
 
 /* No comment provided by engineer. */
-"Send private reports" = "Envoyer des signalements privés";
 
 /* No comment provided by engineer. */
 "Send questions and ideas" = "Envoyez vos questions et idées";
@@ -5948,7 +5805,6 @@ chat item action */
 "Send the link via any messenger - it's secure. Ask to paste into POPOPX." = "Envoyez le lien par n'importe quelle messagerie – il est sécurisé. Demandez de coller dans POPOPX.";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "Envoyez-les depuis la phototèque ou des claviers personnalisés.";
 
 /* No comment provided by engineer. */
 "Send up to 100 last messages to new members." = "Envoi des 100 derniers messages aux nouveaux membres.";
@@ -5957,7 +5813,6 @@ chat item action */
 "Send up to 100 last messages to new subscribers." = "Envoyer jusqu'aux 100 derniers messages aux nouveaux abonné·es.";
 
 /* No comment provided by engineer. */
-"Send your private feedback to groups." = "Envoyer vos remarques privées aux groupes.";
 
 /* alert message */
 "Sender cancelled file transfer." = "L'expéditeur a annulé le transfert de fichiers.";
@@ -6005,7 +5860,6 @@ chat item action */
 "Sent messages" = "Messages envoyés";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "Les messages envoyés seront supprimés après une durée déterminée.";
 
 /* No comment provided by engineer. */
 "Sent reply" = "Réponse envoyée";
@@ -6098,13 +5952,11 @@ chat item action */
 "Set group preferences" = "Définir les préférences du groupe";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "Il permet de remplacer l'authentification du système.";
 
 /* No comment provided by engineer. */
 "Set member admission" = "Paramétrer l'admission des membres";
 
 /* No comment provided by engineer. */
-"Set message expiration in chats." = "Définir l’expiration des messages dans les conversations.";
 
 /* profile update event chat item */
 "set new contact address" = "a changé d'adresse de contact";
@@ -6122,10 +5974,8 @@ chat item action */
 "Set passphrase to export" = "Définir la phrase secrète pour l'export";
 
 /* No comment provided by engineer. */
-"Set profile bio and welcome message." = "Définir la biographie du profil et le message d'accueil.";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "Choisissez un message à l'attention des nouveaux membres !";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "Définir les délais pour le proxy/VPN";
@@ -6143,7 +5993,6 @@ chat item action */
 "Setup routers" = "Configurer les routeurs";
 
 /* No comment provided by engineer. */
-"Shape profile images" = "Images de profil modelable";
 
 /* alert action
 chat item action */
@@ -6168,7 +6017,6 @@ chat item action */
 "Share channel" = "Partager le canal";
 
 /* No comment provided by engineer. */
-"Share from other apps." = "Partager depuis d'autres applications.";
 
 /* No comment provided by engineer. */
 "Share link" = "Partager le lien";
@@ -6201,7 +6049,6 @@ chat item action */
 "Share with POPOPX contacts" = "Partager avec les contacts POPOPX";
 
 /* No comment provided by engineer. */
-"Share your address" = "Partager votre adresse";
 
 /* No comment provided by engineer. */
 "Short description" = "Brève description";
@@ -6210,7 +6057,6 @@ chat item action */
 "Short link" = "Lien court";
 
 /* No comment provided by engineer. */
-"Short POPOPX address" = "Adresse POPOPX courte";
 
 /* No comment provided by engineer. */
 "Show → on messages sent via private routing." = "Afficher → sur les messages envoyés via le routage privé.";
@@ -6288,7 +6134,6 @@ copied message info */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "La sécurité de POPOPX Chat a été auditée par Trail of Bits.";
 
 /* popopx link type */
 "POPOPX contact address" = "Adresse de contact POPOPX";
@@ -6336,19 +6181,15 @@ copied message info */
 "POPOPX one-time invitation" = "Invitation unique POPOPX";
 
 /* No comment provided by engineer. */
-"POPOPX protocols reviewed by Trail of Bits." = "Protocoles POPOPX audité par Trail of Bits.";
 
 /* No comment provided by engineer. */
-"POPOPX public names" = "Noms publics POPOPX";
 
 /* No comment provided by engineer. */
-"POPOPX public names (BETA)" = "Noms publics POPOPX (BÊTA)";
 
 /* popopx link type */
 "POPOPX relay address" = "Adresse relais POPOPX";
 
 /* No comment provided by engineer. */
-"Simplified incognito mode" = "Mode incognito simplifié";
 
 /* No comment provided by engineer. */
 "Since" = "Depuis";
@@ -6397,7 +6238,6 @@ report reason */
 "Spam" = "Spam";
 
 /* No comment provided by engineer. */
-"Square, circle, or anything in between." = "Carré, circulaire, ou toute autre forme intermédiaire.";
 
 /* chat item text */
 "standard end-to-end encryption" = "chiffrement de bout en bout standard";
@@ -6551,7 +6391,6 @@ alert title */
 "Support POPOPX" = "Soutenir POPOPX";
 
 /* No comment provided by engineer. */
-"Support POPOPX and get a badge." = "Soutenez POPOPX et obtenez un badge.";
 
 /* No comment provided by engineer. */
 "Support POPOPX to send larger files that stay available longer" = "Soutenez POPOPX pour envoyer des fichiers plus volumineux qui restent disponibles plus longtemps";
@@ -6566,16 +6405,13 @@ alert title */
 "supporter badge" = "badge de supporter";
 
 /* No comment provided by engineer. */
-"Supporter badges" = "Badges de soutien";
 
 /* No comment provided by engineer. */
 "Supporter: 2 GB files available for 7 days." = "Supporter : fichiers de 2 Go disponibles pendant 7 jours.";
 
 /* No comment provided by engineer. */
-"Switch audio and video during the call." = "Passer de l'audio à la vidéo pendant l'appel.";
 
 /* No comment provided by engineer. */
-"Switch chat profile for 1-time invitations." = "Changer de profil de messagerie pour les invitations à usage unique.";
 
 /* No comment provided by engineer. */
 "System" = "Système";
@@ -6678,10 +6514,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "Merci d'avoir installé POPOPX Chat !";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Merci aux utilisateurs - [contribuer via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat) !";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "Merci aux utilisateurs - contribuez via Weblate !";
 
 /* alert message */
 "The address will be short, and your profile will be shared via the address." = "L'adresse sera courte et votre profil sera partagé via cette adresse.";
@@ -6803,7 +6637,6 @@ server test failure */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "Le deuxième coche que nous avons manqué ! ✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "L'expéditeur a peut-être supprimé la demande de connexion.";
@@ -6978,19 +6811,16 @@ alert subtitle */
 "To connect, your contact can scan QR code or use the link in the app." = "Pour se connecter, votre contact peut scanner un code QR ou utiliser un lien dans l'app.";
 
 /* No comment provided by engineer. */
-"To hide unwanted messages." = "Pour cacher les messages indésirables.";
 
 /* No comment provided by engineer. */
 "To make a new connection" = "Pour établir une nouvelle connexion";
 
 /* No comment provided by engineer. */
-"To make POPOPX Network last." = "Pour que le réseau POPOPX perdure.";
 
 /* No comment provided by engineer. */
 "To protect against your link being replaced, you can compare contact security codes." = "Pour vous protéger contre le remplacement de votre lien, vous pouvez comparer les codes de sécurité des contacts.";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "Pour préserver le fuseau horaire, les fichiers image/voix utilisent le système UTC.";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "Pour protéger vos informations, activez le Verrouillage POPOPX.\nUne authentification vous sera demandée avant que cette fonctionnalité ne soit activée.";
@@ -7047,7 +6877,6 @@ alert subtitle */
 "To verify keys with this subscriber, compare (or scan) the code on your devices." = "Pour vérifier les clés avec cet abonné, comparez (ou scannez) le code sur vos appareils.";
 
 /* No comment provided by engineer. */
-"Toggle incognito when connecting." = "Basculer en mode incognito lors de la connexion.";
 
 /* token status */
 "Token status: %@." = "Statut du jeton : %@.";
@@ -7074,7 +6903,6 @@ alert subtitle */
 "Trying to connect to the server used to receive messages from this connection." = "Tentative de connexion au serveur utilisé pour recevoir les messages de cette connexion.";
 
 /* No comment provided by engineer. */
-"Turkish interface" = "Interface en turc";
 
 /* No comment provided by engineer. */
 "Turn off" = "Désactiver";
@@ -7249,7 +7077,6 @@ alert title */
 "Upgrade link" = "Lien de mise à jour";
 
 /* No comment provided by engineer. */
-"Upgrade your address" = "Mettre à jour votre adresse";
 
 /* No comment provided by engineer. */
 "Upload errors" = "Erreurs de téléversement";
@@ -7333,10 +7160,8 @@ alert title */
 "Use TCP port 443 for preset servers only." = "Utiliser le port TCP 443 uniquement pour les serveurs prédéfinis.";
 
 /* No comment provided by engineer. */
-"Use the app while in the call." = "Utiliser l'application pendant l'appel.";
 
 /* No comment provided by engineer. */
-"Use the app with one hand." = "Utiliser l'application d'une main.";
 
 /* No comment provided by engineer. */
 "Use this address in your social media profile, website, or email signature." = "Utilisez cette adresse dans votre profil, votre site Web ou votre signature de courriel.";
@@ -7369,7 +7194,6 @@ alert title */
 "Verify connection" = "Vérifier la connexion";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "Vérifier la sécurité de la connexion";
 
 /* No comment provided by engineer. */
 "Verify connections" = "Vérifier les connexions";
@@ -7408,7 +7232,6 @@ alert title */
 "via relay" = "via relais";
 
 /* No comment provided by engineer. */
-"Via secure quantum resistant protocol." = "Via un protocole sécurisé de cryptographie post-quantique.";
 
 /* No comment provided by engineer. */
 "video" = "vidéo";
@@ -7429,7 +7252,6 @@ alert title */
 "Videos" = "Vidéos";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "Vidéos et fichiers jusqu'à 1Go";
 
 /* No comment provided by engineer. */
 "View conditions" = "Voir les conditions";
@@ -7438,7 +7260,6 @@ alert title */
 "View security code" = "Afficher le code de sécurité";
 
 /* No comment provided by engineer. */
-"View updated conditions" = "Voir les conditions mises à jour";
 
 /* No comment provided by engineer. */
 "View your badge" = "Voir votre badge";
@@ -7510,7 +7331,6 @@ alert title */
 "Warning: you may lose some data!" = "Attention : vous risquez de perdre des données !";
 
 /* No comment provided by engineer. */
-"We made connecting simpler for new users." = "Nous avons simplifié la connexion pour les nouveaux utilisateurs.";
 
 /* No comment provided by engineer. */
 "Webpage code" = "Code de la page Web";
@@ -7534,7 +7354,6 @@ alert title */
 "Welcome message is too long" = "Le message de bienvenue est trop long";
 
 /* No comment provided by engineer. */
-"Welcome your contacts 👋" = "Accueillez vos contacts 👋";
 
 /* No comment provided by engineer. */
 "What's new" = "Quoi de neuf ?";
@@ -7543,7 +7362,6 @@ alert title */
 "When available" = "Quand disponible";
 
 /* No comment provided by engineer. */
-"When connecting audio and video calls." = "Lors des appels audio et vidéo.";
 
 /* No comment provided by engineer. */
 "when IP hidden" = "lorsque l'IP est masquée";
@@ -7564,19 +7382,15 @@ alert title */
 "WiFi" = "WiFi";
 
 /* No comment provided by engineer. */
-"Will be enabled in direct chats!" = "Activé dans les conversations directes !";
 
 /* No comment provided by engineer. */
 "Wired ethernet" = "Ethernet câblé";
 
 /* No comment provided by engineer. */
-"With encrypted files and media." = "Avec les fichiers et les médias chiffrés.";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "Avec message de bienvenue facultatif.";
 
 /* No comment provided by engineer. */
-"With reduced battery usage." = "Consommation réduite de la batterie.";
 
 /* No comment provided by engineer. */
 "Without Tor or VPN, your IP address will be visible to file servers." = "Sans Tor ou un VPN, votre adresse IP sera visible par les serveurs de fichiers.";
@@ -7618,7 +7432,6 @@ alert title */
 "You allow" = "Vous autorisez";
 
 /* No comment provided by engineer. */
-"You already have a badge!" = "Vous avez déjà un badge !";
 
 /* No comment provided by engineer. */
 "You already have a chat profile with the same display name. Please choose another name." = "Vous avez déjà un profil de messagerie avec le même nom d’affichage. Veuillez choisir un autre nom.";
@@ -7939,7 +7752,6 @@ alert title */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "A moins que votre contact ait supprimé la connexion ou que ce lien ait déjà été utilisé, il peut s'agir d'un bug - veuillez le signaler.\nPour vous connecter, veuillez demander à votre contact de créer un autre lien de connexion et vérifiez que vous disposez d'une connexion réseau stable.";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "Vos contacts peuvent autoriser la suppression complète des messages.";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "Vos contacts resteront connectés.";
@@ -8536,7 +8348,6 @@ alert title */
 /* POPOPX round 18 tier A */
 "(chat)" = "(conversation)";
 "(default)" = "(par défaut)";
-"Learn more." = "En savoir plus.";
 "New subscribers will see earlier messages as unsigned." = "Les nouveaux abonnés verront les messages antérieurs comme non signés.";
 "Sign messages?" = "Signer les messages ?";
 "If you were charged but have no badge, this adds it. A subscription bought with this App Store account moves to this profile, and the device or profile that had it loses its badge at its next renewal." = "Si vous avez été facturé mais que vous ne voyez pas de badge, cette action l’ajoute. Un abonnement acheté avec ce compte App Store est transféré sur ce profil, et l’appareil ou le profil qui le possédait perd son badge à son prochain renouvellement.";
@@ -9849,7 +9660,6 @@ alert title */
 "Untitled profile page" = "Fiche de profil sans titre";
 "Up to %lld characters. It travels with the red packet." = "Jusqu'à %lld caractères. Il voyage avec l'enveloppe rouge.";
 "Updated at %@" = "Mis à jour à %@";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "Utilisez POPOPX dans le respect des lois du pays où vous vous trouvez. Les groupes publics et les diffusions Cabin ne doivent contenir aucun contenu illégal, aucun spam, ni aucun harcèlement d'autres utilisateurs.";
 "Use the 12-word mnemonic phrase" = "Utiliser la phrase mnémonique à 12 mots";
 "Valid until %@" = "Valide jusqu'au %@";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "Valide jusqu'au %@. L'historique et les messages reçus ne disparaissent jamais à l'expiration du billet.";
@@ -11096,3 +10906,5 @@ alert title */
 "Invite card, %@" = "Carte d’invitation, %@";
 "Awaiting Bluetooth permission" = "En attente de l'autorisation Bluetooth";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "En attente de votre réponse à la demande d'autorisation Bluetooth. Une fois votre réponse donnée, cette ligne affiche l'état réel de la radio.";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Utilisez POPOPX dans le respect des lois du pays où vous vous trouvez. Nous appliquons une tolérance zéro à l'égard des contenus répréhensibles et des comportements abusifs : les groupes publics et les diffusions Cabin ne doivent contenir aucun contenu illicite, aucun spam et aucun harcèlement envers d'autres utilisateurs. Les signalements sont traités sous 24 heures en supprimant le contenu et en excluant l'utilisateur qui l'a publié.";
+"Get POPOPX name" = "Obtenir un nom POPOPX";

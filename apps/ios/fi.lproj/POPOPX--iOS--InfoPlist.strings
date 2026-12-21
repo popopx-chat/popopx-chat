@@ -16,3 +16,4 @@
 
 /* Privacy - Location When In Use Usage Description */
 "NSLocationWhenInUseUsageDescription" = "Jaa sijaintisi chatsissa tai mukautetut karttakoordinaatit. Sijaintitiedot kulkevat vain end-to-end-salattujen kanavien kautta.";
+"NSLocalNetworkUsageDescription" = "POPOPX käyttää paikallisverkkoa lähellä olevien POPOPX-laitteiden löytämiseen ja tietojen vaihtamiseen niiden kanssa päästä päähän salatun yhteyden kautta, esimerkiksi tämän puhelimen liittämiseen Maciin ja keskustelujen peilaamiseen samassa Wi-Fi-verkossa.";

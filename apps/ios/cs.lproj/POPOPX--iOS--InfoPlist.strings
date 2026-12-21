@@ -16,3 +16,4 @@
 
 /* Privacy - Location When In Use Usage Description */
 "NSLocationWhenInUseUsageDescription" = "Sdílejte svou polohu v chatech nebo vlastní souřadnice mapy. Údaje o poloze se přenášejí pouze přes end-to-end šifrované kanály.";
+"NSLocalNetworkUsageDescription" = "POPOPX používá vaši místní síť k objevování blízkých zařízení POPOPX a k výměně dat s nimi přes šifrované spojení od konce ke konci, například k propojení tohoto telefonu s vaším Mac a zrcadlení chatů ve stejné síti Wi-Fi.";

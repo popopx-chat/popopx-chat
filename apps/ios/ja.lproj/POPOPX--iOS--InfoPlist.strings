@@ -16,3 +16,4 @@
 
 /* Privacy - Location When In Use Usage Description */
 "NSLocationWhenInUseUsageDescription" = "チャットまたはカスタムマップ座標で場所を共有します。位置データはエンドツーエンドで暗号化されたチャネル経由でのみ送信されます。";
+"NSLocalNetworkUsageDescription" = "POPOPXは、近くにあるPOPOPXデバイスの検出や、エンドツーエンド暗号化接続でのデータ交換にローカルネットワークを使用します。たとえば、同じWi-Fi上のMacとこのiPhoneをリンクしてチャットをミラーリングします。";

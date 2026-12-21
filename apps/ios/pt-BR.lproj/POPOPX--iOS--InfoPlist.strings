@@ -5,7 +5,7 @@
 "NSCameraUsageDescription" = "O POPOPX usa a câmera para escanear códigos QR ao se conectar com outras pessoas e para chamadas de vídeo.";
 "NSFaceIDUsageDescription" = "O POPOPX usa o Face ID para autenticação.";
 "NSHealthShareUsageDescription" = "O POPOPX lê passos, frequência cardíaca em repouso e sono uma única vez, apenas quando você executa a ação de sincronização de saúde ou o link do Atalho, e sela o resumo criptografado neste telefone. Nada é lido em segundo plano.";
-"NSLocalNetworkUsageDescription" = "O POPOPX usa o acesso à rede local para permitir usar um perfil de chat por meio de um computador na mesma rede.";
+"NSLocalNetworkUsageDescription" = "O POPOPX usa sua rede local para descobrir dispositivos POPOPX próximos e trocar dados com eles por uma conexão criptografada de ponta a ponta, por exemplo para vincular este iPhone ao seu Mac e espelhar conversas na mesma rede Wi-Fi.";
 "NSLocationWhenInUseUsageDescription" = "Compartilhe sua localização em conversas ou coordenadas de mapa personalizadas. Os dados de localização trafegam apenas por canais com criptografia de ponta a ponta.";
 "NSMicrophoneUsageDescription" = "O POPOPX usa o microfone para chamadas de áudio e vídeo e para gravar mensagens de voz.";
 "NSNearbyInteractionUsageDescription" = "O POPOPX usa a interação por proximidade para medir a distância até um dispositivo de alguém que você está encontrando pessoalmente, para que adicionar um amigo só aconteça quando a pessoa estiver ao alcance do braço. Nenhuma localização é lida ou armazenada.";

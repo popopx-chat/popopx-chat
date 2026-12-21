@@ -5,33 +5,6 @@
       <tool tool-id="com.apple.dt.xcode" tool-name="Xcode" tool-version="14.0" build-num="14A309"/>
     </header>
     <body>
-      <trans-unit id="&#10;" xml:space="preserve" approved="no">
-        <source>
-</source>
-        <target state="translated">
-</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id=" " xml:space="preserve" approved="no">
-        <source> </source>
-        <target state="translated"> </target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="  " xml:space="preserve" approved="no">
-        <source>  </source>
-        <target state="translated">  </target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="   " xml:space="preserve" approved="no">
-        <source>   </source>
-        <target state="translated">   </target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id=" (" xml:space="preserve" approved="no">
-        <source> (</source>
-        <target state="translated"> (</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id=" (can be copied)" xml:space="preserve" approved="no">
         <source> (can be copied)</source>
         <target state="translated"> (može se kopirati)</target>
@@ -127,26 +100,6 @@
         <target state="needs-translation">%lld članova</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="%lld second(s)" xml:space="preserve" approved="no">
-        <source>%lld second(s)</source>
-        <target state="needs-translation">%lld sekundi</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="(" xml:space="preserve" approved="no">
-        <source>(</source>
-        <target state="translated">(</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id=")" xml:space="preserve" approved="no">
-        <source>)</source>
-        <target state="translated">)</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="**Create link / QR code** for your contact to use." xml:space="preserve" approved="no">
-        <source>**Create link / QR code** for your contact to use.</source>
-        <target state="needs-translation">**Stvorite vezu / QR kôd** za vaš kontakt.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="**More private**: check new messages every 20 minutes. Only device token is shared with our push server. It doesn't see how many contacts you have, or any message metadata." xml:space="preserve" approved="no">
         <source>**More private**: check new messages every 20 minutes. Only device token is shared with our push server. It doesn't see how many contacts you have, or any message metadata.</source>
         <target state="needs-translation">**Privatnije**: provjeravajte nove poruke svakih 20 minuta. Token uređaja dijeli se s POPOPX Chat poslužiteljem, ali ne i s brojem kontakata ili poruka koje imate.</target>
@@ -157,11 +110,6 @@
         <target state="needs-translation">**Najprivatniji**: nemojte koristiti POPOPX Chat poslužitelj obavijesti, povremeno provjeravajte poruke u pozadini (ovisi o tome koliko često koristite aplikaciju).</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="**Paste received link** or open it in the browser and tap **Open in mobile app**." xml:space="preserve" approved="no">
-        <source>**Paste received link** or open it in the browser and tap **Open in mobile app**.</source>
-        <target state="needs-translation">**Zalijepi primljenu vezu** ili je otvorite u pregledniku i dodirnite **Otvori u mobilnoj aplikaciji**.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="**Please note**: you will NOT be able to recover or change passphrase if you lose it." xml:space="preserve" approved="no">
         <source>**Please note**: you will NOT be able to recover or change passphrase if you lose it.</source>
         <target state="needs-translation">**Imajte na umu**: NEĆETE moći oporaviti ili promijeniti pristupni izraz ako ga izgubite.</target>
@@ -170,11 +118,6 @@
       <trans-unit id="**Recommended**: device token and end-to-end encrypted notifications are sent to POPOPX Chat push server, but it does not see the message content, size or who it is from." xml:space="preserve" approved="no">
         <source>**Recommended**: device token and end-to-end encrypted notifications are sent to POPOPX Chat push server, but it does not see the message content, size or who it is from.</source>
         <target state="needs-translation">**Preporučeno**: token uređaja i obavijesti šalju se na poslužitelj obavijesti POPOPX Chata, ali ne i sadržaj poruke, veličinu ili od koga je.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="**Scan QR code**: to connect to your contact in person or via video call." xml:space="preserve" approved="no">
-        <source>**Scan QR code**: to connect to your contact in person or via video call.</source>
-        <target state="needs-translation">**Skenirajte QR kôd**: da biste se osobno povezali s kontaktom ili putem videopoziva.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="**Warning**: Instant push notifications require passphrase saved in Keychain." xml:space="preserve" approved="no">
@@ -197,16 +140,6 @@
         <target state="needs-translation">\*podebljano*</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id=", " xml:space="preserve" approved="no">
-        <source>, </source>
-        <target state="translated">, </target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="." xml:space="preserve" approved="no">
-        <source>.</source>
-        <target state="translated">.</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="1 day" xml:space="preserve" approved="no">
         <source>1 day</source>
         <target state="translated">1 dan</target>
@@ -227,35 +160,15 @@
         <target state="translated">1 nedelja</target>
         <note>message ttl</note>
       </trans-unit>
-      <trans-unit id="2 weeks" xml:space="preserve" approved="no">
-        <source>2 weeks</source>
-        <target state="needs-translation">2 tjedna</target>
-        <note>message ttl</note>
-      </trans-unit>
       <trans-unit id="6" xml:space="preserve" approved="no">
         <source>6</source>
         <target state="translated">6</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id=": " xml:space="preserve" approved="no">
-        <source>: </source>
-        <target state="translated">: </target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="A new contact" xml:space="preserve" approved="no">
         <source>A new contact</source>
         <target state="needs-translation">Novi kontakt</target>
         <note>notification title</note>
-      </trans-unit>
-      <trans-unit id="A random profile will be sent to the contact that you received this link from" xml:space="preserve" approved="no">
-        <source>A random profile will be sent to the contact that you received this link from</source>
-        <target state="needs-translation">Slučajni profil bit će poslan kontaktu od kojeg ste primili ovu vezu</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="A random profile will be sent to your contact" xml:space="preserve" approved="no">
-        <source>A random profile will be sent to your contact</source>
-        <target state="needs-translation">Slučajni profil bit će poslan vašem kontaktu</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="A separate TCP connection will be used **for each chat profile you have in the app**." xml:space="preserve" approved="no">
         <source>A separate TCP connection will be used **for each chat profile you have in the app**.</source>
@@ -269,19 +182,9 @@
 **Imajte na umu**: ako imate mnogo priključaka, potrošnja baterije i prometa može biti znatno veća, a neke veze mogu propasti.</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
-      <trans-unit id="About POPOPX" xml:space="preserve" approved="no">
-        <source>About POPOPX</source>
-        <target state="needs-translation">O POPOPX-u</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
       <trans-unit id="About POPOPX Chat" xml:space="preserve" approved="no">
         <source>About POPOPX Chat</source>
         <target state="translated">O POPOPX chatu</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Accent color" xml:space="preserve" approved="no">
-        <source>Accent color</source>
-        <target state="needs-translation">Boja isticanja</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Accept" xml:space="preserve" approved="no">
@@ -289,11 +192,6 @@
         <target state="needs-translation">Prihvatiti</target>
         <note>accept contact request via notification
    accept incoming call via notification</note>
-      </trans-unit>
-      <trans-unit id="Accept contact" xml:space="preserve" approved="no">
-        <source>Accept contact</source>
-        <target state="needs-translation">Prihvati kontakt</target>
-        <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Accept contact request from %@?" xml:space="preserve" approved="no">
         <source>Accept contact request from %@?</source>
@@ -303,16 +201,6 @@
       <trans-unit id="Accept incognito" xml:space="preserve" approved="no">
         <source>Accept incognito</source>
         <target state="needs-translation">Prihvati anonimno</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Accept requests" xml:space="preserve" approved="no">
-        <source>Accept requests</source>
-        <target state="needs-translation">Prihvaćanje zahtjeva</target>
-        <note>No comment provided by engineer.</note>
-      </trans-unit>
-      <trans-unit id="Add preset servers" xml:space="preserve" approved="no">
-        <source>Add preset servers</source>
-        <target state="needs-translation">Dodavanje unaprijed postavljenih poslužitelja</target>
         <note>No comment provided by engineer.</note>
       </trans-unit>
       <trans-unit id="Import" xml:space="preserve" approved="no">
@@ -444,10 +332,6 @@
       <trans-unit id="Address settings" xml:space="preserve" approved="no">
         <source>Address settings</source>
         <target state="translated">Podešavanje adrese</target>
-      </trans-unit>
-      <trans-unit id="Admins can block a member for all." xml:space="preserve" approved="no">
-        <source>Admins can block a member for all.</source>
-        <target state="needs-translation">Administratori mogu da blokiraju</target>
       </trans-unit>
     </body>
   </file>

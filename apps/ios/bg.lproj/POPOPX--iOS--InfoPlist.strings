@@ -8,7 +8,7 @@
 "NSFaceIDUsageDescription" = "POPOPX използва Face ID за локалнa идентификация";
 
 /* Privacy - Local Network Usage Description */
-"NSLocalNetworkUsageDescription" = "POPOPX използва достъп до локална мрежа, за да позволи използването на потребителския чат профил чрез настолно приложение в същата мрежа.";
+"NSLocalNetworkUsageDescription" = "POPOPX използва локалната ви мрежа, за да открива наблизо разположени устройства POPOPX и да обменя данни с тях по криптирана връзка от край до край, например за свързване на този телефон с вашия Mac за огледално показване на чатовете в същата Wi-Fi мрежа.";
 
 /* Privacy - Microphone Usage Description */
 "NSMicrophoneUsageDescription" = "POPOPX се нуждае от достъп до микрофона за аудио и видео разговори и за запис на гласови съобщения.";

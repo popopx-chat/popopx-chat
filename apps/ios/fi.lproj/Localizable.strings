@@ -10,10 +10,8 @@
 "_italic_" = "\\_italic_";
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- vakaampi viestien toimitus.\n- hieman paremmat ryhmät.\n- ja paljon muuta!";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- ääniviestit enintään 5 minuuttia.\n- mukautettu katoamisaika.\n- historian muokkaaminen.";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 värillinen!";
@@ -208,7 +206,6 @@ time interval */
 "30 seconds" = "30 sekuntia";
 
 /* No comment provided by engineer. */
-"A few more things" = "Muutama asia lisää";
 
 /* notification title */
 "A new contact" = "Uusi kontakti";
@@ -263,7 +260,6 @@ swipe action */
 "Add server" = "Lisää palvelin";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "Lisää palvelimia skannaamalla QR-koodeja.";
 
 /* No comment provided by engineer. */
 "Add to another device" = "Lisää toiseen laitteeseen";
@@ -281,7 +277,6 @@ swipe action */
 "admin" = "ylläpitäjä";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "Ylläpitäjät voivat luoda linkkejä ryhmiin liittymiseen.";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "Verkon lisäasetukset";
@@ -299,7 +294,6 @@ swipe action */
 "All chats and messages will be deleted - this cannot be undone!" = "Kaikki keskustelut ja viestit poistetaan - tätä ei voi kumota!";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "Kaikki tiedot poistetaan, kun se syötetään.";
 
 /* No comment provided by engineer. */
 "All group members will remain connected." = "Kaikki ryhmän jäsenet pysyvät yhteydessä.";
@@ -437,7 +431,6 @@ swipe action */
 "Auto-accept" = "Hyväksy automaattisesti";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "Hyväksy yhteydenottopyynnöt automaattisesti";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "Hyväksy kuvat automaattisesti";
@@ -458,7 +451,6 @@ swipe action */
 "Bad message ID" = "Virheellinen viestin tunniste";
 
 /* No comment provided by engineer. */
-"Better messages" = "Parempia viestejä";
 
 /* No comment provided by engineer. */
 "bold" = "lihavoitu";
@@ -479,7 +471,6 @@ swipe action */
 "Both you and your contact can send voice messages." = "Sekä sinä että kontaktisi voitte lähettää ääniviestejä.";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "Chat-profiilin mukaan (oletus) tai yhteyden mukaan (BETA).";
 
 /* No comment provided by engineer. */
 "Call already ended!" = "Puhelu on jo päättynyt!";
@@ -587,7 +578,6 @@ set passcode view */
 "Check server address and try again." = "Tarkista palvelimen osoite ja yritä uudelleen.";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "Kiinalainen ja espanjalainen käyttöliittymä";
 
 /* No comment provided by engineer. */
 "Choose file" = "Valitse tiedosto";
@@ -614,7 +604,6 @@ set passcode view */
 "Compare file" = "Vertaa tiedostoa";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "Vertaa turvakoodeja kontaktiesi kanssa.";
 
 /* No comment provided by engineer. */
 "complete" = "valmis";
@@ -756,7 +745,6 @@ server test step */
 "Create link" = "Luo linkki";
 
 /* No comment provided by engineer. */
-"Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" = "Luo uusi profiili [työpöytäsovelluksessa](https://popopx.chat/downloads/). 💻";
 
 /* No comment provided by engineer. */
 "Create profile" = "Luo profiilisi";
@@ -996,7 +984,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "eri siirtyminen sovelluksessa/tietokannassa: %@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "Eri nimet, avatarit ja kuljetuseristys.";
 
 /* connection level description */
 "direct" = "suora";
@@ -1353,7 +1340,6 @@ snd error text */
 "Error: URL is invalid" = "Virhe: URL on virheellinen";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "Jopa kun ei käytössä keskustelussa.";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "Poistu tallentamatta";
@@ -1374,7 +1360,6 @@ snd error text */
 "Failed to remove passphrase" = "Tunnuslauseen poisto epäonnistui";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "Nopea ja ei odotusta, kunnes lähettäjä on online-tilassa!";
 
 /* swipe action */
 "Favorite" = "Suosikki";
@@ -1404,13 +1389,10 @@ snd error text */
 "Files and media prohibited!" = "Tiedostot ja media kielletty!";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "Suodata lukemattomia- ja suosikkikeskusteluja.";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "Vihdoinkin meillä! 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "Löydä keskustelut nopeammin";
 
 /* relay test error
 server test error */
@@ -1426,7 +1408,6 @@ server test error */
 "Fix connection?" = "Korjaa yhteys?";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "Korjaa salaus varmuuskopioiden palauttamisen jälkeen.";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "Kontakti ei tue korjausta";
@@ -1438,7 +1419,6 @@ server test error */
 "For console" = "Konsoliin";
 
 /* No comment provided by engineer. */
-"French interface" = "Ranskalainen käyttöliittymä";
 
 /* No comment provided by engineer. */
 "Full link" = "Koko linkki";
@@ -1447,13 +1427,10 @@ server test error */
 "Full name (optional)" = "Koko nimi (valinnainen)";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "Täysin uudistettu - toimii taustalla!";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "Entistä pienempi akun käyttö";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GIFit ja tarrat";
 
 /* No comment provided by engineer. */
 "Group" = "Ryhmä";
@@ -1483,13 +1460,11 @@ server test error */
 "Group link" = "Ryhmälinkki";
 
 /* No comment provided by engineer. */
-"Group links" = "Ryhmälinkit";
 
 /* notification */
 "Group message:" = "Ryhmäviesti:";
 
 /* No comment provided by engineer. */
-"Group moderation" = "Ryhmän moderointi";
 
 /* No comment provided by engineer. */
 "Group preferences" = "Ryhmän asetukset";
@@ -1504,7 +1479,6 @@ server test error */
 "group profile updated" = "ryhmäprofiili päivitetty";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "Ryhmän tervetuloviesti";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "Ryhmä poistetaan kaikilta jäseniltä - tätä ei voi kumota!";
@@ -1519,7 +1493,6 @@ server test error */
 "Hidden" = "Piilotettu";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "Piilotetut keskusteluprofiilit";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "Piilotettu profiilin salasana";
@@ -1528,7 +1501,6 @@ server test error */
 "Hide" = "Piilota";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "Piilota sovellusnäyttö viimeisimmissä sovelluksissa.";
 
 /* No comment provided by engineer. */
 "Hide profile" = "Piilota profiili";
@@ -1591,10 +1563,8 @@ server test error */
 "Import database" = "Tuo tietokanta";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "Parannettu yksityisyys ja turvallisuus";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "Parannettu palvelimen kokoonpano";
 
 /* No comment provided by engineer. */
 "In reply to" = "Vastauksena";
@@ -1732,13 +1702,11 @@ server test error */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "Näyttäisi, että olet jo yhteydessä tämän linkin kautta. Jos näin ei ole, tapahtui virhe (%@).";
 
 /* No comment provided by engineer. */
-"Italian interface" = "Italialainen käyttöliittymä";
 
 /* No comment provided by engineer. */
 "italic" = "kursivoitu";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "Japanilainen käyttöliittymä";
 
 /* swipe action */
 "Join" = "Liity";
@@ -1756,7 +1724,6 @@ server test error */
 "Joining group" = "Liittyy ryhmään";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "Pidä kontaktisi";
 
 /* No comment provided by engineer. */
 "Keychain error" = "Avainnipun virhe";
@@ -1813,7 +1780,6 @@ server test error */
 "Lock mode" = "Lukitustila";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "Hävitä yksi viesti";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "Tee profiilista yksityinen!";
@@ -1837,7 +1803,6 @@ server test error */
 "marked deleted" = "merkitty poistetuksi";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "Enintään 30 sekuntia, vastaanotetaan välittömästi.";
 
 /* member role */
 "member" = "jäsen";
@@ -1873,7 +1838,6 @@ server test error */
 "Message delivery error" = "Viestin toimitusvirhe";
 
 /* No comment provided by engineer. */
-"Message delivery receipts!" = "Viestien toimituskuittaukset!";
 
 /* No comment provided by engineer. */
 "Message draft" = "Viestiluonnos";
@@ -1939,13 +1903,11 @@ server test error */
 "months" = "kuukautta";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "Lisää parannuksia on tulossa pian!";
 
 /* item status description */
 "Most likely this connection is deleted." = "Todennäköisesti tämä yhteys on poistettu.";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "Useita keskusteluprofiileja";
 
 /* notification label action */
 "Mute" = "Mykistä";
@@ -2047,7 +2009,6 @@ server test error */
 "Notifications are disabled!" = "Ilmoitukset on poistettu käytöstä!";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "Nyt järjestelmänvalvojat voivat:\n- poistaa jäsenten viestit.\n- poista jäsenet käytöstä (\"tarkkailija\" rooli)";
 
 /* member role */
 "observer" = "tarkkailija";
@@ -2217,10 +2178,8 @@ new chat action */
 "Please store passphrase securely, you will NOT be able to change it if you lose it." = "Säilytä tunnuslause turvallisesti, ET voi muuttaa sitä, jos kadotat sen.";
 
 /* No comment provided by engineer. */
-"Polish interface" = "Puolalainen käyttöliittymä";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "Säilytä viimeinen viestiluonnos liitteineen.";
 
 /* No comment provided by engineer. */
 "Preset server address" = "Esiasetettu palvelimen osoite";
@@ -2229,7 +2188,6 @@ new chat action */
 "Preview" = "Esikatselu";
 
 /* No comment provided by engineer. */
-"Private filenames" = "Yksityiset tiedostonimet";
 
 /* No comment provided by engineer. */
 "Profile and server connections" = "Profiili- ja palvelinyhteydet";
@@ -2268,7 +2226,6 @@ new chat action */
 "Protect app screen" = "Suojaa sovellusnäyttö";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "Suojaa keskusteluprofiilisi salasanalla!";
 
 /* No comment provided by engineer. */
 "Protocol timeout" = "Protokollan aikakatkaisu";
@@ -2325,7 +2282,6 @@ new chat action */
 "Receiving via" = "Vastaanotto kautta";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "Vastaanottajat näkevät päivitykset, kun kirjoitat niitä.";
 
 /* No comment provided by engineer. */
 "Reconnect all connected servers to force message delivery. It uses additional traffic." = "Yhdistä kaikki yhdistetyt palvelimet uudelleen pakottaaksesi viestin toimituksen. Tämä käyttää ylimääräistä liikennettä.";
@@ -2340,7 +2296,6 @@ new chat action */
 "Record updated at: %@" = "Tietue päivitetty klo: %@";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "Pienempi akun käyttö";
 
 /* alert action
 reject incoming call via notification
@@ -2521,7 +2476,6 @@ chat item action */
 "Secure queue" = "Turvallinen jono";
 
 /* No comment provided by engineer. */
-"Security assessment" = "Turvallisuusarviointi";
 
 /* No comment provided by engineer. */
 "Security code" = "Turvakoodi";
@@ -2572,7 +2526,6 @@ chat item action */
 "Send receipts" = "Lähetä kuittaukset";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "Lähetä ne galleriasta tai mukautetuista näppäimistöistä.";
 
 /* alert message */
 "Sender cancelled file transfer." = "Lähettäjä peruutti tiedoston siirron.";
@@ -2611,7 +2564,6 @@ chat item action */
 "Sent message" = "Lähetetty viesti";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "Lähetetyt viestit poistetaan asetetun ajan kuluttua.";
 
 /* server test error */
 "Server requires authorization to create queues, check password." = "Palvelin vaatii valtuutuksen jonojen luomiseen, tarkista salasana";
@@ -2635,7 +2587,6 @@ chat item action */
 "Set group preferences" = "Aseta ryhmän asetukset";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "Aseta se järjestelmän todennuksen sijaan.";
 
 /* No comment provided by engineer. */
 "Set passcode" = "Aseta pääsykoodi";
@@ -2644,7 +2595,6 @@ chat item action */
 "Set passphrase to export" = "Aseta tunnuslause vientiä varten";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "Aseta uusille jäsenille näytettävä viesti!";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "Aseta aikakatkaisut välityspalvelimelle/VPN:lle";
@@ -2687,7 +2637,6 @@ chat item action */
 "POPOPX Address" = "POPOPX-osoite";
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "Trail of Bits on tarkastanut POPOPX Chatin tietoturvan.";
 
 /* popopx link type */
 "POPOPX contact address" = "POPOPX-yhteystiedot";
@@ -2826,10 +2775,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "Kiitos POPOPX Chatin asentamisesta!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Kiitos käyttäjille - [osallistu Weblaten avulla](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "Kiitokset käyttäjille – osallistu Weblaten kautta!";
 
 /* No comment provided by engineer. */
 "The app can notify you when you receive messages or contact requests - please open settings to enable." = "Sovellus voi ilmoittaa sinulle, kun saat viestejä tai yhteydenottopyyntöjä - avaa asetukset ottaaksesi ne käyttöön.";
@@ -2865,7 +2812,6 @@ server test failure */
 "The old database was not removed during the migration, it can be deleted." = "Vanhaa tietokantaa ei poistettu siirron aikana, se voidaan kuitenkin poistaa.";
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "Toinen kuittaus, joka uupui! ✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "Lähettäjä on saattanut poistaa yhteyspyynnön.";
@@ -2913,7 +2859,6 @@ server test failure */
 "To make a new connection" = "Uuden yhteyden luominen";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "Aikavyöhykkeen suojaamiseksi kuva-/äänitiedostot käyttävät UTC:tä.";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "Suojaa tietosi ottamalla POPOPX Lock käyttöön.\nSinua kehotetaan suorittamaan todennus loppuun, ennen kuin tämä ominaisuus otetaan käyttöön.";
@@ -3039,7 +2984,6 @@ server test failure */
 "Using POPOPX Chat servers." = "Käyttää POPOPX Chat -palvelimia.";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "Tarkista yhteyden suojaus";
 
 /* No comment provided by engineer. */
 "Verify security code" = "Tarkista turvakoodi";
@@ -3072,7 +3016,6 @@ server test failure */
 "Video will be received when your contact is online, please wait or check later!" = "Video vastaanotetaan, kun kontaktisi on online-tilassa, odota tai tarkista myöhemmin!";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "Videot ja tiedostot 1 Gt asti";
 
 /* No comment provided by engineer. */
 "View security code" = "Näytä turvakoodi";
@@ -3135,7 +3078,6 @@ server test failure */
 "When you share an incognito profile with somebody, this profile will be used for the groups they invite you to." = "Kun jaat inkognitoprofiilin jonkun kanssa, tätä profiilia käytetään ryhmissä, joihin tämä sinut kutsuu.";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "Valinnaisella tervetuloviestillä.";
 
 /* No comment provided by engineer. */
 "Wrong database passphrase" = "Väärä tietokannan tunnuslause";
@@ -3306,7 +3248,6 @@ server test failure */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "Ellei yhteyshenkilösi poistanut yhteyttä tai tämä linkki oli jo käytössä, se voi olla virhe - ilmoita siitä.\nJos haluat muodostaa yhteyden, pyydä kontaktiasi luomaan toinen yhteyslinkki ja tarkista, että verkkoyhteytesi on vakaa.";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "Kontaktisi voivat sallia viestien täydellisen poistamisen.";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "Kontaktisi pysyvät yhdistettyinä.";
@@ -4066,7 +4007,6 @@ server test failure */
 "Correct name to %@?" = "Korjataanko nimi muotoon %@?";
 "Create 1-time link" = "Luo kertakäyttölinkki";
 "Create list" = "Luo lista";
-"Create your address" = "Luo osoitteesi";
 "Created at: %@" = "Luotu: %@";
 "Creating archive link" = "Luodaan arkistolinkkiä";
 "Credential" = "Tunniste";
@@ -4182,7 +4122,6 @@ server test failure */
 "Found desktop" = "Löydetty työpöytälaite";
 "From purchase key" = "Ostoavaimesta";
 "Fully decentralized – visible only to members." = "Täysin hajautettu – näkyvissä vain jäsenille.";
-"Get POPOPX name (BETA)" = "Hanki POPOPX-nimi (BETA)";
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "Hanki merkki, niin voit lähettää suurempia tiedostoja (2-5GB), jotka pysyvät saatavilla kauemmin (7-21 päivää), ja näyttää merkin profiilissasi.";
 "Get link" = "Hanki linkki";
 "Get started" = "Aloita";
@@ -4221,7 +4160,6 @@ server test failure */
 "Keep unused invitation?" = "Säilytäkö käyttämätön kutsu?";
 "Larger files available for longer." = "Suuremmat tiedostot ovat saatavilla kauemmin.";
 "Larger files that stay available longer." = "Suuremmat tiedostot pysyvät saatavilla kauemmin.";
-"Learn more." = "Lue lisää.";
 "Legend" = "Legenda";
 "Link signature verified." = "Linkin allekirjoitus tarkistettu.";
 "Linked desktop options" = "Linkitetyn työpöytäsovelluksen valinnat";
@@ -4438,8 +4376,6 @@ server test failure */
 "Share this 1-time invite link" = "Jaa tämä kertakäyttöinen kutsulinkki";
 "Share via chat" = "Jaa keskustelun kautta";
 "Share with POPOPX contacts" = "Jaa POPOPX-kontaktien kanssa";
-"Share your address" = "Jaa osoitteesi";
-"Short POPOPX address" = "Lyhyt POPOPX-osoite";
 "Show QR code" = "Näytä QR-koodi";
 "Show encryption" = "Näytä salaus";
 "Show message status" = "Näytä viestin tila";
@@ -4467,11 +4403,9 @@ server test failure */
 "Subscription" = "Tilaus";
 "Subscription cancelled" = "Tilaus peruutettu";
 "Support POPOPX" = "Tue POPOPXia";
-"Support POPOPX and get a badge." = "Tue POPOPXia ja hanki merkki.";
 "Support POPOPX to send larger files that stay available longer" = "Tue POPOPXia ja lähetä suurempia tiedostoja, jotka pysyvät saatavilla kauemmin";
 "Support the project" = "Tue hanketta";
 "Supporter" = "Tukija";
-"Supporter badges" = "Tukijamerkit";
 "TCP port for messaging" = "TCP-portti viestintää varten";
 "Tail" = "Häntä";
 "Tap to Connect" = "Napauta muodostaaksesi yhteyden";
@@ -4555,7 +4489,6 @@ server test failure */
 "Upgrade address?" = "Päivitä osoite?";
 "Upgrade group link?" = "Päivitä ryhmälinkki?";
 "Upgrade link" = "Päivitä linkki";
-"Upgrade your address" = "Päivitä osoitteesi";
 "Upload failed" = "Lähetys epäonnistui";
 "Uploading archive" = "Lähetetään arkistoa";
 "Use SOCKS proxy" = "Käytä SOCKS-välityspalvelinta";
@@ -4574,7 +4507,6 @@ server test failure */
 "Verify database passphrase" = "Tarkista tietokannan tunnuslause";
 "Verify name" = "Tarkista nimi";
 "Verify passphrase" = "Tarkista tunnuslause";
-"View updated conditions" = "Näytä päivitetyt ehdot";
 "Wait" = "Odota";
 "Wait response" = "Odota vastausta";
 "Waiting for channel owner to add relays." = "Odotetaan, että kanavan omistaja lisää välityspalvelimia.";
@@ -4589,7 +4521,6 @@ server test failure */
 "Without Tor or VPN, your IP address will be visible to file servers." = "Ilman Toria tai tunneliyhteyttä tiedostopalvelimet näkevät IP-osoitteesi.";
 "Without Tor or VPN, your IP address will be visible to these XFTP relays: %@." = "Ilman Toria tai tunneliyhteyttä nämä XFTP-välityspalvelimet näkevät IP-osoitteesi: %@.";
 "You **must not** use the same database on two devices." = "Sinun **ei pidä** käyttää samaa tietokantaa kahdella laitteella.";
-"You already have a badge!" = "Sinulla on jo merkki!";
 "You are a contributor" = "Olet osallistuja";
 "You are a moderator" = "Olet moderoija";
 "You are a subscriber" = "Olet tilaaja";
@@ -5970,7 +5901,6 @@ server test failure */
 "Untitled profile page" = "Nimetön profiilisivu";
 "Up to %lld characters. It travels with the red packet." = "Enintään %lld merkkiä. Se kulkee kirjekuoren mukana.";
 "Updated at %@" = "Päivitetty %@";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "Käytä POPOPX:ää oleskelumaasi lakien rajoissa. Julkisissa ryhmissä ja Cabin-lähetyksissä ei saa olla laitonta sisältöä, roskapostia eikä muiden käyttäjien häirintää.";
 "Use the 12-word mnemonic phrase" = "Käytä 12 sanan muistilausetta";
 "Valid until %@" = "Voimassa %@ asti";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "Voimassa %@ asti. Historia ja vastaanotetut viestit eivät katoa lipun erääntyessä.";
@@ -7227,3 +7157,5 @@ server test failure */
 "Invite card, %@" = "Kutsukortti, %@";
 "Awaiting Bluetooth permission" = "Odotetaan Bluetooth-lupaa";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Odotetaan vastaustasi Bluetooth-lupakyselyyn. Kun vastaat, tämä rivi näyttää radion todellisen tilan.";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Käytä POPOPXia asuinmaasi lakien mukaisesti. Suhtaudumme ehdottoman kielteisesti loukkaavaan sisältöön ja häirintään: julkisissa ryhmissä ja Cabin-lähetyksissä ei saa olla laitonta sisältöä, roskapostia eikä muiden käyttäjien häirintää. Ilmoituksiin reagoidaan 24 tunnin kuluessa poistamalla sisältö ja poistamalla sisällön julkaissut käyttäjä palvelusta.";
+"Get POPOPX name" = "Hanki POPOPX-nimi";

@@ -12,16 +12,12 @@
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- více stabilní doručování zpráv.\n- o trochu lepší skupiny.\n- a více!";
 
 /* No comment provided by engineer. */
-"- opt-in to send link previews.\n- prevent hyperlink phishing.\n- remove link tracking." = "- opt-in odesílání náhledu odkazů.\n- zabránění phishingu hyperlinků.\n- odstranění sledování odkazů.";
 
 /* No comment provided by engineer. */
-"- optionally notify deleted contacts.\n- profile names with spaces.\n- and more!" = "- volitelně informuje smazané kontakty.\n- profilová jména s mezerami.\n- a více!";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- 5 minutové hlasové zprávy.\n- vlastní čas mizení.\n- historie úprav.";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 barevný!";
@@ -370,7 +366,6 @@ time interval */
 "30 seconds" = "30 vteřin";
 
 /* No comment provided by engineer. */
-"A few more things" = "Ještě pár věcí";
 
 /* No comment provided by engineer. */
 "A link for one person to connect" = "Odkaz k připojení pro jednu osobu";
@@ -470,7 +465,6 @@ swipe action */
 "Add server" = "Přidat server";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "Přidejte servery skenováním QR kódů.";
 
 /* No comment provided by engineer. */
 "Add team members" = "Přidat členy týmu";
@@ -512,10 +506,8 @@ swipe action */
 "admin" = "správce";
 
 /* No comment provided by engineer. */
-"Admins can block a member for all." = "Správci mohou blokovat člena pro všechny.";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "Správci mohou vytvářet odkazy pro připojení ke skupinám.";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "Pokročilá nastavení sítě";
@@ -542,7 +534,6 @@ swipe action */
 "All chats will be removed from the list %@, and the list deleted." = "Všechny chaty budou odstraněny ze seznamu %@ a seznam bude smazán.";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "Všechna data se při zadání vymažou.";
 
 /* No comment provided by engineer. */
 "All data is kept private on your device." = "Všechna data jsou uchována ve vašem zařízení.";
@@ -668,10 +659,8 @@ swipe action */
 "App build: %@" = "Sestavení aplikace: %@";
 
 /* No comment provided by engineer. */
-"App data migration" = "Přenos dat aplikace";
 
 /* No comment provided by engineer. */
-"App encrypts new local files (except videos)." = "Aplikace šifruje nové místní soubory (s výjimkou videí).";
 
 /* No comment provided by engineer. */
 "App icon" = "Ikona aplikace";
@@ -740,7 +729,6 @@ swipe action */
 "Auto-accept" = "Automaticky přijmout";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "Automatické přijímání žádostí o kontakt";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "Automaticky přijímat obrázky";
@@ -770,31 +758,22 @@ swipe action */
 "Because we destroyed the power to know who you are. So that your power can never be taken." = "Protože jsme zničili sílu vědět, kdo jste. Aby vám vaši moc nikdo nemohl vzít.";
 
 /* No comment provided by engineer. */
-"Better calls" = "Lepší volání";
 
 /* No comment provided by engineer. */
-"Better groups" = "Lepší skupiny";
 
 /* No comment provided by engineer. */
-"Better groups performance" = "Lepší výkon skupin";
 
 /* No comment provided by engineer. */
-"Better message dates." = "Lepší datumy zpráv.";
 
 /* No comment provided by engineer. */
-"Better messages" = "Lepší zprávy";
 
 /* No comment provided by engineer. */
-"Better networking" = "Lepší sítě";
 
 /* No comment provided by engineer. */
-"Better notifications" = "Lepší upozornění";
 
 /* No comment provided by engineer. */
-"Better privacy and security" = "Lepší soukromí a zabezpečení";
 
 /* No comment provided by engineer. */
-"Better security ✅" = "Lepší zabezpečení ✅";
 
 /* No comment provided by engineer. */
 "Block member" = "Blokovat člena";
@@ -830,13 +809,11 @@ swipe action */
 "Both you and your contact can send voice messages." = "Hlasové zprávy můžete posílat vy i váš kontakt.";
 
 /* No comment provided by engineer. */
-"Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Bulharský, finský, thajský a ukrajinský - díky uživatelům a [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* chat link info line */
 "Business address" = "Obchodní adresa";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "Podle profilu chatu (výchozí) nebo podle připojení (BETA).";
 
 /* No comment provided by engineer. */
 "Call already ended!" = "Hovor již skončil!";
@@ -989,7 +966,6 @@ set passcode view */
 "Check server address and try again." = "Zkontrolujte adresu serveru a zkuste to znovu.";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "Čínské a Španělské rozhranní";
 
 /* No comment provided by engineer. */
 "Choose file" = "Vybrat soubor";
@@ -1016,7 +992,6 @@ set passcode view */
 "Compare file" = "Porovnat soubor";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "Porovnejte bezpečnostní kódy se svými kontakty.";
 
 /* No comment provided by engineer. */
 "complete" = "kompletní";
@@ -1167,7 +1142,6 @@ server test step */
 "Create link" = "Vytvořit odkaz";
 
 /* No comment provided by engineer. */
-"Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" = "Vytvořit nový profil v [desktop app](https://popopx.chat/downloads/). 💻";
 
 /* No comment provided by engineer. */
 "Create profile" = "Vytvořte si profil";
@@ -1407,7 +1381,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "různé migrace v aplikaci/databázi: %@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "Různá jména, avatary a dopravní izolace.";
 
 /* connection level description */
 "direct" = "přímo";
@@ -1545,7 +1518,6 @@ alert button */
 "Encrypt local files" = "Šifrovat místní soubory";
 
 /* No comment provided by engineer. */
-"Encrypt stored files & media" = "Šifrovat uložené soubory a média";
 
 /* No comment provided by engineer. */
 "Encrypted database" = "Zašifrovaná databáze";
@@ -1773,7 +1745,6 @@ snd error text */
 "Error: URL is invalid" = "Chyba: Adresa URL je neplatná";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "I při vypnutí v konverzaci.";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "Ukončit bez uložení";
@@ -1794,7 +1765,6 @@ snd error text */
 "Failed to remove passphrase" = "Přístupovou frázi se nepodařilo odstranit";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "Rychle a bez čekání, než bude odesílatel online!";
 
 /* swipe action */
 "Favorite" = "Oblíbené";
@@ -1824,13 +1794,10 @@ snd error text */
 "Files and media prohibited!" = "Soubory a média jsou zakázány!";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "Filtrovat nepřečtené a oblíbené chaty.";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "Konečně je máme! 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "Najděte chaty rychleji";
 
 /* relay test error
 server test error */
@@ -1846,7 +1813,6 @@ server test error */
 "Fix connection?" = "Opravit připojení?";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "Opravit šifrování po obnovení zálohy.";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "Opravit nepodporované kontaktem";
@@ -1858,7 +1824,6 @@ server test error */
 "For console" = "Pro konzoli";
 
 /* No comment provided by engineer. */
-"French interface" = "Francouzské rozhraní";
 
 /* No comment provided by engineer. */
 "Full link" = "Úplný odkaz";
@@ -1867,13 +1832,10 @@ server test error */
 "Full name (optional)" = "Celé jméno (volitelně)";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "Plně přepracováno, prácuje na pozadí!";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "Další snížení spotřeby baterie";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GIFy a nálepky";
 
 /* No comment provided by engineer. */
 "Group" = "Skupina";
@@ -1903,13 +1865,11 @@ server test error */
 "Group link" = "Odkaz na skupinu";
 
 /* No comment provided by engineer. */
-"Group links" = "Odkazy na skupiny";
 
 /* notification */
 "Group message:" = "Skupinová zpráva:";
 
 /* No comment provided by engineer. */
-"Group moderation" = "Správa skupin";
 
 /* No comment provided by engineer. */
 "Group preferences" = "Předvolby skupiny";
@@ -1924,7 +1884,6 @@ server test error */
 "group profile updated" = "profil skupiny aktualizován";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "Uvítací zpráva skupin";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "Skupina bude smazána pro všechny členy - nelze to vzít zpět!";
@@ -1939,7 +1898,6 @@ server test error */
 "Hidden" = "Skryté";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "Skryté profily chatu";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "Hesla skrytých profilů";
@@ -1948,7 +1906,6 @@ server test error */
 "Hide" = "Skrýt";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "Skrytí obrazovky aplikace v posledních aplikacích.";
 
 /* No comment provided by engineer. */
 "Hide profile" = "Skrýt profil";
@@ -2011,10 +1968,8 @@ server test error */
 "Import database" = "Import databáze";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "Vylepšená ochrana soukromí a zabezpečení";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "Vylepšená konfigurace serveru";
 
 /* No comment provided by engineer. */
 "In reply to" = "V odpovědi na";
@@ -2152,13 +2107,11 @@ server test error */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "Zdá se, že jste již připojeni prostřednictvím tohoto odkazu. Pokud tomu tak není, došlo k chybě (%@).";
 
 /* No comment provided by engineer. */
-"Italian interface" = "Italské rozhraní";
 
 /* No comment provided by engineer. */
 "italic" = "kurzíva";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "Japonské rozhraní";
 
 /* swipe action */
 "Join" = "Připojte se na";
@@ -2176,7 +2129,6 @@ server test error */
 "Joining group" = "Připojování ke skupině";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "Zachovat vaše připojení";
 
 /* No comment provided by engineer. */
 "Keychain error" = "Chyba klíčenky";
@@ -2233,7 +2185,6 @@ server test error */
 "Lock mode" = "Režim zámku";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "Nechat jednu zprávu zmizet";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "Změnit profil na soukromý!";
@@ -2257,7 +2208,6 @@ server test error */
 "marked deleted" = "označeno jako smazáno";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "Max 30 vteřin, přijato okamžitě.";
 
 /* member role */
 "member" = "člen";
@@ -2293,7 +2243,6 @@ server test error */
 "Message delivery error" = "Chyba doručení zprávy";
 
 /* No comment provided by engineer. */
-"Message delivery receipts!" = "Potvrzení o doručení zprávy!";
 
 /* No comment provided by engineer. */
 "Message draft" = "Návrh zprávy";
@@ -2359,13 +2308,11 @@ server test error */
 "months" = "měsíců";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "Další vylepšení se chystají již brzy!";
 
 /* item status description */
 "Most likely this connection is deleted." = "Pravděpodobně je toto spojení smazáno.";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "Více profilů chatu";
 
 /* notification label action */
 "Mute" = "Ztlumit";
@@ -2395,7 +2342,6 @@ server test error */
 "New contact:" = "Nový kontakt:";
 
 /* No comment provided by engineer. */
-"New desktop app!" = "Nová desktopová aplikace!";
 
 /* No comment provided by engineer. */
 "New display name" = "Nově zobrazované jméno";
@@ -2476,7 +2422,6 @@ server test error */
 "Notifications are disabled!" = "Oznámení jsou zakázána!";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "Nyní mohou správci:\n- mazat zprávy členů.\n- zakázat členy (role \"pozorovatel\")";
 
 /* member role */
 "observer" = "pozorovatel";
@@ -2650,10 +2595,8 @@ alert button */
 "Please store passphrase securely, you will NOT be able to change it if you lose it." = "Heslo uložte bezpečně, v případě jeho ztráty jej NEBUDE možné změnit.";
 
 /* No comment provided by engineer. */
-"Polish interface" = "Polské rozhraní";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "Zachování posledního návrhu zprávy s přílohami.";
 
 /* No comment provided by engineer. */
 "Preset server address" = "Přednastavená adresa serveru";
@@ -2662,7 +2605,6 @@ alert button */
 "Preview" = "Náhled";
 
 /* No comment provided by engineer. */
-"Private filenames" = "Soukromé názvy souborů";
 
 /* No comment provided by engineer. */
 "Profile and server connections" = "Profil a připojení k serveru";
@@ -2701,7 +2643,6 @@ alert button */
 "Protect app screen" = "Ochrana obrazovky aplikace";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "Chraňte své profily chatu pomocí hesla!";
 
 /* No comment provided by engineer. */
 "Protocol timeout" = "Časový limit protokolu";
@@ -2758,7 +2699,6 @@ alert button */
 "Receiving via" = "Příjem přes";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "Příjemci uvidí aktualizace během jejich psaní.";
 
 /* No comment provided by engineer. */
 "Reconnect all connected servers to force message delivery. It uses additional traffic." = "Znovu připojte všechny připojené servery a vynuťte doručení zprávy. Využívá další provoz.";
@@ -2773,7 +2713,6 @@ alert button */
 "Record updated at: %@" = "Záznam aktualizován v: %@";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "Snížení spotřeby baterie";
 
 /* alert action
 reject incoming call via notification
@@ -2954,7 +2893,6 @@ chat item action */
 "Secure queue" = "Zabezpečit frontu";
 
 /* No comment provided by engineer. */
-"Security assessment" = "Posouzení bezpečnosti";
 
 /* No comment provided by engineer. */
 "Security code" = "Bezpečnostní kód";
@@ -3008,7 +2946,6 @@ chat item action */
 "Send receipts" = "Odeslat potvrzení";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "Odeslat je z galerie nebo vlastní klávesnice.";
 
 /* alert message */
 "Sender cancelled file transfer." = "Odesílatel zrušil přenos souboru.";
@@ -3047,7 +2984,6 @@ chat item action */
 "Sent message" = "Poslaná zpráva";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "Odeslané zprávy se po uplynutí nastavené doby odstraní.";
 
 /* server test error */
 "Server requires authorization to create queues, check password." = "Server vyžaduje autorizaci pro vytváření front, zkontrolujte heslo.";
@@ -3071,7 +3007,6 @@ chat item action */
 "Set group preferences" = "Nastavení skupinových předvoleb";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "Nastavte jej namísto ověřování systému.";
 
 /* No comment provided by engineer. */
 "Set passcode" = "Nastavit heslo";
@@ -3080,7 +3015,6 @@ chat item action */
 "Set passphrase to export" = "Nastavení přístupové fráze pro export";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "Nastavte zprávu zobrazenou novým členům!";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "Nastavit časové limity pro proxy/VPN";
@@ -3123,7 +3057,6 @@ chat item action */
 "POPOPX Address" = "POPOPX Adresa";
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "Zabezpečení POPOPX chatu bylo auditováno společností Trail of Bits.";
 
 /* popopx link type */
 "POPOPX contact address" = "POPOPX kontaktní adresa";
@@ -3153,7 +3086,6 @@ chat item action */
 "POPOPX one-time invitation" = "Jednorázová pozvánka POPOPX";
 
 /* No comment provided by engineer. */
-"Simplified incognito mode" = "Zjednodušený inkognito režim";
 
 /* No comment provided by engineer. */
 "Skip" = "Přeskočit";
@@ -3265,10 +3197,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "Děkujeme, že jste si nainstalovali POPOPX Chat!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Díky uživatelům - [přispějte přes Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "Díky uživatelům - přispívejte prostřednictvím Weblate!";
 
 /* No comment provided by engineer. */
 "The app can notify you when you receive messages or contact requests - please open settings to enable." = "Aplikace vás může upozornit na přijaté zprávy nebo žádosti o kontakt - povolte to v nastavení.";
@@ -3307,7 +3237,6 @@ server test failure */
 "The oldest human freedom - to speak to another person without being watched - built on infrastructure that cannot betray it." = "Nejstarší lidská svoboda - mluvit s druhým člověkem, aniž by byl sledován - postavena na infrastruktuře, která ji nemůže zradit.";
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "Druhé zaškrtnutí jsme přehlédli! ✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "Odesílatel možná smazal požadavek připojení.";
@@ -3361,7 +3290,6 @@ server test failure */
 "To make a new connection" = "Vytvoření nového připojení";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "K ochraně časového pásma používají obrazové/hlasové soubory UTC.";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "Chcete-li chránit své informace, zapněte zámek POPOPX Lock.\nPřed zapnutím této funkce budete vyzváni k dokončení ověření.";
@@ -3382,7 +3310,6 @@ server test failure */
 "To verify end-to-end encryption with your contact compare (or scan) the code on your devices." = "Chcete-li ověřit koncové šifrování u svého kontaktu, porovnejte (nebo naskenujte) kód na svých zařízeních.";
 
 /* No comment provided by engineer. */
-"Toggle incognito when connecting." = "Změnit inkognito režim při připojení.";
 
 /* No comment provided by engineer. */
 "Transport isolation" = "Izolace transportu";
@@ -3490,7 +3417,6 @@ server test failure */
 "Using POPOPX Chat servers." = "Používat servery POPOPX Chat.";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "Ověření zabezpečení připojení";
 
 /* No comment provided by engineer. */
 "Verify security code" = "Ověření bezpečnostního kódu";
@@ -3523,7 +3449,6 @@ server test failure */
 "Video will be received when your contact is online, please wait or check later!" = "Video obdržíte, až bude váš kontakt online, vyčkejte prosím nebo zkontrolujte později!";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "Videa a soubory až do velikosti 1 gb";
 
 /* No comment provided by engineer. */
 "View security code" = "Zobrazení bezpečnostního kódu";
@@ -3586,7 +3511,6 @@ server test failure */
 "When you share an incognito profile with somebody, this profile will be used for the groups they invite you to." = "Pokud s někým sdílíte inkognito profil, bude tento profil použit pro skupiny, do kterých vás pozve.";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "S volitelnou uvítací zprávou.";
 
 /* No comment provided by engineer. */
 "Wrong database passphrase" = "Špatná přístupová fráze k databázi";
@@ -3760,7 +3684,6 @@ server test failure */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "Pokud váš kontakt neodstranil připojení nebo tento odkaz již nebyl použit, může se jednat o chybu – nahlaste ji.\nChcete-li se připojit, požádejte svůj kontakt o vytvoření dalšího odkazu na připojení a zkontrolujte, zda máte stabilní připojení k síti.";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "Vaše kontakty mohou povolit úplné mazání zpráv.";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "Vaše kontakty zůstanou připojeny.";
@@ -4448,7 +4371,6 @@ server test failure */
 "Correct name to %@?" = "Opravit název na %@?";
 "Create 1-time link" = "Vytvořit jednorázový odkaz";
 "Create list" = "Vytvořit seznam";
-"Create your address" = "Vytvořit vaši adresu";
 "Created at: %@" = "Vytvořeno: %@";
 "Creating archive link" = "Vytváření odkazu na archiv";
 "Credential" = "Ověřovací údaje";
@@ -4563,7 +4485,6 @@ server test failure */
 "Found desktop" = "Nalezený desktop";
 "From purchase key" = "Z klíče nákupu";
 "Fully decentralized – visible only to members." = "Plně decentralizováno - viditelné pouze členům.";
-"Get POPOPX name (BETA)" = "Získat název POPOPX (BETA)";
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "Získejte odznak pro posílání větších souborů (2-5 GB), které zůstanou déle dostupné (7-21 dní), a pro jeho zobrazení ve vašem profilu.";
 "Get link" = "Získat odkaz";
 "Get started" = "Začít";
@@ -4602,7 +4523,6 @@ server test failure */
 "Keep unused invitation?" = "Ponechat nepoužitou pozvánku?";
 "Larger files available for longer." = "Větší soubory dostupné po delší dobu.";
 "Larger files that stay available longer." = "Větší soubory, které zůstanou déle dostupné.";
-"Learn more." = "Zjistit více.";
 "Legend" = "Legenda";
 "Link signature verified." = "Podpis odkazu ověřen.";
 "Linked desktop options" = "Možnosti propojeného desktopu";
@@ -4817,8 +4737,6 @@ server test failure */
 "Share this 1-time invite link" = "Sdílet tento jednorázový zvací odkaz";
 "Share via chat" = "Sdílet přes chat";
 "Share with POPOPX contacts" = "Sdílet s kontakty POPOPX";
-"Share your address" = "Sdílet vaši adresu";
-"Short POPOPX address" = "Krátká adresa POPOPX";
 "Show QR code" = "Zobrazit QR kód";
 "Show encryption" = "Zobrazit šifrování";
 "Show message status" = "Zobrazit stav zprávy";
@@ -4846,11 +4764,9 @@ server test failure */
 "Subscription" = "Předplatné";
 "Subscription cancelled" = "Předplatné zrušeno";
 "Support POPOPX" = "Podpořit POPOPX";
-"Support POPOPX and get a badge." = "Podpořte POPOPX a získejte odznak.";
 "Support POPOPX to send larger files that stay available longer" = "Podpořte POPOPX a posílejte větší soubory, které zůstanou déle dostupné";
 "Support the project" = "Podpořit projekt";
 "Supporter" = "Podporovatel";
-"Supporter badges" = "Odznaky podporovatelů";
 "TCP port for messaging" = "TCP port pro posílání zpráv";
 "Tail" = "Ocásek";
 "Tap to Connect" = "Klepnutím se připojíte";
@@ -4931,7 +4847,6 @@ server test failure */
 "Upgrade address?" = "Aktualizovat adresu?";
 "Upgrade group link?" = "Aktualizovat odkaz skupiny?";
 "Upgrade link" = "Aktualizovat odkaz";
-"Upgrade your address" = "Aktualizovat vaši adresu";
 "Upload failed" = "Nahrávání selhalo";
 "Uploading archive" = "Nahrávání archivu";
 "Use SOCKS proxy" = "Použít proxy SOCKS";
@@ -4950,7 +4865,6 @@ server test failure */
 "Verify database passphrase" = "Ověřit přístupovou frázi databáze";
 "Verify name" = "Ověřit název";
 "Verify passphrase" = "Ověřit přístupovou frázi";
-"View updated conditions" = "Zobrazit aktualizované podmínky";
 "Wait" = "Počkat";
 "Wait response" = "Počkat na odpověď";
 "Waiting for channel owner to add relays." = "Čeká se, než vlastník kanálu přidá relé.";
@@ -4965,7 +4879,6 @@ server test failure */
 "Without Tor or VPN, your IP address will be visible to file servers." = "Bez Toru nebo virtuální privátní sítě bude vaše IP adresa viditelná pro servery pro soubory.";
 "Without Tor or VPN, your IP address will be visible to these XFTP relays: %@." = "Bez Toru nebo virtuální privátní sítě bude vaše IP adresa viditelná pro tato relé XFTP: %@.";
 "You **must not** use the same database on two devices." = "Stejnou databázi **nesmíte** používat na dvou zařízeních.";
-"You already have a badge!" = "Už odznak máte!";
 "You are a contributor" = "Jste přispěvatel";
 "You are a moderator" = "Jste moderátor";
 "You are a subscriber" = "Jste odběratel";
@@ -6342,7 +6255,6 @@ server test failure */
 "Untitled profile page" = "Stránka profilu bez názvu";
 "Up to %lld characters. It travels with the red packet." = "Až %lld znaků. Putuje s červenou obálkou.";
 "Updated at %@" = "Aktualizováno %@";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "POPOPX používejte v mezích zákonů země, v níž jste. Veřejné skupiny ani vysílání Cabin nesmí nést nezákonný obsah, spam ani obtěžování ostatních.";
 "Use the 12-word mnemonic phrase" = "Použít obnovovací frázi ze 12 slov";
 "Valid until %@" = "Platné do %@";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "Platné do %@. Historie ani přijaté zprávy po vypršení stvrzenky nikdy nezmizí.";
@@ -7597,3 +7509,5 @@ server test failure */
 "Invite card, %@" = "Karta pozvánky, %@";
 "Awaiting Bluetooth permission" = "Čekání na oprávnění Bluetooth";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Čeká se na vaši odpověď na výzvu k oprávnění Bluetooth. Po odpovědi tento řádek zobrazí skutečný stav rádia.";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Používejte POPOPX v souladu se zákony země, ve které se nacházíte. Máme nulovou toleranci k závadnému obsahu a urážlivému chování: veřejné skupiny a vysílání Cabin nesmí obsahovat nezákonný obsah, spam ani obtěžování ostatních uživatelů. Na nahlášení reagujeme do 24 hodin odstraněním obsahu a vyloučením uživatele, který jej zveřejnil.";
+"Get POPOPX name" = "Získat název POPOPX";

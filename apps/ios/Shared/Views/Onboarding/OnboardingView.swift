@@ -251,7 +251,7 @@ enum PopopxOnboardingCopy {
     // Terms of use body text. Same convention as `privacySections`: English source, localized on render.
     static let termsSections: [(String, String)] = [
         ("Acceptable use",
-         "Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users."),
+         "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it."),
         ("Your keys, your responsibility",
          "Your mnemonic phrase, identity keys, badges and POPOPX Compute Credits exist only on this device. If the device or the phrase is lost, they cannot be recovered, frozen or reissued by anyone."),
         ("No guarantee of availability",

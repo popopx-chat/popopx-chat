@@ -697,7 +697,7 @@ struct GroupChatInfoView: View {
             if let d = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.shortName {
                 Label("\(d)", systemImage: "number")
             } else {
-                Label("Get POPOPX name (BETA)", systemImage: "number")
+                Label("Get POPOPX name", systemImage: "number")
             }
         }
     }

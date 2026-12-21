@@ -12,13 +12,10 @@
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- daha stabil mesaj gönderimi.\n- birazcık daha iyi gruplar.\n- ve fazlası!";
 
 /* No comment provided by engineer. */
-"- optionally notify deleted contacts.\n- profile names with spaces.\n- and more!" = "- isteğe bağlı olarak silinen kişilere bildirme.\n- boşluklu profil adları\n- ve fazlası!";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- 5 dakikaya kadar süren sesli mesajlar.\n- mesaj kaybolması için özel zaman.\n- düzenleme geçmişi.";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 renklendirilmiş!";
@@ -374,7 +371,6 @@ time interval */
 "A badge is an anonymous credential stored in your profile on your device. This credential is never sent to anyone." = "Rozet, cihazınızdaki profilinizde saklanan anonim bir kimlik bilgisidir. Bu kimlik bilgisi asla kimseye gönderilmez.";
 
 /* No comment provided by engineer. */
-"A few more things" = "Birkaç şey daha";
 
 /* notification title */
 "A new contact" = "Yeni kişi";
@@ -489,7 +485,6 @@ swipe action */
 "Add message" = "Mesaj ekle";
 
 /* No comment provided by engineer. */
-"Add moderators and sign every message." = "Moderatör ekleyin ve her mesajı imzalayın.";
 
 /* No comment provided by engineer. */
 "Add profile" = "Profil ekle";
@@ -498,7 +493,6 @@ swipe action */
 "Add server" = "Sunucu ekle";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "Karekod taratarak sunucuları ekleyin.";
 
 /* No comment provided by engineer. */
 "Add team members" = "Takım üyesi ekle";
@@ -549,10 +543,8 @@ swipe action */
 "admins" = "yöneticiler";
 
 /* No comment provided by engineer. */
-"Admins can block a member for all." = "Yöneticiler bir üyeyi tamamen engelleyebilirler.";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "Yöneticiler gruplara katılmak için bağlantılar oluşturabilir.";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "Gelişmiş ağ ayarları";
@@ -582,7 +574,6 @@ swipe action */
 "All chats will be removed from the list %@, and the list deleted." = "Tüm sohbetler %@ listesinden kaldırılacak ve liste silinecek.";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "Kullanıldığında bütün veriler silinir.";
 
 /* No comment provided by engineer. */
 "All data is kept private on your device." = "Tüm veriler cihazınıza özeldir.";
@@ -738,10 +729,8 @@ swipe action */
 "App build: %@" = "Uygulama sürümü: %@";
 
 /* No comment provided by engineer. */
-"App data migration" = "Uygulama verisi taşıma";
 
 /* No comment provided by engineer. */
-"App encrypts new local files (except videos)." = "Uygulama yerel dosyaları şifreler (videolar dışında).";
 
 /* No comment provided by engineer. */
 "App group:" = "Uygulama grubu:";
@@ -789,7 +778,6 @@ swipe action */
 "Archive and upload" = "Arşivle ve yükle";
 
 /* No comment provided by engineer. */
-"Archive contacts to chat later." = "Daha sonra görüşmek için kişileri arşivleyin.";
 
 /* No comment provided by engineer. */
 "Archive report" = "Raporu arşivle";
@@ -849,7 +837,6 @@ swipe action */
 "Auto-accept" = "Otomatik-kabul et";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "İletişim isteklerini otomatik kabul et";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "Fotoğrafları otomatik kabul et";
@@ -906,34 +893,24 @@ swipe action */
 "Benefits" = "Avantajlar";
 
 /* No comment provided by engineer. */
-"Better calls" = "Daha iyi aramalar";
 
 /* No comment provided by engineer. */
-"Better groups" = "Daha iyi gruplar";
 
 /* No comment provided by engineer. */
-"Better groups performance" = "Daha iyi grup performansı";
 
 /* No comment provided by engineer. */
-"Better message dates." = "Daha iyi mesaj tarihleri.";
 
 /* No comment provided by engineer. */
-"Better messages" = "Daha iyi mesajlar";
 
 /* No comment provided by engineer. */
-"Better networking" = "Daha iyi ağ oluşturma";
 
 /* No comment provided by engineer. */
-"Better notifications" = "Daha iyi bildirimler";
 
 /* No comment provided by engineer. */
-"Better privacy and security" = "Daha iyi gizlilik ve güvenlik";
 
 /* No comment provided by engineer. */
-"Better security ✅" = "Daha iyi güvenlik ✅";
 
 /* No comment provided by engineer. */
-"Better user experience" = "Daha iyi kullanıcı deneyimi";
 
 /* No comment provided by engineer. */
 "Bio" = "Biy";
@@ -951,7 +928,6 @@ swipe action */
 "Block for all" = "Herkes için engelle";
 
 /* No comment provided by engineer. */
-"Block group members" = "Grup üyelerini engelle";
 
 /* No comment provided by engineer. */
 "Block member" = "Üyeyi engelle";
@@ -976,7 +952,6 @@ marked deleted chat item preview text */
 "Blocked by admin" = "Yönetici tarafından engellendi";
 
 /* No comment provided by engineer. */
-"Blur for better privacy." = "Daha iyi gizlilik için bulanıklaştır.";
 
 /* No comment provided by engineer. */
 "Blur media" = "Medyayı bulanıklaştır";
@@ -1006,13 +981,11 @@ marked deleted chat item preview text */
 "Both you and your contact can send voice messages." = "Sen ve konuştuğun kişi sesli mesaj gönderebilir.";
 
 /* No comment provided by engineer. */
-"Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Bulgarca, Fince, Tayca ve Ukraynaca - kullanıcılara ve [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)'e teşekkürler!";
 
 /* chat link info line */
 "Business address" = "İş adresi";
 
 /* No comment provided by engineer. */
-"Business chats" = "İş konuşmaları";
 
 /* No comment provided by engineer. */
 "Business connection" = "İş bağlantısı";
@@ -1027,7 +1000,6 @@ marked deleted chat item preview text */
 "Buy in browser" = "Tarayıcıda satın al";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "Sohbet profiline göre (varsayılan) veya bağlantıya göre (BETA).";
 
 /* No comment provided by engineer. */
 "call" = "Ara";
@@ -1226,7 +1198,6 @@ chat toolbar */
 "Chat with member" = "Üye ile sohbet et";
 
 /* No comment provided by engineer. */
-"Chat with members before they join." = "Üyeler katılmadan önce onlarla sohbet edin.";
 
 /* No comment provided by engineer. */
 "Chats" = "Sohbetler";
@@ -1250,7 +1221,6 @@ chat toolbar */
 "Checking your purchases" = "Satın alımlarınız kontrol ediliyor";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "Çince ve İspanyolca arayüz";
 
 /* No comment provided by engineer. */
 "Choose _Migrate from another device_ on the new device and scan QR code." = "Yeni cihazda _Başka bir cihazdan taşı_ seçeneğini seçin ve QR kodunu tarayın.";
@@ -1295,7 +1265,6 @@ chat toolbar */
 "Clear verification" = "Doğrulamayı temizle";
 
 /* No comment provided by engineer. */
-"Color chats with the new themes." = "Yeni temalarla renkli sohbetler.";
 
 /* No comment provided by engineer. */
 "Color mode" = "Renk modu";
@@ -1310,7 +1279,6 @@ chat toolbar */
 "Compare file" = "Dosya karşılaştır";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "Güvenlik kodlarını kişilerinle karşılaştır.";
 
 /* No comment provided by engineer. */
 "complete" = "tamamlandı";
@@ -1352,7 +1320,6 @@ chat toolbar */
 "Confirm database upgrades" = "Veritabanı geliştirmelerini onayla";
 
 /* No comment provided by engineer. */
-"Confirm files from unknown servers." = "Bilinmeyen sunuculardan gelen dosyaları onayla.";
 
 /* No comment provided by engineer. */
 "Confirm network settings" = "Ağ ayarlarını onaylayın";
@@ -1383,7 +1350,6 @@ server test step */
 "Connect automatically" = "Otomatik olarak bağlan";
 
 /* No comment provided by engineer. */
-"Connect faster! 🚀" = "Daha hızlı bağlanın! 🚀";
 
 /* new chat action */
 "Connect to %@" = "%@ ile bağlan";
@@ -1395,7 +1361,6 @@ server test step */
 "connect to POPOPX Chat developers." = "POPOPX Chat geliştiricilerine bağlan.";
 
 /* No comment provided by engineer. */
-"Connect to your friends faster." = "Arkadaşlarınıza daha hızlı bağlanın.";
 
 /* new chat sheet title */
 "Connect to yourself?\nThis is your own one-time link!" = "Kendine mi bağlanacaksın?\nBu senin kendi tek kullanımlık bağlantın!";
@@ -1473,7 +1438,6 @@ server test step */
 "Connection" = "Bağlantı";
 
 /* No comment provided by engineer. */
-"Connection and servers status." = "Bağlantı ve sunucuların durumu.";
 
 /* No comment provided by engineer. */
 "Connection blocked" = "Bağlantı engellendi";
@@ -1620,7 +1584,6 @@ server test step */
 "Create 1-time link" = "Tek kullanımlık bağlantı oluştur";
 
 /* No comment provided by engineer. */
-"Create a group using a random profile." = "Rasgele profil kullanarak grup oluştur.";
 
 /* server test step */
 "Create file" = "Dosya oluştur";
@@ -1638,7 +1601,6 @@ server test step */
 "Create list" = "Liste oluştur";
 
 /* No comment provided by engineer. */
-"Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" = "[bilgisayar uygulamasında](https://popopx.chat/downloads/) yeni bir profil oluştur. 💻";
 
 /* No comment provided by engineer. */
 "Create profile" = "Profil oluştur";
@@ -1650,7 +1612,6 @@ server test step */
 "Create POPOPX address" = "POPOPX adresi oluştur";
 
 /* No comment provided by engineer. */
-"Create your address" = "Adresinizi oluşturun";
 
 /* No comment provided by engineer. */
 "Create your profile" = "Profilini oluştur";
@@ -1700,7 +1661,6 @@ server test step */
 "Custom time" = "Özel saat";
 
 /* No comment provided by engineer. */
-"Customizable message shape." = "Özelleştirilebilir mesaj şekli.";
 
 /* No comment provided by engineer. */
 "Customize theme" = "Renk temalarını kişiselleştir";
@@ -1904,7 +1864,6 @@ alert button */
 "Delete old database?" = "Eski veritabanı silinsin mi?";
 
 /* No comment provided by engineer. */
-"Delete or moderate up to 200 messages." = "200'e kadar mesajı silin veya düzenleyin.";
 
 /* No comment provided by engineer. */
 "Delete pending connection?" = "Bekleyen bağlantı silinsin mi?";
@@ -1919,7 +1878,6 @@ alert button */
 "Delete report" = "Raporu sil";
 
 /* No comment provided by engineer. */
-"Delete up to 20 messages at once." = "Tek seferde en fazla 20 mesaj silin.";
 
 /* No comment provided by engineer. */
 "Delete user profile?" = "Kullanıcı profili silinsin mi?";
@@ -1949,7 +1907,6 @@ alert button */
 "Deletion errors" = "Silme hatası";
 
 /* No comment provided by engineer. */
-"Delivered even when Apple drops them." = "Apple tarafından düşürülse bile teslim edilir.";
 
 /* No comment provided by engineer. */
 "Delivery" = "Teslimat";
@@ -2012,7 +1969,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "uygulamada/veritabanında farklı geçiş: %@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "Farklı isimler, profil fotoğrafları ve taşıma izolasyonu.";
 
 /* connection level description */
 "direct" = "doğrudan";
@@ -2108,7 +2064,6 @@ alert button */
 "Don't enable" = "Etkinleştirme";
 
 /* No comment provided by engineer. */
-"Don't miss important messages." = "Önemli mesajları kaçırmayın.";
 
 /* alert action */
 "Don't show again" = "Yeniden gösterme";
@@ -2187,7 +2142,6 @@ chat item action */
 "Enable camera access" = "Kamera erişimini etkinleştir";
 
 /* No comment provided by engineer. */
-"Enable disappearing messages by default." = "Varsayılan olarak kaybolan mesajları etkinleştirin.";
 
 /* No comment provided by engineer. */
 
@@ -2195,10 +2149,8 @@ chat item action */
 "Enable for all" = "Herkes için etkinleştir";
 
 /* No comment provided by engineer. */
-"Enable in Appearance settings." = "Görünüm ayarlarından etkinleştirin.";
 
 /* No comment provided by engineer. */
-"Enable in direct chats (BETA)!" = "Doğrudan sohbetlerde etkinleştirin (BETA)!";
 
 /* No comment provided by engineer. */
 "Enable instant notifications?" = "Anlık bildirimler etkinleştirilsin mi?";
@@ -2246,7 +2198,6 @@ chat item action */
 "Encrypt local files" = "Yerel dosyaları şifrele";
 
 /* No comment provided by engineer. */
-"Encrypt stored files & media" = "Saklanan dosyaları ve medyayı şifreleyin";
 
 /* No comment provided by engineer. */
 "Encrypted database" = "Şifrelenmiş veritabanı";
@@ -2624,7 +2575,6 @@ snd error text */
 "Errors in servers configuration." = "Sunucular yapılandırılırken hatalar oluştu.";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "Konuşma sırasında devre dışı bırakılsa bile.";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "Kaydetmeden çık";
@@ -2663,16 +2613,12 @@ snd error text */
 "Failed to remove passphrase" = "Parola kaldırılamadı";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "Hızlı ve gönderici çevrimiçi olana kadar beklemek yok!";
 
 /* No comment provided by engineer. */
-"Faster deletion of groups." = "Grupların daha hızlı silinmesi.";
 
 /* No comment provided by engineer. */
-"Faster joining and more reliable messages." = "Daha hızlı katılma ve daha güvenilir mesajlar.";
 
 /* No comment provided by engineer. */
-"Faster sending messages." = "Mesajların daha hızlı gönderilmesi.";
 
 /* swipe action */
 "Favorite" = "Favori";
@@ -2747,7 +2693,6 @@ snd error text */
 "Files up to 5 GB, stored for 21 days." = "5 GB'a kadar dosyalar, 21 gün saklanır.";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "Favori ve okunmamış sohbetleri filtrele.";
 
 /* No comment provided by engineer. */
 "Finalize migration" = "Taşıma işlemini sonlandır";
@@ -2756,10 +2701,8 @@ snd error text */
 "Finalize migration on another device." = "Taşıma işlemini başka bir cihazda sonlandırın.";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "Sonunda, onlara sahibiz! 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "Sohbetleri daha hızlı bul";
 
 /* relay test error
 server test error */
@@ -2775,7 +2718,6 @@ server test error */
 "Fix connection?" = "Bağlantı düzeltilsin mi?";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "Yedekleri geri yükledikten sonra şifrelemeyi düzelt.";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "Düzeltme kişi tarafından desteklenmiyor";
@@ -2784,7 +2726,6 @@ server test error */
 "Fix not supported by group member" = "Düzeltme grup üyesi tarafından desteklenmiyor";
 
 /* No comment provided by engineer. */
-"Flat layout and markdown" = "Düz tasarım ve markdown";
 
 /* No comment provided by engineer. */
 "For all moderators" = "Tüm moderatörler için";
@@ -2814,7 +2755,6 @@ servers warning */
 "Forward %d message(s)?" = "%d mesaj(lar)ı iletilsin mi?";
 
 /* No comment provided by engineer. */
-"Forward and save messages" = "Mesajları ilet ve kaydet";
 
 /* alert action */
 "Forward messages" = "İletileri ilet";
@@ -2823,7 +2763,6 @@ servers warning */
 "Forward messages without files?" = "Mesajlar dosyalar olmadan iletilsin mi ?";
 
 /* No comment provided by engineer. */
-"Forward up to 20 messages at once." = "Aynı anda en fazla 20 mesaj iletin.";
 
 /* No comment provided by engineer. */
 "forwarded" = "iletildi";
@@ -2856,7 +2795,6 @@ servers warning */
 "Found desktop" = "Bilgisayar bulundu";
 
 /* No comment provided by engineer. */
-"French interface" = "Fransızca arayüz";
 
 /* ledger entry field */
 "From purchase key" = "Kaynak satın alma anahtarı";
@@ -2871,10 +2809,8 @@ servers warning */
 "Fully decentralized – visible only to members." = "Tamamiyle merkezi olmayan - sadece kişilere görünür.";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "Arkaplanda çalışma - tamamiyle yeniden yapıldı!";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "Daha da azaltılmış pil kullanımı";
 
 /* No comment provided by engineer. */
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "Daha uzun süre (7-21 gün) erişilebilir kalan daha büyük dosyalar (2-5GB) göndermek ve profilinizde göstermek için bir rozet alın.";
@@ -2883,13 +2819,10 @@ servers warning */
 "Get badge + better files" = "Rozet + daha iyi dosyalar al";
 
 /* No comment provided by engineer. */
-"Get notified when mentioned." = "Bahsedildiğinde bildirim alın.";
 
 /* No comment provided by engineer. */
-"Get POPOPX name (BETA)" = "POPOPX adı al (BETA)";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GİFler ve çıkartmalar";
 
 /* message preview */
 "Good afternoon!" = "İyi öğlenler!";
@@ -2937,13 +2870,11 @@ servers warning */
 "Group link" = "Grup bağlantısı";
 
 /* No comment provided by engineer. */
-"Group links" = "Grup bağlantıları";
 
 /* notification */
 "Group message:" = "Grup mesajı:";
 
 /* No comment provided by engineer. */
-"Group moderation" = "Grup yöneticiliği";
 
 /* No comment provided by engineer. */
 "Group preferences" = "Grup tercihleri";
@@ -2961,7 +2892,6 @@ servers warning */
 "Group profile was changed. If you save it, the updated profile will be sent to group members." = "Grup profili değiştirildi. Eğer kaydederseniz, güncellenmiş profil grup üyelerine gönderilecektir.";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "Grup hoşgeldin mesajı";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "Grup tüm üyelerden silinecektir - bu geri alınamaz!";
@@ -2976,13 +2906,11 @@ servers warning */
 "Help" = "Yardım";
 
 /* No comment provided by engineer. */
-"Help admins moderating their groups." = "Yöneticilere gruplarını yönetmelerinde yardımcı olun.";
 
 /* No comment provided by engineer. */
 "Hidden" = "Gizlenmiş";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "Gizlenmiş sohbet profilleri";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "Gizlenmiş profil şifresi";
@@ -2991,7 +2919,6 @@ servers warning */
 "Hide" = "Gizle";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "Son uygulamalarda uygulama ekranını gizle.";
 
 /* No comment provided by engineer. */
 "Hide profile" = "Profili gizle";
@@ -3039,7 +2966,6 @@ servers warning */
 "How to use your servers" = "Sunucularını nasıl kullanabilirsin";
 
 /* No comment provided by engineer. */
-"Hungarian interface" = "Macarca arayüz";
 
 /* No comment provided by engineer. */
 "ICE servers (one per line)" = "ICE sunucuları (her satıra bir tane)";
@@ -3087,16 +3013,12 @@ servers warning */
 "Importing archive" = "Arşiv içe aktarılıyor";
 
 /* No comment provided by engineer. */
-"Improved delivery, reduced traffic usage.\nMore improvements are coming soon!" = "İyileştirilmiş teslimat, azaltılmış trafik kullanımı.\nDaha fazla iyileştirme yakında geliyor!";
 
 /* No comment provided by engineer. */
-"Improved message delivery" = "İyileştirilmiş mesaj iletimi";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "Geliştirilmiş gizlilik ve güvenlik";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "Geliştirilmiş sunucu yapılandırması";
 
 /* No comment provided by engineer. */
 "In order to continue, chat should be stopped." = "Devam etmek için sohbetin durdurulması gerekiyor.";
@@ -3105,7 +3027,6 @@ servers warning */
 "In reply to" = "Cevap olarak";
 
 /* No comment provided by engineer. */
-"In-call sounds" = "Arama içi sesler";
 
 /* No comment provided by engineer. */
 "inactive" = "inaktif";
@@ -3120,7 +3041,6 @@ servers warning */
 "Incognito" = "Gizli";
 
 /* No comment provided by engineer. */
-"Incognito groups" = "Gizli gruplar";
 
 /* No comment provided by engineer. */
 "Incognito mode" = "Gizli mod";
@@ -3310,13 +3230,11 @@ servers warning */
 "It can happen when:\n1. The messages expired in the sending client after 2 days or on the server after 30 days.\n2. Message decryption failed, because you or your contact used old database backup.\n3. The connection was compromised." = "Şu durumlarda ortaya çıkabilir:\n1. Mesajların gönderici istemcide 2 gün sonra veya sunucuda 30 gün sonra süresi dolmuştur.\n2. Siz veya kişi eski veritabanı yedeği kullandığı için mesaj şifre çözme işlemi başarısız olmuştur.\n3. Bağlantı tehlikeye girmiştir.";
 
 /* No comment provided by engineer. */
-"It protects your IP address and connections." = "IP adresinizi ve bağlantılarınızı korur.";
 
 /* No comment provided by engineer. */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "Bu bağlantı üzerinden zaten bağlanmışsınız gibi görünüyor. Eğer durum böyle değilse, bir hata oluştu (%@).";
 
 /* No comment provided by engineer. */
-"Italian interface" = "İtalyanca arayüz";
 
 /* No comment provided by engineer. */
 "italic" = "italik";
@@ -3325,7 +3243,6 @@ servers warning */
 "Its code is on the page you bought it on, under Show code." = "Kodu, satın aldığınız sayfada Kodu göster altında bulunur.";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "Japonca arayüz";
 
 /* swipe action */
 "Join" = "Katıl";
@@ -3370,10 +3287,8 @@ servers warning */
 "Keep unused invitation?" = "Kullanılmamış davet tutulsun mu?";
 
 /* No comment provided by engineer. */
-"Keep your chats clean" = "Sohbetlerinizi temiz tutun";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "Bağlantılarınızı koruyun";
 
 /* No comment provided by engineer. */
 "Keychain error" = "Anahtar Zinciri hatası";
@@ -3426,7 +3341,6 @@ servers warning */
 "Legend: 5 GB files available for 21 days." = "Efsane: 5 GB dosyalar 21 gün boyunca erişilebilir.";
 
 /* No comment provided by engineer. */
-"Less traffic on mobile networks." = "Mobil ağlarda daha az trafik.";
 
 /* No comment provided by engineer. */
 "Let people connect to you via name registered with your POPOPX address." = "İnsanların POPOPX adresinize kayıtlı ad üzerinden size bağlanmasına izin verin.";
@@ -3444,7 +3358,6 @@ servers warning */
 "Limitations" = "Sınırlamalar";
 
 /* No comment provided by engineer. */
-"Link mobile and desktop apps! 🔗" = "Telefon ve bilgisayar uygulamalarını bağla! 🔗";
 
 /* No comment provided by engineer. */
 "Linked desktop options" = "Bağlanmış bilgisayar ayarları";
@@ -3489,7 +3402,6 @@ servers warning */
 "Lock mode" = "Kilit modu";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "Bir mesajın kaybolmasını sağlayın";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "Profili gizli yap!";
@@ -3516,7 +3428,6 @@ servers warning */
 "marked deleted" = "silinmiş olarak işaretlenmiş";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "Maksimum 30 saniye, anında alındı.";
 
 /* file alert */
 "Maximum supported file size is %1$@, with a %2$@." = "Desteklenen en büyük dosya boyutu, %2$@ ile %1$@.";
@@ -3591,7 +3502,6 @@ servers warning */
 "Members can send voice messages." = "Grup üyeleri sesli mesajlar gönderebilir.";
 
 /* No comment provided by engineer. */
-"Mention members 👋" = "Üyeleri belirtin 👋";
 
 /* No comment provided by engineer. */
 "Menus" = "Menüler";
@@ -3603,7 +3513,6 @@ servers warning */
 "Message delivery error" = "Mesaj gönderim hatası";
 
 /* No comment provided by engineer. */
-"Message delivery receipts!" = "Mesaj alındı bilgisi!";
 
 /* item status text */
 "Message delivery warning" = "Mesaj iletimi uyarısı";
@@ -3615,7 +3524,6 @@ servers warning */
 "Message forwarded" = "Mesaj iletildi";
 
 /* No comment provided by engineer. */
-"Message instantly once you tap Connect." = "Bağlan'a dokunduğunuzda hemen mesaj gönderin.";
 
 /* item status description */
 "Message may be delivered later if member becomes active." = "Kullanıcı aktif olursa mesaj iletilebilir.";
@@ -3645,7 +3553,6 @@ servers warning */
 "Message shape" = "Mesaj şekli";
 
 /* No comment provided by engineer. */
-"Message source remains private." = "Mesaj kaynağı gizli kalır.";
 
 /* No comment provided by engineer. */
 "Message status" = "Mesaj durumu";
@@ -3699,7 +3606,6 @@ servers warning */
 "Migrate to another device" = "Başka bir cihaza taşıma";
 
 /* No comment provided by engineer. */
-"Migrate to another device via QR code." = "QR kodu aracılığıyla başka bir cihaza geçiş yapın.";
 
 /* No comment provided by engineer. */
 "Migrating" = "Göçmenlik";
@@ -3759,19 +3665,15 @@ servers warning */
 "More" = "Daha fazla";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "Daha fazla geliştirmeler yakında geliyor!";
 
 /* No comment provided by engineer. */
-"More reliable network connection." = "Daha güvenilir ağ bağlantısı.";
 
 /* No comment provided by engineer. */
-"More reliable notifications" = "Daha güvenilir bildirimler";
 
 /* item status description */
 "Most likely this connection is deleted." = "Büyük ihtimalle bu bağlantı silinmiş.";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "Çoklu sohbet profili";
 
 /* notification label action */
 "Mute" = "Sustur";
@@ -3803,7 +3705,6 @@ servers warning */
 "Network issues - message expired after many attempts to send it." = "Ağ sorunları - birçok gönderme denemesinden sonra mesajın süresi doldu.";
 
 /* No comment provided by engineer. */
-"Network management" = "Ağ yönetimi";
 
 /* No comment provided by engineer. */
 "Network operator" = "Ağ operatörü";
@@ -3824,7 +3725,6 @@ servers warning */
 "New chat" = "Yeni sohbet";
 
 /* No comment provided by engineer. */
-"New chat experience 🎉" = "Yeni bir sohbet deneyimi 🎉";
 
 /* notification */
 "New contact request" = "Yeni bağlantı isteği";
@@ -3833,7 +3733,6 @@ servers warning */
 "New contact:" = "Yeni kişi:";
 
 /* No comment provided by engineer. */
-"New desktop app!" = "Yeni bilgisayar uygulaması!";
 
 /* No comment provided by engineer. */
 "New display name" = "Yeni görünen ad";
@@ -3842,13 +3741,11 @@ servers warning */
 "New events" = "Yeni etkinlikler";
 
 /* No comment provided by engineer. */
-"New group role: Moderator" = "Yeni grup rolü: Moderatör";
 
 /* No comment provided by engineer. */
 "New in %@" = "%@ da yeni";
 
 /* No comment provided by engineer. */
-"New media options" = "Yeni medya seçenekleri";
 
 /* No comment provided by engineer. */
 "New member role" = "Yeni üye rolü";
@@ -4046,7 +3943,6 @@ servers warning */
 "Notifications status" = "Bildirim durumu";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "Şimdi yöneticiler:\n- üyelerin mesajlarını silebilir\n- üyeleri devre dışı bırakabilir (\"gözlemci\" rolü)";
 
 /* member role */
 "observer" = "gözlemci";
@@ -4229,7 +4125,6 @@ alert button */
 "Or to share privately" = "Veya özel olarak paylaşmak için";
 
 /* No comment provided by engineer. */
-"Organize chats into lists" = "Sohbetleri listelere ayır";
 
 /* No comment provided by engineer. */
 "other" = "diğer";
@@ -4286,7 +4181,6 @@ alert button */
 "Paste image" = "Fotoğraf yapıştır";
 
 /* No comment provided by engineer. */
-"Paste link to connect!" = "Bağlanmak için bağlantıyı yapıştır!";
 
 /* No comment provided by engineer. */
 "Paste the code you received." = "Aldığınız kodu yapıştırın.";
@@ -4334,7 +4228,6 @@ alert button */
 "Permanent decryption error" = "Kalıcı şifre çözümü hatası";
 
 /* No comment provided by engineer. */
-"Picture-in-picture calls" = "Resim içinde resim aramaları";
 
 /* No comment provided by engineer. */
 "PING count" = "PING sayısı";
@@ -4343,7 +4236,6 @@ alert button */
 "PING interval" = "PING aralığı";
 
 /* No comment provided by engineer. */
-"Play from the chat list." = "Sohbet listesinden oynat.";
 
 /* No comment provided by engineer. */
 "Please ask your contact to enable calls." = "Lütfen kişinizden çağrılara izin vermesini isteyin.";
@@ -4406,13 +4298,11 @@ alert button */
 "Please wait for token to be registered." = "Lütfen jeton kaydedilene kadar bekleyin.";
 
 /* No comment provided by engineer. */
-"Polish interface" = "Lehçe arayüz";
 
 /* No comment provided by engineer. */
 "Port" = "Port";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "Son mesaj taslağını ekleriyle birlikte koru.";
 
 /* No comment provided by engineer. */
 "Preset server address" = "Ön ayarlı sunucu adresi";
@@ -4427,22 +4317,18 @@ alert button */
 "Previously connected servers" = "Önceden bağlanılmış sunucular";
 
 /* No comment provided by engineer. */
-"Privacy for your customers." = "Müşterileriniz için gizlilik.";
 
 /* No comment provided by engineer. */
 "Privacy policy and conditions of use." = "Gizlilik politikası ve kullanım koşulları.";
 
 /* No comment provided by engineer. */
-"Private filenames" = "Gizli dosya adları";
 
 /* No comment provided by engineer. */
-"Private media file names." = "Özel medya dosyası adları.";
 
 /* No comment provided by engineer. */
 "Private message routing" = "Gizli mesaj yönlendirme";
 
 /* No comment provided by engineer. */
-"Private message routing 🚀" = "Gizli mesaj yönlendirme 🚀";
 
 /* name of notes to self */
 "Private notes" = "Gizli notlar";
@@ -4511,10 +4397,8 @@ alert button */
 "Protect IP address" = "IP adresini koru";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "Bir parolayla birlikte sohbet profillerini koru!";
 
 /* No comment provided by engineer. */
-"Protect your IP address from the messaging relays chosen by your contacts.\nEnable in *Network & servers* settings." = "IP adresinizi kişileriniz tarafından seçilen mesajlaşma yönlendiricilerinden koruyun.\n*Ağ ve sunucular* ayarlarında etkinleştirin.";
 
 /* No comment provided by engineer. */
 "Protocol background timeout" = "Protokol arka plan zaman aşımı";
@@ -4553,7 +4437,6 @@ alert button */
 "quantum resistant e2e encryption" = "kuantuma dayanıklı e2e şifreleme";
 
 /* No comment provided by engineer. */
-"Quantum resistant encryption" = "Kuantum dirençli şifreleme";
 
 /* No comment provided by engineer. */
 "Rate the app" = "Uygulamayı değerlendir";
@@ -4623,7 +4506,6 @@ alert button */
 "Recipient(s) can't see who this message is from." = "Alıcı(lar) bu mesajın kimden geldiğini göremez.";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "Alıcılar yazdığına göre güncellemeleri görecektir.";
 
 /* No comment provided by engineer. */
 "Reconnect" = "Yeniden bağlan";
@@ -4662,7 +4544,6 @@ alert button */
 "Redeem code" = "Kodu kullan";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "Azaltılmış pil kullanımı";
 
 /* No comment provided by engineer. */
 "Register" = "Kaydol";
@@ -4745,7 +4626,6 @@ swipe action */
 "removed you" = "sen kaldırıldın";
 
 /* No comment provided by engineer. */
-"Removes messages and blocks members." = "Mesajları kaldırır ve üyeleri engeller.";
 
 /* No comment provided by engineer. */
 "Renegotiate" = "Yeniden müzakere";
@@ -4913,7 +4793,6 @@ swipe action */
 "Review conditions" = "Koşulları gözden geçir";
 
 /* No comment provided by engineer. */
-"Review group members" = "Grup üyelerini gözden geçir";
 
 /* admission stage */
 "Review members" = "Üyeleri gözden geçir";
@@ -4949,16 +4828,12 @@ swipe action */
 "Run chat" = "Sohbeti çalıştır";
 
 /* No comment provided by engineer. */
-"Safely receive files" = "Dosyaları güvenle alın";
 
 /* No comment provided by engineer. */
-"Safer channels" = "Daha güvenli kanallar";
 
 /* No comment provided by engineer. */
-"Safer groups" = "Daha güvenli gruplar";
 
 /* No comment provided by engineer. */
-"Sale starts on December 12." = "Satış 12 Aralık'ta başlıyor.";
 
 /* alert action
 alert button
@@ -5071,7 +4946,6 @@ chat item action */
 "Search" = "Ara";
 
 /* No comment provided by engineer. */
-"Search bar accepts invitation links." = "Arama çubuğu davet bağlantılarını kabul eder.";
 
 /* No comment provided by engineer. */
 "Search or paste POPOPX link" = "Ara veya POPOPX bağlantısını yapıştır";
@@ -5095,7 +4969,6 @@ chat item action */
 "Secured" = "Güvenli";
 
 /* No comment provided by engineer. */
-"Security assessment" = "Güvenlik değerlendirmesi";
 
 /* No comment provided by engineer. */
 "Security code" = "Güvenlik kodu";
@@ -5167,7 +5040,6 @@ chat item action */
 "Send notifications" = "Bildirimler gönder";
 
 /* No comment provided by engineer. */
-"Send private reports" = "Özel raporlar gönder";
 
 /* No comment provided by engineer. */
 "Send questions and ideas" = "Fikirler ve sorular gönderin";
@@ -5182,13 +5054,11 @@ chat item action */
 "Send request without message" = "Mesaj olmadan istek gönder";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "Bunları galeriden veya özel klavyelerden gönder.";
 
 /* No comment provided by engineer. */
 "Send up to 100 last messages to new members." = "Yeni üyelere 100 adete kadar son mesajları gönderin.";
 
 /* No comment provided by engineer. */
-"Send your private feedback to groups." = "Özel geri bildiriminizi gruplara gönderin.";
 
 /* alert message */
 "Sender cancelled file transfer." = "Gönderici dosya gönderimini iptal etti.";
@@ -5233,7 +5103,6 @@ chat item action */
 "Sent messages" = "Gönderilen mesajlar";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "Gönderilen mesajlar ayarlanan süreden sonra silinecektir.";
 
 /* No comment provided by engineer. */
 "Sent reply" = "Gönderilen cevap";
@@ -5320,13 +5189,11 @@ chat item action */
 "Set group preferences" = "Grup tercihlerini ayarla";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "Sistem kimlik doğrulaması yerine ayarla.";
 
 /* No comment provided by engineer. */
 "Set member admission" = "Üye kabulünü ayarla";
 
 /* No comment provided by engineer. */
-"Set message expiration in chats." = "Sohbetlerde mesajın sonlanma süresini ayarla.";
 
 /* profile update event chat item */
 "set new contact address" = "yeni kişi adresi ayarla";
@@ -5344,10 +5211,8 @@ chat item action */
 "Set passphrase to export" = "Dışa aktarmak için parola ayarla";
 
 /* No comment provided by engineer. */
-"Set profile bio and welcome message." = "Profil biyografisi ve hoşgeldiniz mesajı düzenle.";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "Yeni üyeler için gösterilen bir mesaj ayarla!";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "Vekil/VPN için zaman aşımları ayarla";
@@ -5359,7 +5224,6 @@ chat item action */
 "Settings were changed." = "Ayarlar değiştirildi.";
 
 /* No comment provided by engineer. */
-"Shape profile images" = "Profil resimlerini şekillendir";
 
 /* alert action
 chat item action */
@@ -5378,7 +5242,6 @@ chat item action */
 "Share address publicly" = "Adresinizi herkese açık olarak paylaşın";
 
 /* No comment provided by engineer. */
-"Share from other apps." = "Diğer uygulamalardan paylaşın.";
 
 /* No comment provided by engineer. */
 "Share link" = "Bağlantıyı paylaş";
@@ -5402,7 +5265,6 @@ chat item action */
 "Share to POPOPX" = "POPOPX ile paylaş";
 
 /* No comment provided by engineer. */
-"Share your address" = "Adresini paylaş";
 
 /* No comment provided by engineer. */
 "Short description" = "Kısa açıklama";
@@ -5411,7 +5273,6 @@ chat item action */
 "Short link" = "Kısa bağlantı";
 
 /* No comment provided by engineer. */
-"Short POPOPX address" = "Kısa POPOPX adresi";
 
 /* No comment provided by engineer. */
 "Show → on messages sent via private routing." = "Gizli yönlendirme yoluyla gönderilen mesajlarda → işaretini göster.";
@@ -5467,7 +5328,6 @@ chat item action */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "POPOPX Chat güvenliği Trails of Bits tarafından denetlenmiştir.";
 
 /* popopx link type */
 "POPOPX contact address" = "POPOPX kişi adresi";
@@ -5515,13 +5375,10 @@ chat item action */
 "POPOPX one-time invitation" = "POPOPX tek kullanımlık davet";
 
 /* No comment provided by engineer. */
-"POPOPX protocols reviewed by Trail of Bits." = "POPOPX protokolleri Trail of Bits tarafından incelenmiştir.";
 
 /* No comment provided by engineer. */
-"POPOPX public names" = "Herkese açık POPOPX adları";
 
 /* No comment provided by engineer. */
-"Simplified incognito mode" = "Basitleştirilmiş gizli mod";
 
 /* No comment provided by engineer. */
 "Since" = "Başlangıç";
@@ -5570,7 +5427,6 @@ report reason */
 "Spam" = "Spam";
 
 /* No comment provided by engineer. */
-"Square, circle, or anything in between." = "Kare,daire, veya aralarında herhangi bir şey.";
 
 /* chat item text */
 "standard end-to-end encryption" = "standart uçtan uca şifreleme";
@@ -5676,7 +5532,6 @@ alert title */
 "Support POPOPX" = "POPOPX'i destekle";
 
 /* No comment provided by engineer. */
-"Support POPOPX and get a badge." = "POPOPX'i destekleyin ve bir rozet alın.";
 
 /* No comment provided by engineer. */
 "Support POPOPX to send larger files that stay available longer" = "Daha uzun süre erişilebilir kalan daha büyük dosyalar göndermek için POPOPX'i destekleyin";
@@ -5688,16 +5543,13 @@ alert title */
 "supporter badge" = "destekçi rozeti";
 
 /* No comment provided by engineer. */
-"Supporter badges" = "Destekçi rozetleri";
 
 /* No comment provided by engineer. */
 "Supporter: 2 GB files available for 7 days." = "Destekçi: 2 GB dosyalar 7 gün boyunca erişilebilir.";
 
 /* No comment provided by engineer. */
-"Switch audio and video during the call." = "Görüşme sırasında ses ve görüntüyü değiştirin.";
 
 /* No comment provided by engineer. */
-"Switch chat profile for 1-time invitations." = "Sohbet profilini 1 kerelik davetler için değiştirin.";
 
 /* No comment provided by engineer. */
 "System" = "Sistem";
@@ -5788,10 +5640,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "POPOPX Chat'i indirdiğin için teşekkürler!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Kullanıcılar için teşekkürler - [Weblate aracılığıyla katkıda bulun](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "Kullanıcılar için teşekkürler - Weblate aracılığıyla katkıda bulun!";
 
 /* alert message */
 "The address will be short, and your profile will be shared via the address." = "Adres kısa olacak ve profiliniz bu adres üzerinden paylaşılacaktır.";
@@ -5901,7 +5751,6 @@ server test failure */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "Özlediğimiz ikinci tik! ✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "Gönderici bağlantı isteğini silmiş olabilir.";
@@ -6051,7 +5900,6 @@ server test failure */
 "To connect, your contact can scan QR code or use the link in the app." = "Bağlanmak için, kişi QR kodu okutabilir veya uygulama içinden bağlantıyı kullanabilir.";
 
 /* No comment provided by engineer. */
-"To hide unwanted messages." = "İstenmeyen mesajları gizlemek için.";
 
 /* No comment provided by engineer. */
 "To make a new connection" = "Yeni bir bağlantı oluşturmak için";
@@ -6060,7 +5908,6 @@ server test failure */
 "To protect against your link being replaced, you can compare contact security codes." = "Bağlantınızın değiştirilmesine karşı korunmak için, kişi güvenlik kodlarını karşılaştırabilirsiniz.";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "Zaman bölgesini korumak için,fotoğraf/ses dosyaları UTC kullanır.";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "Bilgilerinizi korumak için POPOPX Lock özelliğini açın.\nBu özellik etkinleştirilmeden önce kimlik doğrulamayı tamamlamanız istenecektir.";
@@ -6114,7 +5961,6 @@ server test failure */
 "To verify end-to-end encryption with your contact compare (or scan) the code on your devices." = "Kişinizle uçtan uca şifrelemeyi doğrulamak için cihazlarınızdaki kodu karşılaştırın (veya tarayın).";
 
 /* No comment provided by engineer. */
-"Toggle incognito when connecting." = "Bağlanırken gizli moda geçiş yap.";
 
 /* token status */
 "Token status: %@." = "Jeton durumu: %@.";
@@ -6135,7 +5981,6 @@ server test failure */
 "Transport sessions" = "Taşıma oturumları";
 
 /* No comment provided by engineer. */
-"Turkish interface" = "Türkçe arayüz";
 
 /* No comment provided by engineer. */
 "Turn off" = "Kapat";
@@ -6298,7 +6143,6 @@ alert title */
 "Upgrade link" = "Linki güncelle";
 
 /* No comment provided by engineer. */
-"Upgrade your address" = "Adresini yükselt";
 
 /* No comment provided by engineer. */
 "Upload errors" = "Yükleme hataları";
@@ -6376,10 +6220,8 @@ alert title */
 "Use TCP port 443 for preset servers only." = "Sadece ön ayar sunucuları için TCP port 443 kullanın.";
 
 /* No comment provided by engineer. */
-"Use the app while in the call." = "Görüşme sırasında uygulamayı kullanın.";
 
 /* No comment provided by engineer. */
-"Use the app with one hand." = "Uygulamayı tek elle kullan.";
 
 /* No comment provided by engineer. */
 "Use web port" = "Web portunu kullan";
@@ -6403,7 +6245,6 @@ alert title */
 "Verify connection" = "Bağlantıyı doğrula";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "Bağlantı güvenliğini doğrula";
 
 /* No comment provided by engineer. */
 "Verify connections" = "Bağlantıları doğrula";
@@ -6439,7 +6280,6 @@ alert title */
 "via relay" = "yönlendirici aracılığıyla";
 
 /* No comment provided by engineer. */
-"Via secure quantum resistant protocol." = "Güvenli kuantum dirençli protokol ile.";
 
 /* No comment provided by engineer. */
 "video" = "video";
@@ -6457,7 +6297,6 @@ alert title */
 "Video will be received when your contact is online, please wait or check later!" = "Kişiniz çevrimiçi olduğunda video alınacaktır, lütfen bekleyin veya daha sonra kontrol edin!";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "1gb'a kadar videolar ve dosyalar";
 
 /* No comment provided by engineer. */
 "View conditions" = "Koşulları görüntüle";
@@ -6466,7 +6305,6 @@ alert title */
 "View security code" = "Güvenlik kodunu görüntüle";
 
 /* No comment provided by engineer. */
-"View updated conditions" = "Güncellenmiş koşulları görüntüle";
 
 /* No comment provided by engineer. */
 "View your badge" = "Rozetinizi görüntüleyin";
@@ -6544,7 +6382,6 @@ alert title */
 "Welcome message is too long" = "Hoş geldiniz mesajı çok uzun";
 
 /* No comment provided by engineer. */
-"Welcome your contacts 👋" = "Kişilerine hoş geldin👋";
 
 /* No comment provided by engineer. */
 "What's new" = "Neler yeni";
@@ -6553,7 +6390,6 @@ alert title */
 "When available" = "Mevcut olduğunda";
 
 /* No comment provided by engineer. */
-"When connecting audio and video calls." = "Sesli ve görüntülü aramalara bağlanırken.";
 
 /* No comment provided by engineer. */
 "when IP hidden" = "IP gizliyken";
@@ -6574,19 +6410,15 @@ alert title */
 "WiFi" = "WiFi";
 
 /* No comment provided by engineer. */
-"Will be enabled in direct chats!" = "Doğrudan sohbetlerde etkinleştirilecektir!";
 
 /* No comment provided by engineer. */
 "Wired ethernet" = "Kablolu ethernet";
 
 /* No comment provided by engineer. */
-"With encrypted files and media." = "Şifrelenmiş dosyalar ve medya ile birlikte.";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "İsteğe bağlı karşılama mesajı ile.";
 
 /* No comment provided by engineer. */
-"With reduced battery usage." = "Azaltılmış pil kullanımı ile birlikte.";
 
 /* No comment provided by engineer. */
 "Without Tor or VPN, your IP address will be visible to file servers." = "Tor veya VPN olmadan, IP adresiniz dosya sunucularına görülebilir.";
@@ -6628,7 +6460,6 @@ alert title */
 "You allow" = "İzin veriyorsunuz";
 
 /* No comment provided by engineer. */
-"You already have a badge!" = "Zaten bir rozetiniz var!";
 
 /* No comment provided by engineer. */
 "You already have a chat profile with the same display name. Please choose another name." = "Aynı görünen ada sahip bir konuşma profilin zaten var. Lütfen başka bir ad seç.";
@@ -6913,7 +6744,6 @@ alert title */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "Kişiniz bağlantıyı silmediyse veya bu bağlantı kullanılmadıysa, bu bir hata olabilir - lütfen bildirin.\nBağlanmak için lütfen kişinizden başka bir bağlantı oluşturmasını isteyin ve sabit bir ağ bağlantınız olduğunu kontrol edin.";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "Kişileriniz tam mesaj silme işlemine izin verebilir.";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "Kişileriniz bağlı kalacaktır.";
@@ -7582,7 +7412,6 @@ alert title */
 "Invalid relay name!" = "Geçersiz aktarıcı adı!";
 "Invite member" = "Üye davet et";
 "It will be shown to subscribers and used to allow loading the preview." = "Abonelere gösterilir ve önizlemenin yüklenebilmesi için kullanılır.";
-"Learn more." = "Daha fazla bilgi al.";
 "Link signature verified." = "Bağlantı imzası doğrulandı.";
 "Member messages will be deleted - this cannot be undone!" = "Üye mesajları silinecektir - bu geri alınamaz!";
 "More privacy" = "Daha fazla gizlilik";
@@ -8981,7 +8810,6 @@ alert title */
 "Untitled profile page" = "Adlandırılmamış profil sayfası";
 "Up to %lld characters. It travels with the red packet." = "En fazla %lld karakter. Kırmızı zarfla birlikte gider.";
 "Updated at %@" = "%@ tarihinde güncellendi";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "POPOPX'i bulunduğun ülkenin yasaları içinde kullan. Herkese açık gruplar ve Cabin yayınları yasa dışı içerik, spam ve diğer kullanıcılara taciz taşıyamaz.";
 "Use the 12-word mnemonic phrase" = "12 kelimelik hatırlama ifadesini kullan";
 "Valid until %@" = "%@ tarihine kadar geçerli";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "%@ tarihine kadar geçerli. Biletin süresi dolunca geçmiş ve alınan mesajlar asla kaybolmaz.";
@@ -10221,3 +10049,5 @@ alert title */
 "Invite card, %@" = "Davet kartı, %@";
 "Awaiting Bluetooth permission" = "Bluetooth izni bekleniyor";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Bluetooth izin istemine yanıtınız bekleniyor. Yanıt verdikten sonra bu satır gerçek radyo durumunu gösterir.";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "POPOPX'i bulunduğunuz ülkenin yasalarına uygun olarak kullanın. Sakıncalı içeriğe ve kötüye kullanım niteliğindeki davranışlara sıfır tolerans uygularız: genel gruplar ve Cabin yayınları yasa dışı içerik, spam ve diğer kullanıcılara yönelik taciz içermemelidir. Bildirimler 24 saat içinde içerik kaldırılarak ve içeriği yayınlayan kullanıcı uzaklaştırılarak işleme alınır.";
+"Get POPOPX name" = "POPOPX adı al";

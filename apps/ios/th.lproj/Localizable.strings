@@ -10,10 +10,8 @@
 "_italic_" = "\\_ตัวเอียง_";
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- การส่งข้อความมีเสถียรภาพมากขึ้น\n- กลุ่มที่ดีขึ้นเล็กน้อย\n- และอื่น ๆ!";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- ข้อความเสียงนานสุด 5 นาที\n- เวลาที่กำหนดเองที่จะหายไป\n- ประวัติการแก้ไข";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 มีสี!";
@@ -190,7 +188,6 @@ time interval */
 "30 seconds" = "30 วินาที";
 
 /* No comment provided by engineer. */
-"A few more things" = "อีกสองสามอย่าง";
 
 /* notification title */
 "A new contact" = "ผู้ติดต่อใหม่";
@@ -239,7 +236,6 @@ swipe action */
 "Add server" = "เพิ่มเซิร์ฟเวอร์";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "เพิ่มเซิร์ฟเวอร์โดยการสแกนรหัสคิวอาร์โค้ด";
 
 /* No comment provided by engineer. */
 "Add to another device" = "เพิ่มเข้าไปในอุปกรณ์อื่น";
@@ -257,7 +253,6 @@ swipe action */
 "admin" = "ผู้ดูแลระบบ";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "ผู้ดูแลระบบสามารถสร้างลิงก์เพื่อเข้าร่วมกลุ่มต่างๆได้";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "การตั้งค่าระบบเครือข่ายขั้นสูง";
@@ -275,7 +270,6 @@ swipe action */
 "All chats and messages will be deleted - this cannot be undone!" = "แชทและข้อความทั้งหมดจะถูกลบ - การดำเนินการนี้ไม่สามารถยกเลิกได้!";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "ข้อมูลทั้งหมดจะถูกลบเมื่อถูกป้อน";
 
 /* No comment provided by engineer. */
 "All group members will remain connected." = "สมาชิกในกลุ่มทุกคนจะยังคงเชื่อมต่ออยู่.";
@@ -413,7 +407,6 @@ swipe action */
 "Auto-accept" = "ยอมรับอัตโนมัติ";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "ตอบรับคำขอเป็นเพื่อนโดยอัตโนมัติ";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "ยอมรับภาพอัตโนมัติ";
@@ -434,7 +427,6 @@ swipe action */
 "Bad message ID" = "ID ข้อความที่ไม่ดี";
 
 /* No comment provided by engineer. */
-"Better messages" = "ข้อความที่ดีขึ้น";
 
 /* No comment provided by engineer. */
 "bold" = "ตัวหนา";
@@ -455,7 +447,6 @@ swipe action */
 "Both you and your contact can send voice messages." = "ทั้งคุณและผู้ติดต่อของคุณสามารถส่งข้อความเสียงได้";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "ตามโปรไฟล์แชท (ค่าเริ่มต้น) หรือ โดยการเชื่อมต่อ (เบต้า)";
 
 /* No comment provided by engineer. */
 "Call already ended!" = "สิ้นสุดการโทรแล้ว!";
@@ -563,7 +554,6 @@ set passcode view */
 "Check server address and try again." = "ตรวจสอบที่อยู่เซิร์ฟเวอร์แล้วลองอีกครั้ง";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "อินเทอร์เฟซภาษาจีนและสเปน";
 
 /* No comment provided by engineer. */
 "Choose file" = "เลือกไฟล์";
@@ -590,7 +580,6 @@ set passcode view */
 "Compare file" = "เปรียบเทียบไฟล์";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "เปรียบเทียบรหัสความปลอดภัยกับผู้ติดต่อของคุณ";
 
 /* No comment provided by engineer. */
 "complete" = "สมบูรณ์";
@@ -960,7 +949,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "การโยกย้ายที่แตกต่างกันในแอป/ฐานข้อมูล: %@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "ชื่ออวตารและการแยกการขนส่งที่แตกต่างกัน";
 
 /* connection level description */
 "direct" = "โดยตรง";
@@ -1305,7 +1293,6 @@ snd error text */
 "Error: URL is invalid" = "เกิดข้อผิดพลาด: URL ไม่ถูกต้อง";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "แม้ในขณะที่ปิดใช้งานในการสนทนา";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "ออกโดยไม่บันทึก";
@@ -1326,7 +1313,6 @@ snd error text */
 "Failed to remove passphrase" = "ไม่สามารถลบรหัสผ่านได้";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "รวดเร็วและไม่ต้องรอจนกว่าผู้ส่งจะออนไลน์!";
 
 /* swipe action */
 "Favorite" = "ที่ชอบ";
@@ -1356,13 +1342,10 @@ snd error text */
 "Files and media prohibited!" = "ไฟล์และสื่อต้องห้าม!";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "กรองแชทที่ยังไม่อ่านและแชทโปรด";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "ในที่สุดเราก็มีแล้ว! 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "ค้นหาแชทได้เร็วขึ้น";
 
 /* relay test error
 server test error */
@@ -1378,7 +1361,6 @@ server test error */
 "Fix connection?" = "แก้ไขการเชื่อมต่อ?";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "แก้ไข encryption หลังจากกู้คืนข้อมูลสำรอง";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "การแก้ไขไม่รองรับโดยผู้ติดต่อ";
@@ -1390,7 +1372,6 @@ server test error */
 "For console" = "สำหรับคอนโซล";
 
 /* No comment provided by engineer. */
-"French interface" = "อินเทอร์เฟซภาษาฝรั่งเศส";
 
 /* No comment provided by engineer. */
 "Full link" = "ลิงค์เต็ม";
@@ -1399,13 +1380,10 @@ server test error */
 "Full name (optional)" = "ชื่อเต็ม (ไม่บังคับ)";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "ดำเนินการใหม่อย่างสมบูรณ์ - ทำงานในพื้นหลัง!";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "ลดการใช้แบตเตอรี่เพิ่มเติม";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GIFs และสติกเกอร์";
 
 /* No comment provided by engineer. */
 "Group" = "กลุ่ม";
@@ -1435,13 +1413,11 @@ server test error */
 "Group link" = "ลิงค์กลุ่ม";
 
 /* No comment provided by engineer. */
-"Group links" = "ลิงค์กลุ่ม";
 
 /* notification */
 "Group message:" = "ข้อความกลุ่ม:";
 
 /* No comment provided by engineer. */
-"Group moderation" = "การกลั่นกรองกลุ่ม";
 
 /* No comment provided by engineer. */
 "Group preferences" = "ค่ากําหนดลักษณะกลุ่ม";
@@ -1456,7 +1432,6 @@ server test error */
 "group profile updated" = "อัปเดตโปรไฟล์กลุ่มแล้ว";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "ข้อความต้อนรับกลุ่ม";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "กลุ่มจะถูกลบสำหรับสมาชิกทั้งหมด - ไม่สามารถยกเลิกได้!";
@@ -1471,7 +1446,6 @@ server test error */
 "Hidden" = "ซ่อนอยู่";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "โปรไฟล์การแชทที่ซ่อนอยู่";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "รหัสผ่านโปรไฟล์ที่ซ่อนอยู่";
@@ -1480,7 +1454,6 @@ server test error */
 "Hide" = "ซ่อน";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "ซ่อนหน้าจอแอพในแอพล่าสุด";
 
 /* No comment provided by engineer. */
 "Hide profile" = "ซ่อนโปรไฟล์";
@@ -1543,10 +1516,8 @@ server test error */
 "Import database" = "นำเข้าฐานข้อมูล";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "ปรับปรุงความเป็นส่วนตัวและความปลอดภัยแล้ว";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "ปรับปรุงการกําหนดค่าเซิร์ฟเวอร์แล้ว";
 
 /* No comment provided by engineer. */
 "In reply to" = "ในการตอบกลับถึง";
@@ -1678,13 +1649,11 @@ server test error */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "ดูเหมือนว่าคุณได้เชื่อมต่อผ่านลิงก์นี้แล้ว หากไม่เป็นเช่นนั้น แสดงว่ามีข้อผิดพลาด (%@).";
 
 /* No comment provided by engineer. */
-"Italian interface" = "อินเทอร์เฟซภาษาอิตาลี";
 
 /* No comment provided by engineer. */
 "italic" = "ตัวเอียง";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "อินเทอร์เฟซภาษาญี่ปุ่น";
 
 /* swipe action */
 "Join" = "เข้าร่วม";
@@ -1702,7 +1671,6 @@ server test error */
 "Joining group" = "กำลังจะเข้าร่วมกลุ่ม";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "รักษาการเชื่อมต่อของคุณ";
 
 /* No comment provided by engineer. */
 "Keychain error" = "ข้อผิดพลาดของ Keychain";
@@ -1759,7 +1727,6 @@ server test error */
 "Lock mode" = "โหมดล็อค";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "ทำให้ข้อความหายไปหนึ่งข้อความ";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "ทำให้โปรไฟล์เป็นส่วนตัว!";
@@ -1783,7 +1750,6 @@ server test error */
 "marked deleted" = "ทำเครื่องหมายว่าลบแล้ว";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "สูงสุด 30 วินาที รับทันที";
 
 /* member role */
 "member" = "สมาชิก";
@@ -1819,7 +1785,6 @@ server test error */
 "Message delivery error" = "ข้อผิดพลาดในการส่งข้อความ";
 
 /* No comment provided by engineer. */
-"Message delivery receipts!" = "ใบเสร็จการส่งข้อความ!";
 
 /* No comment provided by engineer. */
 "Message draft" = "ร่างข้อความ";
@@ -1885,10 +1850,8 @@ server test error */
 "months" = "เดือน";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "การปรับปรุงเพิ่มเติมกำลังจะมาเร็ว ๆ นี้!";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "โปรไฟล์การแชทหลายรายการ";
 
 /* notification label action */
 "Mute" = "ปิดเสียง";
@@ -1987,7 +1950,6 @@ server test error */
 "Notifications are disabled!" = "ปิดการแจ้งเตือน!";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "ขณะนี้ผู้ดูแลระบบสามารถ:\n- ลบข้อความของสมาชิก\n- ปิดการใช้งานสมาชิก (บทบาท \"ผู้สังเกตการณ์\")";
 
 /* member role */
 "observer" = "ผู้สังเกตการณ์";
@@ -2157,10 +2119,8 @@ new chat action */
 "Please store passphrase securely, you will NOT be able to change it if you lose it." = "โปรดจัดเก็บรหัสผ่านอย่างปลอดภัย คุณจะไม่สามารถเปลี่ยนรหัสผ่านได้หากคุณทำรหัสผ่านหาย";
 
 /* No comment provided by engineer. */
-"Polish interface" = "อินเตอร์เฟซภาษาโปแลนด์";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "เก็บข้อความที่ร่างไว้ล่าสุดพร้อมไฟล์แนบ";
 
 /* No comment provided by engineer. */
 "Preset server address" = "ที่อยู่เซิร์ฟเวอร์ที่ตั้งไว้ล่วงหน้า";
@@ -2169,7 +2129,6 @@ new chat action */
 "Preview" = "ดูตัวอย่าง";
 
 /* No comment provided by engineer. */
-"Private filenames" = "ชื่อไฟล์ส่วนตัว";
 
 /* No comment provided by engineer. */
 "Profile and server connections" = "การเชื่อมต่อโปรไฟล์และเซิร์ฟเวอร์";
@@ -2208,7 +2167,6 @@ new chat action */
 "Protect app screen" = "ปกป้องหน้าจอแอป";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "ปกป้องโปรไฟล์การแชทของคุณด้วยรหัสผ่าน!";
 
 /* No comment provided by engineer. */
 "Protocol timeout" = "หมดเวลาโปรโตคอล";
@@ -2262,7 +2220,6 @@ new chat action */
 "Receiving via" = "กำลังรับผ่าน";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "ผู้รับจะเห็นการอัปเดตเมื่อคุณพิมพ์";
 
 /* No comment provided by engineer. */
 "Reconnect all connected servers to force message delivery. It uses additional traffic." = "เชื่อมต่อเซิร์ฟเวอร์ที่เชื่อมต่อทั้งหมดอีกครั้งเพื่อบังคับให้ส่งข้อความ มันใช้การจราจรเพิ่มเติม";
@@ -2277,7 +2234,6 @@ new chat action */
 "Record updated at: %@" = "บันทึกถูกอัปเดตเมื่อ: %@";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "ลดการใช้แบตเตอรี่";
 
 /* alert action
 reject incoming call via notification
@@ -2449,7 +2405,6 @@ chat item action */
 "Secure queue" = "คิวที่ปลอดภัย";
 
 /* No comment provided by engineer. */
-"Security assessment" = "การประเมินความปลอดภัย";
 
 /* No comment provided by engineer. */
 "Security code" = "รหัสความปลอดภัย";
@@ -2500,7 +2455,6 @@ chat item action */
 "Send receipts" = "ส่งใบเสร็จ";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "ส่งจากแกลเลอรีหรือแป้นพิมพ์แบบกำหนดเอง";
 
 /* alert message */
 "Sender cancelled file transfer." = "ผู้ส่งยกเลิกการโอนไฟล์";
@@ -2533,7 +2487,6 @@ chat item action */
 "Sent message" = "ข้อความที่ส่งแล้ว";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "ข้อความที่ส่งจะถูกลบหลังเกินเวลาที่กําหนด";
 
 /* server test error */
 "Server requires authorization to create queues, check password." = "เซิร์ฟเวอร์ต้องการการอนุญาตในการสร้างคิว โปรดตรวจสอบรหัสผ่าน";
@@ -2557,7 +2510,6 @@ chat item action */
 "Set group preferences" = "ตั้งค่าการกําหนดลักษณะกลุ่ม";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "ตั้งแทนการรับรองความถูกต้องของระบบ";
 
 /* No comment provided by engineer. */
 "Set passcode" = "ตั้งรหัสผ่าน";
@@ -2566,7 +2518,6 @@ chat item action */
 "Set passphrase to export" = "ตั้งรหัสผ่านเพื่อส่งออก";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "ตั้งข้อความที่แสดงต่อสมาชิกใหม่!";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "ตั้งค่าการหมดเวลาสำหรับพร็อกซี/VPN";
@@ -2606,7 +2557,6 @@ chat item action */
 "POPOPX Address" = "ที่อยู่ POPOPX";
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "ความปลอดภัยของ POPOPX Chat ได้รับการตรวจสอบโดย Trail of Bits";
 
 /* popopx link type */
 "POPOPX contact address" = "ที่อยู่ติดต่อ POPOPX";
@@ -2742,10 +2692,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "ขอบคุณสำหรับการติดตั้ง POPOPX Chat!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "ขอบคุณผู้ใช้ – [มีส่วนร่วมผ่าน Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "ขอบคุณผู้ใช้ – มีส่วนร่วมผ่าน Weblate!";
 
 /* No comment provided by engineer. */
 "The app can notify you when you receive messages or contact requests - please open settings to enable." = "แอปสามารถแจ้งให้คุณทราบเมื่อคุณได้รับข้อความหรือคำขอติดต่อ - โปรดเปิดการตั้งค่าเพื่อเปิดใช้งาน";
@@ -2781,7 +2729,6 @@ server test failure */
 "The old database was not removed during the migration, it can be deleted." = "ฐานข้อมูลเก่าไม่ได้ถูกลบในระหว่างการย้ายข้อมูล แต่สามารถลบได้";
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "ขีดที่สองที่เราพลาด! ✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "ผู้ส่งอาจลบคําขอการเชื่อมต่อแล้ว";
@@ -2823,7 +2770,6 @@ server test failure */
 "To make a new connection" = "เพื่อสร้างการเชื่อมต่อใหม่";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "ไฟล์ภาพ/เสียงใช้ UTC เพื่อป้องกันเขตเวลา";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "เพื่อปกป้องข้อมูลของคุณ ให้เปิด POPOPX Lock\nคุณจะได้รับแจ้งให้ยืนยันตัวตนให้เสร็จสมบูรณ์ก่อนที่จะเปิดใช้งานคุณลักษณะนี้";
@@ -2943,7 +2889,6 @@ server test failure */
 "Using POPOPX Chat servers." = "กำลังใช้เซิร์ฟเวอร์ POPOPX Chat อยู่";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "ตรวจสอบความปลอดภัยในการเชื่อมต่อ";
 
 /* No comment provided by engineer. */
 "Verify security code" = "ตรวจสอบรหัสความปลอดภัย";
@@ -2976,7 +2921,6 @@ server test failure */
 "Video will be received when your contact is online, please wait or check later!" = "จะได้รับวิดีโอเมื่อผู้ติดต่อของคุณออนไลน์ โปรดรอหรือตรวจสอบในภายหลัง!";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "วิดีโอและไฟล์สูงสุด 1gb";
 
 /* No comment provided by engineer. */
 "View security code" = "ดูรหัสความปลอดภัย";
@@ -3039,7 +2983,6 @@ server test failure */
 "When you share an incognito profile with somebody, this profile will be used for the groups they invite you to." = "เมื่อคุณแชร์โปรไฟล์ที่ไม่ระบุตัวตนกับใครสักคน โปรไฟล์นี้จะใช้สำหรับกลุ่มที่พวกเขาเชิญคุณ";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "พร้อมข้อความต้อนรับที่ไม่บังคับ";
 
 /* No comment provided by engineer. */
 "Wrong database passphrase" = "รหัสผ่านฐานข้อมูลไม่ถูกต้อง";
@@ -3207,7 +3150,6 @@ server test failure */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "เว้นแต่ผู้ติดต่อของคุณลบการเชื่อมต่อหรือลิงก์นี้ถูกใช้ไปแล้ว อาจเป็นข้อผิดพลาด โปรดรายงาน\nในการเชื่อมต่อ โปรดขอให้ผู้ติดต่อของคุณสร้างลิงก์การเชื่อมต่ออื่น และตรวจสอบว่าคุณมีการเชื่อมต่อเครือข่ายที่เสถียร";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "ผู้ติดต่อของคุณสามารถอนุญาตให้ลบข้อความทั้งหมดได้";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "ผู้ติดต่อของคุณจะยังคงเชื่อมต่ออยู่";
@@ -3969,7 +3911,6 @@ server test failure */
 "Create 1-time link" = "สร้างลิงก์ใช้ครั้งเดียว";
 "Create list" = "สร้างรายการ";
 "Create profile" = "สร้างโปรไฟล์";
-"Create your address" = "สร้างที่อยู่ของคุณ";
 "Created at: %@" = "สร้างเมื่อ: %@";
 "Creating archive link" = "กำลังสร้างลิงก์เก็บถาวร";
 "Credential" = "ข้อมูลรับรอง";
@@ -4087,7 +4028,6 @@ server test failure */
 "Found desktop" = "พบเดสก์ท็อป";
 "From purchase key" = "จากคีย์การซื้อ";
 "Fully decentralized – visible only to members." = "กระจายอำนาจอย่างสมบูรณ์ – เฉพาะสมาชิกเท่านั้นที่มองเห็น.";
-"Get POPOPX name (BETA)" = "รับชื่อ POPOPX (BETA)";
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "รับป้ายเพื่อส่งไฟล์ที่ใหญ่ขึ้น (2-5GB) ซึ่งคงอยู่ได้นานขึ้น (7-21 วัน) และแสดงป้ายนั้นบนโปรไฟล์ของคุณ.";
 "Get link" = "รับลิงก์";
 "Get started" = "เริ่มต้นใช้งาน";
@@ -4127,7 +4067,6 @@ server test failure */
 "Keep unused invitation?" = "เก็บคำเชิญที่ยังไม่ได้ใช้ไว้?";
 "Larger files available for longer." = "ไฟล์ใหญ่ขึ้น ใช้งานได้นานขึ้น.";
 "Larger files that stay available longer." = "ไฟล์ที่ใหญ่ขึ้นและคงอยู่ได้นานกว่า.";
-"Learn more." = "ดูข้อมูลเพิ่มเติม.";
 "Legend" = "คำอธิบายสัญลักษณ์";
 "Link signature verified." = "ลายเซ็นของลิงก์ได้รับการยืนยันแล้ว.";
 "Linked desktop options" = "ตัวเลือกของเดสก์ท็อปที่เชื่อมต่อ";
@@ -4347,8 +4286,6 @@ server test failure */
 "Share this 1-time invite link" = "แชร์ลิงก์คำเชิญใช้ครั้งเดียวนี้";
 "Share via chat" = "แชร์ผ่านแชท";
 "Share with POPOPX contacts" = "แชร์กับผู้ติดต่อ POPOPX";
-"Share your address" = "แชร์ที่อยู่ของคุณ";
-"Short POPOPX address" = "ที่อยู่ POPOPX แบบสั้น";
 "Show QR code" = "แสดงรหัส QR";
 "Show encryption" = "แสดงการเข้ารหัส";
 "Show last messages" = "แสดงข้อความล่าสุด";
@@ -4378,11 +4315,9 @@ server test failure */
 "Subscription" = "การสมัครสมาชิก";
 "Subscription cancelled" = "ยกเลิกการสมัครสมาชิกแล้ว";
 "Support POPOPX" = "สนับสนุน POPOPX";
-"Support POPOPX and get a badge." = "สนับสนุน POPOPX และรับป้าย.";
 "Support POPOPX to send larger files that stay available longer" = "สนับสนุน POPOPX เพื่อส่งไฟล์ที่ใหญ่ขึ้นและคงอยู่ได้นานขึ้น";
 "Support the project" = "สนับสนุนโปรเจกต์";
 "Supporter" = "ผู้สนับสนุน";
-"Supporter badges" = "ป้ายผู้สนับสนุน";
 "TCP port for messaging" = "พอร์ต TCP สำหรับรับส่งข้อความ";
 "Tail" = "ส่วนท้าย";
 "Tap to Connect" = "แตะเพื่อเชื่อมต่อ";
@@ -4467,7 +4402,6 @@ server test failure */
 "Upgrade address?" = "อัปเกรดที่อยู่?";
 "Upgrade group link?" = "อัปเกรดลิงก์กลุ่ม?";
 "Upgrade link" = "ลิงก์อัปเกรด";
-"Upgrade your address" = "อัปเกรดที่อยู่ของคุณ";
 "Upload failed" = "อัปโหลดล้มเหลว";
 "Uploading archive" = "กำลังอัปโหลดที่เก็บถาวร";
 "Use SOCKS proxy" = "ใช้พร็อกซี SOCKS";
@@ -4488,7 +4422,6 @@ server test failure */
 "Verify database passphrase" = "ตรวจสอบรหัสผ่านฐานข้อมูล";
 "Verify name" = "ตรวจสอบชื่อ";
 "Verify passphrase" = "ตรวจสอบรหัสผ่าน";
-"View updated conditions" = "ดูเงื่อนไขที่อัปเดต";
 "Wait" = "รอ";
 "Wait response" = "รอการตอบกลับ";
 "Waiting for channel owner to add relays." = "กำลังรอเจ้าของช่องเพิ่มรีเลย์.";
@@ -4503,7 +4436,6 @@ server test failure */
 "Without Tor or VPN, your IP address will be visible to file servers." = "หากไม่ได้ใช้ Tor หรือวีพีเอ็น ที่อยู่ IP ของคุณจะมองเห็นได้โดยเซิร์ฟเวอร์ไฟล์.";
 "Without Tor or VPN, your IP address will be visible to these XFTP relays: %@." = "หากไม่ได้ใช้ Tor หรือวีพีเอ็น ที่อยู่ IP ของคุณจะมองเห็นได้โดยรีเลย์ XFTP เหล่านี้: %@.";
 "You **must not** use the same database on two devices." = "คุณ **ห้าม** ใช้ฐานข้อมูลเดียวกันบนสองอุปกรณ์โดยเด็ดขาด.";
-"You already have a badge!" = "คุณมีป้ายอยู่แล้ว!";
 "You are a contributor" = "คุณเป็นผู้มีส่วนร่วม";
 "You are a moderator" = "คุณเป็นผู้ควบคุม";
 "You are a subscriber" = "คุณเป็นผู้ติดตาม";
@@ -5886,7 +5818,6 @@ server test failure */
 "Untitled profile page" = "หน้าโปรไฟล์ไม่มีชื่อ";
 "Up to %lld characters. It travels with the red packet." = "ได้สูงสุด %lld ตัวอักษร ข้อความนี้จะไปพร้อมกับอั่งเปา";
 "Updated at %@" = "อัปเดตเมื่อ %@";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "ใช้ POPOPX ภายในกฎหมายของประเทศที่คุณอยู่ กลุ่มสาธารณะและการออกอากาศของ Cabin ต้องไม่มีเนื้อหาผิดกฎหมาย สแปม หรือการรังควานผู้ใช้คนอื่น";
 "Use the 12-word mnemonic phrase" = "ใช้วลีช่วยจำ 12 คำ";
 "Valid until %@" = "ใช้ได้ถึง %@";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "ใช้ได้ถึง %@ ประวัติและข้อความที่ได้รับจะไม่หายไปเมื่อตั๋วหมดอายุ";
@@ -7143,3 +7074,5 @@ server test failure */
 "Invite card, %@" = "การ์ดคำเชิญ, %@";
 "Awaiting Bluetooth permission" = "กำลังรอสิทธิ์ Bluetooth";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "กำลังรอคำตอบของคุณต่อคำขออนุญาต Bluetooth เมื่อคุณตอบแล้ว แถวนี้จะแสดงสถานะวิทยุจริง";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "ใช้ POPOPX ตามกฎหมายของประเทศที่คุณอาศัยอยู่ เราไม่ยอมรับเนื้อหาที่ไม่เหมาะสมหรือการกระทำในทางที่ผิดใด ๆ กลุ่มสาธารณะและการออกอากาศใน Cabin ต้องไม่มีเนื้อหาที่ผิดกฎหมาย สแปม และการคุกคามผู้ใช้อื่น รายงานจะได้รับการดำเนินการภายใน 24 ชั่วโมงโดยการลบเนื้อหาและนำผู้ใช้ที่โพสต์ออกจากระบบ";
+"Get POPOPX name" = "รับชื่อ POPOPX";

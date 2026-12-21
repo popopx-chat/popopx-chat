@@ -12,13 +12,10 @@
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- по-стабилна доставка на съобщения.\n- малко по-добри групи.\n- и още!";
 
 /* No comment provided by engineer. */
-"- optionally notify deleted contacts.\n- profile names with spaces.\n- and more!" = "- по желание уведомете изтритите контакти.\n- имена на профили с интервали.\n- и още!";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- гласови съобщения до 5 минути.\n- персонализирано време за изчезване.\n- история на редактиране.";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 цветно!";
@@ -303,7 +300,6 @@ time interval */
 "30 seconds" = "30 секунди";
 
 /* No comment provided by engineer. */
-"A few more things" = "Още няколко неща";
 
 /* notification title */
 "A new contact" = "Нов контакт";
@@ -403,7 +399,6 @@ swipe action */
 "Add server" = "Добави сървър";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "Добави сървъри чрез сканиране на QR кодове.";
 
 /* No comment provided by engineer. */
 "Add team members" = "Добави членове на екипа";
@@ -454,10 +449,8 @@ swipe action */
 "admins" = "администратори";
 
 /* No comment provided by engineer. */
-"Admins can block a member for all." = "Администраторите могат да блокират член за всички.";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "Админите могат да създадат линкове за присъединяване към групи.";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "Разширени мрежови настройки";
@@ -484,7 +477,6 @@ swipe action */
 "All chats will be removed from the list %@, and the list deleted." = "Всички чатове ще бъдат премахнати от списъка %@, а списъкът ще бъде изтрит.";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "Всички данни се изтриват при въвеждане.";
 
 /* No comment provided by engineer. */
 "All data is kept private on your device." = "Всички данни се съхраняват поверително на вашето устройство.";
@@ -634,10 +626,8 @@ swipe action */
 "App build: %@" = "Компилация на приложението: %@";
 
 /* No comment provided by engineer. */
-"App data migration" = "Миграция на данните от приложението";
 
 /* No comment provided by engineer. */
-"App encrypts new local files (except videos)." = "Приложението криптира нови локални файлове (с изключение на видеоклипове).";
 
 /* No comment provided by engineer. */
 "App group:" = "Група приложения:";
@@ -682,7 +672,6 @@ swipe action */
 "Archive and upload" = "Архивиране и качване";
 
 /* No comment provided by engineer. */
-"Archive contacts to chat later." = "Архивирайте контактите, за да разговаряте по-късно.";
 
 /* No comment provided by engineer. */
 "Archive report" = "Архивирай доклад за нарушения";
@@ -736,7 +725,6 @@ swipe action */
 "Auto-accept" = "Автоматично приемане";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "Автоматично приемане на заявки за контакт";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "Автоматично приемане на изображения";
@@ -763,34 +751,24 @@ swipe action */
 "Bad message ID" = "Лошо ID на съобщението";
 
 /* No comment provided by engineer. */
-"Better calls" = "По-добри обаждания";
 
 /* No comment provided by engineer. */
-"Better groups" = "По-добри групи";
 
 /* No comment provided by engineer. */
-"Better groups performance" = "По-добра производителност на групите";
 
 /* No comment provided by engineer. */
-"Better message dates." = "По-добри дати на съобщението.";
 
 /* No comment provided by engineer. */
-"Better messages" = "По-добри съобщения";
 
 /* No comment provided by engineer. */
-"Better networking" = "Подобрена мрежа";
 
 /* No comment provided by engineer. */
-"Better notifications" = "Подобрени известия";
 
 /* No comment provided by engineer. */
-"Better privacy and security" = "По-добра поверителност и сигурност";
 
 /* No comment provided by engineer. */
-"Better security ✅" = "По-добра сигурност ✅";
 
 /* No comment provided by engineer. */
-"Better user experience" = "Подобрен интерфейс";
 
 /* No comment provided by engineer. */
 "Bio" = "Био";
@@ -808,7 +786,6 @@ swipe action */
 "Block for all" = "Блокирай за всички";
 
 /* No comment provided by engineer. */
-"Block group members" = "Блокиране на членове на групата";
 
 /* No comment provided by engineer. */
 "Block member" = "Блокирай член";
@@ -833,7 +810,6 @@ marked deleted chat item preview text */
 "Blocked by admin" = "Блокиран от админ";
 
 /* No comment provided by engineer. */
-"Blur for better privacy." = "Размазване за по-добра поверителност.";
 
 /* No comment provided by engineer. */
 "Blur media" = "Размазване на медия";
@@ -863,13 +839,11 @@ marked deleted chat item preview text */
 "Both you and your contact can send voice messages." = "И вие, и вашият контакт можете да изпращате гласови съобщения.";
 
 /* No comment provided by engineer. */
-"Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Български, финландски, тайландски и украински - благодарение на потребителите и [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* chat link info line */
 "Business address" = "Бизнес адрес";
 
 /* No comment provided by engineer. */
-"Business chats" = "Бизнес чатове";
 
 /* No comment provided by engineer. */
 "Business connection" = "Бизнес връзка";
@@ -878,7 +852,6 @@ marked deleted chat item preview text */
 "Businesses" = "Бизнеси";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "Чрез чат профил (по подразбиране) или чрез връзка (БЕТА).";
 
 /* No comment provided by engineer. */
 "Call already ended!" = "Разговорът вече приключи!";
@@ -1059,7 +1032,6 @@ chat toolbar */
 "Chat with member" = "Чат с член";
 
 /* No comment provided by engineer. */
-"Chat with members before they join." = "Разговаряйте с членовете, преди да се присъединят.";
 
 /* No comment provided by engineer. */
 "Chats" = "Чатове";
@@ -1077,7 +1049,6 @@ chat toolbar */
 "Check server address and try again." = "Проверете адреса на сървъра и опитайте отново.";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "Китайски и Испански интерфейс";
 
 /* No comment provided by engineer. */
 "Choose _Migrate from another device_ on the new device and scan QR code." = "Изберете _Мигриране от друго устройство_ на новото устройство и сканирайте QR кода.";
@@ -1119,7 +1090,6 @@ chat toolbar */
 "Clear verification" = "Изчисти проверката";
 
 /* No comment provided by engineer. */
-"Color chats with the new themes." = "Цветни чатове с нови теми.";
 
 /* No comment provided by engineer. */
 "Color mode" = "Цветен режим";
@@ -1134,7 +1104,6 @@ chat toolbar */
 "Compare file" = "Сравни файл";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "Сравнете кодовете за сигурност с вашите контакти.";
 
 /* No comment provided by engineer. */
 "complete" = "завършен";
@@ -1176,7 +1145,6 @@ chat toolbar */
 "Confirm database upgrades" = "Потвърди актуализаациите на базата данни";
 
 /* No comment provided by engineer. */
-"Confirm files from unknown servers." = "Потвърди файлове от неизвестни сървъри.";
 
 /* No comment provided by engineer. */
 "Confirm network settings" = "Потвърди мрежовите настройки";
@@ -1207,7 +1175,6 @@ server test step */
 "Connect automatically" = "Автоматично свъзрване";
 
 /* No comment provided by engineer. */
-"Connect faster! 🚀" = "Свържете се по-бързо! 🚀";
 
 /* No comment provided by engineer. */
 "Connect to desktop" = "Свързване с настолно устройство";
@@ -1216,7 +1183,6 @@ server test step */
 "connect to POPOPX Chat developers." = "свържете се с разработчиците на POPOPX Chat.";
 
 /* No comment provided by engineer. */
-"Connect to your friends faster." = "Свържете се с приятелите си по-бързо.";
 
 /* new chat sheet title */
 "Connect to yourself?\nThis is your own one-time link!" = "Свърване със себе си?\nТова е вашят еднократен линк за връзка!";
@@ -1294,7 +1260,6 @@ server test step */
 "Connection" = "Връзка";
 
 /* No comment provided by engineer. */
-"Connection and servers status." = "Състояние на връзката и сървърите.";
 
 /* No comment provided by engineer. */
 "Connection blocked" = "Връзката е блокирана";
@@ -1384,7 +1349,6 @@ server test step */
 "Create 1-time link" = "Създаване на еднократна препратка";
 
 /* No comment provided by engineer. */
-"Create a group using a random profile." = "Създаване група с автоматично създаден профил.";
 
 /* server test step */
 "Create file" = "Създаване на файл";
@@ -1399,7 +1363,6 @@ server test step */
 "Create link" = "Създай линк";
 
 /* No comment provided by engineer. */
-"Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" = "Създайте нов профил в [настолното приложение](https://popopx.chat/downloads/). 💻";
 
 /* No comment provided by engineer. */
 "Create profile" = "Създай профил";
@@ -1672,7 +1635,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "различна миграция в приложението/базата данни: %@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "Различни имена, аватари и транспортна изолация.";
 
 /* connection level description */
 "direct" = "директна";
@@ -1796,7 +1758,6 @@ chat item action */
 "Enable for all" = "Активиране за всички";
 
 /* No comment provided by engineer. */
-"Enable in direct chats (BETA)!" = "Активиране в личните чатове (БЕТА)!";
 
 /* No comment provided by engineer. */
 "Enable instant notifications?" = "Активирай незабавни известия?";
@@ -1841,7 +1802,6 @@ chat item action */
 "Encrypt local files" = "Криптирай локални файлове";
 
 /* No comment provided by engineer. */
-"Encrypt stored files & media" = "Криптиране на съхранените файлове и медия";
 
 /* No comment provided by engineer. */
 "Encrypted database" = "Криптирана база данни";
@@ -2111,7 +2071,6 @@ snd error text */
 "Error: URL is invalid" = "Грешка: URL адресът е невалиден";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "Дори когато е деактивиран в разговора.";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "Изход без запазване";
@@ -2138,10 +2097,8 @@ snd error text */
 "Failed to remove passphrase" = "Премахването на паролата е неуспешно";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "Бързо и без чакане, докато подателят е онлайн!";
 
 /* No comment provided by engineer. */
-"Faster joining and more reliable messages." = "По-бързо присъединяване и по-надеждни съобщения.";
 
 /* swipe action */
 "Favorite" = "Любим";
@@ -2174,7 +2131,6 @@ snd error text */
 "Files and media prohibited!" = "Файловете и медията са забранени!";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "Филтрирайте непрочетените и любимите чатове.";
 
 /* No comment provided by engineer. */
 "Finalize migration" = "Завърши миграцията";
@@ -2183,10 +2139,8 @@ snd error text */
 "Finalize migration on another device." = "Завършете миграцията на другото устройство.";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "Най-накрая ги имаме! 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "Намирайте чатове по-бързо";
 
 /* relay test error
 server test error */
@@ -2202,7 +2156,6 @@ server test error */
 "Fix connection?" = "Поправи връзката?";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "Оправяне на криптирането след възстановяване от резервни копия.";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "Поправката не се поддържа от контакта";
@@ -2217,7 +2170,6 @@ server test error */
 "Forward" = "Препрати";
 
 /* No comment provided by engineer. */
-"Forward and save messages" = "Препращане и запазване на съобщения";
 
 /* No comment provided by engineer. */
 "forwarded" = "препратено";
@@ -2232,7 +2184,6 @@ server test error */
 "Found desktop" = "Намерено настолно устройство";
 
 /* No comment provided by engineer. */
-"French interface" = "Френски интерфейс";
 
 /* No comment provided by engineer. */
 "Full link" = "Цял линк";
@@ -2244,13 +2195,10 @@ server test error */
 "Fully decentralized – visible only to members." = "Напълно децентрализирана – видима е само за членовете.";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "Напълно преработено - работи във фонов режим!";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "Допълнително намален разход на батерията";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GIF файлове и стикери";
 
 /* No comment provided by engineer. */
 "Group" = "Група";
@@ -2286,13 +2234,11 @@ server test error */
 "Group link" = "Групов линк";
 
 /* No comment provided by engineer. */
-"Group links" = "Групови линкове";
 
 /* notification */
 "Group message:" = "Групово съобщение:";
 
 /* No comment provided by engineer. */
-"Group moderation" = "Групово модериране";
 
 /* No comment provided by engineer. */
 "Group preferences" = "Групови настройки";
@@ -2307,7 +2253,6 @@ server test error */
 "group profile updated" = "профилът на групата е актуализиран";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "Съобщение при посрещане в групата";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "Групата ще бъде изтрита за всички членове - това не може да бъде отменено!";
@@ -2322,7 +2267,6 @@ server test error */
 "Hidden" = "Скрит";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "Скрити чат профили";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "Парола за скрит профил";
@@ -2331,7 +2275,6 @@ server test error */
 "Hide" = "Скрий";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "Скриване на екрана на приложението в изгледа на скоро отворнените приложения.";
 
 /* No comment provided by engineer. */
 "Hide profile" = "Скрий профила";
@@ -2361,7 +2304,6 @@ server test error */
 "How to use your servers" = "Как да използвате вашите сървъри";
 
 /* No comment provided by engineer. */
-"Hungarian interface" = "Унгарски интерфейс";
 
 /* No comment provided by engineer. */
 "ICE servers (one per line)" = "ICE сървъри (по един на ред)";
@@ -2406,13 +2348,10 @@ server test error */
 "Importing archive" = "Импортиране на архив";
 
 /* No comment provided by engineer. */
-"Improved message delivery" = "Подобрена доставка на съобщения";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "Подобрена поверителност и сигурност";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "Подобрена конфигурация на сървъра";
 
 /* No comment provided by engineer. */
 "In order to continue, chat should be stopped." = "За да продължите, чатът трябва да бъде спрян.";
@@ -2421,13 +2360,11 @@ server test error */
 "In reply to" = "В отговор на";
 
 /* No comment provided by engineer. */
-"In-call sounds" = "Звуци по време на разговор";
 
 /* No comment provided by engineer. */
 "Incognito" = "Инкогнито";
 
 /* No comment provided by engineer. */
-"Incognito groups" = "Инкогнито групи";
 
 /* No comment provided by engineer. */
 "Incognito mode" = "Режим инкогнито";
@@ -2580,13 +2517,11 @@ server test error */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "Изглежда, че вече сте свързани чрез този линк. Ако не е така, има грешка (%@).";
 
 /* No comment provided by engineer. */
-"Italian interface" = "Италиански интерфейс";
 
 /* No comment provided by engineer. */
 "italic" = "курсив";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "Японски интерфейс";
 
 /* swipe action */
 "Join" = "Присъединяване";
@@ -2625,7 +2560,6 @@ server test error */
 "Keep unused invitation?" = "Запази неизползваната покана за връзка?";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "Запазете връзките си";
 
 /* No comment provided by engineer. */
 "Keychain error" = "Keychain грешка";
@@ -2661,7 +2595,6 @@ server test error */
 "Limitations" = "Ограничения";
 
 /* No comment provided by engineer. */
-"Link mobile and desktop apps! 🔗" = "Свържете мобилни и настолни приложения! 🔗";
 
 /* No comment provided by engineer. */
 "Linked desktop options" = "Настройки на запомнени настолни устройства";
@@ -2691,7 +2624,6 @@ server test error */
 "Lock mode" = "Режим на заключване";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "Накарайте едно съобщение да изчезне";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "Направи профила поверителен!";
@@ -2715,7 +2647,6 @@ server test error */
 "marked deleted" = "маркирано като изтрито";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "Макс. 30 секунди, получено незабавно.";
 
 /* member role */
 "member" = "член";
@@ -2757,7 +2688,6 @@ server test error */
 "Message delivery error" = "Грешка при доставката на съобщението";
 
 /* No comment provided by engineer. */
-"Message delivery receipts!" = "Потвърждениe за доставка на съобщения!";
 
 /* No comment provided by engineer. */
 "Message draft" = "Чернова на съобщение";
@@ -2775,7 +2705,6 @@ server test error */
 "message received" = "получено съобщение";
 
 /* No comment provided by engineer. */
-"Message source remains private." = "Източникът на съобщението остава скрит.";
 
 /* No comment provided by engineer. */
 "Message text" = "Текст на съобщението";
@@ -2808,7 +2737,6 @@ server test error */
 "Migrate to another device" = "Миграция към друго устройство";
 
 /* No comment provided by engineer. */
-"Migrate to another device via QR code." = "Мигрирайте към друго устройство чрез QR код.";
 
 /* No comment provided by engineer. */
 "Migrating" = "Мигриране";
@@ -2856,16 +2784,13 @@ server test error */
 "months" = "месеци";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "Очаквайте скоро още подобрения!";
 
 /* No comment provided by engineer. */
-"More reliable network connection." = "По-надеждна мрежова връзка.";
 
 /* item status description */
 "Most likely this connection is deleted." = "Най-вероятно тази връзка е изтрита.";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "Множество профили за чат";
 
 /* notification label action */
 "Mute" = "Без звук";
@@ -2883,7 +2808,6 @@ server test error */
 "Network connection" = "Мрежова връзка";
 
 /* No comment provided by engineer. */
-"Network management" = "Управление на мрежата";
 
 /* No comment provided by engineer. */
 "Network settings" = "Мрежови настройки";
@@ -2904,7 +2828,6 @@ server test error */
 "New contact:" = "Нов контакт:";
 
 /* No comment provided by engineer. */
-"New desktop app!" = "Ново настолно приложение!";
 
 /* No comment provided by engineer. */
 "New display name" = "Ново име";
@@ -2985,7 +2908,6 @@ server test error */
 "Notifications are disabled!" = "Известията са деактивирани!";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "Сега администраторите могат:\n- да изтриват съобщения на членове.\n- да деактивират членове (роля \"наблюдател\")";
 
 /* member role */
 "observer" = "наблюдател";
@@ -3141,7 +3063,6 @@ alert button */
 "Paste image" = "Постави изображение";
 
 /* No comment provided by engineer. */
-"Paste link to connect!" = "Поставете линк, за да се свържете!";
 
 /* No comment provided by engineer. */
 "Paste the link you received" = "Постави получения линк";
@@ -3156,7 +3077,6 @@ alert button */
 "Permanent decryption error" = "Постоянна грешка при декриптиране";
 
 /* No comment provided by engineer. */
-"Picture-in-picture calls" = "Обаждания \"картина в картина\"";
 
 /* No comment provided by engineer. */
 "PING count" = "PING бройка";
@@ -3207,10 +3127,8 @@ alert button */
 "Please store passphrase securely, you will NOT be able to change it if you lose it." = "Моля, съхранявайте паролата на сигурно място, НЯМА да можете да я промените, ако я загубите.";
 
 /* No comment provided by engineer. */
-"Polish interface" = "Полски интерфейс";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "Запазете последната чернова на съобщението с прикачени файлове.";
 
 /* No comment provided by engineer. */
 "Preset server address" = "Предварително зададен адрес на сървъра";
@@ -3219,7 +3137,6 @@ alert button */
 "Preview" = "Визуализация";
 
 /* No comment provided by engineer. */
-"Private filenames" = "Поверителни имена на файлове";
 
 /* name of notes to self */
 "Private notes" = "Лични бележки";
@@ -3267,7 +3184,6 @@ alert button */
 "Protect app screen" = "Защити екрана на приложението";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "Защитете чат профилите с парола!";
 
 /* No comment provided by engineer. */
 "Protocol timeout" = "Време за изчакване на протокола";
@@ -3285,7 +3201,6 @@ alert button */
 "quantum resistant e2e encryption" = "квантово устойчиво e2e криптиране";
 
 /* No comment provided by engineer. */
-"Quantum resistant encryption" = "Квантово устойчиво криптиране";
 
 /* No comment provided by engineer. */
 "Rate the app" = "Оценете приложението";
@@ -3338,7 +3253,6 @@ alert button */
 "Recipient(s) can't see who this message is from." = "Получателят(ите) не могат да видят от кого е това съобщение.";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "Получателите виждат актуализации, докато ги въвеждате.";
 
 /* No comment provided by engineer. */
 "Reconnect all connected servers to force message delivery. It uses additional traffic." = "Повторно се свържете с всички свързани сървъри, за да принудите доставката на съобщенията. Използва се допълнителен трафик.";
@@ -3353,7 +3267,6 @@ alert button */
 "Record updated at: %@" = "Записът е актуализиран на: %@";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "Намалена консумация на батерията";
 
 /* alert action
 reject incoming call via notification
@@ -3481,7 +3394,6 @@ swipe action */
 "Run chat" = "Стартиране на чат";
 
 /* No comment provided by engineer. */
-"Safer groups" = "По-безопасни групи";
 
 /* alert action
 alert button
@@ -3561,7 +3473,6 @@ chat item action */
 "Search" = "Търсене";
 
 /* No comment provided by engineer. */
-"Search bar accepts invitation links." = "Лентата за търсене приема линк за връзка.";
 
 /* No comment provided by engineer. */
 "Search or paste POPOPX link" = "Търсене или поставяне на POPOPX линк";
@@ -3579,7 +3490,6 @@ chat item action */
 "Secure queue" = "Сигурна опашка";
 
 /* No comment provided by engineer. */
-"Security assessment" = "Оценка на сигурността";
 
 /* No comment provided by engineer. */
 "Security code" = "Код за сигурност";
@@ -3633,7 +3543,6 @@ chat item action */
 "Send receipts" = "Изпращане на потвърждениe за доставка";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "Изпрати от галерия или персонализирани клавиатури.";
 
 /* No comment provided by engineer. */
 "Send up to 100 last messages to new members." = "Изпращане до последните 100 съобщения на нови членове.";
@@ -3675,7 +3584,6 @@ chat item action */
 "Sent message" = "Изпратено съобщение";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "Изпратените съобщения ще бъдат изтрити след зададеното време.";
 
 /* server test error */
 "Server requires authorization to create queues, check password." = "Сървърът изисква оторизация за създаване на опашки, проверете паролата";
@@ -3702,7 +3610,6 @@ chat item action */
 "Set group preferences" = "Задай групови настройки";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "Задайте го вместо системната идентификация.";
 
 /* profile update event chat item */
 "set new contact address" = "зададен нов адрес за контакт";
@@ -3720,7 +3627,6 @@ chat item action */
 "Set passphrase to export" = "Задай парола за експортиране";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "Задай съобщението, показано на новите членове!";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "Задай време за изчакване за прокси/VPN";
@@ -3729,7 +3635,6 @@ chat item action */
 "Settings" = "Настройки";
 
 /* No comment provided by engineer. */
-"Shape profile images" = "Променете формата на профилните изображения";
 
 /* alert action
 chat item action */
@@ -3775,7 +3680,6 @@ chat item action */
 "POPOPX address settings" = "Автоматично приемане на настройки";
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "Сигурността на POPOPX Chat беше одитирана от Trail of Bits.";
 
 /* popopx link type */
 "POPOPX contact address" = "POPOPX адрес за контакт";
@@ -3811,7 +3715,6 @@ chat item action */
 "POPOPX one-time invitation" = "Еднократна покана за POPOPX";
 
 /* No comment provided by engineer. */
-"Simplified incognito mode" = "Опростен режим инкогнито";
 
 /* No comment provided by engineer. */
 "Skip" = "Пропускане";
@@ -3829,7 +3732,6 @@ chat item action */
 "Somebody" = "Някой";
 
 /* No comment provided by engineer. */
-"Square, circle, or anything in between." = "Квадрат, кръг или нещо между тях.";
 
 /* chat item text */
 "standard end-to-end encryption" = "стандартно криптиране от край до край";
@@ -3947,10 +3849,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "Благодарим Ви, че инсталирахте POPOPX Chat!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Благодарение на потребителите – [допринесете през Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "Благодарение на потребителите – допринесете през Weblate!";
 
 /* No comment provided by engineer. */
 "The app can notify you when you receive messages or contact requests - please open settings to enable." = "Приложението може да ви уведоми, когато получите съобщения или заявки за контакт - моля, отворете настройките, за да активирате.";
@@ -3989,7 +3889,6 @@ server test failure */
 "The old database was not removed during the migration, it can be deleted." = "Старата база данни не бе премахната по време на миграцията, тя може да бъде изтрита.";
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "Втората отметка, която пропуснахме! ✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "Подателят може да е изтрил заявката за връзка.";
@@ -4049,13 +3948,11 @@ server test failure */
 "To connect, your contact can scan QR code or use the link in the app." = "За да се свърже, вашият контакт може да сканира QR код или да използва линка в приложението.";
 
 /* No comment provided by engineer. */
-"To hide unwanted messages." = "Скриване на нежелани съобщения.";
 
 /* No comment provided by engineer. */
 "To make a new connection" = "За да направите нова връзка";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "За да не се разкрива часовата зона, файловете с изображения/глас използват UTC.";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "За да защитите информацията си, включете POPOPX заключване.\nЩе бъдете подканени да извършите идентификация, преди тази функция да бъде активирана.";
@@ -4076,13 +3973,11 @@ server test failure */
 "To verify end-to-end encryption with your contact compare (or scan) the code on your devices." = "За да проверите криптирането от край до край с вашия контакт, сравнете (или сканирайте) кода на вашите устройства.";
 
 /* No comment provided by engineer. */
-"Toggle incognito when connecting." = "Избор на инкогнито при свързване.";
 
 /* No comment provided by engineer. */
 "Transport isolation" = "Транспортна изолация";
 
 /* No comment provided by engineer. */
-"Turkish interface" = "Турски интерфейс";
 
 /* No comment provided by engineer. */
 "Turn off" = "Изключи";
@@ -4226,7 +4121,6 @@ server test failure */
 "Use POPOPX Chat servers?" = "Използвай сървърите на POPOPX Chat?";
 
 /* No comment provided by engineer. */
-"Use the app while in the call." = "Използвайте приложението по време на разговора.";
 
 /* No comment provided by engineer. */
 "Using POPOPX Chat servers." = "Използват се сървърите на POPOPX Chat.";
@@ -4241,7 +4135,6 @@ server test failure */
 "Verify connection" = "Потвърди връзка";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "Потвърди сигурността на връзката";
 
 /* No comment provided by engineer. */
 "Verify connections" = "Потвърждение за свързване";
@@ -4271,7 +4164,6 @@ server test failure */
 "via relay" = "чрез реле";
 
 /* No comment provided by engineer. */
-"Via secure quantum resistant protocol." = "Чрез сигурен квантово устойчив протокол.";
 
 /* No comment provided by engineer. */
 "Video call" = "Видео разговор";
@@ -4286,7 +4178,6 @@ server test failure */
 "Video will be received when your contact is online, please wait or check later!" = "Видеото ще бъде получено, когато вашият контакт е онлайн, моля, изчакайте или проверете по-късно!";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "Видео и файлове до 1gb";
 
 /* No comment provided by engineer. */
 "View security code" = "Виж кода за сигурност";
@@ -4361,7 +4252,6 @@ server test failure */
 "When available" = "Когато са налични";
 
 /* No comment provided by engineer. */
-"When connecting audio and video calls." = "При свързване на аудио и видео разговори.";
 
 /* No comment provided by engineer. */
 "When you share an incognito profile with somebody, this profile will be used for the groups they invite you to." = "Когато споделяте инкогнито профил с някого, този профил ще се използва за групите, в които той ви кани.";
@@ -4370,19 +4260,15 @@ server test failure */
 "WiFi" = "WiFi";
 
 /* No comment provided by engineer. */
-"Will be enabled in direct chats!" = "Ще бъде активирано в личните чатове!";
 
 /* No comment provided by engineer. */
 "Wired ethernet" = "Кабелен Ethernet";
 
 /* No comment provided by engineer. */
-"With encrypted files and media." = "С криптирани файлове и медия.";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "С незадължително съобщение при посрещане.";
 
 /* No comment provided by engineer. */
-"With reduced battery usage." = "С намален разход на батерията.";
 
 /* No comment provided by engineer. */
 "Wrong database passphrase" = "Грешна парола за базата данни";
@@ -4598,7 +4484,6 @@ server test failure */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "Освен ако вашият контакт не е изтрил връзката или този линк вече е бил използван, това може да е грешка - моля, докладвайте.\nЗа да се свържете, моля, помолете вашия контакт да създаде друг линк за връзка и проверете дали имате стабилна мрежова връзка.";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "Вашите контакти могат да позволят пълното изтриване на съобщението.";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "Вашите контакти ще останат свързани.";
@@ -5261,7 +5146,6 @@ server test failure */
 "Copy purchase key" = "Копирай ключа за покупката";
 "Corner" = "Ъгъл";
 "Create list" = "Създай списък";
-"Create your address" = "Създайте адреса си";
 "Credential" = "Удостоверение";
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "Текстът на текущите условия не можа да се зареди, можете да прегледате условията чрез този линк:";
 "Current profile" = "Текущ профил";
@@ -5351,7 +5235,6 @@ server test failure */
 "Forward messages without files?" = "Препращане на съобщенията без файловете?";
 "Forwarding server %@ failed to connect to destination server %@. Please try later." = "Препращащият сървър %@ не можа да се свърже с целевия сървър %@. Моля, опитайте по-късно.";
 "From purchase key" = "От ключа за покупка";
-"Get POPOPX name (BETA)" = "Получете POPOPX име (БЕТА)";
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "Получете значка, за да изпращате по-големи файлове (2-5 ГБ), които остават достъпни по-дълго (7-21 дни), и за да я показвате в профила си.";
 "Get link" = "Получи линк";
 "Get started" = "Започнете";
@@ -5377,7 +5260,6 @@ server test failure */
 "Keep conversation" = "Запази разговора";
 "Larger files available for longer." = "По-големи файлове, достъпни по-дълго.";
 "Larger files that stay available longer." = "По-големи файлове, които остават достъпни по-дълго.";
-"Learn more." = "Научете повече.";
 "Legend" = "Легенда";
 "Link signature verified." = "Подписът на линка е проверен.";
 "List" = "Списък";
@@ -5565,8 +5447,6 @@ server test failure */
 "Share relay address" = "Сподели адреса на релето";
 "Share via chat" = "Сподели чрез чат";
 "Share with POPOPX contacts" = "Сподели с контактите в POPOPX";
-"Share your address" = "Споделете адреса си";
-"Short POPOPX address" = "Кратък адрес POPOPX";
 "Show encryption" = "Покажи криптирането";
 "Show message status" = "Покажи статуса на съобщенията";
 "Show percentage" = "Покажи процентите";
@@ -5590,11 +5470,9 @@ server test failure */
 "Subscription" = "Абонамент";
 "Subscription cancelled" = "Абонаментът е отменен";
 "Support POPOPX" = "Подкрепете POPOPX";
-"Support POPOPX and get a badge." = "Подкрепете POPOPX и получете значка.";
 "Support POPOPX to send larger files that stay available longer" = "Подкрепете POPOPX, за да изпращате по-големи файлове, които остават достъпни по-дълго";
 "Support the project" = "Подкрепете проекта";
 "Supporter" = "Поддръжник";
-"Supporter badges" = "Значки на поддръжник";
 "TCP port for messaging" = "TCP порт за съобщения";
 "Tail" = "Опашка";
 "Tap to open" = "Докоснете, за да отворите";
@@ -5667,7 +5545,6 @@ server test failure */
 "Upgrade address?" = "Надграждане на адреса?";
 "Upgrade group link?" = "Надграждане на линка на групата?";
 "Upgrade link" = "Линк за надграждане";
-"Upgrade your address" = "Надградете адреса си";
 "Use SOCKS proxy" = "Използвай SOCKS прокси";
 "Use TCP port 443 for preset servers only." = "Използвайте TCP порт 443 само за предварително зададените сървъри.";
 "Use for files" = "Използвай за файлове";
@@ -5680,7 +5557,6 @@ server test failure */
 "Verify" = "Провери";
 "Verify POPOPX names" = "Провери POPOPX имената";
 "Verify name" = "Провери името";
-"View updated conditions" = "Прегледайте актуализираните условия";
 "Wait" = "Изчакай";
 "Wait response" = "Изчакване на отговор";
 "Waiting for channel owner to add relays." = "Изчаква се собственикът на канала да добави релета.";
@@ -5693,7 +5569,6 @@ server test failure */
 "Wi-Fi" = "Wi-Fi";
 "Without Tor or VPN, your IP address will be visible to file servers." = "Без Tor или виртуална частна мрежа IP адресът ви ще е видим за файловите сървъри.";
 "Without Tor or VPN, your IP address will be visible to these XFTP relays: %@." = "Без Tor или виртуална частна мрежа IP адресът ви ще се вижда от тези XFTP релета: %@.";
-"You already have a badge!" = "Вече имате значка!";
 "You are a contributor" = "Вие сте сътрудник";
 "You are a moderator" = "Вие сте модератор";
 "You are a subscriber" = "Вие сте абонат";
@@ -7050,7 +6925,6 @@ server test failure */
 "Untitled profile page" = "Профилна страница без име";
 "Up to %lld characters. It travels with the red packet." = "До %lld символа. Пътува заедно с червената кесия.";
 "Updated at %@" = "Обновено на %@";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "Използвайте POPOPX в рамките на законите на държавата, в която се намирате. Публичните групи и излъчванията на Cabin не трябва да носят нищо противозаконно, спам или тормоз над други потребители.";
 "Use the 12-word mnemonic phrase" = "Използвай мнемоничната фраза от 12 думи";
 "Valid until %@" = "Валиден до %@";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "Валиден до %@. Когато билетът изтече, историята и получените съобщения никога не изчезват.";
@@ -8296,3 +8170,5 @@ server test failure */
 "Invite card, %@" = "Карта за покана, %@";
 "Awaiting Bluetooth permission" = "Изчакване на разрешение за Bluetooth";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Изчаква се отговорът ви на заявката за разрешение за Bluetooth. След отговора този ред показва действителното състояние на радиото.";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Използвайте POPOPX в рамките на законите на държавата, в която се намирате. Имаме нулева толерантност към неприемливо съдържание и обидно поведение: публичните групи и излъчванията в Cabin не трябва да съдържат незаконно съдържание, спам и тормоз над други потребители. Сигналите се обработват в рамките на 24 часа чрез премахване на съдържанието и изключване на потребителя, който го е публикувал.";
+"Get POPOPX name" = "Получете POPOPX име";

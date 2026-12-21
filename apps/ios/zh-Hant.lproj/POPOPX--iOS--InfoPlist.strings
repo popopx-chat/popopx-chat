@@ -8,7 +8,7 @@
 "NSFaceIDUsageDescription" = "POPOPX 使用 Face ID 進行本機身份驗證";
 
 /* Privacy - Local Network Usage Description */
-"NSLocalNetworkUsageDescription" = "POPOPX 使用本地網路存取，允許透過同一網路上的桌面應用程式使用聊天設定檔。";
+"NSLocalNetworkUsageDescription" = "POPOPX 使用本地網路來探索附近的 POPOPX 裝置，並透過端對端加密連線與它們交換資料，例如在相同的 Wi-Fi 網路下將這部 iPhone 與 Mac 連結並鏡像聊天。";
 
 /* Privacy - Microphone Usage Description */
 "NSMicrophoneUsageDescription" = "POPOPX 需要麥克風存取權限以進行語音和視訊通話，以及錄製語音訊息。";

@@ -12,13 +12,10 @@
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"- more stable message delivery.\n- a bit better groups.\n- and more!" = "- stabielere berichtbezorging.\n- een beetje betere groepen.\n- en meer!";
 
 /* No comment provided by engineer. */
-"- optionally notify deleted contacts.\n- profile names with spaces.\n- and more!" = "- optioneel verwijderde contacten op de hoogte stellen.\n- profielnamen met spaties.\n- en meer!";
 
 /* No comment provided by engineer. */
-"- voice messages up to 5 minutes.\n- custom time to disappear.\n- editing history." = "- spraakberichten tot 5 minuten.\n- aangepaste tijd om te verdwijnen.\n- bewerkingsgeschiedenis.";
 
 /* No comment provided by engineer. */
 "!1 colored!" = "!1 gekleurd!";
@@ -330,7 +327,6 @@ time interval */
 "A badge is an anonymous credential stored in your profile on your device. This credential is never sent to anyone." = "Een badge is een anonieme credential die in uw profiel op uw apparaat wordt opgeslagen. Deze credential wordt nooit naar iemand verzonden.";
 
 /* No comment provided by engineer. */
-"A few more things" = "Nog een paar dingen";
 
 /* notification title */
 "A new contact" = "Een nieuw contact";
@@ -439,7 +435,6 @@ swipe action */
 "Add list" = "Lijst toevoegen";
 
 /* No comment provided by engineer. */
-"Add moderators and sign every message." = "Voeg moderators toe en onderteken elk bericht.";
 
 /* No comment provided by engineer. */
 "Add profile" = "Profiel toevoegen";
@@ -448,7 +443,6 @@ swipe action */
 "Add server" = "Server toevoegen";
 
 /* No comment provided by engineer. */
-"Add servers by scanning QR codes." = "Servers toevoegen door QR-codes te scannen.";
 
 /* No comment provided by engineer. */
 "Add team members" = "Teamleden toevoegen";
@@ -499,10 +493,8 @@ swipe action */
 "admins" = "beheerders";
 
 /* No comment provided by engineer. */
-"Admins can block a member for all." = "Beheerders kunnen een lid voor iedereen blokkeren.";
 
 /* No comment provided by engineer. */
-"Admins can create the links to join groups." = "Beheerders kunnen de uitnodiging links naar groepen aanmaken.";
 
 /* No comment provided by engineer. */
 "Advanced network settings" = "Geavanceerde netwerk instellingen";
@@ -532,7 +524,6 @@ swipe action */
 "All chats will be removed from the list %@, and the list deleted." = "Alle chats worden uit de lijst %@ verwijderd en de lijst wordt verwijderd.";
 
 /* No comment provided by engineer. */
-"All data is erased when it is entered." = "Alle gegevens worden bij het invoeren gewist.";
 
 /* No comment provided by engineer. */
 "All data is kept private on your device." = "Alle gegevens zijn privé op uw apparaat.";
@@ -682,10 +673,8 @@ swipe action */
 "App build: %@" = "App build: %@";
 
 /* No comment provided by engineer. */
-"App data migration" = "Migratie van app-gegevens";
 
 /* No comment provided by engineer. */
-"App encrypts new local files (except videos)." = "App versleutelt nieuwe lokale bestanden (behalve video's).";
 
 /* No comment provided by engineer. */
 "App group:" = "App-groep:";
@@ -733,7 +722,6 @@ swipe action */
 "Archive and upload" = "Archiveren en uploaden";
 
 /* No comment provided by engineer. */
-"Archive contacts to chat later." = "Archiveer contacten om later te chatten.";
 
 /* No comment provided by engineer. */
 "Archive report" = "Rapport archiveren";
@@ -793,7 +781,6 @@ swipe action */
 "Auto-accept" = "Automatisch accepteren";
 
 /* No comment provided by engineer. */
-"Auto-accept contact requests" = "Contact verzoeken automatisch accepteren";
 
 /* No comment provided by engineer. */
 "Auto-accept images" = "Afbeeldingen automatisch accepteren";
@@ -850,34 +837,24 @@ swipe action */
 "Benefits" = "Voordelen";
 
 /* No comment provided by engineer. */
-"Better calls" = "Betere gesprekken";
 
 /* No comment provided by engineer. */
-"Better groups" = "Betere groepen";
 
 /* No comment provided by engineer. */
-"Better groups performance" = "Betere prestaties van groepen";
 
 /* No comment provided by engineer. */
-"Better message dates." = "Betere datums voor berichten.";
 
 /* No comment provided by engineer. */
-"Better messages" = "Betere berichten";
 
 /* No comment provided by engineer. */
-"Better networking" = "Beter netwerk";
 
 /* No comment provided by engineer. */
-"Better notifications" = "Betere meldingen";
 
 /* No comment provided by engineer. */
-"Better privacy and security" = "Betere privacy en veiligheid";
 
 /* No comment provided by engineer. */
-"Better security ✅" = "Betere beveiliging ✅";
 
 /* No comment provided by engineer. */
-"Better user experience" = "Betere gebruikerservaring";
 
 /* No comment provided by engineer. */
 "Black" = "Zwart";
@@ -889,7 +866,6 @@ swipe action */
 "Block for all" = "Blokkeren voor iedereen";
 
 /* No comment provided by engineer. */
-"Block group members" = "Groepsleden blokkeren";
 
 /* No comment provided by engineer. */
 "Block member" = "Lid blokkeren";
@@ -914,7 +890,6 @@ marked deleted chat item preview text */
 "Blocked by admin" = "Geblokkeerd door beheerder";
 
 /* No comment provided by engineer. */
-"Blur for better privacy." = "Vervagen voor betere privacy.";
 
 /* No comment provided by engineer. */
 "Blur media" = "Vervaag media";
@@ -938,13 +913,11 @@ marked deleted chat item preview text */
 "Both you and your contact can send voice messages." = "Zowel jij als je contact kunnen spraak berichten verzenden.";
 
 /* No comment provided by engineer. */
-"Bulgarian, Finnish, Thai and Ukrainian - thanks to the users and [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Bulgaars, Fins, Thais en Oekraïens - dankzij de gebruikers en [Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* chat link info line */
 "Business address" = "Zakelijk adres";
 
 /* No comment provided by engineer. */
-"Business chats" = "Zakelijke chats";
 
 /* No comment provided by engineer. */
 "Businesses" = "bedrijven";
@@ -956,7 +929,6 @@ marked deleted chat item preview text */
 "Buy in browser" = "Kopen in browser";
 
 /* No comment provided by engineer. */
-"By chat profile (default) or by connection (BETA)." = "Via chatprofiel (standaard) of via verbinding (BETA).";
 
 /* No comment provided by engineer. */
 "call" = "bellen";
@@ -1173,7 +1145,6 @@ chat toolbar */
 "Checking your purchases" = "Uw aankopen controleren";
 
 /* No comment provided by engineer. */
-"Chinese and Spanish interface" = "Chinese en Spaanse interface";
 
 /* No comment provided by engineer. */
 "Choose _Migrate from another device_ on the new device and scan QR code." = "Kies _Migreren vanaf een ander apparaat_ op het nieuwe apparaat en scan de QR-code.";
@@ -1218,7 +1189,6 @@ chat toolbar */
 "Clear verification" = "Verwijderd verificatie";
 
 /* No comment provided by engineer. */
-"Color chats with the new themes." = "Kleurchats met de nieuwe thema's.";
 
 /* No comment provided by engineer. */
 "Color mode" = "Kleur mode";
@@ -1233,7 +1203,6 @@ chat toolbar */
 "Compare file" = "Bestand vergelijken";
 
 /* No comment provided by engineer. */
-"Compare security codes with your contacts." = "Vergelijk beveiligingscodes met je contacten.";
 
 /* No comment provided by engineer. */
 "complete" = "compleet";
@@ -1275,7 +1244,6 @@ chat toolbar */
 "Confirm database upgrades" = "Bevestig database upgrades";
 
 /* No comment provided by engineer. */
-"Confirm files from unknown servers." = "Bevestig bestanden van onbekende servers.";
 
 /* No comment provided by engineer. */
 "Confirm network settings" = "Bevestig netwerk instellingen";
@@ -1315,7 +1283,6 @@ server test step */
 "connect to POPOPX Chat developers." = "maak verbinding met POPOPX Chat-ontwikkelaars.";
 
 /* No comment provided by engineer. */
-"Connect to your friends faster." = "Maak sneller verbinding met je vrienden.";
 
 /* new chat sheet title */
 "Connect to yourself?\nThis is your own one-time link!" = "Verbinding maken met jezelf?\nDit is uw eigen eenmalige link!";
@@ -1393,7 +1360,6 @@ server test step */
 "Connection" = "Verbinding";
 
 /* No comment provided by engineer. */
-"Connection and servers status." = "Verbindings- en serverstatus.";
 
 /* No comment provided by engineer. */
 "Connection blocked" = "Verbinding geblokkeerd";
@@ -1534,7 +1500,6 @@ server test step */
 "Create 1-time link" = "Eenmalige link maken";
 
 /* No comment provided by engineer. */
-"Create a group using a random profile." = "Maak een groep met een willekeurig profiel.";
 
 /* server test step */
 "Create file" = "Bestand maken";
@@ -1552,7 +1517,6 @@ server test step */
 "Create list" = "Maak een lijst";
 
 /* No comment provided by engineer. */
-"Create new profile in [desktop app](https://popopx.chat/downloads/). 💻" = "Maak een nieuw profiel aan in [desktop-app](https://popopx.chat/downloads/). 💻";
 
 /* No comment provided by engineer. */
 "Create profile" = "Maak een profiel aan";
@@ -1611,7 +1575,6 @@ server test step */
 "Custom time" = "Aangepaste tijd";
 
 /* No comment provided by engineer. */
-"Customizable message shape." = "Aanpasbare berichtvorm.";
 
 /* No comment provided by engineer. */
 "Customize theme" = "Thema aanpassen";
@@ -1815,7 +1778,6 @@ alert button */
 "Delete old database?" = "Oude database verwijderen?";
 
 /* No comment provided by engineer. */
-"Delete or moderate up to 200 messages." = "Maximaal 200 berichten verwijderen of modereren.";
 
 /* No comment provided by engineer. */
 "Delete pending connection?" = "Wachtende verbinding verwijderen?";
@@ -1830,7 +1792,6 @@ alert button */
 "Delete report" = "Rapport verwijderen";
 
 /* No comment provided by engineer. */
-"Delete up to 20 messages at once." = "Verwijder maximaal 20 berichten tegelijk.";
 
 /* No comment provided by engineer. */
 "Delete user profile?" = "Gebruikers profiel verwijderen?";
@@ -1860,7 +1821,6 @@ alert button */
 "Deletion errors" = "Verwijderingsfouten";
 
 /* No comment provided by engineer. */
-"Delivered even when Apple drops them." = "Geleverd ook als Apple ze verliest";
 
 /* No comment provided by engineer. */
 "Delivery" = "Bezorging";
@@ -1917,7 +1877,6 @@ alert button */
 "different migration in the app/database: %@ / %@" = "verschillende migratie in de app/database: %@ / %@";
 
 /* No comment provided by engineer. */
-"Different names, avatars and transport isolation." = "Verschillende namen, avatars en transportisolatie.";
 
 /* connection level description */
 "direct" = "direct";
@@ -2013,7 +1972,6 @@ alert button */
 "Don't enable" = "Niet inschakelen";
 
 /* No comment provided by engineer. */
-"Don't miss important messages." = "Mis geen belangrijke berichten.";
 
 /* alert action */
 "Don't show again" = "Niet meer weergeven";
@@ -2094,10 +2052,8 @@ chat item action */
 "Enable for all" = "Inschakelen voor iedereen";
 
 /* No comment provided by engineer. */
-"Enable in Appearance settings." = "Inschakelen in Uiterlijk-instellingen.";
 
 /* No comment provided by engineer. */
-"Enable in direct chats (BETA)!" = "Activeer in directe chats (BETA)!";
 
 /* No comment provided by engineer. */
 "Enable instant notifications?" = "Onmiddellijke meldingen inschakelen?";
@@ -2145,7 +2101,6 @@ chat item action */
 "Encrypt local files" = "Versleutel lokale bestanden";
 
 /* No comment provided by engineer. */
-"Encrypt stored files & media" = "Versleutel opgeslagen bestanden en media";
 
 /* No comment provided by engineer. */
 "Encrypted database" = "Versleutelde database";
@@ -2511,7 +2466,6 @@ snd error text */
 "Errors in servers configuration." = "Fouten in de serverconfiguratie.";
 
 /* No comment provided by engineer. */
-"Even when disabled in the conversation." = "Zelfs wanneer uitgeschakeld in het gesprek.";
 
 /* No comment provided by engineer. */
 "Exit without saving" = "Afsluiten zonder opslaan";
@@ -2550,16 +2504,12 @@ snd error text */
 "Failed to remove passphrase" = "Kan wachtwoord niet verwijderen";
 
 /* No comment provided by engineer. */
-"Fast and no wait until the sender is online!" = "Snel en niet wachten tot de afzender online is!";
 
 /* No comment provided by engineer. */
-"Faster deletion of groups." = "Sneller verwijderen van groepen.";
 
 /* No comment provided by engineer. */
-"Faster joining and more reliable messages." = "Snellere deelname en betrouwbaardere berichten.";
 
 /* No comment provided by engineer. */
-"Faster sending messages." = "Sneller verzenden van berichten.";
 
 /* swipe action */
 "Favorite" = "Favoriet";
@@ -2631,7 +2581,6 @@ snd error text */
 "Files up to 5 GB, stored for 21 days." = "Bestanden tot 5 GB, 21 dagen bewaard.";
 
 /* No comment provided by engineer. */
-"Filter unread and favorite chats." = "Filter ongelezen en favoriete chats.";
 
 /* No comment provided by engineer. */
 "Finalize migration" = "Voltooi de migratie";
@@ -2640,10 +2589,8 @@ snd error text */
 "Finalize migration on another device." = "Voltooi de migratie op een ander apparaat.";
 
 /* No comment provided by engineer. */
-"Finally, we have them! 🚀" = "Eindelijk, we hebben ze! 🚀";
 
 /* No comment provided by engineer. */
-"Find chats faster" = "Vind chats sneller";
 
 /* relay test error
 server test error */
@@ -2659,7 +2606,6 @@ server test error */
 "Fix connection?" = "Verbinding herstellen?";
 
 /* No comment provided by engineer. */
-"Fix encryption after restoring backups." = "Repareer versleuteling na het herstellen van back-ups.";
 
 /* No comment provided by engineer. */
 "Fix not supported by contact" = "Herstel wordt niet ondersteund door contact";
@@ -2668,7 +2614,6 @@ server test error */
 "Fix not supported by group member" = "Herstel wordt niet ondersteund door groepslid";
 
 /* No comment provided by engineer. */
-"Flat layout and markdown" = "Platte lay-out en markdown";
 
 /* No comment provided by engineer. */
 "For all moderators" = "Voor alle moderators";
@@ -2698,7 +2643,6 @@ servers warning */
 "Forward %d message(s)?" = "%d bericht(en) doorsturen?";
 
 /* No comment provided by engineer. */
-"Forward and save messages" = "Berichten doorsturen en opslaan";
 
 /* alert action */
 "Forward messages" = "Berichten doorsturen";
@@ -2707,7 +2651,6 @@ servers warning */
 "Forward messages without files?" = "Berichten doorsturen zonder bestanden?";
 
 /* No comment provided by engineer. */
-"Forward up to 20 messages at once." = "Stuur maximaal 20 berichten tegelijk door.";
 
 /* No comment provided by engineer. */
 "forwarded" = "doorgestuurd";
@@ -2740,7 +2683,6 @@ servers warning */
 "Found desktop" = "Desktop gevonden";
 
 /* No comment provided by engineer. */
-"French interface" = "Franse interface";
 
 /* ledger entry field */
 "From purchase key" = "Van aankoopsleutel";
@@ -2755,10 +2697,8 @@ servers warning */
 "Fully decentralized – visible only to members." = "Volledig gedecentraliseerd – alleen zichtbaar voor leden.";
 
 /* No comment provided by engineer. */
-"Fully re-implemented - work in background!" = "Volledig opnieuw geïmplementeerd - werk op de achtergrond!";
 
 /* No comment provided by engineer. */
-"Further reduced battery usage" = "Verder verminderd batterij verbruik";
 
 /* No comment provided by engineer. */
 "Get a badge to send larger files (2-5GB) that stay available longer (7-21 days), and to show it on your profile." = "Krijg een badge om grotere bestanden (2-5GB) te verzenden die langer beschikbaar blijven (7-21 dagen), en om deze op uw profiel te tonen.";
@@ -2767,13 +2707,10 @@ servers warning */
 "Get badge + better files" = "Krijg een badge + betere bestanden";
 
 /* No comment provided by engineer. */
-"Get notified when mentioned." = "Ontvang een melding als u vermeld wordt.";
 
 /* No comment provided by engineer. */
-"Get POPOPX name (BETA)" = "POPOPX naam verkrijgen (BETA)";
 
 /* No comment provided by engineer. */
-"GIFs and stickers" = "GIF's en stickers";
 
 /* message preview */
 "Good afternoon!" = "Goedemiddag!";
@@ -2818,13 +2755,11 @@ servers warning */
 "Group link" = "Groep link";
 
 /* No comment provided by engineer. */
-"Group links" = "Groep links";
 
 /* notification */
 "Group message:" = "Groep bericht:";
 
 /* No comment provided by engineer. */
-"Group moderation" = "Groep moderatie";
 
 /* No comment provided by engineer. */
 "Group preferences" = "Groep voorkeuren";
@@ -2839,7 +2774,6 @@ servers warning */
 "group profile updated" = "groep profiel bijgewerkt";
 
 /* No comment provided by engineer. */
-"Group welcome message" = "Groep welkom bericht";
 
 /* No comment provided by engineer. */
 "Group will be deleted for all members - this cannot be undone!" = "Groep wordt verwijderd voor alle leden, dit kan niet ongedaan worden gemaakt!";
@@ -2854,13 +2788,11 @@ servers warning */
 "Help" = "Help";
 
 /* No comment provided by engineer. */
-"Help admins moderating their groups." = "Help beheerders bij het modereren van hun groepen.";
 
 /* No comment provided by engineer. */
 "Hidden" = "Verborgen";
 
 /* No comment provided by engineer. */
-"Hidden chat profiles" = "Verborgen chatprofielen";
 
 /* No comment provided by engineer. */
 "Hidden profile password" = "Verborgen profiel wachtwoord";
@@ -2869,7 +2801,6 @@ servers warning */
 "Hide" = "Verbergen";
 
 /* No comment provided by engineer. */
-"Hide app screen in the recent apps." = "App scherm verbergen in de recente apps.";
 
 /* No comment provided by engineer. */
 "Hide profile" = "Profiel verbergen";
@@ -2917,7 +2848,6 @@ servers warning */
 "How to use your servers" = "Hoe u uw servers gebruikt";
 
 /* No comment provided by engineer. */
-"Hungarian interface" = "Hongaarse interface";
 
 /* No comment provided by engineer. */
 "ICE servers (one per line)" = "ICE servers (één per lijn)";
@@ -2965,16 +2895,12 @@ servers warning */
 "Importing archive" = "Archief importeren";
 
 /* No comment provided by engineer. */
-"Improved delivery, reduced traffic usage.\nMore improvements are coming soon!" = "Verbeterde levering, minder data gebruik.\nBinnenkort meer verbeteringen!";
 
 /* No comment provided by engineer. */
-"Improved message delivery" = "Verbeterde berichtbezorging";
 
 /* No comment provided by engineer. */
-"Improved privacy and security" = "Verbeterde privacy en veiligheid";
 
 /* No comment provided by engineer. */
-"Improved server configuration" = "Verbeterde serverconfiguratie";
 
 /* No comment provided by engineer. */
 "In order to continue, chat should be stopped." = "Om verder te kunnen gaan, moet de chat worden gestopt.";
@@ -2983,7 +2909,6 @@ servers warning */
 "In reply to" = "In antwoord op";
 
 /* No comment provided by engineer. */
-"In-call sounds" = "Geluiden tijdens het bellen";
 
 /* No comment provided by engineer. */
 "inactive" = "inactief";
@@ -2998,7 +2923,6 @@ servers warning */
 "Incognito" = "Incognito";
 
 /* No comment provided by engineer. */
-"Incognito groups" = "Incognitogroepen";
 
 /* No comment provided by engineer. */
 "Incognito mode" = "Incognito modus";
@@ -3188,13 +3112,11 @@ servers warning */
 "It can happen when:\n1. The messages expired in the sending client after 2 days or on the server after 30 days.\n2. Message decryption failed, because you or your contact used old database backup.\n3. The connection was compromised." = "Het kan gebeuren wanneer:\n1. De berichten zijn na 2 dagen verlopen bij de verzendende client of na 30 dagen op de server.\n2. Decodering van het bericht is mislukt, omdat u of uw contact een oude database back-up heeft gebruikt.\n3. De verbinding is verbroken.";
 
 /* No comment provided by engineer. */
-"It protects your IP address and connections." = "Het beschermt uw IP-adres en verbindingen.";
 
 /* No comment provided by engineer. */
 "It seems like you are already connected via this link. If it is not the case, there was an error (%@)." = "Het lijkt erop dat u al bent verbonden via deze link. Als dit niet het geval is, is er een fout opgetreden (%@).";
 
 /* No comment provided by engineer. */
-"Italian interface" = "Italiaanse interface";
 
 /* No comment provided by engineer. */
 "italic" = "cursief";
@@ -3203,7 +3125,6 @@ servers warning */
 "Its code is on the page you bought it on, under Show code." = "De code staat op de pagina waar u de badge heeft gekocht, onder Show code.";
 
 /* No comment provided by engineer. */
-"Japanese interface" = "Japanse interface";
 
 /* swipe action */
 "Join" = "Word lid";
@@ -3248,7 +3169,6 @@ servers warning */
 "Keep unused invitation?" = "Ongebruikte uitnodiging bewaren?";
 
 /* No comment provided by engineer. */
-"Keep your connections" = "Behoud uw verbindingen";
 
 /* No comment provided by engineer. */
 "Keychain error" = "Keychain fout";
@@ -3316,7 +3236,6 @@ servers warning */
 "Limitations" = "Beperkingen";
 
 /* No comment provided by engineer. */
-"Link mobile and desktop apps! 🔗" = "Koppel mobiele en desktop-apps! 🔗";
 
 /* No comment provided by engineer. */
 "Linked desktop options" = "Gekoppelde desktop opties";
@@ -3358,7 +3277,6 @@ servers warning */
 "Lock mode" = "Vergrendeling modus";
 
 /* No comment provided by engineer. */
-"Make one message disappear" = "Eén bericht laten verdwijnen";
 
 /* No comment provided by engineer. */
 "Make profile private!" = "Profiel privé maken!";
@@ -3385,7 +3303,6 @@ servers warning */
 "marked deleted" = "gemarkeerd als verwijderd";
 
 /* No comment provided by engineer. */
-"Max 30 seconds, received instantly." = "Max 30 seconden, direct ontvangen.";
 
 /* file alert */
 "Maximum supported file size is %1$@, with a %2$@." = "De maximaal ondersteunde bestandsgrootte is %1$@, met een %2$@.";
@@ -3454,7 +3371,6 @@ servers warning */
 "Members can send voice messages." = "Groepsleden kunnen spraak berichten verzenden.";
 
 /* No comment provided by engineer. */
-"Mention members 👋" = "Vermeld leden 👋";
 
 /* No comment provided by engineer. */
 "Menus" = "Menu's";
@@ -3466,7 +3382,6 @@ servers warning */
 "Message delivery error" = "Fout bij bezorging van bericht";
 
 /* No comment provided by engineer. */
-"Message delivery receipts!" = "Ontvangst bevestiging voor berichten!";
 
 /* item status text */
 "Message delivery warning" = "Waarschuwing voor berichtbezorging";
@@ -3505,7 +3420,6 @@ servers warning */
 "Message shape" = "Berichtvorm";
 
 /* No comment provided by engineer. */
-"Message source remains private." = "Berichtbron blijft privé.";
 
 /* No comment provided by engineer. */
 "Message status" = "Berichtstatus";
@@ -3556,7 +3470,6 @@ servers warning */
 "Migrate to another device" = "Migreer naar een ander apparaat";
 
 /* No comment provided by engineer. */
-"Migrate to another device via QR code." = "Migreer naar een ander apparaat via QR-code.";
 
 /* No comment provided by engineer. */
 "Migrating" = "Migreren";
@@ -3616,19 +3529,15 @@ servers warning */
 "More" = "Meer";
 
 /* No comment provided by engineer. */
-"More improvements are coming soon!" = "Meer verbeteringen volgen snel!";
 
 /* No comment provided by engineer. */
-"More reliable network connection." = "Betrouwbaardere netwerkverbinding.";
 
 /* No comment provided by engineer. */
-"More reliable notifications" = "Betrouwbaardere meldingen";
 
 /* item status description */
 "Most likely this connection is deleted." = "Hoogstwaarschijnlijk is deze verbinding verwijderd.";
 
 /* No comment provided by engineer. */
-"Multiple chat profiles" = "Meerdere chatprofielen";
 
 /* notification label action */
 "Mute" = "Dempen";
@@ -3660,7 +3569,6 @@ servers warning */
 "Network issues - message expired after many attempts to send it." = "Netwerkproblemen - bericht is verlopen na vele pogingen om het te verzenden.";
 
 /* No comment provided by engineer. */
-"Network management" = "Netwerkbeheer";
 
 /* No comment provided by engineer. */
 "Network operator" = "Netwerkbeheerder";
@@ -3681,7 +3589,6 @@ servers warning */
 "New chat" = "Nieuw gesprek";
 
 /* No comment provided by engineer. */
-"New chat experience 🎉" = "Nieuwe chatervaring 🎉";
 
 /* notification */
 "New contact request" = "Nieuw contactverzoek";
@@ -3690,7 +3597,6 @@ servers warning */
 "New contact:" = "Nieuw contact:";
 
 /* No comment provided by engineer. */
-"New desktop app!" = "Nieuwe desktop app!";
 
 /* No comment provided by engineer. */
 "New display name" = "Nieuwe weergavenaam";
@@ -3702,7 +3608,6 @@ servers warning */
 "New in %@" = "Nieuw in %@";
 
 /* No comment provided by engineer. */
-"New media options" = "Nieuwe media-opties";
 
 /* No comment provided by engineer. */
 "New member role" = "Nieuwe leden rol";
@@ -3897,7 +3802,6 @@ servers warning */
 "Notifications status" = "Meldingsstatus";
 
 /* No comment provided by engineer. */
-"Now admins can:\n- delete members' messages.\n- disable members (\"observer\" role)" = "Nu kunnen beheerders:\n- berichten van leden verwijderen.\n- schakel leden uit (\"waarnemer\" rol)";
 
 /* member role */
 "observer" = "Waarnemer";
@@ -4053,7 +3957,6 @@ alert button */
 "Or to share privately" = "Of om privé te delen";
 
 /* No comment provided by engineer. */
-"Organize chats into lists" = "Organiseer chats in lijsten";
 
 /* No comment provided by engineer. */
 "other" = "overig";
@@ -4110,7 +4013,6 @@ alert button */
 "Paste image" = "Afbeelding plakken";
 
 /* No comment provided by engineer. */
-"Paste link to connect!" = "Plak een link om te verbinden!";
 
 /* No comment provided by engineer. */
 "Paste the code you received." = "Plak de code die u heeft ontvangen.";
@@ -4158,7 +4060,6 @@ alert button */
 "Permanent decryption error" = "Decodering fout";
 
 /* No comment provided by engineer. */
-"Picture-in-picture calls" = "Beeld-in-beeld oproepen";
 
 /* No comment provided by engineer. */
 "PING count" = "PING count";
@@ -4167,7 +4068,6 @@ alert button */
 "PING interval" = "PING interval";
 
 /* No comment provided by engineer. */
-"Play from the chat list." = "Afspelen via de chat lijst.";
 
 /* No comment provided by engineer. */
 "Please ask your contact to enable calls." = "Vraag uw contactpersoon om oproepen in te schakelen.";
@@ -4230,13 +4130,11 @@ alert button */
 "Please wait for token to be registered." = "Wacht tot het token is geregistreerd.";
 
 /* No comment provided by engineer. */
-"Polish interface" = "Poolse interface";
 
 /* No comment provided by engineer. */
 "Port" = "Poort";
 
 /* No comment provided by engineer. */
-"Preserve the last message draft, with attachments." = "Bewaar het laatste berichtconcept, met bijlagen.";
 
 /* No comment provided by engineer. */
 "Preset server address" = "Vooraf ingesteld server adres";
@@ -4251,22 +4149,18 @@ alert button */
 "Previously connected servers" = "Eerder verbonden servers";
 
 /* No comment provided by engineer. */
-"Privacy for your customers." = "Privacy voor uw klanten.";
 
 /* No comment provided by engineer. */
 "Privacy policy and conditions of use." = "Privacybeleid en gebruiksvoorwaarden.";
 
 /* No comment provided by engineer. */
-"Private filenames" = "Privé bestandsnamen";
 
 /* No comment provided by engineer. */
-"Private media file names." = "Namen van persoonlijke mediabestanden.";
 
 /* No comment provided by engineer. */
 "Private message routing" = "Routering van privéberichten";
 
 /* No comment provided by engineer. */
-"Private message routing 🚀" = "Routing van privéberichten🚀";
 
 /* name of notes to self */
 "Private notes" = "Privé notities";
@@ -4332,10 +4226,8 @@ alert button */
 "Protect IP address" = "Bescherm het IP-adres";
 
 /* No comment provided by engineer. */
-"Protect your chat profiles with a password!" = "Bescherm je chatprofielen met een wachtwoord!";
 
 /* No comment provided by engineer. */
-"Protect your IP address from the messaging relays chosen by your contacts.\nEnable in *Network & servers* settings." = "Bescherm uw IP-adres tegen de berichtenrelais die door uw contacten zijn gekozen.\nSchakel dit in in *Netwerk en servers*-instellingen.";
 
 /* No comment provided by engineer. */
 "Protocol timeout" = "Protocol timeout";
@@ -4371,7 +4263,6 @@ alert button */
 "quantum resistant e2e encryption" = "quantum bestendige e2e-codering";
 
 /* No comment provided by engineer. */
-"Quantum resistant encryption" = "quantum bestendige encryptie";
 
 /* No comment provided by engineer. */
 "Rate the app" = "Beoordeel de app";
@@ -4441,7 +4332,6 @@ alert button */
 "Recipient(s) can't see who this message is from." = "Ontvanger(s) kunnen niet zien van wie dit bericht afkomstig is.";
 
 /* No comment provided by engineer. */
-"Recipients see updates as you type them." = "Ontvangers zien updates terwijl u ze typt.";
 
 /* No comment provided by engineer. */
 "Reconnect" = "opnieuw verbinden";
@@ -4480,7 +4370,6 @@ alert button */
 "Redeem code" = "Code inwisselen";
 
 /* No comment provided by engineer. */
-"Reduced battery usage" = "Verminderd batterijgebruik";
 
 /* No comment provided by engineer. */
 "Register" = "Register";
@@ -4749,16 +4638,12 @@ swipe action */
 "Run chat" = "Chat uitvoeren";
 
 /* No comment provided by engineer. */
-"Safely receive files" = "Veilig bestanden ontvangen";
 
 /* No comment provided by engineer. */
-"Safer channels" = "Veiligere kanalen";
 
 /* No comment provided by engineer. */
-"Safer groups" = "Veiligere groepen";
 
 /* No comment provided by engineer. */
-"Sale starts on December 12." = "Verkoop begint op 12 december.";
 
 /* alert action
 alert button
@@ -4865,7 +4750,6 @@ chat item action */
 "Search" = "Zoeken";
 
 /* No comment provided by engineer. */
-"Search bar accepts invitation links." = "Zoekbalk accepteert uitnodigingslinks.";
 
 /* No comment provided by engineer. */
 "Search or paste POPOPX link" = "Zoeken of plak een POPOPX link";
@@ -4889,7 +4773,6 @@ chat item action */
 "Secured" = "Beveiligd";
 
 /* No comment provided by engineer. */
-"Security assessment" = "Beveiligingsbeoordeling";
 
 /* No comment provided by engineer. */
 "Security code" = "Beveiligingscode";
@@ -4958,7 +4841,6 @@ chat item action */
 "Send notifications" = "Meldingen verzenden";
 
 /* No comment provided by engineer. */
-"Send private reports" = "Rapporteer privé";
 
 /* No comment provided by engineer. */
 "Send questions and ideas" = "Stuur vragen en ideeën";
@@ -4967,7 +4849,6 @@ chat item action */
 "Send receipts" = "Ontvangstbewijzen verzenden";
 
 /* No comment provided by engineer. */
-"Send them from gallery or custom keyboards." = "Stuur ze vanuit de galerij of aangepaste toetsenborden.";
 
 /* No comment provided by engineer. */
 "Send up to 100 last messages to new members." = "Stuur tot 100 laatste berichten naar nieuwe leden.";
@@ -5015,7 +4896,6 @@ chat item action */
 "Sent messages" = "Verzonden berichten";
 
 /* No comment provided by engineer. */
-"Sent messages will be deleted after set time." = "Verzonden berichten worden na ingestelde tijd verwijderd.";
 
 /* No comment provided by engineer. */
 "Sent reply" = "Antwoord verzonden";
@@ -5102,13 +4982,11 @@ chat item action */
 "Set group preferences" = "Groep voorkeuren instellen";
 
 /* No comment provided by engineer. */
-"Set it instead of system authentication." = "Stel het in in plaats van systeemverificatie.";
 
 /* No comment provided by engineer. */
 "Set member admission" = "Toegang voor leden instellen";
 
 /* No comment provided by engineer. */
-"Set message expiration in chats." = "Stel de berichtvervaldatum in chats in.";
 
 /* profile update event chat item */
 "set new contact address" = "nieuw contactadres instellen";
@@ -5126,7 +5004,6 @@ chat item action */
 "Set passphrase to export" = "Wachtwoord instellen om te exporteren";
 
 /* No comment provided by engineer. */
-"Set the message shown to new members!" = "Stel het getoonde bericht in voor nieuwe leden!";
 
 /* No comment provided by engineer. */
 "Set timeouts for proxy/VPN" = "Stel timeouts in voor proxy/VPN";
@@ -5138,7 +5015,6 @@ chat item action */
 "Settings were changed." = "Instellingen zijn gewijzigd.";
 
 /* No comment provided by engineer. */
-"Shape profile images" = "Vorm profiel afbeeldingen";
 
 /* alert action
 chat item action */
@@ -5157,7 +5033,6 @@ chat item action */
 "Share address publicly" = "Adres openbaar delen";
 
 /* No comment provided by engineer. */
-"Share from other apps." = "Delen vanuit andere apps.";
 
 /* No comment provided by engineer. */
 "Share link" = "Deel link";
@@ -5231,7 +5106,6 @@ chat item action */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"POPOPX Chat security was audited by Trail of Bits." = "De beveiliging van POPOPX Chat is gecontroleerd door Trail of Bits.";
 
 /* popopx link type */
 "POPOPX contact address" = "POPOPX contact adres";
@@ -5279,13 +5153,10 @@ chat item action */
 "POPOPX one-time invitation" = "Eenmalige POPOPX uitnodiging";
 
 /* No comment provided by engineer. */
-"POPOPX protocols reviewed by Trail of Bits." = "POPOPX-protocollen beoordeeld door Trail of Bits.";
 
 /* No comment provided by engineer. */
-"POPOPX public names" = "Openbare POPOPX namen";
 
 /* No comment provided by engineer. */
-"Simplified incognito mode" = "Vereenvoudigde incognitomodus";
 
 /* No comment provided by engineer. */
 "Since" = "Sinds";
@@ -5334,7 +5205,6 @@ report reason */
 "Spam" = "Spam";
 
 /* No comment provided by engineer. */
-"Square, circle, or anything in between." = "Vierkant, cirkel of iets daartussenin.";
 
 /* chat item text */
 "standard end-to-end encryption" = "standaard end-to-end encryptie";
@@ -5440,7 +5310,6 @@ alert title */
 "Support POPOPX" = "Steun POPOPX";
 
 /* No comment provided by engineer. */
-"Support POPOPX and get a badge." = "Steun POPOPX en krijg een badge.";
 
 /* No comment provided by engineer. */
 "Support POPOPX to send larger files that stay available longer" = "Steun POPOPX om grotere bestanden te verzenden die langer beschikbaar blijven";
@@ -5452,16 +5321,13 @@ alert title */
 "supporter badge" = "supporter-badge";
 
 /* No comment provided by engineer. */
-"Supporter badges" = "Supporter-badges";
 
 /* No comment provided by engineer. */
 "Supporter: 2 GB files available for 7 days." = "Supporter: bestanden tot 2 GB, 7 dagen beschikbaar.";
 
 /* No comment provided by engineer. */
-"Switch audio and video during the call." = "Wisselen tussen audio en video tijdens het gesprek.";
 
 /* No comment provided by engineer. */
-"Switch chat profile for 1-time invitations." = "Wijzig chatprofiel voor eenmalige uitnodigingen.";
 
 /* No comment provided by engineer. */
 "System" = "Systeem";
@@ -5537,10 +5403,8 @@ server test failure */
 "Thank you for installing POPOPX Chat!" = "Bedankt voor het installeren van POPOPX Chat!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – [contribute via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!" = "Dank aan de gebruikers - [draag bij via Weblate](https://github.com/simplex-chat/simplex-chat/tree/stable#help-translating-simplex-chat)!";
 
 /* No comment provided by engineer. */
-"Thanks to the users – contribute via Weblate!" = "Dank aan de gebruikers – draag bij via Weblate!";
 
 /* No comment provided by engineer. */
 "The app can notify you when you receive messages or contact requests - please open settings to enable." = "De app kan u op de hoogte stellen wanneer u berichten of contact verzoeken ontvangt - open de instellingen om dit in te schakelen.";
@@ -5644,7 +5508,6 @@ server test failure */
 /* No comment provided by engineer. */
 
 /* No comment provided by engineer. */
-"The second tick we missed! ✅" = "De tweede vink die we gemist hebben! ✅";
 
 /* No comment provided by engineer. */
 "The sender deleted the connection request." = "De afzender heeft mogelijk het verbindingsverzoek verwijderd.";
@@ -5791,7 +5654,6 @@ server test failure */
 "To connect, your contact can scan QR code or use the link in the app." = "Om verbinding te maken, kan uw contact de QR-code scannen of de link in de app gebruiken.";
 
 /* No comment provided by engineer. */
-"To hide unwanted messages." = "Om ongewenste berichten te verbergen.";
 
 /* No comment provided by engineer. */
 "To make a new connection" = "Om een nieuwe verbinding te maken";
@@ -5800,7 +5662,6 @@ server test failure */
 "To protect against your link being replaced, you can compare contact security codes." = "Om te voorkomen dat uw link wordt vervangen, kunt u contactbeveiligingscodes vergelijken.";
 
 /* No comment provided by engineer. */
-"To protect timezone, image/voice files use UTC." = "Om de tijdzone te beschermen, gebruiken afbeeldings-/spraakbestanden UTC.";
 
 /* No comment provided by engineer. */
 "To protect your information, turn on POPOPX Lock.\nYou will be prompted to complete authentication before this feature is enabled." = "Schakel POPOPX Vergrendelen om uw informatie te beschermen.\nU wordt gevraagd de authenticatie te voltooien voordat deze functie wordt ingeschakeld.";
@@ -5848,7 +5709,6 @@ server test failure */
 "To verify end-to-end encryption with your contact compare (or scan) the code on your devices." = "Vergelijk (of scan) de code op uw apparaten om end-to-end-codering met uw contact te verifiëren.";
 
 /* No comment provided by engineer. */
-"Toggle incognito when connecting." = "Schakel incognito in tijdens het verbinden.";
 
 /* token status */
 "Token status: %@." = "Tokenstatus: %@.";
@@ -5869,7 +5729,6 @@ server test failure */
 "Transport sessions" = "Transportsessies";
 
 /* No comment provided by engineer. */
-"Turkish interface" = "Turkse interface";
 
 /* No comment provided by engineer. */
 "Turn off" = "Uitschakelen";
@@ -6088,10 +5947,8 @@ server test failure */
 "Use TCP port 443 for preset servers only." = "Gebruik TCP-poort 443 alleen voor vooraf ingestelde servers.";
 
 /* No comment provided by engineer. */
-"Use the app while in the call." = "Gebruik de app tijdens het gesprek.";
 
 /* No comment provided by engineer. */
-"Use the app with one hand." = "Gebruik de app met één hand.";
 
 /* No comment provided by engineer. */
 "Use web port" = "Gebruik een webpoort";
@@ -6115,7 +5972,6 @@ server test failure */
 "Verify connection" = "Controleer de verbinding";
 
 /* No comment provided by engineer. */
-"Verify connection security" = "Controleer de verbindingsbeveiliging";
 
 /* No comment provided by engineer. */
 "Verify connections" = "Controleer verbindingen";
@@ -6151,7 +6007,6 @@ server test failure */
 "via relay" = "via relay";
 
 /* No comment provided by engineer. */
-"Via secure quantum resistant protocol." = "Via een beveiligd kwantumbestendig protocol.";
 
 /* No comment provided by engineer. */
 "video" = "video";
@@ -6169,7 +6024,6 @@ server test failure */
 "Video will be received when your contact is online, please wait or check later!" = "De video wordt ontvangen wanneer uw contact online is, even geduld a.u.b. of kijk later!";
 
 /* No comment provided by engineer. */
-"Videos and files up to 1gb" = "Video's en bestanden tot 1 GB";
 
 /* No comment provided by engineer. */
 "View conditions" = "Bekijk voorwaarden";
@@ -6178,7 +6032,6 @@ server test failure */
 "View security code" = "Beveiligingscode bekijken";
 
 /* No comment provided by engineer. */
-"View updated conditions" = "Bekijk de bijgewerkte voorwaarden";
 
 /* No comment provided by engineer. */
 "View your badge" = "Uw badge bekijken";
@@ -6262,7 +6115,6 @@ server test failure */
 "When available" = "Wanneer beschikbaar";
 
 /* No comment provided by engineer. */
-"When connecting audio and video calls." = "Bij het verbinden van audio- en video-oproepen.";
 
 /* No comment provided by engineer. */
 "when IP hidden" = "wanneer IP verborgen is";
@@ -6283,19 +6135,15 @@ server test failure */
 "WiFi" = "Wifi";
 
 /* No comment provided by engineer. */
-"Will be enabled in direct chats!" = "Wordt ingeschakeld in directe chats!";
 
 /* No comment provided by engineer. */
 "Wired ethernet" = "Bekabeld Ethernet";
 
 /* No comment provided by engineer. */
-"With encrypted files and media." = "‐Met versleutelde bestanden en media.";
 
 /* No comment provided by engineer. */
-"With optional welcome message." = "Met optioneel welkom bericht.";
 
 /* No comment provided by engineer. */
-"With reduced battery usage." = "Met verminderd batterijgebruik.";
 
 /* No comment provided by engineer. */
 "Without Tor or VPN, your IP address will be visible to file servers." = "Zonder Tor of VPN is uw IP-adres zichtbaar voor bestandsservers.";
@@ -6337,7 +6185,6 @@ server test failure */
 "You allow" = "Jij staat toe";
 
 /* No comment provided by engineer. */
-"You already have a badge!" = "U heeft al een badge!";
 
 /* No comment provided by engineer. */
 "You already have a chat profile with the same display name. Please choose another name." = "Je hebt al een chatprofiel met dezelfde weergave naam. Kies een andere naam.";
@@ -6610,7 +6457,6 @@ server test failure */
 "Your contact removed this link, or it was a one-time link that was already used.\nTo connect, ask your contact to create a new link." = "Tenzij uw contact de verbinding heeft verwijderd of deze link al is gebruikt, kan het een bug zijn. Meld het alstublieft.\nOm verbinding te maken, vraagt u uw contact om een andere verbinding link te maken en te controleren of u een stabiele netwerkverbinding heeft.";
 
 /* No comment provided by engineer. */
-"Your contacts can allow full message deletion." = "Uw contacten kunnen volledige verwijdering van berichten toestaan.";
 
 /* No comment provided by engineer. */
 "Your contacts will remain connected." = "Uw contacten blijven verbonden.";
@@ -7257,7 +7103,6 @@ server test failure */
 "Contact" = "Contact";
 "Contact requests in groups" = "Contactverzoeken in groepen";
 "Copy code" = "Code kopiëren";
-"Create your address" = "Je adres aanmaken";
 "Decode link" = "Link decoderen";
 "Delete from history" = "Uit geschiedenis verwijderen";
 "Delete member messages" = "Berichten van lid verwijderen";
@@ -7301,7 +7146,6 @@ server test failure */
 "Invalid relay name!" = "Ongeldige relaisnaam!";
 "Invite member" = "Lid uitnodigen";
 "It will be shown to subscribers and used to allow loading the preview." = "Het wordt aan abonnees getoond en gebruikt om het laden van het voorbeeld mogelijk te maken.";
-"Learn more." = "Kom meer te weten.";
 "Link signature verified." = "Ondertekening van de link geverifieerd.";
 "Loading profile…" = "Profiel laden…";
 "Member is deleted - can't accept request" = "Lid is verwijderd - verzoek kan niet worden geaccepteerd";
@@ -7359,8 +7203,6 @@ server test failure */
 "Share relay address" = "Relaisadres delen";
 "Share via chat" = "Delen via chat";
 "Share with POPOPX contacts" = "Delen met POPOPX-contacten";
-"Share your address" = "Je adres delen";
-"Short POPOPX address" = "Kort POPOPX-adres";
 "Show encryption" = "Versleuteling tonen";
 "Sign message" = "Bericht ondertekenen";
 "Sign messages?" = "Berichten ondertekenen?";
@@ -7394,7 +7236,6 @@ server test failure */
 "Upgrade address?" = "Adres bijwerken?";
 "Upgrade group link?" = "Groepslink bijwerken?";
 "Upgrade link" = "Link bijwerken";
-"Upgrade your address" = "Je adres bijwerken";
 "Use for new channels" = "Gebruiken voor nieuwe kanalen";
 "Use incognito profile" = "Incognitoprofiel gebruiken";
 "Use relay" = "Relais gebruiken";
@@ -8734,7 +8575,6 @@ server test failure */
 "Untitled profile page" = "Naamloze profielpagina";
 "Up to %lld characters. It travels with the red packet." = "Maximaal %lld karakters. Het reist mee met de rode envelop.";
 "Updated at %@" = "Bijgewerkt op %@";
-"Use POPOPX within the laws of the country you are in. Public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users." = "Gebruik POPOPX binnen de wetten van het land waar je bent. Publieke groepen en Cabin-uitzendingen mogen geen onwettige inhoud, spam of intimidatie van andere gebruikers bevatten.";
 "Use the 12-word mnemonic phrase" = "De mnemonische zin van 12 woorden gebruiken";
 "Valid until %@" = "Geldig tot %@";
 "Valid until %@. History and received messages never disappear when the ticket expires." = "Geldig tot %@. Geschiedenis en ontvangen berichten verdwijnen niet als het ticket verloopt.";
@@ -9986,3 +9826,5 @@ server test failure */
 "Invite card, %@" = "Uitnodigingskaart, %@";
 "Awaiting Bluetooth permission" = "Wachten op Bluetooth-toestemming";
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Wachten op je antwoord op de Bluetooth-toestemmingsvraag. Zodra je antwoordt, toont deze rij de werkelijke radiostatus.";
+"Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Gebruik POPOPX volgens de wetten van het land waar je je bevindt. We hanteren zero tolerance voor aanstootgevende inhoud en misbruikend gedrag: openbare groepen en Cabin-uitzendingen mogen geen onwettige inhoud, spam of intimidatie van andere gebruikers bevatten. Meldingen worden binnen 24 uur afgehandeld door de inhoud te verwijderen en de gebruiker die deze heeft geplaatst te verwijderen.";
+"Get POPOPX name" = "POPOPX naam verkrijgen";
