@@ -121,7 +121,7 @@ struct PopopxHealthBriefDiscoverEntry: View {
         } label: {
             HStack(spacing: PopopxMetrics.spaceS) {
                 Image(systemName: "heart.text.square.fill")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.body)
                     .foregroundStyle(PopopxPalette.brand)
                     .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
                     .background(PopopxPalette.brand.opacity(0.10), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
