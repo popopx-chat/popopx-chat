@@ -80,7 +80,14 @@ public struct PopopxBlindRelayHiddenRoute: Hashable, Sendable {
 /// after the temporary contact is deleted (tombstones), so a stranger bridge never sees a contact or
 /// chat appear, not even for the instant between connect and destroy.
 public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
-    public static let shared = PopopxBlindRelayHiddenRoutes()
+    public static let fileName = "blind_relay_hidden_routes.json"
+    public static let schemaVersion = 1
+    /// The app's one registry, persisted in the mesh directory: a relaunch between a return-link mint
+    /// and the anonymous answer that comes back to it must still hide the temporary contact, and the
+    /// in-memory ledger alone lost exactly that window.
+    public static let shared = PopopxBlindRelayHiddenRoutes(
+        storeURL: PopopxMeshPaths.meshDirectory().appendingPathComponent(PopopxBlindRelayHiddenRoutes.fileName)
+    )
     /// Concurrent temporary routes; past this the handler refuses rather than evicting a live route.
     public static let maximumActive = 64
     public static let maximumTombstones = 128
@@ -89,8 +96,10 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
 
     private let lock = NSLock()
     private let nowProvider: @Sendable () -> Int64
+    /// `nil` keeps the registry in memory only (unit tests that do not name a file).
+    private let storeURL: URL?
 
-    private struct Record {
+    private struct Record: Codable {
         let routeId: String
         var link: String
         var contactId: Int64?
@@ -112,17 +121,28 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
         }
     }
 
-    private struct Tombstone {
+    private struct Tombstone: Codable, Equatable {
         var contactId: Int64?
         var connectionId: Int64?
         var retiredAtMs: Int64
     }
 
+    private struct Stored: Codable {
+        var schemaVersion: Int
+        var records: [Record]
+        var tombstones: [Tombstone]
+    }
+
     private var records: [String: Record] = [:]
     private var tombstones: [Tombstone] = []
 
-    public init(nowMs: @escaping @Sendable () -> Int64 = { PopopxMeshReverseClock.millis(Date()) }) {
+    public init(
+        storeURL: URL? = nil,
+        nowMs: @escaping @Sendable () -> Int64 = { PopopxMeshReverseClock.millis(Date()) }
+    ) {
+        self.storeURL = storeURL
         self.nowProvider = nowMs
+        withLock { loadLocked() }
     }
 
     // MARK: Registration and binding
@@ -150,6 +170,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
                 if let beaconId { existing.beaconId = beaconId }
                 existing.expiresAtMs = max(existing.expiresAtMs, expiresAtMs)
                 records[trimmedRoute] = existing
+                persistLocked()
                 return existing.snapshot
             }
             guard records.count < Self.maximumActive else { return nil }
@@ -163,6 +184,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
                 expiresAtMs: expiresAtMs
             )
             records[trimmedRoute] = record
+            persistLocked()
             return record.snapshot
         }
     }
@@ -173,6 +195,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
             if let existing = record.contactId, existing != contactId { return false }
             record.contactId = contactId
             records[routeId] = record
+            persistLocked()
             return true
         }
     }
@@ -183,6 +206,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
             if let existing = record.connectionId, existing != connectionId { return false }
             record.connectionId = connectionId
             records[routeId] = record
+            persistLocked()
             return true
         }
     }
@@ -195,6 +219,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
             record.beaconId = trimmed
             record.expiresAtMs = max(record.expiresAtMs, expiresAtMs)
             records[routeId] = record
+            persistLocked()
             return true
         }
     }
@@ -210,6 +235,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
                 if record.contactId == nil {
                     record.contactId = contactId
                     records[routeId] = record
+                    persistLocked()
                 }
                 return true
             }
@@ -311,6 +337,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
             let finalConnection = record.connectionId ?? connectionId
             tombstoneLocked(contactId: finalContact, connectionId: finalConnection, nowMs: nowMs)
             pruneTombstonesLocked(nowMs: nowMs)
+            persistLocked()
             return PopopxBlindRelayHiddenRoute(
                 routeId: record.routeId,
                 link: record.link,
@@ -330,6 +357,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
             let nowMs = nowProvider()
             guard let record = records.removeValue(forKey: routeId) else { return nil }
             tombstoneLocked(contactId: record.contactId, connectionId: record.connectionId, nowMs: nowMs)
+            persistLocked()
             return record.snapshot
         }
     }
@@ -341,7 +369,9 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
                 .filter { $0.expiresAtMs <= nowMs }
                 .sorted { ($0.expiresAtMs, $0.routeId) < ($1.expiresAtMs, $1.routeId) }
             guard !expired.isEmpty else {
-                pruneTombstonesLocked(nowMs: nowMs)
+                if pruneTombstonesLocked(nowMs: nowMs) {
+                    persistLocked()
+                }
                 return []
             }
             var purged: [PopopxBlindRelayHiddenRoute] = []
@@ -351,6 +381,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
                 purged.append(record.snapshot)
             }
             pruneTombstonesLocked(nowMs: nowMs)
+            persistLocked()
             return purged
         }
     }
@@ -363,6 +394,9 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
             for record in all {
                 tombstoneLocked(contactId: record.contactId, connectionId: record.connectionId, nowMs: nowMs)
             }
+            if !all.isEmpty {
+                persistLocked()
+            }
             return all.map(\.snapshot)
         }
     }
@@ -371,6 +405,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
         withLock {
             records.removeAll()
             tombstones.removeAll()
+            persistLocked()
         }
     }
 
@@ -403,11 +438,80 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
         }
     }
 
-    private func pruneTombstonesLocked(nowMs: Int64) {
+    @discardableResult
+    private func pruneTombstonesLocked(nowMs: Int64) -> Bool {
+        let before = tombstones
         tombstones.removeAll { nowMs - $0.retiredAtMs > Self.tombstoneTTLMs }
         if tombstones.count > Self.maximumTombstones {
             tombstones.sort { $0.retiredAtMs < $1.retiredAtMs }
             tombstones.removeFirst(tombstones.count - Self.maximumTombstones)
+        }
+        return tombstones != before
+    }
+
+    // MARK: Durable ledger
+
+    /// A record whose link outlived its TTL stays loaded here on purpose: its ids must remain hidden
+    /// until the sweep destroys the temporary contact and writes the tombstone. Missing or unreadable
+    /// files simply leave the registry empty.
+    private func loadLocked() {
+        guard let storeURL,
+              let data = try? Data(contentsOf: storeURL),
+              let stored = try? JSONDecoder().decode(Stored.self, from: data),
+              stored.schemaVersion == Self.schemaVersion
+        else { return }
+        records.removeAll()
+        tombstones.removeAll()
+        var seen: Set<String> = []
+        for candidate in stored.records.sorted(by: { $0.routeId < $1.routeId }) {
+            let routeId = candidate.routeId.trimmingCharacters(in: .whitespacesAndNewlines)
+            let link = candidate.link.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !routeId.isEmpty, routeId.utf8.count <= 128,
+                  !link.isEmpty,
+                  link.utf8.count <= PopopxMeshBridgeLimits.maxHeaderFieldBytes,
+                  seen.insert(routeId).inserted,
+                  records.count < Self.maximumActive
+            else { continue }
+            records[routeId] = Record(
+                routeId: routeId,
+                link: link,
+                contactId: candidate.contactId,
+                connectionId: candidate.connectionId,
+                beaconId: candidate.beaconId,
+                createdAtMs: candidate.createdAtMs,
+                expiresAtMs: candidate.expiresAtMs
+            )
+        }
+        tombstones = stored.tombstones
+        if pruneTombstonesLocked(nowMs: nowProvider()) {
+            persistLocked()
+        }
+    }
+
+    private func persistLocked() {
+        guard let storeURL else { return }
+        let stored = Stored(
+            schemaVersion: Self.schemaVersion,
+            records: records.values.sorted { $0.routeId < $1.routeId },
+            tombstones: tombstones
+        )
+        do {
+            try PopopxMeshFileStore.write(stored, to: storeURL)
+        } catch {
+            do {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys]
+                let data = try encoder.encode(stored)
+                try FileManager.default.createDirectory(
+                    at: storeURL.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try data.write(to: storeURL, options: [.atomic])
+            } catch let fallbackError {
+                PopopxMeshLog.store.error(
+                    "blind relay hidden routes persist failed path=\(storeURL.path, privacy: .public) reason=\(String(describing: fallbackError), privacy: .public)"
+                )
+            }
         }
     }
 }

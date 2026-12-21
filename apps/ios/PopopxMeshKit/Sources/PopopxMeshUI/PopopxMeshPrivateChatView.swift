@@ -35,6 +35,7 @@
 //
 
 import Combine
+import CoreBluetooth
 import Foundation
 import PopopxMeshKit
 import SwiftUI
@@ -707,7 +708,7 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
             )
         case let .radioUnavailable(state):
             return PopopxMeshPrivateChatEmptyState(
-                title: PopopxMeshBannerModel.radioTitle(state),
+                title: PopopxMeshBannerModel.radioTitle(state, permissionNotDetermined: CBManager.authorization == .notDetermined),
                 detail: "Offline mesh is paused until Bluetooth is available. Nothing typed here leaves the device."
             )
         case let .peerOutOfRange(hops, lastSeenAt):
@@ -836,7 +837,7 @@ public struct PopopxMeshPrivateChatView: View {
                 }
             }
             if !model.radioState.isUsable {
-                Text(verbatim: PopopxMeshBannerModel.radioTitle(model.radioState))
+                Text(verbatim: PopopxMeshBannerModel.radioTitle(model.radioState, permissionNotDetermined: CBManager.authorization == .notDetermined))
                     .font(.caption2)
                     .foregroundStyle(.orange)
             }

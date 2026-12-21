@@ -232,4 +232,20 @@ struct PopopxMeshBannerModelTests {
         #expect(PopopxMeshBannerModel.radioTitle(.unsupported).contains("no Bluetooth"))
         #expect(PopopxMeshBannerModel.radioTitle(.poweredOn) == "Bluetooth unavailable")
     }
+
+    @Test("An unanswered permission prompt reads as awaiting permission, not as a missing radio")
+    func radioAwaitingPermissionWords() {
+        #expect(
+            PopopxMeshBannerModel.radioTitle(.unsupported, permissionNotDetermined: true)
+                == "Awaiting Bluetooth permission"
+        )
+        #expect(PopopxMeshBannerModel.radioTitle(.unsupported, permissionNotDetermined: false).contains("no Bluetooth"))
+        let others: [PopopxBluetoothState] = [.unknown, .resetting, .unauthorized, .poweredOff, .poweredOn]
+        for state in others {
+            #expect(
+                PopopxMeshBannerModel.radioTitle(state, permissionNotDetermined: true)
+                    == PopopxMeshBannerModel.radioTitle(state, permissionNotDetermined: false)
+            )
+        }
+    }
 }

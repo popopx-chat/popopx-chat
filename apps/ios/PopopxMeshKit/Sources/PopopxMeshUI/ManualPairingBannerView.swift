@@ -17,6 +17,7 @@
 //
 
 import Combine
+import CoreBluetooth
 import Foundation
 import PopopxMeshKit
 import SwiftUI
@@ -293,7 +294,7 @@ public final class PopopxMeshBannerModel: ObservableObject {
         if radioIsBlocked, requests.isEmpty {
             presentation = PopopxMeshBannerPresentation(
                 content: .radioUnavailable(radioState),
-                title: Self.radioTitle(radioState),
+                title: Self.radioTitle(radioState, permissionNotDetermined: CBManager.authorization == .notDetermined),
                 detail: "Offline mesh is paused until Bluetooth is available.",
                 peerMeshPublicKeyHex: nil,
                 actions: [.dismiss]
@@ -344,8 +345,13 @@ public final class PopopxMeshBannerModel: ObservableObject {
         knownPairedPeers = nowPaired
     }
 
-    static func radioTitle(_ state: PopopxBluetoothState) -> String {
-        switch state {
+    /// The six radio states, exhausting `PopopxBluetoothState`. The unanswered-permission window
+    /// reads `.unsupported` from CoreBluetooth and gets the waiting words instead of "no Bluetooth".
+    static func radioTitle(_ state: PopopxBluetoothState, permissionNotDetermined: Bool = false) -> String {
+        if state.isAwaitingPermission(permissionNotDetermined: permissionNotDetermined) {
+            return NSLocalizedString("Awaiting Bluetooth permission", comment: "POPOPX offline mesh radio")
+        }
+        return switch state {
         case .poweredOff: "Bluetooth is off"
         case .unauthorized: "Bluetooth access not granted"
         case .resetting: "Bluetooth is resetting"

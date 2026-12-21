@@ -19,6 +19,7 @@
 //
 
 import Combine
+import CoreBluetooth
 import Foundation
 import PopopxMeshKit
 import SwiftUI
@@ -650,7 +651,7 @@ public struct MeshPlazaView: View {
             Text(
                 model.radioState.isUsable
                     ? PopopxMeshReachEstimate.neighbourhood(neighbours: model.neighbourCount, hops: model.scopeHops)
-                    : PopopxMeshBannerModel.radioTitle(model.radioState)
+                    : PopopxMeshBannerModel.radioTitle(model.radioState, permissionNotDetermined: CBManager.authorization == .notDetermined)
             )
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -722,7 +723,8 @@ public struct MeshPlazaView: View {
         case let .oversized(payloadBytes, limitBytes):
             "Too long for one frame (\(payloadBytes) > \(limitBytes))"
         case .noSessionWithPeer: "No session with peer"
-        case let .radioUnavailable(state): PopopxMeshBannerModel.radioTitle(state)
+        case let .radioUnavailable(state):
+            PopopxMeshBannerModel.radioTitle(state, permissionNotDetermined: CBManager.authorization == .notDetermined)
         case let .pendingForward(queued): "Nobody in range to carry it yet — held for forwarding (\(queued))"
         }
     }

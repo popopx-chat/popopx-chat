@@ -1946,6 +1946,129 @@ struct PopopxMeshBlindRelayTests {
         #expect(capped.count == 0 && capped.tombstoneCount == 0)
     }
 
+    @Test("hidden routes survive a relaunch: records, claims, tombstones and the expiry sweep persist through the ledger file")
+    func hiddenRoutesSurviveRelaunch() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-hidden-routes-\(UUID().uuidString)", isDirectory: true)
+        let storeURL = directory.appendingPathComponent(PopopxBlindRelayHiddenRoutes.fileName)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let clock = BlindRelayClock(Date(timeIntervalSince1970: 1_800_000_000))
+        let nowMs: @Sendable () -> Int64 = { PopopxMeshReverseClock.millis(clock.now) }
+        let baseMs = PopopxMeshReverseClock.millis(clock.now)
+        let liveLink = "https://relay.popopx.chat/a#live"
+        let expiredLink = "https://relay.popopx.chat/a#expired"
+
+        let first = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        // Live route: the return-link connection the core assigned, then the contact that claimed it.
+        _ = try #require(first.register(
+            routeId: "route-live",
+            link: liveLink,
+            connectionId: 31,
+            beaconId: "beacon-live",
+            expiresAtMs: baseMs + 600_000
+        ))
+        #expect(first.claimConnection(31, contactId: 301))
+        // Second route: no contact claimed before the relaunch, and its TTL will have run out.
+        _ = try #require(first.register(
+            routeId: "route-expired",
+            link: expiredLink,
+            connectionId: 41,
+            expiresAtMs: baseMs + 1_000
+        ))
+        // Settled route: finish writes a tombstone that must outlive the relaunch.
+        _ = try #require(first.register(
+            routeId: "route-settled",
+            link: "https://relay.popopx.chat/a#settled",
+            connectionId: 51,
+            expiresAtMs: baseMs + 600_000
+        ))
+        #expect(first.bindContact(routeId: "route-settled", contactId: 511))
+        #expect(first.finish(routeId: "route-settled")?.contactId == 511)
+        // Abandoned route: only the already-bound connection is tombstoned.
+        _ = try #require(first.register(
+            routeId: "route-abandoned",
+            link: "https://relay.popopx.chat/a#abandoned",
+            connectionId: 61,
+            expiresAtMs: baseMs + 600_000
+        ))
+        #expect(first.abandon(routeId: "route-abandoned")?.connectionId == 61)
+        #expect(FileManager.default.fileExists(atPath: storeURL.path))
+
+        // Relaunch two seconds later: a fresh instance reads the file and still hides every bound id.
+        clock.advance(2)
+        let second = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(second.count == 2)
+        #expect(second.tombstoneCount == 2)
+        #expect(second.hides(contactId: 301))
+        #expect(second.hides(connectionId: 31))
+        #expect(second.hides(contactId: 511))
+        #expect(second.hides(connectionId: 51))
+        #expect(second.hides(connectionId: 61))
+        #expect(!second.hides(contactId: 401))
+        // The expired record keeps its connection hidden until the sweep, but is no longer a live lookup.
+        #expect(second.route(routeId: "route-expired") != nil)
+        #expect(second.route(forLink: liveLink)?.routeId == "route-live")
+        #expect(second.route(forLink: expiredLink) == nil)
+        #expect(second.route(routeId: "route-settled") == nil)
+        #expect(second.route(routeId: "route-abandoned") == nil)
+
+        // Claiming after a relaunch binds the contact and persists it for the next launch.
+        #expect(second.claimConnection(41, contactId: 401))
+        let third = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(third.hides(contactId: 401))
+        #expect(third.route(forContactId: 401)?.routeId == "route-expired")
+        // The sweep retires the expired route into a tombstone that survives the next relaunch too.
+        let swept = third.pruneExpired()
+        #expect(swept.map(\.routeId) == ["route-expired"])
+        #expect(swept.first?.contactId == 401)
+        let fourth = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(fourth.count == 1)
+        #expect(fourth.route(routeId: "route-expired") == nil)
+        #expect(fourth.hides(connectionId: 41))
+        #expect(fourth.tombstoneCount == 3)
+
+        // reset clears the file, so the next launch starts empty.
+        fourth.reset()
+        let fifth = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(fifth.count == 0)
+        #expect(fifth.tombstoneCount == 0)
+        #expect(!fifth.hides(contactId: 301))
+    }
+
+    @Test("hidden route ledger tolerates missing, corrupt and foreign-schema files and re-validates records")
+    func hiddenRouteLedgerValidation() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-hidden-routes-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let storeURL = directory.appendingPathComponent(PopopxBlindRelayHiddenRoutes.fileName)
+        let nowMs: @Sendable () -> Int64 = { 1_800_000_000_000 }
+
+        // Missing file.
+        let missing = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(missing.count == 0)
+        // Corrupt file.
+        try Data("not json".utf8).write(to: storeURL)
+        #expect(PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs).count == 0)
+        // Foreign schema version.
+        try Data(#"{"schemaVersion":99,"records":[],"tombstones":[]}"#.utf8).write(to: storeURL)
+        #expect(PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs).count == 0)
+        // Invalid and duplicate records: only valid, first-seen route ids survive.
+        let payload = """
+        {"schemaVersion":1,"records":[
+          {"routeId":"","link":"l","createdAtMs":1,"expiresAtMs":9999999999999},
+          {"routeId":"ok","link":"l-ok","connectionId":7,"createdAtMs":1,"expiresAtMs":9999999999999},
+          {"routeId":"ok","link":"l-dup","connectionId":8,"createdAtMs":1,"expiresAtMs":9999999999999}
+        ],"tombstones":[]}
+        """
+        try Data(payload.utf8).write(to: storeURL)
+        let loaded = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(loaded.count == 1)
+        #expect(loaded.route(routeId: "ok") != nil)
+        #expect(loaded.hides(connectionId: 7) || loaded.hides(connectionId: 8))
+        #expect(PopopxBlindRelayHiddenRoutes.fileName == "blind_relay_hidden_routes.json")
+    }
+
     @Test("production handler runs the hidden-route closed loop: register, silent deliver, settle and destroy")
     func productionHandlerClosedLoopSettlesAndDestroys() async throws {
         let nowMs: Int64 = 1_800_000_000_000

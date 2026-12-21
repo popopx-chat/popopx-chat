@@ -24,6 +24,7 @@
 //
 
 import Combine
+import CoreBluetooth
 import Foundation
 import PopopxMeshKit
 import SwiftUI
@@ -490,7 +491,7 @@ public struct MeshGroupsView: View {
                 Text(
                     model.radioState.isUsable
                         ? "\(group.members.count) member(s) · epoch \(group.epoch)"
-                        : PopopxMeshBannerModel.radioTitle(model.radioState)
+                        : PopopxMeshBannerModel.radioTitle(model.radioState, permissionNotDetermined: CBManager.authorization == .notDetermined)
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)

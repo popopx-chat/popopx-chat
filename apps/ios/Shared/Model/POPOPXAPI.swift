@@ -3513,6 +3513,12 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 PopopxMeshLog.bridge.notice(
                     "PPXBRG1_ACK: remote receipt item=\(cItem.id, privacy: .public) acked_msg_uuid=\(ackedId.prefix(8), privacy: .public) advanced=\(advanced ? 1 : 0, privacy: .public) bridge_incoming_advanced=\(bridged ? 1 : 0, privacy: .public) cleaned=\(relayed.cleaned ? 1 : 0, privacy: .public)"
                 )
+                // A receipt that arrives on a minted one-time return link settles that hidden route:
+                // the anonymous connection has delivered everything it was opened for.
+                await PopopxBlindRelaySilentHostDriver.shared.retireHiddenRoute(
+                    contactId: cInfo.apiId,
+                    connectionId: cInfo.contact?.activeConn?.connId
+                )
                 continue
             }
             if cInfo.chatType == .direct,
@@ -5742,6 +5748,44 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
         )
     }
 
+    // MARK: Return-leg retirement
+
+    /// The anonymous peer came back over a minted one-time return link and its internal receipt has
+    /// been consumed: the temporary contact/connection behind that route has no further purpose, so
+    /// the route settles and the core objects are deleted silently. A contact or connection with no
+    /// hidden route is left alone.
+    @discardableResult
+    func retireHiddenRoute(contactId: Int64, connectionId: Int64?) async -> Bool {
+        var route = routes.route(forContactId: contactId)
+        if route == nil, let connectionId {
+            route = routes.route(forConnectionId: connectionId)
+        }
+        guard let route,
+              let retired = routes.finish(
+                  routeId: route.routeId,
+                  contactId: contactId,
+                  connectionId: connectionId
+              )
+        else { return false }
+        await destroySilently(retired)
+        PopopxMeshLog.bridge.notice(
+            "PopopxBlindRelay: hidden route retired route=\(route.routeId, privacy: .public) contact=\(retired.contactId ?? 0, privacy: .public) connection=\(retired.connectionId ?? 0, privacy: .public)"
+        )
+        return true
+    }
+
+    /// Sweeps routes whose one-time return link outlived its TTL without a peer ever answering.
+    /// Runs on the reverse-bridge tick, at launch, and before the fuse guard so a route persisted
+    /// before the relaunch is cleaned even when the mesh switch is off.
+    func sweepExpiredRoutes() async {
+        for route in routes.pruneExpired() {
+            await destroySilently(route)
+            PopopxMeshLog.bridge.notice(
+                "PopopxBlindRelay: swept expired route=\(route.routeId, privacy: .public) contact=\(route.contactId ?? 0, privacy: .public) connection=\(route.connectionId ?? 0, privacy: .public)"
+            )
+        }
+    }
+
     func mintReturnLink(routeId: String) async -> Result<PopopxBlindRelayMintedLink, PopopxBlindRelaySilentError> {
         guard let userId = ChatModel.shared.currentUser?.userId else {
             PopopxMeshLog.bridge.warning(
@@ -7479,13 +7523,8 @@ actor PopopxMeshReverseHost {
     }
 
     private func registrationTick() async {
+        await PopopxBlindRelaySilentHostDriver.shared.sweepExpiredRoutes()
         guard PopopxMeshFuse.isOn else { return }
-        for route in PopopxBlindRelayHiddenRoutes.shared.pruneExpired() {
-            await PopopxBlindRelaySilentHostDriver.shared.destroySilently(route)
-            PopopxMeshLog.bridge.notice(
-                "PopopxBlindRelay: swept expired route=\(route.routeId, privacy: .public) contact=\(route.contactId ?? 0, privacy: .public) connection=\(route.connectionId ?? 0, privacy: .public)"
-            )
-        }
         guard !(await NetworkStateMonitor.shared.isConnectedNow()) else { return }
         let backend = await PopopxMeshReverseHost.mountedBackend()
         guard let identity = await backend.meshIdentityIfMounted() else { return }
@@ -8033,6 +8072,9 @@ final class PopopxMeshRuntime: ObservableObject {
         pairingPolicy = await mappingStore.pairingPolicy
         await killSwitch.restoreOnLaunch()
         isFuseOn = killSwitch.isEnabled
+        // A hidden blind-relay route persisted before a relaunch may already be past its TTL; sweep
+        // it before anything else so the temporary contact it opened is deleted, not only hidden.
+        await PopopxBlindRelaySilentHostDriver.shared.sweepExpiredRoutes()
         let mounted = killSwitch.componentNames.joined(separator: " ")
         PopopxMeshLog.route.notice(
             "🧵 mesh glue ready: fuse=\(self.isFuseOn, privacy: .public), components=\(mounted, privacy: .public)"
