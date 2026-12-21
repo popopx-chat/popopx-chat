@@ -9,6 +9,7 @@
 
 import XCTest
 import PopopxMeshKit
+import POPOPXChat
 @testable import POPOPX
 
 final class PopopxBackoffTests: XCTestCase {
@@ -45,10 +46,217 @@ final class PopopxBackoffTests: XCTestCase {
         XCTAssertEqual(seconds(backoff.delay(beforeAttempt: 3, random: 0.5)), 0.12, accuracy: 0.001)
     }
 
+    func testConnectFailoverMatchesTheHandshakeRhythm() {
+        let backoff = PopopxBackoff.connectFailover
+        XCTAssertEqual(seconds(backoff.delay(beforeAttempt: 1, random: 0.5)), 0, accuracy: 1e-9)
+        XCTAssertEqual(seconds(backoff.delay(beforeAttempt: 2, random: 0.5)), 0.5, accuracy: 0.001)
+        XCTAssertEqual(seconds(backoff.delay(beforeAttempt: 3, random: 0.5)), 1.0, accuracy: 0.001)
+        // 500 ms × 2³ = 4 s would exceed the 2 s ceiling.
+        XCTAssertEqual(seconds(backoff.delay(beforeAttempt: 4, random: 0.5)), 2.0, accuracy: 0.001)
+        XCTAssertEqual(seconds(backoff.delay(beforeAttempt: 2, random: 0)), 0.425, accuracy: 0.001)
+        XCTAssertEqual(seconds(backoff.delay(beforeAttempt: 2, random: 1)), 0.575, accuracy: 0.001)
+    }
+
     func testImmediateNeverWaits() {
         for attempt in 1...5 {
             XCTAssertEqual(seconds(PopopxBackoff.immediate.delay(beforeAttempt: attempt, random: 0.5)), 0, accuracy: 1e-9)
         }
+    }
+}
+
+final class PopopxConnectFailoverTests: XCTestCase {
+    private enum Outcome: Equatable {
+        case ok
+        case retryable
+        case hard
+    }
+
+    private final class Flag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var v: Bool
+
+        init(_ v: Bool) { self.v = v }
+
+        var value: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return v
+        }
+
+        func set(_ newValue: Bool) {
+            lock.lock()
+            v = newValue
+            lock.unlock()
+        }
+    }
+
+    private func seconds(_ duration: Duration) -> Double {
+        let c = duration.components
+        return Double(c.seconds) + Double(c.attoseconds) / 1e18
+    }
+
+    private func failover(
+        retries: Int = PopopxConnectFailover.maximumRetries,
+        retryNum: Int32 = 0,
+        backoff: PopopxBackoff = .connectFailover,
+        sleep: @escaping (Duration) async -> Void = { _ = try? await Task.sleep(for: $0) },
+        shouldContinue: @escaping () -> Bool = { true },
+        isRetryable: @escaping (Outcome) -> Bool,
+        send: @escaping (Int32) async -> Outcome
+    ) async -> (result: Outcome, retryNum: Int32) {
+        await PopopxConnectFailover.run(
+            retries: retries,
+            retryNum: retryNum,
+            backoff: backoff,
+            sleep: sleep,
+            shouldContinue: shouldContinue,
+            isRetryable: isRetryable,
+            send: send
+        )
+    }
+
+    func testFirstAttemptSuccessDoesNotReissue() async {
+        var sleeps: [Duration] = []
+        var sent: [Int32] = []
+        let (result, retryNum) = await failover(
+            backoff: .immediate,
+            sleep: { sleeps.append($0) },
+            isRetryable: { $0 == .retryable },
+            send: { n in
+                sent.append(n)
+                return .ok
+            }
+        )
+        XCTAssertEqual(result, .ok)
+        XCTAssertEqual(sent, [0])
+        XCTAssertEqual(retryNum, 0)
+        XCTAssertTrue(sleeps.isEmpty)
+    }
+
+    func testRetryableFailureReissuesUpToTheBoundAndSucceedsSilently() async {
+        var sent: [Int32] = []
+        var sleeps: [Duration] = []
+        let (result, retryNum) = await failover(
+            backoff: .immediate,
+            sleep: { sleeps.append($0) },
+            isRetryable: { $0 == .retryable },
+            send: { n in
+                sent.append(n)
+                return n < 2 ? .retryable : .ok
+            }
+        )
+        XCTAssertEqual(result, .ok)
+        XCTAssertEqual(sent, [0, 1, 2])
+        XCTAssertEqual(retryNum, 2)
+        XCTAssertEqual(sleeps.count, 2)
+    }
+
+    func testExhaustingEveryAttemptReturnsTheLastTransientFailureForTheAlert() async {
+        XCTAssertEqual(PopopxConnectFailover.maximumRetries, 2)
+        var sent: [Int32] = []
+        var sleeps: [Duration] = []
+        let (result, retryNum) = await failover(
+            backoff: .immediate,
+            sleep: { sleeps.append($0) },
+            isRetryable: { $0 == .retryable },
+            send: { n in
+                sent.append(n)
+                return .retryable
+            }
+        )
+        XCTAssertEqual(result, .retryable)
+        XCTAssertEqual(sent, [0, 1, 2])
+        XCTAssertEqual(retryNum, 2)
+        XCTAssertEqual(sleeps.count, 2)
+    }
+
+    func testNonRetryableAnswerStopsAtOnce() async {
+        var sent: [Int32] = []
+        let (result, retryNum) = await failover(
+            backoff: .immediate,
+            sleep: { _ in },
+            isRetryable: { $0 == .retryable },
+            send: { n in
+                sent.append(n)
+                return .hard
+            }
+        )
+        XCTAssertEqual(result, .hard)
+        XCTAssertEqual(sent, [0])
+        XCTAssertEqual(retryNum, 0)
+    }
+
+    func testRetriesFollowTheConnectBackoffRhythm() async {
+        var sleeps: [Duration] = []
+        _ = await failover(
+            sleep: { sleeps.append($0) },
+            isRetryable: { $0 == .retryable },
+            send: { _ in .retryable }
+        )
+        XCTAssertEqual(sleeps.count, 2)
+        // 500 ms ±15%, then 1 s ±15%.
+        XCTAssertGreaterThanOrEqual(seconds(sleeps[0]), 0.425 - 1e-6)
+        XCTAssertLessThanOrEqual(seconds(sleeps[0]), 0.575 + 1e-6)
+        XCTAssertGreaterThanOrEqual(seconds(sleeps[1]), 0.85 - 1e-6)
+        XCTAssertLessThanOrEqual(seconds(sleeps[1]), 1.15 + 1e-6)
+    }
+
+    func testCancelledProgressStopsBeforeReissuing() async {
+        var sent: [Int32] = []
+        let (result, retryNum) = await failover(
+            backoff: .immediate,
+            sleep: { _ in },
+            shouldContinue: { false },
+            isRetryable: { $0 == .retryable },
+            send: { n in
+                sent.append(n)
+                return .retryable
+            }
+        )
+        XCTAssertEqual(result, .retryable)
+        XCTAssertEqual(sent, [0])
+        XCTAssertEqual(retryNum, 0)
+    }
+
+    func testCancellationDuringTheBackoffStopsTheNextSend() async {
+        let running = Flag(true)
+        var sent: [Int32] = []
+        let (result, retryNum) = await failover(
+            backoff: .immediate,
+            sleep: { _ in running.set(false) },
+            shouldContinue: { running.value },
+            isRetryable: { $0 == .retryable },
+            send: { n in
+                sent.append(n)
+                return .retryable
+            }
+        )
+        XCTAssertEqual(result, .retryable)
+        XCTAssertEqual(sent, [0])
+        XCTAssertEqual(retryNum, 0)
+    }
+
+    func testRetryNumCarriesOverFromTheCaller() async {
+        var sent: [Int32] = []
+        let (_, retryNum) = await failover(
+            retryNum: 5,
+            backoff: .immediate,
+            sleep: { _ in },
+            isRetryable: { $0 == .retryable },
+            send: { n in
+                sent.append(n)
+                return n < 7 ? .retryable : .ok
+            }
+        )
+        XCTAssertEqual(sent, [5, 6, 7])
+        XCTAssertEqual(retryNum, 7)
+    }
+
+    func testRetryableNetworkErrorAlertSeparatesTransientFromBadCertificate() {
+        let transient = ChatError.errorAgent(agentError: .BROKER(brokerAddress: "smp1.example.invalid", brokerErr: .TIMEOUT))
+        XCTAssertNotNil(retryableNetworkErrorAlert(transient))
+        let badCertificate = ChatError.errorAgent(agentError: .BROKER(brokerAddress: "smp1.example.invalid", brokerErr: .NETWORK(networkError: .unknownCAError)))
+        XCTAssertNil(retryableNetworkErrorAlert(badCertificate))
     }
 }
 

@@ -10919,3 +10919,15 @@ alert title */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "A Bluetooth-engedélykérésre adott válaszra várakozás. A válasz után ez a sor a valós rádióállapotot mutatja.";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "A POPOPX-et a tartózkodási országod jogszabályainak megfelelően használd. Zéró toleranciát alkalmazunk a kifogásolható tartalommal és a visszaélésszerű viselkedéssel szemben: a nyilvános csoportok és a Cabin-közvetítések nem tartalmazhatnak jogellenes tartalmat, spamet vagy más felhasználók zaklatását. A bejelentéseket 24 órán belül kezeljük: eltávolítjuk a tartalmat, és kizárjuk a közzétévő felhasználót.";
 "Get POPOPX name" = "POPOPX-név beszerzése";
+"Bluetooth is off" = "A Bluetooth ki van kapcsolva";
+"Bluetooth access not granted" = "A Bluetooth-hozzáférés nincs megadva";
+"This device has no Bluetooth mesh" = "Ez a készülék nem rendelkezik Bluetooth meshel";
+"Bluetooth unavailable" = "A Bluetooth nem érhető el";
+"Peer out of Bluetooth range" = "A partner a Bluetooth-hatótávolságon kívül van";
+"Peer wants to pair over Bluetooth" = "A partner Bluetooth-on keresztül szeretne párosulni";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — a jóváhagyás ezt a mesh kulcsot egy POPOPX névjegyhez köti";
+"Offline mesh is paused until Bluetooth is available." = "Az offline mesh szünetel, amíg a Bluetooth nem érhető el.";
+"Paired automatically" = "Automatikusan párosítva";
+"Silent pairing is on — %@ was bound without asking." = "A csendes párosítás be van kapcsolva — %@ kérdés nélkül lett hozzákötve.";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "A Bluetooth le van állítva; ez az üzenet a POPOPX nyilvános hálózatán megy helyette.";
+"Bluetooth is down and there is no network — move closer to continue sending." = "A Bluetooth le van állítva és nincs hálózat — menj közelebb a küldés folytatásához.";

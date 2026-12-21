@@ -236,9 +236,9 @@ public final class PopopxMeshBannerModel: ObservableObject {
         let bound = await routing.isContactBound(forMeshPublicKeyHex: peerMeshPublicKeyHex)
         let detail: String
         if bound && hasPublicRoute {
-            detail = "Bluetooth is down; this message goes over the POPOPX public network instead."
+            detail = NSLocalizedString("Bluetooth is down; this message goes over the POPOPX public network instead.", comment: "POPOPX mesh pairing banner")
         } else if bound {
-            detail = "Bluetooth is down and there is no network — move closer to continue sending."
+            detail = NSLocalizedString("Bluetooth is down and there is no network — move closer to continue sending.", comment: "POPOPX mesh pairing banner")
         } else {
             detail = NSLocalizedString("Not paired with this device yet — move closer and confirm pairing before sending.", comment: "POPOPX mesh pairing banner")
         }
@@ -247,7 +247,7 @@ public final class PopopxMeshBannerModel: ObservableObject {
                 peerMeshPublicKeyHex: peerMeshPublicKeyHex,
                 hasPublicRoute: hasPublicRoute
             ),
-            title: "Peer out of Bluetooth range",
+            title: NSLocalizedString("Peer out of Bluetooth range", comment: "POPOPX mesh pairing banner"),
             detail: detail,
             peerMeshPublicKeyHex: peerMeshPublicKeyHex,
             actions: [.dismiss]
@@ -280,8 +280,11 @@ public final class PopopxMeshBannerModel: ObservableObject {
         if policy == .manualConfirm, let pending = requests.first {
             presentation = PopopxMeshBannerPresentation(
                 content: .awaitingConfirmation(pending, waitingPeers: requests.count),
-                title: "Peer wants to pair over Bluetooth",
-                detail: "\(Self.shorten(pending.peerMeshPublicKeyHex)) — approving binds this mesh key to a POPOPX contact",
+                title: NSLocalizedString("Peer wants to pair over Bluetooth", comment: "POPOPX mesh pairing banner"),
+                detail: String(
+                    format: NSLocalizedString("%@ — approving binds this mesh key to a POPOPX contact", comment: "POPOPX mesh pairing banner"),
+                    Self.shorten(pending.peerMeshPublicKeyHex)
+                ),
                 peerMeshPublicKeyHex: pending.peerMeshPublicKeyHex,
                 actions: [.approve, .decline]
             )
@@ -295,7 +298,7 @@ public final class PopopxMeshBannerModel: ObservableObject {
             presentation = PopopxMeshBannerPresentation(
                 content: .radioUnavailable(radioState),
                 title: Self.radioTitle(radioState, permissionNotDetermined: CBManager.authorization == .notDetermined),
-                detail: "Offline mesh is paused until Bluetooth is available.",
+                detail: NSLocalizedString("Offline mesh is paused until Bluetooth is available.", comment: "POPOPX mesh pairing banner"),
                 peerMeshPublicKeyHex: nil,
                 actions: [.dismiss]
             )
@@ -325,8 +328,11 @@ public final class PopopxMeshBannerModel: ObservableObject {
         }
         return PopopxMeshBannerPresentation(
             content: .autoPaired(peerMeshPublicKeyHex: peer),
-            title: "Paired automatically",
-            detail: "Silent pairing is on — \(Self.shorten(peer)) was bound without asking.",
+            title: NSLocalizedString("Paired automatically", comment: "POPOPX mesh pairing banner"),
+            detail: String(
+                format: NSLocalizedString("Silent pairing is on — %@ was bound without asking.", comment: "POPOPX mesh pairing banner"),
+                Self.shorten(peer)
+            ),
             peerMeshPublicKeyHex: peer,
             actions: [.dismiss]
         )
@@ -345,18 +351,19 @@ public final class PopopxMeshBannerModel: ObservableObject {
         knownPairedPeers = nowPaired
     }
 
-    /// The six radio states, exhausting `PopopxBluetoothState`. The unanswered-permission window
-    /// reads `.unsupported` from CoreBluetooth and gets the waiting words instead of "no Bluetooth".
+    /// The six radio states, exhausting `PopopxBluetoothState`, every branch localized through
+    /// `NSLocalizedString`. The unanswered-permission window reads `.unsupported` (or `.unknown` on
+    /// iOS 27.3) from CoreBluetooth and gets the waiting words instead of "no Bluetooth".
     static func radioTitle(_ state: PopopxBluetoothState, permissionNotDetermined: Bool = false) -> String {
         if state.isAwaitingPermission(permissionNotDetermined: permissionNotDetermined) {
             return NSLocalizedString("Awaiting Bluetooth permission", comment: "POPOPX offline mesh radio")
         }
         return switch state {
-        case .poweredOff: "Bluetooth is off"
-        case .unauthorized: "Bluetooth access not granted"
-        case .resetting: "Bluetooth is resetting"
-        case .unsupported: "This device has no Bluetooth mesh"
-        case .poweredOn, .unknown: "Bluetooth unavailable"
+        case .poweredOff: NSLocalizedString("Bluetooth is off", comment: "POPOPX offline mesh radio")
+        case .unauthorized: NSLocalizedString("Bluetooth access not granted", comment: "POPOPX offline mesh radio")
+        case .resetting: NSLocalizedString("Bluetooth is resetting", comment: "POPOPX offline mesh radio")
+        case .unsupported: NSLocalizedString("This device has no Bluetooth mesh", comment: "POPOPX offline mesh radio")
+        case .poweredOn, .unknown: NSLocalizedString("Bluetooth unavailable", comment: "POPOPX offline mesh radio")
         }
     }
 
@@ -395,7 +402,7 @@ public struct ManualPairingBannerView: View {
                     .foregroundStyle(tint(for: presentation.content))
                     .frame(width: 24, height: 24, alignment: .center)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(LocalizedStringKey(presentation.title))
+                    Text(verbatim: presentation.title)
                         .font(.subheadline.weight(.semibold))
                     if let detail = presentation.detail {
                         Text(verbatim: detail)

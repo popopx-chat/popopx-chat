@@ -10051,3 +10051,15 @@ alert title */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Bluetooth izin istemine yanıtınız bekleniyor. Yanıt verdikten sonra bu satır gerçek radyo durumunu gösterir.";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "POPOPX'i bulunduğunuz ülkenin yasalarına uygun olarak kullanın. Sakıncalı içeriğe ve kötüye kullanım niteliğindeki davranışlara sıfır tolerans uygularız: genel gruplar ve Cabin yayınları yasa dışı içerik, spam ve diğer kullanıcılara yönelik taciz içermemelidir. Bildirimler 24 saat içinde içerik kaldırılarak ve içeriği yayınlayan kullanıcı uzaklaştırılarak işleme alınır.";
 "Get POPOPX name" = "POPOPX adı al";
+"Bluetooth is off" = "Bluetooth kapalı";
+"Bluetooth access not granted" = "Bluetooth erişimi verilmedi";
+"This device has no Bluetooth mesh" = "Bu cihazda Bluetooth mesh yok";
+"Bluetooth unavailable" = "Bluetooth kullanılamıyor";
+"Peer out of Bluetooth range" = "Karşı taraf Bluetooth menzilinin dışında";
+"Peer wants to pair over Bluetooth" = "Karşı taraf Bluetooth ile eşleşmek istiyor";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — onaylamak bu mesh anahtarını bir POPOPX kişisine bağlar";
+"Offline mesh is paused until Bluetooth is available." = "Çevrimdışı örgü, Bluetooth kullanılabilir olana kadar duraklatıldı.";
+"Paired automatically" = "Otomatik olarak eşleştirildi";
+"Silent pairing is on — %@ was bound without asking." = "Sessiz eşleştirme açık — %@ sorulmadan bağlandı.";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "Bluetooth kapalı; bu mesaj bunun yerine POPOPX genel ağı üzerinden gider.";
+"Bluetooth is down and there is no network — move closer to continue sending." = "Bluetooth kapalı ve ağ yok — göndermeye devam etmek için yaklaş.";

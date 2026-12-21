@@ -239,8 +239,13 @@ struct PopopxMeshBannerModelTests {
             PopopxMeshBannerModel.radioTitle(.unsupported, permissionNotDetermined: true)
                 == "Awaiting Bluetooth permission"
         )
+        #expect(
+            PopopxMeshBannerModel.radioTitle(.unknown, permissionNotDetermined: true)
+                == "Awaiting Bluetooth permission"
+        )
         #expect(PopopxMeshBannerModel.radioTitle(.unsupported, permissionNotDetermined: false).contains("no Bluetooth"))
-        let others: [PopopxBluetoothState] = [.unknown, .resetting, .unauthorized, .poweredOff, .poweredOn]
+        #expect(PopopxMeshBannerModel.radioTitle(.unknown, permissionNotDetermined: false) == "Bluetooth unavailable")
+        let others: [PopopxBluetoothState] = [.resetting, .unauthorized, .poweredOff, .poweredOn]
         for state in others {
             #expect(
                 PopopxMeshBannerModel.radioTitle(state, permissionNotDetermined: true)

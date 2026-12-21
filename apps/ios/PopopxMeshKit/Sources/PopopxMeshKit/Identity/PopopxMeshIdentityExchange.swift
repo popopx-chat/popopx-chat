@@ -62,6 +62,11 @@ public enum PopopxMeshIdentityExchange {
     /// Binds the verified sender key to a contact: first through what the table already knows
     /// (direct key or `mesh_fp` from a scanned invite), then through the awaiting ledger when
     /// exactly one contact is waiting.
+    ///
+    /// A peer that reconnected through a fresh invite gets a new contact row; when the table still
+    /// points the peer's key at the older row, a sole awaiting contact noted after that binding
+    /// takes the key over, so the new chat's online and offline routes agree on one contact
+    /// instead of leaving the new contact waiting forever.
     public static func adopt(
         carriedMeshPublicKeyHex: String,
         senderMeshPublicKeyHex: String,
@@ -78,6 +83,36 @@ public enum PopopxMeshIdentityExchange {
         let fingerprint = fingerprintHex(forMeshPublicKeyHex: senderHex)
 
         if let existingContactId = await store.resolveContactId(forMeshPublicKeyHex: senderHex) {
+            if let claim = await awaiting.awaitingClaim(now: now) {
+                if claim.contactId == existingContactId {
+                    await awaiting.cancel(contactId: existingContactId)
+                } else {
+                    let boundAt = await existingBoundAt(
+                        senderHex: senderHex,
+                        fingerprint: fingerprint,
+                        existingContactId: existingContactId,
+                        store: store
+                    )
+                    if claim.notedAt >= boundAt {
+                        do {
+                            _ = try await store.bind(
+                                contactId: claim.contactId,
+                                meshPublicKeyHex: senderHex,
+                                nickname: nil,
+                                meshFingerprintHex: fingerprint
+                            )
+                        } catch {
+                            return .mappingStoreFailed(String(describing: error))
+                        }
+                        await awaiting.cancel(contactId: claim.contactId)
+                        return .adopted(
+                            contactId: claim.contactId,
+                            meshPublicKeyHex: senderHex,
+                            newlyBound: true
+                        )
+                    }
+                }
+            }
             if await store.mapping(forMeshPublicKeyHex: senderHex)?.contactId == existingContactId {
                 return .adopted(
                     contactId: existingContactId,
@@ -121,6 +156,27 @@ public enum PopopxMeshIdentityExchange {
             meshPublicKeyHex: senderHex,
             newlyBound: true
         )
+    }
+
+    /// When the table already places `senderHex` at a contact: the direct row's `updatedAt`, else
+    /// the fingerprint row's. A stale awaiting entry older than this must not pull the key back
+    /// off a binding that is newer than the entry.
+    private static func existingBoundAt(
+        senderHex: String,
+        fingerprint: String?,
+        existingContactId: Int64,
+        store: IdentityMappingStore
+    ) async -> Date {
+        if let mapping = await store.mapping(forMeshPublicKeyHex: senderHex) {
+            return mapping.updatedAt
+        }
+        if let fingerprint {
+            let bindings = await store.fingerprintBindings(forContactId: existingContactId)
+            if let binding = bindings.first(where: { $0.meshFingerprintHex == fingerprint }) {
+                return binding.updatedAt
+            }
+        }
+        return .distantPast
     }
 }
 
@@ -182,10 +238,20 @@ public actor PopopxMeshAwaitingIdentityStore {
     /// The one contact waiting for its peer's mesh key, or nil when zero or several are waiting —
     /// an ambiguous ledger must never guess whose key a frame carries.
     public func claimForAdoption(now: Date = .now) -> Int64? {
+        awaitingClaim(now: now)?.contactId
+    }
+
+    /// Like `claimForAdoption`, but also reports when the wait was noted, so a caller can tell a
+    /// fresh waiting contact from a stale entry that predates an existing binding.
+    public func awaitingClaim(now: Date = .now) -> (contactId: Int64, notedAt: Date)? {
         loadIfNeeded()
         prune(nowMs: Self.millis(now))
         guard entries.count == 1 else { return nil }
-        return entries[0].contactId
+        let entry = entries[0]
+        return (
+            contactId: entry.contactId,
+            notedAt: Date(timeIntervalSince1970: Double(entry.notedAtMs) / 1000)
+        )
     }
 
     public func awaitingContactIds(now: Date = .now) -> [Int64] {

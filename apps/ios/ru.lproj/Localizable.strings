@@ -10829,3 +10829,15 @@ alert title */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Ожидается ваш ответ на запрос разрешения Bluetooth. После ответа эта строка покажет реальное состояние радиомодуля.";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Используйте POPOPX в соответствии с законами страны, в которой вы находитесь. Мы не приемлем недопустимый контент и оскорбительное поведение: в публичных группах и трансляциях Cabin не должно быть незаконного контента, спама и притеснения других пользователей. Жалобы рассматриваются в течение 24 часов: контент удаляется, а пользователь, опубликовавший его, исключается.";
 "Get POPOPX name" = "Зарегистрировать POPOPX имя";
+"Bluetooth is off" = "Bluetooth выключен";
+"Bluetooth access not granted" = "Доступ к Bluetooth не предоставлен";
+"This device has no Bluetooth mesh" = "На этом устройстве нет Bluetooth mesh";
+"Bluetooth unavailable" = "Bluetooth недоступен";
+"Peer out of Bluetooth range" = "Собеседник вне зоны Bluetooth";
+"Peer wants to pair over Bluetooth" = "Собеседник хочет сопрячься по Bluetooth";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — одобрение привяжет этот mesh-ключ к контакту POPOPX";
+"Offline mesh is paused until Bluetooth is available." = "Автономная mesh-сеть приостановлена, пока Bluetooth недоступен.";
+"Paired automatically" = "Сопряжено автоматически";
+"Silent pairing is on — %@ was bound without asking." = "Тихое сопряжение включено — %@ привязан без вопросов.";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "Bluetooth выключен; это сообщение пойдёт через публичную сеть POPOPX.";
+"Bluetooth is down and there is no network — move closer to continue sending." = "Bluetooth выключен и сети нет — подойдите ближе, чтобы продолжить отправку.";

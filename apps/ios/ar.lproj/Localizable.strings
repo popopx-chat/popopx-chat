@@ -5836,3 +5836,15 @@
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "في انتظار إجابتك على مطالبة إذن Bluetooth. بعد الإجابة، سيعرض هذا الصف حالة الراديو الفعلية.";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "استخدم POPOPX ضمن قوانين البلد الذي تتواجد فيه. ليس لدينا أي تهاون بشأن المحتوى المرفوض أو السلوك المسيء: يجب ألا تحمل المجموعات العامة وبثّ Cabin أي محتوى غير قانوني أو رسائل مزعجة أو مضايقة لمستخدمين آخرين. تتم معالجة البلاغات خلال 24 ساعة بإزالة المحتوى المسيء وطرد المستخدم الذي نشره.";
 "Get POPOPX name" = "احصل على اسم POPOPX";
+"Bluetooth is off" = "Bluetooth متوقف";
+"Bluetooth access not granted" = "لم يُمنح إذن الوصول إلى Bluetooth";
+"This device has no Bluetooth mesh" = "هذا الجهاز لا يملك شبكة Bluetooth";
+"Bluetooth unavailable" = "Bluetooth غير متاح";
+"Peer out of Bluetooth range" = "الطرف الآخر خارج نطاق Bluetooth";
+"Peer wants to pair over Bluetooth" = "يرغب الطرف الآخر في الاقتران عبر Bluetooth";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — الموافقة تربط مفتاح الشبكة هذا بجهة اتصال POPOPX";
+"Offline mesh is paused until Bluetooth is available." = "الشبكة دون اتصال متوقفة مؤقتًا حتى يتوفر Bluetooth.";
+"Paired automatically" = "تم الاقتران تلقائيًا";
+"Silent pairing is on — %@ was bound without asking." = "الاقتران الصامت مفعّل — تم ربط %@ دون سؤال.";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "Bluetooth متوقف؛ ستُرسل هذه الرسالة عبر شبكة POPOPX العامة بدلاً من ذلك.";
+"Bluetooth is down and there is no network — move closer to continue sending." = "Bluetooth متوقف ولا توجد شبكة — اقترب أكثر لمتابعة الإرسال.";

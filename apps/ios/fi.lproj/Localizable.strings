@@ -7159,3 +7159,15 @@ server test failure */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Odotetaan vastaustasi Bluetooth-lupakyselyyn. Kun vastaat, tämä rivi näyttää radion todellisen tilan.";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Käytä POPOPXia asuinmaasi lakien mukaisesti. Suhtaudumme ehdottoman kielteisesti loukkaavaan sisältöön ja häirintään: julkisissa ryhmissä ja Cabin-lähetyksissä ei saa olla laitonta sisältöä, roskapostia eikä muiden käyttäjien häirintää. Ilmoituksiin reagoidaan 24 tunnin kuluessa poistamalla sisältö ja poistamalla sisällön julkaissut käyttäjä palvelusta.";
 "Get POPOPX name" = "Hanki POPOPX-nimi";
+"Bluetooth is off" = "Bluetooth on pois päältä";
+"Bluetooth access not granted" = "Bluetooth-käyttöoikeutta ei myönnetty";
+"This device has no Bluetooth mesh" = "Tässä laitteessa ei ole Bluetooth-meshiä";
+"Bluetooth unavailable" = "Bluetooth ei ole käytettävissä";
+"Peer out of Bluetooth range" = "Vastapuoli on Bluetooth-kannan ulkopuolella";
+"Peer wants to pair over Bluetooth" = "Vastapuoli haluaa parittaa Bluetoothin kautta";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — hyväksyminen sitoo tämän mesh-avaimen POPOPX-yhteystietoon";
+"Offline mesh is paused until Bluetooth is available." = "Offline-mesh on pysäytetty, kunnes Bluetooth on käytettävissä.";
+"Paired automatically" = "Paritettu automaattisesti";
+"Silent pairing is on — %@ was bound without asking." = "Hiljainen paritus on päällä — %@ sidottiin kysymättä.";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "Bluetooth on poissa; tämä viesti kulkee sen sijaan POPOPX-julkisen verkon kautta.";
+"Bluetooth is down and there is no network — move closer to continue sending." = "Bluetooth on poissa eikä verkkoa ole — tule lähemmäs jatkaaksesi lähettämistä.";

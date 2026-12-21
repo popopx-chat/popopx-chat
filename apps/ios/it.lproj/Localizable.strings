@@ -10931,3 +10931,15 @@ alert title */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "In attesa della tua risposta alla richiesta di autorizzazione Bluetooth. Dopo la risposta, questa riga mostrerà lo stato reale della radio.";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Usa POPOPX nel rispetto delle leggi del paese in cui ti trovi. Abbiamo tolleranza zero per i contenuti offensivi e i comportamenti abusivi: i gruppi pubblici e le trasmissioni Cabin non devono contenere contenuti illeciti, spam o molestie verso altri utenti. Le segnalazioni vengono gestite entro 24 ore rimuovendo il contenuto ed espellendo l'utente che lo ha pubblicato.";
 "Get POPOPX name" = "Ottieni nome POPOPX";
+"Bluetooth is off" = "Bluetooth è spento";
+"Bluetooth access not granted" = "Accesso Bluetooth non concesso";
+"This device has no Bluetooth mesh" = "Questo dispositivo non ha mesh Bluetooth";
+"Bluetooth unavailable" = "Bluetooth non disponibile";
+"Peer out of Bluetooth range" = "L'altra persona è fuori portata Bluetooth";
+"Peer wants to pair over Bluetooth" = "L'altra persona vuole accoppiare via Bluetooth";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — l'approvazione associa questa chiave mesh a un contatto POPOPX";
+"Offline mesh is paused until Bluetooth is available." = "La mesh offline è in pausa finché Bluetooth non è disponibile.";
+"Paired automatically" = "Accoppiato automaticamente";
+"Silent pairing is on — %@ was bound without asking." = "L'accoppiamento in silenzio è attivo — %@ è stato associato senza chiedere.";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "Bluetooth è spento; questo messaggio passa invece sulla rete pubblica POPOPX.";
+"Bluetooth is down and there is no network — move closer to continue sending." = "Bluetooth è spento e non c'è rete: avvicinati per continuare a inviare.";

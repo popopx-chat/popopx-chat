@@ -7076,3 +7076,15 @@ server test failure */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "กำลังรอคำตอบของคุณต่อคำขออนุญาต Bluetooth เมื่อคุณตอบแล้ว แถวนี้จะแสดงสถานะวิทยุจริง";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "ใช้ POPOPX ตามกฎหมายของประเทศที่คุณอาศัยอยู่ เราไม่ยอมรับเนื้อหาที่ไม่เหมาะสมหรือการกระทำในทางที่ผิดใด ๆ กลุ่มสาธารณะและการออกอากาศใน Cabin ต้องไม่มีเนื้อหาที่ผิดกฎหมาย สแปม และการคุกคามผู้ใช้อื่น รายงานจะได้รับการดำเนินการภายใน 24 ชั่วโมงโดยการลบเนื้อหาและนำผู้ใช้ที่โพสต์ออกจากระบบ";
 "Get POPOPX name" = "รับชื่อ POPOPX";
+"Bluetooth is off" = "Bluetooth ปิดอยู่";
+"Bluetooth access not granted" = "ไม่ได้รับสิทธิ์เข้าถึง Bluetooth";
+"This device has no Bluetooth mesh" = "อุปกรณ์นี้ไม่มีความสามารถ Bluetooth mesh";
+"Bluetooth unavailable" = "Bluetooth ใช้ไม่ได้";
+"Peer out of Bluetooth range" = "อีกฝ่ายอยู่นอกระยะ Bluetooth";
+"Peer wants to pair over Bluetooth" = "อีกฝ่ายต้องการจับคู่ผ่าน Bluetooth";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — การอนุมัติจะผูกคีย์ mesh นี้กับรายชื่อ POPOPX";
+"Offline mesh is paused until Bluetooth is available." = "เมชออฟไลน์ถูกหยุดชั่วคราวจนกว่า Bluetooth จะพร้อมใช้งาน";
+"Paired automatically" = "จับคู่อัตโนมัติแล้ว";
+"Silent pairing is on — %@ was bound without asking." = "การจับคู่แบบเงียบเปิดอยู่ — %@ ถูกผูกโดยไม่ถาม";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "Bluetooth ปิดอยู่ ข้อความนี้จะส่งผ่านเครือข่ายสาธารณะ POPOPX แทน";
+"Bluetooth is down and there is no network — move closer to continue sending." = "Bluetooth ปิดอยู่และไม่มีเครือข่าย — ขยับให้ใกล้ขึ้นเพื่อส่งต่อ";

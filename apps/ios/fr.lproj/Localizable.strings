@@ -10908,3 +10908,15 @@ alert title */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "En attente de votre réponse à la demande d'autorisation Bluetooth. Une fois votre réponse donnée, cette ligne affiche l'état réel de la radio.";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Utilisez POPOPX dans le respect des lois du pays où vous vous trouvez. Nous appliquons une tolérance zéro à l'égard des contenus répréhensibles et des comportements abusifs : les groupes publics et les diffusions Cabin ne doivent contenir aucun contenu illicite, aucun spam et aucun harcèlement envers d'autres utilisateurs. Les signalements sont traités sous 24 heures en supprimant le contenu et en excluant l'utilisateur qui l'a publié.";
 "Get POPOPX name" = "Obtenir un nom POPOPX";
+"Bluetooth is off" = "Bluetooth est désactivé";
+"Bluetooth access not granted" = "Accès Bluetooth non accordé";
+"This device has no Bluetooth mesh" = "Cet appareil n'a pas de maillage Bluetooth";
+"Bluetooth unavailable" = "Bluetooth indisponible";
+"Peer out of Bluetooth range" = "Le correspondant est hors de portée Bluetooth";
+"Peer wants to pair over Bluetooth" = "Le correspondant veut s'appairer en Bluetooth";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — approuver lie cette clé de maillage à un contact POPOPX";
+"Offline mesh is paused until Bluetooth is available." = "Le maillage hors ligne est en pause tant que Bluetooth n'est pas disponible.";
+"Paired automatically" = "Appairé automatiquement";
+"Silent pairing is on — %@ was bound without asking." = "L'appairage en silence est activé — %@ a été lié sans demander.";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "Bluetooth est hors service ; ce message passe par le réseau public POPOPX.";
+"Bluetooth is down and there is no network — move closer to continue sending." = "Bluetooth est hors service et il n'y a pas de réseau — approchez-vous pour continuer l'envoi.";

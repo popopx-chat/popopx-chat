@@ -32,6 +32,15 @@ struct PopopxBackoff: Sendable, Equatable {
         jitter: 0.15
     )
 
+    /// What a connection handshake pauses between its tries (the first tap plus up to two silent
+    /// re-issues) while the connecting state stays on screen.
+    static let connectFailover = PopopxBackoff(
+        initial: .milliseconds(500),
+        multiplier: 2,
+        maximum: .seconds(2),
+        jitter: 0.15
+    )
+
     /// What the node wire's single bounded retry waits before going again.
     static let nodeWireRetry = PopopxBackoff(
         initial: .milliseconds(250),

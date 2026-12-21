@@ -145,8 +145,21 @@ func chatSendCmd<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDe
 }
 
 // Spec: spec/api.md#chatApiSendCmdWithRetry
-func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDelay: Double? = nil, inProgress: BoxedValue<Bool>? = nil, retryNum: Int32 = 0, log: Bool = true) async -> APIResult<R>? {
-    let r: APIResult<R> = await chatApiSendCmd(cmd, bgTask: bgTask, bgDelay: bgDelay, retryNum: retryNum, log: log)
+/// `silentRetries` re-issues a retryable network error that many extra times after a short backoff
+/// before the Cancel/Retry alert, so a command can fail over without a dialog per attempt.
+func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDelay: Double? = nil, inProgress: BoxedValue<Bool>? = nil, retryNum: Int32 = 0, log: Bool = true, silentRetries: Int = 0) async -> APIResult<R>? {
+    let (r, attemptRetryNum): (APIResult<R>, Int32) = await PopopxConnectFailover.run(
+        retries: silentRetries,
+        retryNum: retryNum,
+        shouldContinue: { inProgress == nil || inProgress?.boxedValue == true },
+        isRetryable: { (r: APIResult<R>) -> Bool in
+            if case let .error(e) = r { return retryableNetworkErrorAlert(e) != nil }
+            return false
+        },
+        send: { (n: Int32) -> APIResult<R> in
+            await chatApiSendCmd(cmd, bgTask: bgTask, bgDelay: bgDelay, retryNum: n, log: log)
+        }
+    )
     if inProgress == nil || inProgress?.boxedValue == true,
        case let .error(e) = r, let alert = retryableNetworkErrorAlert(e) {
         return await withCheckedContinuation { cont in
@@ -156,7 +169,7 @@ func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool 
                     cont.resume(returning: nil)
                 },
                 onRetry: {
-                    let r1: APIResult<R>? = await chatApiSendCmdWithRetry(cmd, bgTask: bgTask, bgDelay: bgDelay, inProgress: inProgress, retryNum: retryNum + 1, log: log)
+                    let r1: APIResult<R>? = await chatApiSendCmdWithRetry(cmd, bgTask: bgTask, bgDelay: bgDelay, inProgress: inProgress, retryNum: attemptRetryNum + 1, log: log, silentRetries: silentRetries)
                     cont.resume(returning: r1)
                 }
             )
@@ -289,6 +302,45 @@ enum PopopxCreationFailover {
                 continue
             }
             return r
+        }
+    }
+}
+
+/// Connection handshakes fail over without a per-attempt dialog.
+///
+/// `chatApiSendCmdWithRetry` asks the user after *every* retryable network error, so a first
+/// Connect tap that meets a late relay answer strands the chat on "Tap Connect to chat" behind a
+/// Cancel/Retry alert the user has to answer by hand. The connect commands pass
+/// `silentRetries: PopopxConnectFailover.maximumRetries` instead: a retryable network error
+/// re-issues up to that many extra times after a short backoff while the caller's connecting state
+/// stays on screen, and only a run that exhausts every attempt reaches the alert.
+enum PopopxConnectFailover {
+    /// The first tap plus two silent re-issues.
+    static let maximumRetries = 2
+
+    /// The attempt loop, separated from the chat core so a test can drive it with fake outcomes.
+    /// `send` receives the attempt's `retryNum`; `shouldContinue` is asked before each re-issue and
+    /// after the backoff (false stops the loop — the caller's progress was cancelled).
+    static func run<R>(
+        retries: Int = PopopxConnectFailover.maximumRetries,
+        retryNum: Int32 = 0,
+        backoff: PopopxBackoff = .connectFailover,
+        sleep: (Duration) async -> Void = { _ = try? await Task.sleep(for: $0) },
+        shouldContinue: () -> Bool = { true },
+        isRetryable: (R) -> Bool,
+        send: (Int32) async -> R
+    ) async -> (result: R, retryNum: Int32) {
+        var currentRetryNum = retryNum
+        var attempt = 0
+        while true {
+            attempt += 1
+            let result = await send(currentRetryNum)
+            guard attempt <= max(0, retries), shouldContinue(), isRetryable(result) else {
+                return (result, currentRetryNum)
+            }
+            await sleep(backoff.delay(beforeAttempt: attempt + 1))
+            if !shouldContinue() { return (result, currentRetryNum) }
+            currentRetryNum += 1
         }
     }
 }
@@ -1271,7 +1323,7 @@ func apiConnectPlan(connLink: String, resolveMode: PlanResolveMode = .unknown, l
         logger.error("apiConnectPlan: no current user")
         return nil
     }
-    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectPlan(userId: userId, connLink: connLink, resolveMode: resolveMode, linkOwnerSig: linkOwnerSig), inProgress: inProgress)
+    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectPlan(userId: userId, connLink: connLink, resolveMode: resolveMode, linkOwnerSig: linkOwnerSig), inProgress: inProgress, silentRetries: PopopxConnectFailover.maximumRetries)
     if case let .result(.connectionPlan(_, connLink, planPopopxName, otherPopopxName, connPlan)) = r {
         return ConnectionPlanResult(connLink: connLink, planPopopxName: planPopopxName, otherPopopxName: otherPopopxName, connectionPlan: connPlan)
     }
@@ -1286,7 +1338,7 @@ func apiConnect(incognito: Bool, connLink: CreatedConnLink) async -> (ConnReqTyp
         logger.error("apiConnect: no current user")
         return nil
     }
-    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnect(userId: userId, incognito: incognito, connLink: connLink))
+    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnect(userId: userId, incognito: incognito, connLink: connLink), silentRetries: PopopxConnectFailover.maximumRetries)
     let m = ChatModel.shared
     switch r {
     case let .result(.sentConfirmation(_, connection)):
@@ -1460,14 +1512,14 @@ func apiChangePreparedGroupUser(groupId: Int64, newUserId: Int64) async throws -
 }
 
 func apiConnectPreparedContact(contactId: Int64, incognito: Bool, msg: MsgContent?) async -> Contact? {
-    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectPreparedContact(contactId: contactId, incognito: incognito, msg: msg))
+    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectPreparedContact(contactId: contactId, incognito: incognito, msg: msg), silentRetries: PopopxConnectFailover.maximumRetries)
     if case let .result(.startedConnectionToContact(_, contact)) = r { return contact }
     if let r { await apiConnectResponseAlert(r) }
     return nil
 }
 
 func apiConnectPreparedGroup(groupId: Int64, incognito: Bool, msg: MsgContent?) async -> (GroupInfo, [RelayConnectionResult])? {
-    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectPreparedGroup(groupId: groupId, incognito: incognito, msg: msg))
+    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectPreparedGroup(groupId: groupId, incognito: incognito, msg: msg), silentRetries: PopopxConnectFailover.maximumRetries)
     if case let .result(.startedConnectionToGroup(_, groupInfo, relayResults)) = r { return (groupInfo, relayResults) }
     if let r { await apiConnectResponseAlert(r) }
     return nil
@@ -1478,7 +1530,7 @@ func apiConnectContactViaAddress(incognito: Bool, contactId: Int64) async -> Con
         logger.error("apiConnectContactViaAddress: no current user")
         return nil
     }
-    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectContactViaAddress(userId: userId, incognito: incognito, contactId: contactId))
+    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectContactViaAddress(userId: userId, incognito: incognito, contactId: contactId), silentRetries: PopopxConnectFailover.maximumRetries)
     if case let .result(.sentInvitationToContact(_, contact, _)) = r { return contact }
     if let r {
         logger.error("apiConnectContactViaAddress error: \(responseError(r.unexpected))")

@@ -2627,7 +2627,9 @@ private struct PopopxCabinMeshSettingsSheet: View {
         case .unauthorized: return Copy.radioDiagnosisUnauthorized
         case .poweredOff: return Copy.radioDiagnosisPoweredOff
         case .poweredOn: return Copy.radioDiagnosisHealthy
-        case .unsupported where CBManager.authorization == .notDetermined: return Copy.radioDiagnosisAwaitingPermission
+        case .unsupported where CBManager.authorization == .notDetermined,
+             .unknown where CBManager.authorization == .notDetermined:
+            return Copy.radioDiagnosisAwaitingPermission
         case .unknown, .resetting, .unsupported: return Copy.radioDiagnosisQuiet
         }
     }

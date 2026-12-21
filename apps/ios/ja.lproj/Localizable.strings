@@ -7426,3 +7426,15 @@ server test failure */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Bluetooth の許可リクエストへの回答を待っています。回答すると、この行に実際の無線状態が表示されます。";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "お住まいの国の法律に従って POPOPX を使用してください。当社は不適切なコンテンツや虐待的な行為を一切許容しません。公開グループおよび Cabin のブロードキャストには、違法なコンテンツ、スパム、他のユーザーへの嫌がらせを含めないでください。通報を受け付けた場合は 24 時間以内にコンテンツを削除し、投稿したユーザーを退会させます。";
 "Get POPOPX name" = "POPOPX 名を取得";
+"Bluetooth is off" = "Bluetooth がオフです";
+"Bluetooth access not granted" = "Bluetooth へのアクセスが許可されていません";
+"This device has no Bluetooth mesh" = "このデバイスには Bluetooth メッシュがありません";
+"Bluetooth unavailable" = "Bluetooth を利用できません";
+"Peer out of Bluetooth range" = "相手が Bluetooth の範囲外にいます";
+"Peer wants to pair over Bluetooth" = "相手が Bluetooth でのペアリングを求めています";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — 承認すると、このメッシュキーが POPOPX の連絡先に紐付けられます";
+"Offline mesh is paused until Bluetooth is available." = "Bluetooth が利用できるまで、オフラインメッシュは一時停止しています。";
+"Paired automatically" = "自動的にペアリングされました";
+"Silent pairing is on — %@ was bound without asking." = "サイレントペアリングがオンです — %@ は確認なしで紐付けられました。";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "Bluetooth が使えないため、このメッセージは代わりに POPOPX の公衆ネットワーク経由で送信されます。";
+"Bluetooth is down and there is no network — move closer to continue sending." = "Bluetooth が使えず、ネットワークもありません — 近づいてから送信を続けてください。";

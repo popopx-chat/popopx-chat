@@ -7511,3 +7511,15 @@ server test failure */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Čeká se na vaši odpověď na výzvu k oprávnění Bluetooth. Po odpovědi tento řádek zobrazí skutečný stav rádia.";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Používejte POPOPX v souladu se zákony země, ve které se nacházíte. Máme nulovou toleranci k závadnému obsahu a urážlivému chování: veřejné skupiny a vysílání Cabin nesmí obsahovat nezákonný obsah, spam ani obtěžování ostatních uživatelů. Na nahlášení reagujeme do 24 hodin odstraněním obsahu a vyloučením uživatele, který jej zveřejnil.";
 "Get POPOPX name" = "Získat název POPOPX";
+"Bluetooth is off" = "Bluetooth je vypnutý";
+"Bluetooth access not granted" = "Přístup k Bluetooth nebyl udělen";
+"This device has no Bluetooth mesh" = "Toto zařízení nemá Bluetooth mesh";
+"Bluetooth unavailable" = "Bluetooth není dostupné";
+"Peer out of Bluetooth range" = "Druhá strana je mimo dosah Bluetooth";
+"Peer wants to pair over Bluetooth" = "Druhá strana chce párovat přes Bluetooth";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — schválení sváže tento mesh klíč s kontaktem POPOPX";
+"Offline mesh is paused until Bluetooth is available." = "Offline mesh síť je pozastavena, dokud nebude Bluetooth dostupné.";
+"Paired automatically" = "Spárováno automaticky";
+"Silent pairing is on — %@ was bound without asking." = "Tiché párování je zapnuté — %@ bylo svázáno bez ptaní.";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "Bluetooth nefunguje; tato zpráva půjde místo toho přes veřejnou síť POPOPX.";
+"Bluetooth is down and there is no network — move closer to continue sending." = "Bluetooth nefunguje a není žádná síť — pro pokračování v odesílání se přibližte.";

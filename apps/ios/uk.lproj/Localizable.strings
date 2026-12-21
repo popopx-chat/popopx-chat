@@ -10060,3 +10060,15 @@ alert title */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Очікуємо вашу відповідь на запит дозволу Bluetooth. Після відповіді цей рядок покаже справжній стан радіо.";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Використовуйте POPOPX відповідно до законів країни, у якій ви перебуваєте. Ми маємо нульову толерантність до неприйнятного вмісту й образливої поведінки: публічні групи та трансляції Cabin не повинні містити незаконного вмісту, спаму й переслідування інших користувачів. Скарги обробляються протягом 24 годин шляхом видалення вмісту та виключення користувача, який його опублікував.";
 "Get POPOPX name" = "Отримати ім'я POPOPX";
+"Bluetooth is off" = "Bluetooth вимкнено";
+"Bluetooth access not granted" = "Доступ до Bluetooth не надано";
+"This device has no Bluetooth mesh" = "На цьому пристрої немає Bluetooth mesh";
+"Bluetooth unavailable" = "Bluetooth недоступний";
+"Peer out of Bluetooth range" = "Співрозмовник поза зоною Bluetooth";
+"Peer wants to pair over Bluetooth" = "Співрозмовник хоче спрягтися через Bluetooth";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — схвалення прив'яже цей mesh-ключ до контакту POPOPX";
+"Offline mesh is paused until Bluetooth is available." = "Офлайн mesh-мережу призупинено, доки Bluetooth недоступний.";
+"Paired automatically" = "Спряжено автоматично";
+"Silent pairing is on — %@ was bound without asking." = "Тихе спряження увімкнено — %@ прив'язано без запитання.";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "Bluetooth вимкнено; це повідомлення піде публічною мережею POPOPX.";
+"Bluetooth is down and there is no network — move closer to continue sending." = "Bluetooth вимкнено й мережі немає — підійдіть ближче, щоб продовжити надсилання.";

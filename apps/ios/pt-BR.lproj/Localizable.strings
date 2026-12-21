@@ -5834,3 +5834,15 @@
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "Aguardando sua resposta ao pedido de permissão do Bluetooth. Depois que você responder, esta linha mostrará o estado real do rádio.";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "Use o POPOPX de acordo com as leis do país em que você está. Temos tolerância zero a conteúdo censurável e comportamento abusivo: grupos públicos e transmissões do Cabin não podem conter conteúdo ilegal, spam nem assédio a outros usuários. As denúncias são tratadas em até 24 horas, removendo o conteúdo e expulsando o usuário que o publicou.";
 "Get POPOPX name" = "Obter nome POPOPX";
+"Bluetooth is off" = "O Bluetooth está desligado";
+"Bluetooth access not granted" = "Acesso ao Bluetooth não concedido";
+"This device has no Bluetooth mesh" = "Este dispositivo não tem malha Bluetooth";
+"Bluetooth unavailable" = "Bluetooth indisponível";
+"Peer out of Bluetooth range" = "O outro aparelho está fora do alcance do Bluetooth";
+"Peer wants to pair over Bluetooth" = "O outro aparelho quer parear por Bluetooth";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ — aprovar vincula esta chave de malha a um contato POPOPX";
+"Offline mesh is paused until Bluetooth is available." = "A malha offline está pausada até o Bluetooth estar disponível.";
+"Paired automatically" = "Pareado automaticamente";
+"Silent pairing is on — %@ was bound without asking." = "O pareamento silencioso está ativado — %@ foi vinculado sem perguntar.";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "O Bluetooth está fora do ar; esta mensagem vai pela rede pública POPOPX.";
+"Bluetooth is down and there is no network — move closer to continue sending." = "O Bluetooth está fora do ar e não há rede — aproxime-se para continuar enviando.";

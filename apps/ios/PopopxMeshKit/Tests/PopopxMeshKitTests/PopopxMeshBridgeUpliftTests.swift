@@ -1020,9 +1020,11 @@ struct PopopxMeshBridgeDeliveryReceiptTests {
                 receivedAt: .now,
                 body: .text(ackText)
             )))
+            // The ledger write and the host repaint hook are two steps, not one: wait for both, or
+            // the hook log can be read in between.
             try await settled {
                 let phase = try? outbox.entries(nowMs: nowMs).first?.phase
-                return phase == .delivered
+                return phase == .delivered && phases.all.count == 2
             }
             #expect(try outbox.entries(nowMs: nowMs).first?.phase == .delivered)
             #expect(phases.all.map(\.messageId) == [messageId, messageId])

@@ -11243,3 +11243,15 @@ alert title */
 "Waiting for your answer to the Bluetooth permission prompt. Once you answer it, this row reports the real radio state." = "正在等待你对蓝牙权限提示的答复。答复后，此行会显示真实的射频状态。";
 "Use POPOPX within the laws of the country you are in. We have zero tolerance for objectionable content and abusive behavior: public groups and Cabin broadcasts must carry no unlawful content, no spam and no harassment of other users. Reports are acted on within 24 hours by removing the offending content and ejecting the user who posted it." = "在您所在国家或地区的法律范围内使用 POPOPX。我们对令人反感的内容和滥用行为零容忍：公开群组和 Cabin 广播不得包含违法内容、垃圾信息或对其他用户的骚扰。我们会在 24 小时内处理举报，删除违规内容并驱逐发布者。";
 "Get POPOPX name" = "获得 POPOPX 名称";
+"Bluetooth is off" = "蓝牙已关闭";
+"Bluetooth access not granted" = "未授予蓝牙访问权限";
+"This device has no Bluetooth mesh" = "此设备不支持蓝牙组网";
+"Bluetooth unavailable" = "蓝牙不可用";
+"Peer out of Bluetooth range" = "对方超出蓝牙范围";
+"Peer wants to pair over Bluetooth" = "对方请求通过蓝牙配对";
+"%@ — approving binds this mesh key to a POPOPX contact" = "%@ —— 通过后会将该组网密钥绑定到一位 POPOPX 联系人";
+"Offline mesh is paused until Bluetooth is available." = "在蓝牙可用之前，离线组网已暂停。";
+"Paired automatically" = "已自动配对";
+"Silent pairing is on — %@ was bound without asking." = "静默配对已开启 —— 已在未询问的情况下绑定 %@。";
+"Bluetooth is down; this message goes over the POPOPX public network instead." = "蓝牙已关；此消息改经 POPOPX 公网发送。";
+"Bluetooth is down and there is no network — move closer to continue sending." = "蓝牙已关且没有网络 —— 请靠近一些再继续发送。";
