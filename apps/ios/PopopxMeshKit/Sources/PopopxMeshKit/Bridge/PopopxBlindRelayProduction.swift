@@ -631,17 +631,19 @@ public struct PopopxBlindRelayProductionHandler: PopopxAnonymousSMPDelivering {
         let outcome = await host.deliverSilently(trimmed, to: link, routeId: route.routeId, timeout: timeout)
         switch outcome {
         case let .success(delivery):
-            let temporary = delivery.temporary
-            let retired = routes.finish(
-                routeId: route.routeId,
-                contactId: temporary ? delivery.contactId : nil,
-                connectionId: temporary ? delivery.connectionId : nil
-            )
-            if temporary, let retired {
-                await host.destroySilently(retired)
+            if delivery.temporary {
+                _ = routes.bindContact(routeId: route.routeId, contactId: delivery.contactId)
+                if let connectionId = delivery.connectionId {
+                    _ = routes.bindConnection(routeId: route.routeId, connectionId: connectionId)
+                }
+                PopopxMeshLog.bridge.notice(
+                    "PopopxBlindRelay: hidden route retained route=\(route.routeId, privacy: .public) contact=\(delivery.contactId, privacy: .public) connection=\(delivery.connectionId ?? 0, privacy: .public) awaiting_ack=1"
+                )
+                return .success("smp-anon-\(route.routeId)")
             }
+            _ = routes.finish(routeId: route.routeId)
             PopopxMeshLog.bridge.notice(
-                "PopopxBlindRelay: hidden route settled route=\(route.routeId, privacy: .public) temporary=\(temporary ? 1 : 0, privacy: .public) destroyed=\(temporary && retired != nil ? 1 : 0, privacy: .public)"
+                "PopopxBlindRelay: hidden route settled route=\(route.routeId, privacy: .public) temporary=0 destroyed=0"
             )
             return .success("smp-anon-\(route.routeId)")
         case let .failure(error):

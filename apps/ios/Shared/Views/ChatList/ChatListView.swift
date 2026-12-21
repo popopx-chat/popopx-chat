@@ -710,16 +710,26 @@ struct ChatListView: View {
 
     // Spec: spec/client/chat-list.md#filteredChats
     private func filteredChats() -> [Chat] {
+        // Same exclusion rule as the active list (`ChatsListView.searchedEntries`): the shared gate
+        // hides the operator channel, redemption connections and blind-relay temporary routes /
+        // one-time connections (records and tombstones), so this legacy list cannot surface them.
+        let systemConfigRefs = chatModel.systemConfigChatRefs()
         if !searchChatFilteredByPopopxLink.isEmpty {
-            return chatModel.chats.filter { searchChatFilteredByPopopxLink.contains($0.id) }
+            return chatModel.chats.filter { chat in
+                searchChatFilteredByPopopxLink.contains(chat.id)
+                    && !PopopxSystemChatFilter.hides(chat.chatInfo, refs: systemConfigRefs)
+            }
         } else {
             let s = searchString()
             return s == ""
             ? chatModel.chats.filter { chat in
-                !chat.chatInfo.chatDeleted && !chat.chatInfo.contactCard && filtered(chat)
+                !chat.chatInfo.chatDeleted && !chat.chatInfo.contactCard
+                    && !PopopxSystemChatFilter.hides(chat.chatInfo, refs: systemConfigRefs)
+                    && filtered(chat)
             }
             : chatModel.chats.filter { chat in
                 let cInfo = chat.chatInfo
+                if PopopxSystemChatFilter.hides(cInfo, refs: systemConfigRefs) { return false }
                 return switch cInfo {
                 case let .direct(contact):
                     !contact.chatDeleted && !chat.chatInfo.contactCard && (

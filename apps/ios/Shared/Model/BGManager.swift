@@ -110,6 +110,10 @@ class BGManager {
     }
 
     // Spec: spec/services/notifications.md#receiveMessages-BG
+    static func canStartBackgroundRefresh(chatInitialized: Bool, hasController: Bool) -> Bool {
+        chatInitialized && hasController
+    }
+
     func receiveMessages(_ completeReceiving: @escaping (String) -> Void) {
         if (!self.completed) {
             logger.debug("BGManager.receiveMessages: in progress, exiting")
@@ -124,8 +128,13 @@ class BGManager {
                 do {
                     try initializeChat(start: true)
                 } catch let error {
-                    fatalError("Failed to start or load chats: \(responseError(error))")
+                    logger.error("BGManager.receiveMessages: failed to start or load chats: \(responseError(error))")
                 }
+            }
+            if !BGManager.canStartBackgroundRefresh(chatInitialized: m.chatInitialized, hasController: hasChatCtrl()) {
+                logger.error("BGManager.receiveMessages: skipping bgRefresh: chat controller not initialized")
+                completeReceiving("chat controller not initialized")
+                return
             }
             activateChat(appState: .bgRefresh)
             if m.currentUser == nil {

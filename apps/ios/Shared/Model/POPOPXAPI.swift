@@ -117,6 +117,10 @@ func chatApiSendCmdSync<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = tru
     // Startup no longer blocks the launch path on the runtime, so every synchronous entry point
     // carries the readiness barrier itself (a no-op once initialised).
     HaskellFFIExecutor.shared.ensureInitializedSync()
+    guard ctrl != nil || hasChatCtrl() else {
+        logger.error("chatSendCmd \(cmd.cmdType, privacy: .public) skipped: chat controller not initialized")
+        return .error(.unexpectedResult(type: "chat_controller_uninitialized"))
+    }
     if log {
         logger.debug("chatSendCmd \(cmd.cmdType, privacy: .public)")
     }
@@ -360,6 +364,10 @@ enum PopopxConnectFailover {
 // Spec: spec/api.md#chatApiSendCmd
 @inline(__always)
 func chatApiSendCmd<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDelay: Double? = nil, ctrl: chat_ctrl? = nil, retryNum: Int32 = 0, log: Bool = true) async -> APIResult<R> {
+    guard ctrl != nil || hasChatCtrl() else {
+        logger.error("chatSendCmd \(cmd.cmdType, privacy: .public) skipped: chat controller not initialized")
+        return .error(.unexpectedResult(type: "chat_controller_uninitialized"))
+    }
     // The core call blocks its thread for up to its own 15 s receive wait; it runs on the serial
     // command lane instead of whichever cooperative-pool thread picked the task up.
     do {
@@ -546,6 +554,10 @@ func apiStopChat() async throws {
 
 // Spec: spec/architecture.md#apiActivateChat
 func apiActivateChat() {
+    guard hasChatCtrl() else {
+        logger.error("apiActivateChat: chat controller not initialized")
+        return
+    }
     chatReopenStore()
     do {
         try sendCommandOkRespSync(.apiActivateChat(restoreChat: true))
@@ -560,6 +572,10 @@ func apiActivateChat() {
 
 // Spec: spec/architecture.md#apiSuspendChat
 func apiSuspendChat(timeoutMicroseconds: Int) {
+    guard hasChatCtrl() else {
+        logger.error("apiSuspendChat: chat controller not initialized")
+        return
+    }
     do {
         try sendCommandOkRespSync(.apiSuspendChat(timeoutMicroseconds: timeoutMicroseconds))
     } catch {
@@ -3498,6 +3514,13 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     contactId: cInfo.apiId,
                     itemId: cItem.id
                 )
+                // The sent echo may already carry the server's `sndSent` (the core skips the separate
+                // status event when the stored row reaches that status atomically), so settle here.
+                PopopxBlindRelaySilentHostDriver.shared.noteStatus(
+                    contactId: cInfo.apiId,
+                    itemId: cItem.id,
+                    status: cItem.meta.itemStatus
+                )
                 continue
             }
             if cInfo.chatType == .direct,
@@ -5797,7 +5820,9 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
             }
             await MainActor.run { ChatModel.shared.removeChat("@\(contactId)") }
         }
-        if !deleted, let connectionId = route.connectionId {
+        // The one-time anonymous connection must go regardless of the contact delete outcome: a
+        // successful contact delete leaves the minted pending connection behind as a list row.
+        if let connectionId = route.connectionId {
             do {
                 try await apiDeleteChat(type: .contactConnection, id: connectionId, chatDeleteMode: .full(notify: false))
             } catch {
@@ -6822,6 +6847,19 @@ enum PopopxOptimisticOutbound {
 
 // MARK: - Reverse Mesh Bridge host
 
+/// Decides where a reply's reverse carrier travels: through a local SMP contact when the beacon is
+/// tied to a relay contact this side already holds, otherwise through the anonymous return link the
+/// `reply_beacon` names. The chat the reply was typed in is never a valid target — sending the
+/// sealed carrier as a plain message in a friend chat (the old `plan.contactId` fallback) put it in
+/// the wrong queue and the offline peer never saw it.
+enum PopopxReverseReplyRoute {
+    static func localContactId(incomingRelay: Int64?, resolved: Int64?) -> Int64? {
+        if let incomingRelay, incomingRelay > 0 { return incomingRelay }
+        if let resolved, resolved > 0 { return resolved }
+        return nil
+    }
+}
+
 /// App-side owner of the reverse bridge roles: island beacon registry/receiver, remote reply beacon
 /// cache and dual-send planner, and trusted bridge-node beacon table/carrier forwarder. Built lazily
 /// with the fuse off; the component starts subscriptions only when the fuse turns on.
@@ -6979,11 +7017,10 @@ actor PopopxMeshReverseHost {
         // the reverse carrier must travel through.
         let incomingRelay = PopopxMeshBridgeIncomingChats.shared.relayContact(for: contactId)
             ?? PopopxMeshBridgeIncomingChats.shared.relayContact(forBeaconId: plan.beaconId)
-        let localContactId: Int64? = {
-            if let incomingRelay, incomingRelay > 0 { return incomingRelay }
-            if let resolved, resolved > 0 { return resolved }
-            return plan.contactId > 0 ? plan.contactId : nil
-        }()
+        let localContactId = PopopxReverseReplyRoute.localContactId(
+            incomingRelay: incomingRelay,
+            resolved: resolved
+        )
         if let targetContactId = localContactId {
             guard let sentIds = await PopopxMeshReverseHost.sendSMPText(
                 plan.reverseCarrierText,
@@ -7004,9 +7041,9 @@ actor PopopxMeshReverseHost {
             )
             return
         }
-        // A stranger bridge carried the original: no local contact backs the reply beacon, so the
-        // sealed carrier goes straight to the beacon's anonymous return queue. No chat, contact or
-        // temporary row is created on this side.
+        // No local relay contact backs the reply beacon (a friend reply to a bridged message, or a
+        // stranger bridge): the sealed carrier goes straight to the beacon's anonymous return link.
+        // No chat, contact or temporary row is created on this side.
         switch await PopopxAnonymousSMPTransport.shared.deliver(
             plan.reverseCarrierText,
             to: plan.reverseHeader

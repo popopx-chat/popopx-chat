@@ -35,6 +35,10 @@ public func getChatCtrl() -> chat_ctrl {
     fatalError("chat controller not initialized")
 }
 
+public func resolveChatCtrl(_ ctrl: chat_ctrl?, live: chat_ctrl?) -> chat_ctrl? {
+    ctrl ?? live
+}
+
 public func chatMigrateInit(_ useKey: String? = nil, confirmMigrations: MigrationConfirmation? = nil, backgroundMode: Bool = false) -> (Bool, DBMigrationResult) {
     if let res = migrationResult { return res }
     ensureRTSReady()
@@ -123,6 +127,10 @@ public func chatCloseStore() {
 
 public func chatReopenStore() {
     ensureRTSReady()
+    guard hasChatCtrl() else {
+        logger.error("chatReopenStore: chat controller not initialized")
+        return
+    }
     let err = fromCString(chat_reopen_store(getChatCtrl()))
     if err != "" {
         logger.error("chatReopenStore error: \(err)")
@@ -147,8 +155,12 @@ public func sendPOPOPXCmd<R: ChatAPIResult>(_ cmd: ChatCmdProtocol, _ ctrl: chat
 @inline(__always)
 public func sendPOPOPXCmdStr(_ cmd: String, _ ctrl: chat_ctrl? = nil, retryNum: Int32) -> Data? {
     ensureRTSReady()
+    guard let controller = resolveChatCtrl(ctrl, live: chatController) else {
+        logger.error("sendPOPOPXCmdStr: chat controller not initialized")
+        return nil
+    }
     var c = cmd.cString(using: .utf8)!
-    return if let cjson = chat_send_cmd_retry(ctrl ?? getChatCtrl(), &c, retryNum) {
+    return if let cjson = chat_send_cmd_retry(controller, &c, retryNum) {
         dataFromCString(cjson)
     } else {
         nil
@@ -161,7 +173,11 @@ public let MESSAGE_TIMEOUT: Int32 = 15_000_000
 @inline(__always)
 public func recvPOPOPXMsg<R: ChatAPIResult>(_ ctrl: chat_ctrl? = nil, messageTimeout: Int32 = MESSAGE_TIMEOUT) -> APIResult<R>? {
     ensureRTSReady()
-    if let cjson = chat_recv_msg_wait(ctrl ?? getChatCtrl(), messageTimeout),
+    guard let controller = resolveChatCtrl(ctrl, live: chatController) else {
+        logger.debug("recvPOPOPXMsg: chat controller not initialized")
+        return nil
+    }
+    if let cjson = chat_recv_msg_wait(controller, messageTimeout),
        let d = dataFromCString(cjson) {
         return decodeAPIResult(d)
     } else {

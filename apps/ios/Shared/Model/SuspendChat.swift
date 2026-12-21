@@ -117,7 +117,7 @@ func activateChat(appState: AppState = .active) {
     logger.debug("DEBUGGING: activateChat")
     suspendLockQueue.sync {
         AppChatState.shared.set(appState)
-        if ChatModel.ok { apiActivateChat() }
+        if ChatModel.ok && hasChatCtrl() { apiActivateChat() }
         logger.debug("DEBUGGING: activateChat: after apiActivateChat")
     }
 }
