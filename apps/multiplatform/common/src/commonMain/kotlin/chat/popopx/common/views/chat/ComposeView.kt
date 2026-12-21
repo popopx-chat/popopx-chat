@@ -666,7 +666,10 @@ fun ComposeView(
     val meshEnabled = PopopxMeshKillSwitch.shared.isEnabled.value
     val freshLinks = try {
       PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forContact(contactId)
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "mesh_links_load_failed contact=$contactId reason=${e::class.simpleName}")
       popopxActiveMeshBinding.links
     }
     val engine = PopopxMeshKillSwitch.shared.engine()
@@ -692,11 +695,21 @@ fun ComposeView(
     val fingerprint = link.meshFingerprint?.let { PopopxMeshFingerprint.normalize(it) }
     val activeMeshRoute = fingerprint != null && engine.isFingerprintInRange(fingerprint)
     val activeReverseBridge =
-      !localMeshOnly && !activeMeshRoute &&
-        runCatching { PopopxReverseMeshRuntime.shared.hasActiveReverseBridge() }.getOrDefault(false)
+      !localMeshOnly && !activeMeshRoute && try {
+        PopopxReverseMeshRuntime.shared.hasActiveReverseBridge()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        false
+      }
     val meshNeighbour =
-      !localMeshOnly && !activeMeshRoute && !activeReverseBridge &&
-        runCatching { engine.hasMeshNeighbour() }.getOrDefault(false)
+      !localMeshOnly && !activeMeshRoute && !activeReverseBridge && try {
+        engine.hasMeshNeighbour()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        false
+      }
     val allowAnonymousBridge = PopopxMeshAdvancedSettings().allowAnonymousBridge()
     val bridgeUplink =
       PopopxDualPathPolicy.offlineBridgeUplink(
@@ -752,6 +765,22 @@ fun ComposeView(
 
   suspend fun send(chat: Chat, mc: MsgContent, quoted: Long?, file: CryptoFile? = null, live: Boolean = false, ttl: Int?, mentions: Map<String, Long>, sign: Boolean = false): ChatItem? {
     val cInfo = chat.chatInfo
+    val replyText = when (mc) {
+      is MsgContent.MCText -> mc.text
+      is MsgContent.MCLink -> mc.text
+      else -> null
+    }
+    // With a live reply beacon cached for a direct contact, a failed primary send must not abort the
+    // reverse leg: the responder peer may be reachable only through the trusted bridge queue.
+    val reverseBeaconActive =
+      cInfo is ChatInfo.Direct && file == null && !live && ttl == null && !replyText.isNullOrBlank() &&
+        try {
+          PopopxReverseMeshRuntime.shared.hasActiveReplyBeacon(cInfo.contact.contactId)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          false
+        }
     val meshFallbackText = PopopxDirectMeshChat.directFallbackText(cInfo, mc, quoted, file, live, ttl, mentions, sign)
     if (meshFallbackText != null && cInfo is ChatInfo.Direct) {
       if (!PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value)) {
@@ -761,7 +790,10 @@ fun ComposeView(
       val meshEnabled = PopopxMeshKillSwitch.shared.isEnabled.value
       val freshLinks = try {
         PopopxMeshContactLinkStore(PopopxMeshSecretStore()).forContact(contactId)
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "mesh_links_load_failed contact=$contactId reason=${e::class.simpleName}")
         popopxActiveMeshBinding.links
       }
       val engine = PopopxMeshKillSwitch.shared.engine()
@@ -773,11 +805,21 @@ fun ComposeView(
         PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value) &&
           PopopxMeshBoundChatPolicy.smpSendable(cInfo)
       val activeReverseBridge =
-        !smpOnline && !localMeshOnly && !activeMeshRoute &&
-          runCatching { PopopxReverseMeshRuntime.shared.hasActiveReverseBridge() }.getOrDefault(false)
+        !smpOnline && !localMeshOnly && !activeMeshRoute && try {
+          PopopxReverseMeshRuntime.shared.hasActiveReverseBridge()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          false
+        }
       val meshNeighbour =
-        !smpOnline && !localMeshOnly && !activeMeshRoute && !activeReverseBridge &&
-          runCatching { engine?.hasMeshNeighbour() == true }.getOrDefault(false)
+        !smpOnline && !localMeshOnly && !activeMeshRoute && !activeReverseBridge && try {
+          engine?.hasMeshNeighbour() == true
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          false
+        }
       val bridgeUplink =
         PopopxDualPathPolicy.offlineBridgeUplink(
           smpOnline = smpOnline,
@@ -807,15 +849,21 @@ fun ComposeView(
               "neighbour=${if (meshNeighbour) 1 else 0} reply_beacon=${if (activeReverseBridge) 1 else 0}",
           )
         }
+        val smpLinkAvailable =
+          !cInfo.contact.contactLink.isNullOrBlank() || !link?.smpIdentity.isNullOrBlank()
         val sendRoute =
           PopopxDualPathPolicy.choose(
             smpOnline = smpOnline,
             localMeshOnly = localMeshOnly,
             meshBound = meshState.meshBound,
             activeMeshRoute = activeMeshRoute,
+            smpLinkAvailable = smpLinkAvailable,
           )
         if (sendRoute != PopopxSendRoute.SMP_ONLY) {
           if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return null
+          val messageId = PopopxDirectMeshChat.newMessageId()
+          val timestampMillis = System.currentTimeMillis()
+          val localItemId = PopopxOfflineQueue.localItemIdFor(messageId)
           if (link != null && engine != null) {
             val sent = try {
               when (sendRoute) {
@@ -823,12 +871,18 @@ fun ComposeView(
                   engine = engine,
                   link = link,
                   text = meshFallbackText,
+                  messageId = messageId,
+                  itemId = localItemId,
+                  timestampMillis = timestampMillis,
                   contactLink = cInfo.contact.contactLink,
                 )
                 PopopxSendRoute.MESH_ONLY -> PopopxDirectMeshChat.sendOverMesh(
                   engine = engine,
                   link = link,
                   text = meshFallbackText,
+                  messageId = messageId,
+                  itemId = localItemId,
+                  timestampMillis = timestampMillis,
                   localMeshOnly = localMeshOnly,
                   allowAnonymousBridge = PopopxMeshAdvancedSettings().allowAnonymousBridge(),
                   contactLink = cInfo.contact.contactLink,
@@ -836,6 +890,8 @@ fun ComposeView(
                 )
                 PopopxSendRoute.SMP_ONLY -> null
               }
+            } catch (e: CancellationException) {
+              throw e
             } catch (e: Throwable) {
               Log.w("POPOPX_MESH", "mesh_send_failed route=$sendRoute reason=${e::class.simpleName}")
               null
@@ -847,22 +903,22 @@ fun ComposeView(
               return sent
             }
           }
-          return null
+          // A mesh-only send failure must never fall through to the normal SMP path; only an active
+          // reverse reply beacon may carry the same text over the trusted bridge leg.
+          if (!reverseBeaconActive) {
+            return PopopxOfflineMessaging.presentQueued(
+              chat = chat,
+              chatInfo = cInfo,
+              text = meshFallbackText,
+              messageId = messageId,
+              localItemId = localItemId,
+              timestampMillis = timestampMillis,
+              pendingSmp = !localMeshOnly && smpLinkAvailable,
+            )
+          }
         }
       }
     }
-    val replyText = when (mc) {
-      is MsgContent.MCText -> mc.text
-      is MsgContent.MCLink -> mc.text
-      else -> null
-    }
-    // With a live reply beacon cached for a direct contact, a failed primary send must not abort the
-    // reverse leg: the responder peer may be reachable only through the trusted bridge queue.
-    val reverseBeaconActive =
-      cInfo is ChatInfo.Direct && file == null && !live && ttl == null && !replyText.isNullOrBlank() &&
-        runCatching {
-          PopopxReverseMeshRuntime.shared.hasActiveReplyBeacon(cInfo.contact.contactId)
-        }.getOrDefault(false)
     if (reverseBeaconActive && cInfo is ChatInfo.Direct && replyText != null) {
       if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) {
         if (file != null) removeFile(file.filePath)
@@ -899,6 +955,8 @@ fun ComposeView(
                 messageId = sharedMsgId,
                 text = replyText,
               )
+            } catch (e: CancellationException) {
+              throw e
             } catch (e: Throwable) {
               Log.w("POPOPX_MESH", "reverse_reply_trigger_failed reason=${e::class.simpleName}")
             }
@@ -1000,6 +1058,8 @@ fun ComposeView(
               messageId = sharedMsgId,
               text = replyText,
             )
+          } catch (e: CancellationException) {
+            throw e
           } catch (e: Throwable) {
             Log.w("POPOPX_MESH", "reverse_reply_trigger_failed reason=${e::class.simpleName}")
           }

@@ -1,5 +1,6 @@
 package chat.popopx.common.model
 
+import chat.popopx.common.mesh.PopopxAckBoundaryNormalizer
 import chat.popopx.common.mesh.PopopxBlindRelayProductionHost
 import chat.popopx.common.mesh.PopopxBridgeRelaySource
 import chat.popopx.common.mesh.PopopxMeshBridgeAck
@@ -51,6 +52,7 @@ import chat.popopx.common.model.SMPProxyFallback.AllowProtected
 import chat.popopx.common.model.SMPProxyMode.Always
 import dev.icerock.moko.resources.compose.painterResource
 import chat.popopx.common.platform.*
+import chat.popopx.common.signal.PopopxSilentChatMask
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.signal.popopxHidesSilentChat
 import chat.popopx.common.ui.theme.*
@@ -795,6 +797,7 @@ object ChatController {
         withContext(Dispatchers.Main) {
           val chats = apiGetChats(null)
           chatModel.chatsContext.updateChats(chats)
+          PopopxMeshBridgeProductionDelivery.restoreBridgeIncomingChatRows()
         }
         Log.d(TAG, "startChat: running")
       }
@@ -885,6 +888,9 @@ object ChatController {
     withContext(Dispatchers.Main) {
       val chats = apiGetChats(rhId)
       chatModel.chatsContext.updateChats(chats, keepingChatId = keepingChatId)
+      if (rhId == null) {
+        PopopxMeshBridgeProductionDelivery.restoreBridgeIncomingChatRows()
+      }
     }
     chatModel.userTags.value = if (hasUser) apiGetChatTags(rhId) ?: emptyList() else emptyList()
     chatModel.activeChatTagFilter.value = null
@@ -1850,7 +1856,14 @@ object ChatController {
   }
 
   suspend fun apiConnectPlan(rh: Long?, connLink: String, resolveMode: PlanResolveMode = PlanResolveMode.PRMUnknown, linkOwnerSig: LinkOwnerSig? = null, inProgress: MutableState<Boolean>, silentFailover: Boolean = false, onProgress: ((index: Int, total: Int) -> Unit)? = null): ConnectionPlanResult? {
-    val userId = kotlin.runCatching { currentUserId("apiConnectPlan") }.getOrElse { return null }
+    val userId = try {
+      currentUserId("apiConnectPlan")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiConnectPlan unavailable reason=${e::class.simpleName}")
+      return null
+    }
     // This build's core carries placeholder presets, so a host-only short link cannot be completed to
     // a pinned server there; do the same swap the desktop core's restoreShortLink performs, from the
     // signed server table the core itself was configured with.
@@ -2116,6 +2129,50 @@ object ChatController {
     return null
   }
 
+  /** Quiet prepared-contact creation for hidden blind-relay legs; never shows alerts or terminal items. */
+  suspend fun apiPrepareContactQuiet(rh: Long?, connLink: CreatedConnLink, contactShortLinkData: ContactShortLinkData, verifiedDomain: PopopxDomain? = null): Chat? {
+    val userId = try {
+      currentUserId("apiPrepareContactQuiet")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiPrepareContactQuiet unavailable reason=${e::class.simpleName}")
+      return null
+    }
+    return try {
+      val r = sendCmd(rh, CC.APIPrepareContact(userId, connLink, contactShortLinkData, verifiedDomain), log = false)
+      if (r is API.Result && r.res is CR.NewPreparedChat) {
+        if (rh == null) r.res.chat else r.res.chat.copy(remoteHostId = rh)
+      } else {
+        Log.w(TAG, "apiPrepareContactQuiet failed response=${r.responseType}")
+        null
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiPrepareContactQuiet error reason=${e::class.simpleName}")
+      null
+    }
+  }
+
+  /** Quiet prepared-contact connect for hidden blind-relay legs; returns the started contact handle. */
+  suspend fun apiConnectPreparedContactQuiet(rh: Long?, contactId: Long, incognito: Boolean, msg: MsgContent?): Contact? {
+    return try {
+      val r = sendCmdSilentlyFailover(rh, CC.APIConnectPreparedContact(contactId, incognito, msg), log = false)
+      if (r is API.Result && r.res is CR.StartedConnectionToContact) {
+        r.res.contact
+      } else {
+        Log.w(TAG, "apiConnectPreparedContactQuiet failed contact=$contactId response=${r?.responseType}")
+        null
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiConnectPreparedContactQuiet error contact=$contactId reason=${e::class.simpleName}")
+      null
+    }
+  }
+
   suspend fun apiConnectPreparedGroup(rh: Long?, groupId: Long, incognito: Boolean, msg: MsgContent?): Pair<GroupInfo, List<RelayConnectionResult>>? {
     val r = sendCmdWithRetry(rh, CC.APIConnectPreparedGroup(groupId, incognito, msg))
     if (r is API.Result && r.res is CR.StartedConnectionToGroup) return Pair(r.res.groupInfo, r.res.relayResults)
@@ -2193,8 +2250,19 @@ object ChatController {
     return try {
       val r = sendCmd(rh, CC.ApiDeleteChat(type, id, ChatDeleteMode.Full(notify = false)), log = false)
       val ok = r is API.Result && r.res is CR.ContactDeleted
-      if (!ok) Log.w(TAG, "apiDeleteContactQuiet failed contact=$id response=${r.responseType}")
-      ok
+      if (ok) return true
+      val storeError = ((r as? API.Error)?.err as? ChatError.ChatErrorStore)?.storeError
+      if (storeError is StoreError.ContactNotFound) return true
+      Log.w(
+        TAG,
+        "apiDeleteContactQuiet failed contact=$id response=${r.responseType} details=${r.details}",
+      )
+      false
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiDeleteContactQuiet error contact=$id reason=${e::class.simpleName}")
+      false
     } finally {
       chatModel.deletedChats.value -= key
     }
@@ -2208,8 +2276,21 @@ object ChatController {
     return try {
       val r = sendCmd(rh, CC.ApiDeleteChat(type, connId, ChatDeleteMode.Full(notify = false)), log = false)
       val ok = r is API.Result && r.res is CR.ContactConnectionDeleted
-      if (!ok) Log.w(TAG, "apiDeleteConnectionQuiet failed conn=$connId response=${r.responseType}")
-      ok
+      if (ok) return true
+      val storeError = ((r as? API.Error)?.err as? ChatError.ChatErrorStore)?.storeError
+      if (storeError is StoreError.ConnectionNotFoundById || storeError is StoreError.PendingConnectionNotFound) {
+        return true
+      }
+      Log.w(
+        TAG,
+        "apiDeleteConnectionQuiet failed conn=$connId response=${r.responseType} details=${r.details}",
+      )
+      false
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiDeleteConnectionQuiet error conn=$connId reason=${e::class.simpleName}")
+      false
     } finally {
       chatModel.deletedChats.value -= key
     }
@@ -2443,10 +2524,26 @@ object ChatController {
   }
 
   suspend fun apiRejectContactRequestQuiet(rh: Long?, contactReqId: Long): Boolean {
-    val r = sendCmd(rh, CC.ApiRejectContact(contactReqId), log = false)
-    if (r is API.Result && r.res is CR.ContactRequestRejected) return true
-    Log.w(TAG, "apiRejectContactRequestQuiet failed response=${r.responseType}")
-    return false
+    return try {
+      val r = sendCmd(rh, CC.ApiRejectContact(contactReqId), log = false)
+      if (r is API.Result && r.res is CR.ContactRequestRejected) return true
+      val storeError = ((r as? API.Error)?.err as? ChatError.ChatErrorStore)?.storeError
+      if (storeError is StoreError.ContactRequestNotFound ||
+        storeError is StoreError.InvalidContactRequestEntity
+      ) {
+        return true
+      }
+      Log.w(
+        TAG,
+        "apiRejectContactRequestQuiet failed request=$contactReqId response=${r.responseType} details=${r.details}",
+      )
+      false
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiRejectContactRequestQuiet error request=$contactReqId reason=${e::class.simpleName}")
+      false
+    }
   }
 
   suspend fun apiGetCallInvitations(rh: Long?): List<RcvCallInvitation> {
@@ -3246,6 +3343,31 @@ object ChatController {
   }
 
   // Spec: spec/api.md#processReceivedMsg
+  private fun cancelInboundTempNotification(contact: Contact) {
+    try {
+      contact.contactRequestId?.takeIf { it > 0L }?.let {
+        ntfManager.cancelNotificationsForChat(contactRequestChatId(it))
+      }
+      ntfManager.cancelNotificationsForChat(contact.id)
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "bridge_inbound_notification_cancel_failed reason=${e::class.simpleName}")
+    }
+  }
+
+  private suspend fun cleanupInboundTempContact(contactId: Long, reason: String) {
+    if (contactId <= 0L) return
+    try {
+      PopopxBlindRelayProductionHost.shared.cleanupInboundContact(contactId, reason)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_temp_cleanup_failed contact=$contactId reason=$reason error=${e::class.simpleName}",
+      )
+    }
+  }
+
   private suspend fun processReceivedMsg(msg: API) {
     lastMsgReceivedTimestamp = System.currentTimeMillis()
     val rhId = msg.rhId
@@ -3272,6 +3394,7 @@ object ChatController {
           connectionId,
           r.contact.contactId,
           r.contact.contactLink,
+          ready = r.contact.sndReady,
         )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
@@ -3306,6 +3429,7 @@ object ChatController {
           r.contact.activeConn?.connId,
           r.contact.contactId,
           r.contact.contactLink,
+          ready = false,
         )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
@@ -3323,6 +3447,7 @@ object ChatController {
           r.contact.activeConn?.connId,
           r.contact.contactId,
           r.contact.contactLink,
+          ready = true,
         )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
@@ -3337,12 +3462,31 @@ object ChatController {
       }
       is CR.ReceivedContactRequest -> {
         val contactRequest = r.contactRequest
-        val chatDirect = r.chat_?.chatInfo as? ChatInfo.Direct
+        val chatInfo = r.chat_?.chatInfo
+        val direct = chatInfo as? ChatInfo.Direct
+        val pendingConnection = chatInfo as? ChatInfo.ContactConnection
+        val connectionId = direct?.contact?.activeConn?.connId
+          ?: pendingConnection?.contactConnection?.pccConnId
+        val contactId = direct?.contact?.contactId ?: 0L
+        val routeLink = direct?.contact?.contactLink
+          ?: pendingConnection?.contactConnection?.connLinkInv?.connFullLink
+          ?: pendingConnection?.contactConnection?.connLinkInv?.connShortLink
+          ?: contactRequest.profile.contactLink
         val blindRelay = PopopxBlindRelayProductionHost.shared.onInboundContact(
-          chatDirect?.contact?.activeConn?.connId,
-          chatDirect?.contact?.contactId ?: 0L,
-          contactRequest.profile.contactLink,
+          connectionId,
+          contactId,
+          routeLink,
+          ready = direct?.contact?.sndReady == true,
+          requestId = contactRequest.contactRequestId,
         )
+        if (blindRelay) {
+          if (contactId > 0L) PopopxSilentChatMask.maskContact(contactId)
+          if (connectionId != null && connectionId > 0L) PopopxSilentChatMask.maskConnection(connectionId)
+          PopopxSilentChatMask.maskRequest(contactRequest.contactRequestId)
+          if (chatInfo != null && chatInfo is ChatInfo.ContactRequest) {
+            PopopxSilentChatMask.maskRequest(chatInfo.contactRequest.contactRequestId)
+          }
+        }
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
             if (r.chat_ != null) { // means contact request was created with contact, so we need to add/update contact chat
@@ -3361,7 +3505,9 @@ object ChatController {
             }
           }
         }
-        if (!blindRelay) ntfManager.notifyContactRequestReceived(r.user, ChatInfo.ContactRequest(contactRequest))
+        if (!blindRelay && !PopopxSilentChatMask.hidesRequest(contactRequest.contactRequestId)) {
+          ntfManager.notifyContactRequestReceived(r.user, ChatInfo.ContactRequest(contactRequest))
+        }
       }
       is CR.ContactUpdated -> {
         if (active(r.user) && chatModel.chatsContext.hasChat(rhId, r.toContact.id)) {
@@ -3401,18 +3547,28 @@ object ChatController {
           var cItem = chatItem.chatItem
           val rawText = (cItem.content.msgContent as? MsgContent.MCText)?.text
           if (cInfo.chatType == ChatType.Direct && rawText != null) {
-            val isReverseAck = rawText.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)
-            val isReverseRegistration = rawText.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
-            val isReverseGrant = rawText.startsWith(PopopxReverseMeshBridgeWire.GRANT_PREFIX)
-            val isReverseNack = rawText.startsWith(PopopxReverseMeshBridgeWire.NACK_PREFIX)
-            val isReverseCarrier = rawText.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
-            val isBridgeAck = rawText.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
+            val controlText = rawText.trim()
+            val isReverseAck = controlText.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)
+            val isReverseRegistration = controlText.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
+            val isReverseGrant = controlText.startsWith(PopopxReverseMeshBridgeWire.GRANT_PREFIX)
+            val isReverseNack = controlText.startsWith(PopopxReverseMeshBridgeWire.NACK_PREFIX)
+            val isReverseCarrier = controlText.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
+            val isBridgeAck = controlText.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
             if (isReverseAck || isReverseRegistration || isReverseGrant || isReverseNack ||
               isReverseCarrier || isBridgeAck
             ) {
+              val directContact = (cInfo as? ChatInfo.Direct)?.contact
+              val directContactId = directContact?.contactId ?: 0L
+              val inboundTemp = directContact != null &&
+                PopopxBlindRelayProductionHost.shared.markInboundTemporaryContact(directContact)
+              if (inboundTemp && directContact != null) cancelInboundTempNotification(directContact)
               val discarded = PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
-              val directContactId = (cInfo as? ChatInfo.Direct)?.contact?.contactId ?: 0L
               val runtime = PopopxReverseMeshRuntime.shared
+              val fallbackBoundary = when {
+                isBridgeAck -> PopopxAckBoundaryNormalizer.normalizeBridgeAck(controlText)?.fallback == true
+                isReverseAck -> PopopxAckBoundaryNormalizer.normalizeReverseAck(controlText)?.fallback == true
+                else -> false
+              }
               val handled = when {
                 isReverseRegistration || isReverseGrant || isReverseNack -> {
                   Log.w(
@@ -3421,9 +3577,9 @@ object ChatController {
                   )
                   false
                 }
-                isBridgeAck -> runtime.handleInboundSmpBridgeAck(directContactId, rawText)
-                isReverseAck -> runtime.handleInboundSmpAck(directContactId, rawText)
-                else -> runtime.handleInboundSmpCarrier(directContactId, rawText)
+                isBridgeAck -> runtime.handleInboundSmpBridgeAck(directContactId, controlText)
+                isReverseAck -> runtime.handleInboundSmpAck(directContactId, controlText)
+                else -> runtime.handleInboundSmpCarrier(directContactId, controlText)
               }
               val kind = when {
                 isReverseRegistration -> "registration"
@@ -3436,24 +3592,42 @@ object ChatController {
               Log.i(
                 "POPOPX_MESH",
                 "reverse_smp_intercept chat=${cInfo.apiId} item=${cItem.id} kind=$kind " +
-                  "discarded=$discarded handled=$handled",
+                  "fallback=${if (fallbackBoundary) 1 else 0} discarded=$discarded handled=$handled",
               )
+              if (inboundTemp && directContact != null) {
+                val deferredCarrier = isReverseCarrier && handled
+                if (!deferredCarrier) cleanupInboundTempContact(directContact.contactId, "reverse_smp_$kind")
+              }
               return@forEach
             }
           }
           if (cInfo.chatType == ChatType.Direct &&
             rawText != null &&
-            rawText.startsWith(PopopxMeshBridgeCarrier.WIRE_PREFIX)
+            rawText.trim().startsWith(PopopxMeshBridgeCarrier.WIRE_PREFIX)
           ) {
-            val carrier = PopopxMeshBridgeCarrier.decode(rawText)
+            val carrierText = rawText.trim()
+            val directContact = (cInfo as? ChatInfo.Direct)?.contact
+            val requestTemp = directContact != null &&
+              PopopxBlindRelayProductionHost.shared.isInboundTemporaryRequest(directContact)
+            val inboundTemp = directContact != null &&
+              PopopxBlindRelayProductionHost.shared.markInboundTemporaryContact(directContact)
+            if (inboundTemp && directContact != null) cancelInboundTempNotification(directContact)
+            val carrier = PopopxMeshBridgeCarrier.decode(carrierText)
             val opened = carrier?.let { PopopxMeshBridgeProductionDelivery.openCarrierEnvelope(it) }
             val payload = opened?.text?.let { PopopxReverseMeshBridgeCodec.decodeBridgePayload(it) }
             if (carrier == null || opened == null || payload == null) {
               Log.w("POPOPX_MESH", "bridge_carrier_rejected chat=${cInfo.apiId} item=${cItem.id}")
               PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+              if (inboundTemp && directContact != null) {
+                if (requestTemp) {
+                  cleanupInboundTempContact(directContact.contactId, "bridge_carrier_rejected")
+                } else {
+                  PopopxBlindRelayProductionHost.shared.unmarkInboundTemporaryContact(directContact.contactId)
+                }
+              }
               return@forEach
             }
-            val relayContactId = (cInfo as? ChatInfo.Direct)?.contact?.contactId ?: 0L
+            val relayContactId = directContact?.contactId ?: 0L
             val runtime = PopopxReverseMeshRuntime.shared
             val discarded = PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
             val outcome = runtime.receiveBridgeMessage(
@@ -3464,6 +3638,19 @@ object ChatController {
               remoteHostId = rhId,
               now = runtime.currentTimeMillis(),
             )
+            if (inboundTemp && directContact != null) {
+              val deliveredOutcome = outcome?.takeIf { it.delivered }
+              val resolvedSameRelay = deliveredOutcome != null &&
+                !deliveredOutcome.standalone &&
+                deliveredOutcome.targetContactId == relayContactId &&
+                relayContactId > 0L
+              val cleanupRelay = !resolvedSameRelay
+              if (cleanupRelay) {
+                cleanupInboundTempContact(directContact.contactId, "bridge_carrier_routed")
+              } else {
+                PopopxBlindRelayProductionHost.shared.unmarkInboundTemporaryContact(directContact.contactId)
+              }
+            }
             if (outcome == null || !outcome.delivered) {
               Log.w(
                 "POPOPX_MESH",

@@ -28,11 +28,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 // never race on a plain set; `.value` in-place mutation is replaced by immutable copies.
 
 object PopopxSilentChatMask {
+  private data class ConnectionContact(val contactId: Long, val ready: Boolean)
+
+  private val lock = Any()
   private val connections = MutableStateFlow<Set<Long>>(emptySet())
   private val contacts = MutableStateFlow<Set<Long>>(emptySet())
+  private val requests = MutableStateFlow<Set<Long>>(emptySet())
   private val retiredConnections = MutableStateFlow<Set<Long>>(emptySet())
   private val retiredContacts = MutableStateFlow<Set<Long>>(emptySet())
   private val blindRelayRoutes = MutableStateFlow<Set<String>>(emptySet())
+  private val connectionContacts = MutableStateFlow<Map<Long, ConnectionContact>>(emptyMap())
+  private val readyContacts = MutableStateFlow<Set<Long>>(emptySet())
 
   fun maskConnection(connId: Long) {
     connections.value = connections.value + connId
@@ -49,6 +55,96 @@ object PopopxSilentChatMask {
 
   fun unmaskContact(contactId: Long) {
     contacts.value = contacts.value - contactId
+  }
+
+  fun maskRequest(contactRequestId: Long) {
+    if (contactRequestId <= 0L) return
+    synchronized(lock) { requests.value = requests.value + contactRequestId }
+  }
+
+  fun unmaskRequest(contactRequestId: Long) {
+    if (contactRequestId <= 0L) return
+    synchronized(lock) { requests.value = requests.value - contactRequestId }
+  }
+
+  fun hidesRequest(contactRequestId: Long): Boolean =
+    contactRequestId > 0L && contactRequestId in requests.value
+
+  /**
+   * Readiness observed on the raw contact stream for a temporary blind-relay connection. The
+   * temporary Direct row is intentionally absent from ChatModel (or arrives late), so the host must
+   * not depend on scanning `ChatModel.chats` to learn that the anonymous leg is send-ready.
+   */
+  fun markConnectionContact(connectionId: Long, contactId: Long, ready: Boolean) {
+    if (connectionId <= 0L || contactId <= 0L) return
+    synchronized(lock) {
+      val previous = connectionContacts.value[connectionId]
+      val alreadyReady = previous?.contactId == contactId &&
+        (previous.ready || contactId in readyContacts.value)
+      val effectiveReady = ready || alreadyReady
+      val updated = connectionContacts.value + (connectionId to ConnectionContact(contactId, effectiveReady))
+      connectionContacts.value = updated
+      if (effectiveReady) readyContacts.value = readyContacts.value + contactId
+    }
+  }
+
+  fun markContactReady(contactId: Long, ready: Boolean = true) {
+    if (contactId <= 0L) return
+    synchronized(lock) {
+      val effectiveReady = ready || contactId in readyContacts.value
+      if (effectiveReady) readyContacts.value = readyContacts.value + contactId
+      val updated = connectionContacts.value.mapValues { (_, entry) ->
+        if (entry.contactId == contactId && entry.ready != effectiveReady) {
+          entry.copy(ready = effectiveReady)
+        } else {
+          entry
+        }
+      }
+      connectionContacts.value = updated
+    }
+  }
+
+  fun blindRelayContactForConnection(connectionId: Long): Long? {
+    if (connectionId <= 0L) return null
+    return connectionContacts.value[connectionId]?.contactId
+  }
+
+  fun blindRelayReadyContactForConnection(connectionId: Long): Long? {
+    if (connectionId <= 0L) return null
+    val entry = connectionContacts.value[connectionId] ?: return null
+    return entry.contactId.takeIf { entry.ready || it in readyContacts.value }
+  }
+
+  fun isContactReady(contactId: Long): Boolean =
+    contactId > 0L && contactId in readyContacts.value
+
+  fun isBlindRelayContact(contactId: Long): Boolean =
+    contactId > 0L && (
+      contactId in readyContacts.value ||
+        connectionContacts.value.values.any { it.contactId == contactId }
+      )
+
+  fun clearConnectionContact(connectionId: Long?) {
+    if (connectionId == null || connectionId <= 0L) return
+    synchronized(lock) {
+      val entry = connectionContacts.value[connectionId] ?: return
+      val remaining = connectionContacts.value - connectionId
+      connectionContacts.value = remaining
+      if (remaining.values.none { it.contactId == entry.contactId }) {
+        readyContacts.value = readyContacts.value - entry.contactId
+      }
+    }
+  }
+
+  fun clearContactReadiness(contactId: Long?) {
+    if (contactId == null || contactId <= 0L) return
+    synchronized(lock) {
+      readyContacts.value = readyContacts.value - contactId
+      val updated = connectionContacts.value.mapValues { (_, entry) ->
+        if (entry.contactId == contactId) entry.copy(ready = false) else entry
+      }
+      connectionContacts.value = updated
+    }
   }
 
   /**
@@ -110,11 +206,16 @@ object PopopxSilentChatMask {
 
   /** Test/`PanicWipe`-style reset. Memory only: the persisted table is the router's to wipe. */
   fun clear() {
-    connections.value = emptySet()
-    contacts.value = emptySet()
-    retiredConnections.value = emptySet()
-    retiredContacts.value = emptySet()
-    blindRelayRoutes.value = emptySet()
+    synchronized(lock) {
+      connections.value = emptySet()
+      contacts.value = emptySet()
+      requests.value = emptySet()
+      retiredConnections.value = emptySet()
+      retiredContacts.value = emptySet()
+      blindRelayRoutes.value = emptySet()
+      connectionContacts.value = emptyMap()
+      readyContacts.value = emptySet()
+    }
   }
 
   private fun normalizeBlindRelayRoute(route: String?): String? =
@@ -147,6 +248,7 @@ fun popopxHidesSilentChat(cInfo: ChatInfo): Boolean = when (cInfo) {
       cInfo.contact.activeConn?.connId?.let { PopopxSilentChatMask.hidesConnection(it) } == true ||
       contactLinkMatchesBlindRoute(cInfo.contact.contactLink)
   is ChatInfo.ContactRequest ->
-    contactLinkMatchesBlindRoute(cInfo.contactRequest.profile.contactLink)
+    PopopxSilentChatMask.hidesRequest(cInfo.contactRequest.contactRequestId) ||
+      contactLinkMatchesBlindRoute(cInfo.contactRequest.profile.contactLink)
   else -> false
 }

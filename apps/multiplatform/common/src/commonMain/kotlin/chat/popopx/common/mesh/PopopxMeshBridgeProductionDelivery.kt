@@ -1,18 +1,14 @@
 package chat.popopx.common.mesh
 
-import chat.popopx.common.model.API
-import chat.popopx.common.model.CC
-import chat.popopx.common.model.CR
 import chat.popopx.common.model.CIDeleteMode
 import chat.popopx.common.model.Chat
-import chat.popopx.common.model.ChatError
-import chat.popopx.common.model.ChatErrorType
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatItem
 import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.ChatPreferences
 import chat.popopx.common.model.ChatSettings
+import chat.popopx.common.model.ChatType
 import chat.popopx.common.model.ComposedMessage
 import chat.popopx.common.model.Contact
 import chat.popopx.common.model.ContactStatus
@@ -20,13 +16,16 @@ import chat.popopx.common.model.ContactUserPreferences
 import chat.popopx.common.model.LocalProfile
 import chat.popopx.common.model.MsgContent
 import chat.popopx.common.model.MsgReceiptStatus
+import chat.popopx.common.model.PopopxSendOutcome
 import chat.popopx.common.model.SndCIStatusProgress
 import chat.popopx.common.platform.Log
+import chat.popopx.common.signal.PopopxSilentChatMask
 import chat.popopx.common.signal.popopxHidesSilentChat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import kotlinx.datetime.Clock
 
 data class PopopxMeshBridgeContact(
@@ -324,12 +323,16 @@ class PopopxMeshBridgeProductionDelivery(
       onSuccess = { relayReference ->
         val senderKey = PopopxMeshBridgeCrypto.senderPublicKeyHex(envelope.ciphertext)
         if (senderKey != null) {
-          runCatching {
+          try {
             PopopxReverseMeshRuntime.shared.onBridgeForwarded(
               envelope.messageId,
               envelope.packetId,
               senderKey,
             )
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            Log.w("POPOPX_MESH", "bridge_forward_register_failed reason=${e::class.simpleName}")
           }
         }
         Log.i(
@@ -380,7 +383,28 @@ class PopopxMeshBridgeProductionDelivery(
     if (itemIds.isEmpty()) {
       return Result.failure(PopopxMeshBridgeError.DeliveryRejected("smp_send_failed"))
     }
-    val cleaned = runCatching { deleteInternal(contactId, itemIds) }.getOrDefault(false)
+    val cleaned = try {
+      deleteInternal(contactId, itemIds)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "carrier_cleanup_failed contact=$contactId reason=${e::class.simpleName}")
+      false
+    }
+    val senderKey = PopopxMeshBridgeCrypto.senderPublicKeyHex(envelope.ciphertext)
+    if (senderKey != null) {
+      try {
+        PopopxReverseMeshRuntime.shared.onBridgeForwarded(
+          envelope.messageId,
+          envelope.packetId,
+          senderKey,
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "bridge_forward_register_failed reason=${e::class.simpleName}")
+      }
+    }
     Log.i(
       "POPOPX_MESH",
       "$logKey message=${envelope.messageId} contact=$contactId items=${itemIds.size} " +
@@ -425,8 +449,8 @@ class PopopxMeshBridgeProductionDelivery(
   }
 
   companion object {
-    private const val CARRIER_SEND_ATTEMPTS: Int = 6
-    private const val CARRIER_SEND_RETRY_DELAY_MILLIS: Long = 700L
+    private const val CARRIER_READY_WAIT_MILLIS: Long = 15_000L
+    private const val CARRIER_READY_POLL_MILLIS: Long = 100L
 
     val shared: PopopxMeshBridgeProductionDelivery by lazy {
       PopopxMeshBridgeProductionDelivery(
@@ -536,7 +560,7 @@ class PopopxMeshBridgeProductionDelivery(
         Log.i("POPOPX_MESH", "bridge_carrier_discarded item=$itemId verified=1")
         return true
       }
-      runCatching {
+      try {
         ChatModel.controller.apiDeleteChatItemsQuiet(
           rh = rhId,
           type = chatInfo.chatType,
@@ -545,8 +569,10 @@ class PopopxMeshBridgeProductionDelivery(
           itemIds = listOf(itemId),
           mode = CIDeleteMode.cidmInternal,
         )
-      }.onFailure {
-        Log.w("POPOPX_MESH", "bridge_carrier_discard_failed item=$itemId reason=${it::class.simpleName}")
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "bridge_carrier_discard_failed item=$itemId reason=${e::class.simpleName}")
       }
       Log.w("POPOPX_MESH", "bridge_carrier_discard_unverified item=$itemId")
       return false
@@ -656,6 +682,139 @@ class PopopxMeshBridgeProductionDelivery(
     }
 
     /**
+     * Rebuilds the list rows and in-memory history of active standalone bridge chats from the
+     * durable synthetic ledger. Runs after the chat list is replaced at startup/reload so a cold
+     * launch keeps both the list preview and the bubbles inside the synthetic conversation.
+     */
+    suspend fun restoreBridgeIncomingChatRows(
+      store: PopopxSyntheticInboxStore = PopopxSyntheticInboxStore.shared,
+      chatsCtx: ChatModel.ChatsContext = ChatModel.chatsContext,
+    ): Int {
+      val messages = withContext(Dispatchers.IO) {
+        try {
+          store.messages()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w("POPOPX_MESH", "bridge_incoming_restore_read_failed reason=${e::class.simpleName}")
+          emptyList()
+        }
+      }
+      val plan = withContext(Dispatchers.IO) { PopopxMeshBridgeIncomingChatRestore.plan(messages) }
+      if (plan.contacts.isEmpty()) return 0
+      return withContext(Dispatchers.Main) {
+        var restored = 0
+        val ordered = plan.contacts.sortedBy { it.timeline.lastOrNull()?.receivedAtMs ?: 0L }
+        for (contact in ordered) {
+          PopopxBridgeIncomingChats.register(contact.senderMeshPublicKeyHex)
+          val items = contact.timeline.map { entry ->
+            if (entry.isOutbound) entry.toChatItem() else entry.toChatItem(status = CIStatus.RcvRead())
+          }
+          for (item in items) {
+            PopopxBridgeIncomingChats.recordItem(contact.contactId, item)
+          }
+          val existing = chatsCtx.chats.value.firstOrNull { chat ->
+            val direct = chat.chatInfo as? ChatInfo.Direct
+            direct != null && direct.apiId == contact.contactId
+          }
+          if (existing != null) {
+            val latest = items.lastOrNull()
+            val currentPreview = existing.chatItems.lastOrNull()
+            val preview = when {
+              latest == null -> currentPreview
+              currentPreview == null -> latest
+              latest.meta.itemTs >= currentPreview.meta.itemTs -> latest
+              else -> currentPreview
+            }
+            if (preview != null) {
+              val previewTs = preview.meta.itemTs
+              val direct = existing.chatInfo as? ChatInfo.Direct
+              val updatedInfo = if (direct != null) {
+                val current = direct.contact
+                val chatTs = current.chatTs?.let { if (it >= previewTs) it else previewTs } ?: previewTs
+                val updatedAt = if (current.updatedAt >= previewTs) current.updatedAt else previewTs
+                ChatInfo.Direct(
+                  current.copy(
+                    chatTs = chatTs,
+                    updatedAt = updatedAt,
+                  )
+                )
+              } else {
+                existing.chatInfo
+              }
+              val updatedChat = existing.copy(
+                chatInfo = updatedInfo,
+                chatItems = arrayListOf(preview),
+              )
+              if (updatedChat != existing) {
+                chatsCtx.replaceChat(existing.remoteHostId, existing.id, updatedChat)
+              }
+            }
+            if (ChatModel.chatId.value == existing.id) {
+              val active = chatsCtx.chatItems.value
+              val merged = PopopxSyntheticInboxReconciler.mergeChronological(active, items)
+              if (merged.size > active.size) {
+                chatsCtx.chatItems.value = SnapshotStateList<ChatItem>().apply { addAll(merged) }
+              }
+            }
+            Log.i(
+              "POPOPX_MESH",
+              "bridge_incoming_chat_refreshed contact=${contact.contactId} " +
+                "sender=${contact.senderMeshPublicKeyHex.take(8)} items=${items.size}",
+            )
+            continue
+          }
+          val name = productionBridgeSenderNickname(contact.senderMeshPublicKeyHex)
+            ?.take(60)?.ifEmpty { null }
+            ?: contact.senderMeshPublicKeyHex.take(8)
+          val now = Clock.System.now()
+          val latestTs = items.lastOrNull()?.meta?.itemTs ?: now
+          val restoredContact = Contact(
+            contactId = contact.contactId,
+            localDisplayName = name,
+            profile = LocalProfile(
+              profileId = contact.contactId,
+              displayName = name,
+              fullName = name,
+              shortDescr = null,
+              localAlias = "",
+            ),
+            activeConn = null,
+            contactUsed = true,
+            contactStatus = ContactStatus.Active,
+            chatSettings = ChatSettings.defaults,
+            userPreferences = ChatPreferences.sampleData,
+            mergedPreferences = ContactUserPreferences.sampleData,
+            createdAt = latestTs,
+            updatedAt = latestTs,
+            chatTs = latestTs,
+            preparedContact = null,
+            contactRequestId = null,
+            contactGrpInvSent = false,
+            chatTags = emptyList(),
+            chatItemTTL = null,
+            chatDeleted = false,
+          )
+          val preview = items.lastOrNull()?.let { arrayListOf(it) } ?: emptyList()
+          chatsCtx.addChat(
+            Chat(
+              remoteHostId = null,
+              chatInfo = ChatInfo.Direct(restoredContact),
+              chatItems = preview,
+            )
+          )
+          restored++
+          Log.i(
+            "POPOPX_MESH",
+            "bridge_incoming_chat_restored contact=${contact.contactId} " +
+              "sender=${contact.senderMeshPublicKeyHex.take(8)} items=${items.size}",
+          )
+        }
+        restored
+      }
+    }
+
+    /**
      * Confirms a reverse reply in the chat that sent it, even when the ACK arrived on the relay
      * transport chat. Updates the open ChatModel item in place and any bridge memory copy.
      */
@@ -664,14 +823,18 @@ class PopopxMeshBridgeProductionDelivery(
       val key = PopopxSyntheticInboxStore.normalizeKey(messageId) ?: return false
       val status = CIStatus.SndRcvd(MsgReceiptStatus.Ok, SndCIStatusProgress.Complete)
       val memoryUpdated = PopopxBridgeIncomingChats.updateSentMessageStatus(targetContactId, key, status) != null
-      val syntheticUpdated = runCatching {
+      val syntheticUpdated = try {
         PopopxSyntheticInboxStore.shared.setOutboundStatus(key, PopopxSyntheticInboxMessage.OUTBOUND_DELIVERED)
-      }.getOrElse { error ->
-        Log.w("POPOPX_MESH", "synthetic_inbox_status_failed reason=${error::class.simpleName}")
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "synthetic_inbox_status_failed reason=${e::class.simpleName}")
         false
       }
       val ledgerUpdated = try {
         PopopxOfflineMessaging.markDelivered(targetContactId, key)
+      } catch (e: CancellationException) {
+        throw e
       } catch (e: Throwable) {
         Log.w("POPOPX_MESH", "reverse_ack_ledger_failed reason=${e::class.simpleName}")
         false
@@ -712,48 +875,101 @@ class PopopxMeshBridgeProductionDelivery(
       }
     }
 
-    suspend fun sendTextToContact(contactId: Long, carrierText: String): List<Long> {
-      val chat = ChatModel.getContactChat(contactId) ?: return emptyList()
-      val cInfo = chat.chatInfo
-      val cmd = CC.ApiSendMessages(
-        type = cInfo.chatType,
-        id = cInfo.apiId,
-        scope = cInfo.groupChatScope(),
-        sendAsGroup = cInfo.sendAsGroup,
-        live = false,
-        ttl = null,
-        sign = false,
-        composedMessages = listOf(ComposedMessage(null, null, MsgContent.MCText(carrierText), mapOf())),
-      )
-      for (attempt in 1..CARRIER_SEND_ATTEMPTS) {
-        val r = ChatModel.controller.sendCmd(chat.remoteHostId, cmd, log = false)
-        if (r is API.Result && r.res is CR.NewChatItems) return r.res.chatItems.map { it.chatItem.id }
-        val notReady = ((r as? API.Error)?.err as? ChatError.ChatErrorChat)?.errorType is ChatErrorType.ContactNotReady
-        Log.w(
-          "POPOPX_MESH",
-          "carrier_send_failed contact=$contactId attempt=$attempt " +
-            "not_ready=${if (notReady) 1 else 0} response=${r.responseType}",
-        )
-        if (!notReady || attempt == CARRIER_SEND_ATTEMPTS) return emptyList()
-        Log.i("POPOPX_MESH", "carrier_send_retry contact=$contactId attempt=$attempt")
-        delay(CARRIER_SEND_RETRY_DELAY_MILLIS)
+    internal suspend fun awaitCarrierReady(
+      contactId: Long,
+      timeoutMillis: Long = CARRIER_READY_WAIT_MILLIS,
+      pollMillis: Long = CARRIER_READY_POLL_MILLIS,
+    ): Boolean {
+      val deadline = Clock.System.now().toEpochMilliseconds() + timeoutMillis.coerceAtLeast(0L)
+      val poll = pollMillis.coerceAtLeast(1L)
+      var waiting = false
+      while (true) {
+        val ready = PopopxSilentChatMask.isContactReady(contactId) ||
+          ChatModel.getContactChat(contactId)?.let { chat ->
+            (chat.chatInfo as? ChatInfo.Direct)?.contact?.sndReady == true
+          } == true
+        if (ready) return true
+        if (Clock.System.now().toEpochMilliseconds() >= deadline) {
+          if (waiting) {
+            Log.w("POPOPX_MESH", "carrier_send_ready_timeout contact=$contactId not_ready=1")
+          }
+          return false
+        }
+        if (!waiting) {
+          waiting = true
+          Log.i("POPOPX_MESH", "carrier_send_waiting_ready contact=$contactId")
+        }
+        delay(poll)
       }
-      return emptyList()
+    }
+
+    suspend fun sendTextToContact(
+      contactId: Long,
+      carrierText: String,
+      readyTimeoutMillis: Long = CARRIER_READY_WAIT_MILLIS,
+    ): List<Long> {
+      if (contactId <= 0L) return emptyList()
+      val chat = ChatModel.getContactChat(contactId)
+      if (!awaitCarrierReady(contactId, readyTimeoutMillis)) {
+        Log.w("POPOPX_MESH", "carrier_send_skipped contact=$contactId reason=not_ready")
+        return emptyList()
+      }
+      val rhId = chat?.remoteHostId
+        ?: ChatModel.currentUser.value?.remoteHostId
+        ?: ChatModel.currentRemoteHost.value?.remoteHostId
+      val outcome = try {
+        ChatModel.controller.apiSendMessagesQuiet(
+          rh = rhId,
+          type = ChatType.Direct,
+          id = contactId,
+          scope = null,
+          sendAsGroup = false,
+          live = false,
+          ttl = null,
+          sign = false,
+          composedMessages = listOf(ComposedMessage(null, null, MsgContent.MCText(carrierText), mapOf())),
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "carrier_send_failed contact=$contactId reason=${e::class.simpleName}")
+        return emptyList()
+      }
+      return when (outcome) {
+        is PopopxSendOutcome.Sent -> outcome.chatItems.map { it.chatItem.id }
+        is PopopxSendOutcome.Failed -> {
+          Log.w(
+            "POPOPX_MESH",
+            "carrier_send_failed contact=$contactId not_ready=${if (outcome.contactNotReady) 1 else 0} " +
+              "response=${outcome.responseType}",
+          )
+          emptyList()
+        }
+      }
     }
 
     suspend fun deleteInternalItems(contactId: Long, itemIds: List<Long>): Boolean {
       if (contactId <= 0L) return true
-      val chat = ChatModel.getContactChat(contactId) ?: return false
-      val cInfo = chat.chatInfo
-      val rhId = chat.remoteHostId
-      val deletions = ChatModel.controller.apiDeleteChatItemsQuiet(
-        rh = rhId,
-        type = cInfo.chatType,
-        id = cInfo.apiId,
-        scope = cInfo.groupChatScope(),
-        itemIds = itemIds,
-        mode = CIDeleteMode.cidmInternal,
-      ) ?: return false
+      val chat = ChatModel.getContactChat(contactId)
+      val rhId = chat?.remoteHostId
+        ?: ChatModel.currentUser.value?.remoteHostId
+        ?: ChatModel.currentRemoteHost.value?.remoteHostId
+      val deletions = try {
+        ChatModel.controller.apiDeleteChatItemsQuiet(
+          rh = rhId,
+          type = chat?.chatInfo?.chatType ?: ChatType.Direct,
+          id = chat?.chatInfo?.apiId ?: contactId,
+          scope = chat?.chatInfo?.groupChatScope(),
+          itemIds = itemIds,
+          mode = CIDeleteMode.cidmInternal,
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "carrier_cleanup_failed contact=$contactId reason=${e::class.simpleName}")
+        null
+      } ?: return false
+      if (chat == null) return true
       withContext(Dispatchers.Main) {
         for (deletion in deletions) {
           val toChatItem = deletion.toChatItem

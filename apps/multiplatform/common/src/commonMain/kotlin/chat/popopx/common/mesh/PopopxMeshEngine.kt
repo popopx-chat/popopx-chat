@@ -454,17 +454,18 @@ class PopopxMeshEngine(
             hopTTL = normalized.hopTTL,
             recipientMeshFingerprint = bridge.recipientMeshFingerprint,
           )
-          runCatching { sendBridge(bridgeEnvelope) }
-            .onSuccess {
-              bridgeHandedOff = true
-              Log.i(
-                "POPOPX_MESH",
-                "mesh_bridge_enqueue id=${normalized.id} packet=$it hop_ttl=${normalized.hopTTL} bytes=${bridge.ciphertext.size}",
-              )
-            }
-            .onFailure {
-              Log.w("POPOPX_MESH", "mesh_bridge_enqueue_failed id=${normalized.id} reason=${it::class.simpleName}")
-            }
+          try {
+            val packet = sendBridge(bridgeEnvelope)
+            bridgeHandedOff = true
+            Log.i(
+              "POPOPX_MESH",
+              "mesh_bridge_enqueue id=${normalized.id} packet=$packet hop_ttl=${normalized.hopTTL} bytes=${bridge.ciphertext.size}",
+            )
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            Log.w("POPOPX_MESH", "mesh_bridge_enqueue_failed id=${normalized.id} reason=${e::class.simpleName}")
+          }
         }
       } else if (bridge != null && normalized.localMeshOnly) {
         Log.i("POPOPX_MESH", "mesh_bridge_skipped id=${normalized.id} local_mesh_only=1")
@@ -1585,58 +1586,64 @@ class PopopxMeshEngine(
       Log.w("POPOPX_MESH", "envelope_hop_ttl_rejected id=${envelope.id} hop_ttl=${envelope.hopTTL}")
       return true
     }
+    val controlText = envelope.body.trim()
     if (envelope.kind == PopopxMeshEnvelope.Kind.CONTROL &&
-      envelope.body.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
+      controlText.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
     ) {
       val accepted = notifyReverseListener("registration") {
-        it.onReverseRegistration(meshHex, envelope.body, hopCount)
+        it.onReverseRegistration(meshHex, controlText, hopCount)
       }
       Log.i("POPOPX_MESH", "reverse_registration_recv sender=${meshHex.take(8)} accepted=$accepted")
       acknowledge(envelope.id, meshHex)
       return true
     }
     if (envelope.kind == PopopxMeshEnvelope.Kind.CONTROL &&
-      envelope.body.startsWith(PopopxReverseMeshBridgeWire.GRANT_PREFIX)
+      controlText.startsWith(PopopxReverseMeshBridgeWire.GRANT_PREFIX)
     ) {
       val accepted = notifyReverseListener("registration_grant") {
-        it.onReverseBeaconGrant(meshHex, envelope.body, hopCount)
+        it.onReverseBeaconGrant(meshHex, controlText, hopCount)
       }
       Log.i("POPOPX_MESH", "reverse_registration_grant_recv sender=${meshHex.take(8)} accepted=$accepted")
       acknowledge(envelope.id, meshHex)
       return true
     }
     if (envelope.kind == PopopxMeshEnvelope.Kind.CONTROL &&
-      envelope.body.startsWith(PopopxReverseMeshBridgeWire.NACK_PREFIX)
+      controlText.startsWith(PopopxReverseMeshBridgeWire.NACK_PREFIX)
     ) {
       val accepted = notifyReverseListener("registration_nack") {
-        it.onReverseBeaconNack(meshHex, envelope.body, hopCount)
+        it.onReverseBeaconNack(meshHex, controlText, hopCount)
       }
       Log.i("POPOPX_MESH", "reverse_registration_nack_recv sender=${meshHex.take(8)} accepted=$accepted")
       acknowledge(envelope.id, meshHex)
       return true
     }
     if (envelope.kind == PopopxMeshEnvelope.Kind.TEXT &&
-      envelope.body.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
+      controlText.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
     ) {
       if (envelope.smpBridge != null) return true
       val delivered = notifyReverseListener("carrier") {
-        it.onReverseCarrier(meshHex, envelope.id, envelope.body, hopCount)
+        it.onReverseCarrier(meshHex, envelope.id, controlText, hopCount)
       }
       Log.i("POPOPX_MESH", "reverse_carrier_recv sender=${meshHex.take(8)} delivered=$delivered")
       if (delivered) acknowledge(envelope.id, meshHex)
       return true
     }
     if (envelope.kind == PopopxMeshEnvelope.Kind.TEXT &&
-      envelope.body.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)
+      controlText.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)
     ) {
+      val delivered = notifyReverseListener("ack") {
+        it.onReverseAck(meshHex, envelope.id, controlText, hopCount)
+      }
+      Log.i("POPOPX_MESH", "reverse_ack_recv sender=${meshHex.take(8)} delivered=$delivered")
+      if (delivered) acknowledge(envelope.id, meshHex)
       return true
     }
     if (envelope.kind == PopopxMeshEnvelope.Kind.TEXT &&
-      envelope.body.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
+      controlText.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
     ) {
       if (envelope.smpBridge != null) return true
       val delivered = notifyReverseListener("bridge_ack") {
-        it.onReverseBridgeAck(meshHex, envelope.id, envelope.body, hopCount)
+        it.onReverseBridgeAck(meshHex, envelope.id, controlText, hopCount)
       }
       Log.i("POPOPX_MESH", "bridge_ack_recv sender=${meshHex.take(8)} delivered=$delivered")
       if (delivered) acknowledge(envelope.id, meshHex)

@@ -1,15 +1,20 @@
 package chat.popopx.common.mesh
 
 import androidx.compose.runtime.mutableStateOf
+import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatModel
+import chat.popopx.common.model.ChatType
+import chat.popopx.common.model.ConnStatus
 import chat.popopx.common.model.Contact
 import chat.popopx.common.model.ContactAddressPlan
+import chat.popopx.common.model.ContactShortLinkData
 import chat.popopx.common.model.ConnectionPlan
 import chat.popopx.common.model.CreatedConnLink
 import chat.popopx.common.model.InvitationLinkPlan
 import chat.popopx.common.model.PendingContactConnection
 import chat.popopx.common.model.PlanResolveMode
+import chat.popopx.common.model.PopopxDomain
 import chat.popopx.common.model.popopxChatLink
 import chat.popopx.common.platform.Log
 import chat.popopx.common.signal.PopopxSilentChatMask
@@ -41,6 +46,20 @@ data class PopopxBlindRelayMintedQueue(
   val shortInvitationLink: String? = null,
 )
 
+sealed class PopopxBlindRelayDeliveryRoute {
+  data class Temporary(
+    val contactId: Long,
+    val connectionId: Long? = null,
+  ) : PopopxBlindRelayDeliveryRoute()
+
+  data class DirectSent(
+    val contactId: Long,
+    val itemIds: List<Long>,
+  ) : PopopxBlindRelayDeliveryRoute()
+
+  data class Failed(val reason: String) : PopopxBlindRelayDeliveryRoute()
+}
+
 interface PopopxBlindRelayHostBackend {
   suspend fun createInvitation(): PopopxBlindRelayInvitation?
 
@@ -68,6 +87,20 @@ interface PopopxBlindRelayHostBackend {
     connectionId: Long?,
     contactId: Long?,
   ): Boolean
+
+  suspend fun rejectContactRequests(requestIds: Set<Long>): Boolean = true
+
+  /**
+   * Resolves the recipient link into a prepared temporary contact or an existing direct contact.
+   * Returning null keeps the legacy pending-connection leg (used by older fakes).
+   */
+  suspend fun prepareDelivery(
+    recipientLink: String,
+    text: String,
+  ): PopopxBlindRelayDeliveryRoute? = null
+
+  suspend fun awaitPreparedContact(contactId: Long, timeoutMillis: Long): Long? =
+    contactId.takeIf { it > 0L }
 }
 
 internal fun popopxBlindRelayRouteTokens(
@@ -158,6 +191,277 @@ class PopopxChatBlindRelayHostBackend(
     return connection.pccConnId
   }
 
+  override suspend fun prepareDelivery(
+    recipientLink: String,
+    text: String,
+  ): PopopxBlindRelayDeliveryRoute {
+    val link = recipientLink.trim()
+    if (link.isEmpty()) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_prepare_failed reason=empty_link")
+      return PopopxBlindRelayDeliveryRoute.Failed("empty_link")
+    }
+    val rhId = remoteHostId()
+    val plan = try {
+      ChatModel.controller.apiConnectPlan(
+        rhId,
+        link,
+        resolveMode = PlanResolveMode.PRMUnknown,
+        inProgress = mutableStateOf(false),
+      )
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_connect_plan_failed reason=${e::class.simpleName}")
+      return PopopxBlindRelayDeliveryRoute.Failed("plan_error")
+    } ?: run {
+      Log.w("POPOPX_MESH", "bridge_anonymous_connect_plan_failed reason=unresolved")
+      return PopopxBlindRelayDeliveryRoute.Failed("unresolved")
+    }
+    return when (val connectionPlan = plan.connectionPlan) {
+      is ConnectionPlan.InvitationLink -> when (val branch = connectionPlan.invitationLinkPlan) {
+        is InvitationLinkPlan.Ok -> {
+          val data = branch.contactSLinkData_
+          if (data == null) {
+            Log.w("POPOPX_MESH", "bridge_anonymous_connect_plan_rejected branch=invitation_no_data")
+            PopopxBlindRelayDeliveryRoute.Failed("invitation_no_data")
+          } else {
+            prepareTemporary(rhId, plan.connLink, data, plan.planPopopxName?.nameDomain)
+          }
+        }
+        is InvitationLinkPlan.Known -> sendDirect(rhId, branch.contact ?: return PopopxBlindRelayDeliveryRoute.Failed("missing_contact"), text, "invitation_known")
+        else -> rejectAnonymousPlan("invitation", branch::class.simpleName ?: "unknown")
+      }
+      is ConnectionPlan.ContactAddress -> when (val branch = connectionPlan.contactAddressPlan) {
+        is ContactAddressPlan.Ok -> {
+          val data = branch.contactSLinkData_
+          if (data == null) {
+            Log.w("POPOPX_MESH", "bridge_anonymous_connect_plan_rejected branch=contact_no_data")
+            PopopxBlindRelayDeliveryRoute.Failed("contact_no_data")
+          } else {
+            prepareTemporary(rhId, plan.connLink, data, plan.planPopopxName?.nameDomain)
+          }
+        }
+        is ContactAddressPlan.Known -> sendDirect(rhId, branch.contact ?: return PopopxBlindRelayDeliveryRoute.Failed("missing_contact"), text, "address_known")
+        is ContactAddressPlan.ContactViaAddress ->
+          sendDirect(rhId, branch.contact ?: return PopopxBlindRelayDeliveryRoute.Failed("missing_contact"), text, "address_via")
+        else -> rejectAnonymousPlan("contact", branch::class.simpleName ?: "unknown")
+      }
+      else -> rejectAnonymousPlan("other", connectionPlan::class.simpleName ?: "unknown")
+    }
+  }
+
+  private fun rejectAnonymousPlan(kind: String, branch: String): PopopxBlindRelayDeliveryRoute {
+    Log.w("POPOPX_MESH", "bridge_anonymous_connect_plan_rejected branch=$kind/$branch")
+    return PopopxBlindRelayDeliveryRoute.Failed("$kind/${branch.take(32)}")
+  }
+
+  private suspend fun prepareTemporary(
+    rhId: Long?,
+    connLink: CreatedConnLink,
+    data: ContactShortLinkData,
+    verifiedDomain: PopopxDomain?,
+  ): PopopxBlindRelayDeliveryRoute {
+    val preparedChat = try {
+      ChatModel.controller.apiPrepareContactQuiet(rhId, connLink, data, verifiedDomain)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_prepare_failed reason=${e::class.simpleName}")
+      null
+    } ?: run {
+      Log.w("POPOPX_MESH", "bridge_anonymous_prepare_failed reason=prepare_unavailable")
+      return PopopxBlindRelayDeliveryRoute.Failed("prepare_unavailable")
+    }
+    val preparedContact = (preparedChat.chatInfo as? ChatInfo.Direct)?.contact
+    val contactId = preparedContact?.contactId ?: 0L
+    if (preparedContact == null || contactId <= 0L) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_prepare_failed reason=invalid_prepared_chat")
+      return PopopxBlindRelayDeliveryRoute.Failed("invalid_prepared_chat")
+    }
+    val preparedConn = preparedContact.activeConn?.connId?.takeIf { it > 0L }
+    PopopxSilentChatMask.maskContact(contactId)
+    preparedConn?.let {
+      PopopxSilentChatMask.maskConnection(it)
+      PopopxSilentChatMask.markConnectionContact(it, contactId, ready = preparedContact.sndReady)
+    }
+    PopopxSilentChatMask.markContactReady(contactId, ready = preparedContact.sndReady)
+    try {
+      withContext(Dispatchers.Main) {
+        if (ChatModel.getContactChat(contactId) == null) {
+          ChatModel.chatsContext.addChat(
+            Chat(
+              remoteHostId = rhId ?: preparedChat.remoteHostId,
+              chatInfo = preparedChat.chatInfo,
+              chatItems = emptyList(),
+            ),
+          )
+        } else {
+          ChatModel.chatsContext.updateChatInfo(rhId, preparedChat.chatInfo)
+        }
+      }
+    } catch (e: CancellationException) {
+      withContext(NonCancellable) { cleanupPreparedContact(rhId, contactId, preparedConn) }
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_prepare_failed reason=add_chat_failed contact=$contactId")
+      withContext(NonCancellable) { cleanupPreparedContact(rhId, contactId, preparedConn) }
+      return PopopxBlindRelayDeliveryRoute.Failed("add_chat_failed")
+    }
+    val started = try {
+      ChatModel.controller.apiConnectPreparedContactQuiet(rhId, contactId, incognito = true, msg = null)
+    } catch (e: CancellationException) {
+      withContext(NonCancellable) { cleanupPreparedContact(rhId, contactId, preparedConn) }
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_connect_failed contact=$contactId reason=${e::class.simpleName}",
+      )
+      null
+    }
+    if (started == null) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_connect_failed contact=$contactId reason=start_unavailable")
+      withContext(NonCancellable) { cleanupPreparedContact(rhId, contactId, preparedConn) }
+      return PopopxBlindRelayDeliveryRoute.Failed("connect_prepared_unavailable")
+    }
+    val startedConn = started.activeConn ?: preparedContact.activeConn
+    val connectionId = startedConn?.connId?.takeIf { it > 0L }
+    val ready = started.sndReady ||
+      startedConn?.connStatus == ConnStatus.SndReady ||
+      startedConn?.connStatus == ConnStatus.Ready
+    connectionId?.let {
+      PopopxSilentChatMask.maskConnection(it)
+      PopopxSilentChatMask.markConnectionContact(it, contactId, ready = ready)
+    }
+    PopopxSilentChatMask.maskContact(contactId)
+    PopopxSilentChatMask.markContactReady(contactId, ready = ready)
+    try {
+      withContext(Dispatchers.Main) {
+        ChatModel.chatsContext.updateContact(rhId, started)
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_prepare_update_failed contact=$contactId reason=${e::class.simpleName}",
+      )
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_anonymous_prepared contact=$contactId conn=${connectionId ?: 0L} " +
+        "ready=${if (ready) 1 else 0}",
+    )
+    return PopopxBlindRelayDeliveryRoute.Temporary(contactId, connectionId)
+  }
+
+  private suspend fun cleanupPreparedContact(
+    rhId: Long?,
+    contactId: Long,
+    connectionId: Long? = null,
+  ) {
+    if (contactId <= 0L) return
+    val chatInfoId = ChatModel.getContactChat(contactId)?.chatInfo?.id
+    var ok = try {
+      ChatModel.controller.apiDeleteContactQuiet(rhId, contactId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_prepare_cleanup_failed contact=$contactId reason=${e::class.simpleName}",
+      )
+      false
+    }
+    if (!ok && connectionId != null && connectionId > 0L) {
+      try {
+        ChatModel.controller.apiDeleteConnectionQuiet(rhId, connectionId)
+        ok = ChatModel.controller.apiDeleteContactQuiet(rhId, contactId)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_anonymous_prepare_cleanup_retry_failed contact=$contactId conn=$connectionId " +
+            "reason=${e::class.simpleName}",
+        )
+      }
+    }
+    if (ok) {
+      if (chatInfoId != null) {
+        withContext(Dispatchers.Main) {
+          ChatModel.chatsContext.removeChat(rhId, chatInfoId)
+        }
+      }
+      connectionId?.let {
+        PopopxSilentChatMask.clearConnectionContact(it)
+        PopopxSilentChatMask.unmaskConnection(it)
+      }
+      PopopxSilentChatMask.clearContactReadiness(contactId)
+      PopopxSilentChatMask.unmaskContact(contactId)
+    } else {
+      Log.w("POPOPX_MESH", "bridge_anonymous_prepare_cleanup_deferred contact=$contactId")
+    }
+  }
+
+  private suspend fun sendDirect(
+    rhId: Long?,
+    contact: Contact,
+    text: String,
+    branch: String,
+  ): PopopxBlindRelayDeliveryRoute {
+    val contactId = contact.contactId
+    if (contactId <= 0L) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_direct_rejected branch=$branch reason=invalid_contact")
+      return PopopxBlindRelayDeliveryRoute.Failed("invalid_contact")
+    }
+    if (ChatModel.getContactChat(contactId) == null) {
+      try {
+        withContext(Dispatchers.Main) {
+          ChatModel.chatsContext.addChat(
+            Chat(
+              remoteHostId = rhId,
+              chatInfo = ChatInfo.Direct(contact),
+              chatItems = emptyList(),
+            ),
+          )
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_anonymous_direct_rejected branch=$branch contact=$contactId " +
+            "reason=${e::class.simpleName}",
+        )
+        return PopopxBlindRelayDeliveryRoute.Failed("add_chat_failed")
+      }
+    }
+    val itemIds = try {
+      PopopxMeshBridgeProductionDelivery.sendTextToContact(contactId, text)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_direct_send_failed branch=$branch contact=$contactId reason=${e::class.simpleName}",
+      )
+      emptyList()
+    }
+    if (itemIds.isEmpty()) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_direct_send_failed branch=$branch contact=$contactId items=0",
+      )
+      return PopopxBlindRelayDeliveryRoute.Failed("direct_send_failed")
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_anonymous_direct branch=$branch contact=$contactId items=${itemIds.size}",
+    )
+    return PopopxBlindRelayDeliveryRoute.DirectSent(contactId, itemIds)
+  }
+
   private suspend fun resolveAnonymousConnectLink(
     rhId: Long?,
     recipientLink: String,
@@ -168,6 +472,7 @@ class PopopxChatBlindRelayHostBackend(
       return null
     }
     if (PopopxMeshFullInvitationLink.looksLikeLink(link)) return CreatedConnLink(link, null)
+    if (PopopxMeshBridgeHeaderBuilder.isInvitationShortLink(link)) return CreatedConnLink(link, null)
     val plan = try {
       // inProgress=false suppresses retry/error dialogs: anonymous bridge delivery must stay silent.
       ChatModel.controller.apiConnectPlan(
@@ -231,12 +536,75 @@ class PopopxChatBlindRelayHostBackend(
       started + timeoutMillis
     }
     while (true) {
+      val trackedContact = PopopxSilentChatMask.blindRelayReadyContactForConnection(connectionId)
+      if (trackedContact != null && trackedContact > 0L) {
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_anonymous_contact_ready conn=$connectionId contact=$trackedContact source=tracker",
+        )
+        return trackedContact
+      }
       val match = findTemporaryContact(connectionId, fullInvitationLink)
-      if (match != null && match.sndReady) return match.contactId
+      val ready = match != null &&
+        (match.sndReady || PopopxSilentChatMask.isContactReady(match.contactId))
+      if (match != null && ready) {
+        PopopxSilentChatMask.markConnectionContact(connectionId, match.contactId, ready = true)
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_anonymous_contact_ready conn=$connectionId contact=${match.contactId} source=model",
+        )
+        return match.contactId
+      }
+      if (System.currentTimeMillis() >= deadline) {
+        val tracked = PopopxSilentChatMask.blindRelayContactForConnection(connectionId)
+        val found = if (ready || tracked != null || match != null) 1 else 0
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_anonymous_contact_timeout conn=$connectionId found=$found",
+        )
+        return null
+      }
+      delay(pollIntervalMillis.coerceAtLeast(1L))
+    }
+  }
+
+  override suspend fun awaitPreparedContact(contactId: Long, timeoutMillis: Long): Long? {
+    if (contactId <= 0L) return null
+    val started = System.currentTimeMillis()
+    val deadline = if (timeoutMillis <= 0L) {
+      started
+    } else if (started > Long.MAX_VALUE - timeoutMillis) {
+      Long.MAX_VALUE
+    } else {
+      started + timeoutMillis
+    }
+    while (true) {
+      if (PopopxSilentChatMask.isContactReady(contactId)) {
+        Log.i("POPOPX_MESH", "bridge_anonymous_contact_ready contact=$contactId source=tracker")
+        return contactId
+      }
+      val contact = (ChatModel.getContactChat(contactId)?.chatInfo as? ChatInfo.Direct)?.contact
+      val status = contact?.activeConn?.connStatus
+      val ready = contact != null && (
+        contact.sndReady || contact.ready ||
+          status == ConnStatus.SndReady || status == ConnStatus.Ready
+        )
+      if (ready) {
+        val connId = contact?.activeConn?.connId?.takeIf { it > 0L }
+        connId?.let { PopopxSilentChatMask.markConnectionContact(it, contactId, ready = true) }
+        PopopxSilentChatMask.markContactReady(contactId, ready = true)
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_anonymous_contact_ready contact=$contactId conn=${connId ?: 0L} " +
+            "source=handle status=${status ?: "none"}",
+        )
+        return contactId
+      }
       if (System.currentTimeMillis() >= deadline) {
         Log.w(
           "POPOPX_MESH",
-          "bridge_anonymous_contact_timeout conn=$connectionId found=${if (match != null) 1 else 0}",
+          "bridge_anonymous_contact_timeout contact=$contactId found=${if (contact != null) 1 else 0} " +
+            "status=${status ?: "none"}",
         )
         return null
       }
@@ -315,6 +683,40 @@ class PopopxChatBlindRelayHostBackend(
     return true
   }
 
+  override suspend fun rejectContactRequests(requestIds: Set<Long>): Boolean {
+    if (requestIds.isEmpty()) return true
+    val rhId = remoteHostId()
+    var allCleaned = true
+    for (requestId in requestIds) {
+      if (requestId <= 0L) continue
+      val rowId = ChatModel.chats.value.firstOrNull { chat ->
+        (chat.chatInfo as? ChatInfo.ContactRequest)?.contactRequest?.contactRequestId == requestId
+      }?.chatInfo?.id
+      val ok = try {
+        ChatModel.controller.apiRejectContactRequestQuiet(rhId, requestId)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_anonymous_reject_request_failed request=$requestId reason=${e::class.simpleName}",
+        )
+        false
+      }
+      if (ok) {
+        if (rowId != null) {
+          withContext(Dispatchers.Main) {
+            ChatModel.chatsContext.removeChat(rhId, rowId)
+          }
+        }
+        PopopxSilentChatMask.unmaskRequest(requestId)
+      } else {
+        allCleaned = false
+      }
+    }
+    return allCleaned
+  }
+
   private fun findConnectionRowId(connectionId: Long): String? =
     ChatModel.chats.value.firstOrNull { chat ->
       val info = chat.chatInfo as? ChatInfo.ContactConnection ?: return@firstOrNull false
@@ -335,10 +737,11 @@ class PopopxChatBlindRelayHostBackend(
       when (val info = chat.chatInfo) {
         is ChatInfo.Direct -> {
           val contact = info.contact
-          val matches = (contactId != null && contact.contactId == contactId) ||
-            (connectionId != null && contact.activeConn?.connId == connectionId) ||
+          val explicit = (contactId != null && contact.contactId == contactId) ||
+            (connectionId != null && contact.activeConn?.connId == connectionId)
+          val maskedRoute = PopopxSilentChatMask.hidesContact(contact.contactId) &&
             popopxLinkMatchesRouteTokens(contact.contactLink, tokens)
-          if (matches && !deleteContact(contact.contactId)) unresolved = true
+          if ((explicit || maskedRoute) && !deleteContact(contact.contactId)) unresolved = true
         }
         is ChatInfo.ContactConnection -> {
           val connection = info.contactConnection
@@ -350,7 +753,9 @@ class PopopxChatBlindRelayHostBackend(
         }
         is ChatInfo.ContactRequest -> {
           val request = info.contactRequest
-          if (!popopxLinkMatchesRouteTokens(request.profile.contactLink, tokens)) continue
+          if (!PopopxSilentChatMask.hidesRequest(request.contactRequestId) &&
+            !popopxLinkMatchesRouteTokens(request.profile.contactLink, tokens)
+          ) continue
           val ok = try {
             ChatModel.controller.apiRejectContactRequestQuiet(rhId, request.contactRequestId)
           } catch (e: CancellationException) {
@@ -363,6 +768,7 @@ class PopopxChatBlindRelayHostBackend(
             false
           }
           if (ok) {
+            PopopxSilentChatMask.unmaskRequest(request.contactRequestId)
             withContext(Dispatchers.Main) {
               ChatModel.chatsContext.removeChat(rhId, request.id)
             }
@@ -408,8 +814,17 @@ class PopopxBlindRelayProductionHost(
     var expiresAtMillis: Long,
     var connectionId: Long? = null,
     var contactId: Long? = null,
+    var directTarget: Boolean = false,
     var releasing: Boolean = false,
     var active: Boolean = false,
+    val requestIds: MutableSet<Long> = LinkedHashSet(),
+  )
+
+  private class InboundTempContact(
+    val contactId: Long,
+    var connectionId: Long? = null,
+    val requestIds: MutableSet<Long> = LinkedHashSet(),
+    var releasing: Boolean = false,
   )
 
   private val deliveryTtlMillis: Long = deliveryTtlMillis.coerceAtLeast(1L)
@@ -418,6 +833,7 @@ class PopopxBlindRelayProductionHost(
   private var nextLeaseId = 1L
   private val deliveries = LinkedHashMap<Long, Lease>()
   private val replyQueues = LinkedHashMap<String, Lease>()
+  private val inboundTemps = LinkedHashMap<Long, InboundTempContact>()
   private val anonymousHandler: PopopxAnonymousSMPDelivering = PopopxAnonymousSMPHandler { text, to ->
     deliverAnonymousText(text, to)
   }
@@ -506,34 +922,110 @@ class PopopxBlindRelayProductionHost(
     text: String,
     textBytes: Int,
   ): Result<String> {
-    val connectionId = backend.connect(recipientLink)
-    if (connectionId == null || connectionId <= 0L) {
-      Log.w("POPOPX_MESH", "bridge_anonymous_delivery_failed reason=connect_failed")
+    val prepared = try {
+      backend.prepareDelivery(recipientLink, text)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_prepare_failed reason=${e::class.simpleName}")
       return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
     }
-    synchronized(lock) { lease.connectionId = connectionId }
-    PopopxSilentChatMask.maskConnection(connectionId)
-    try {
-      backend.publishPendingConnection(connectionId)
+    if (prepared != null) {
+      return when (prepared) {
+        is PopopxBlindRelayDeliveryRoute.DirectSent ->
+          finishDirectDelivery(lease, prepared, textBytes)
+        is PopopxBlindRelayDeliveryRoute.Temporary ->
+          deliverPreparedTemporary(lease, prepared, text, textBytes)
+        is PopopxBlindRelayDeliveryRoute.Failed -> {
+          Log.w(
+            "POPOPX_MESH",
+            "bridge_anonymous_delivery_failed reason=route_failed detail=${prepared.reason.take(64)}",
+          )
+          Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+        }
+      }
+    }
+    return executeLegacyDelivery(lease, recipientLink, text, textBytes)
+  }
+
+  private suspend fun finishDirectDelivery(
+    lease: Lease,
+    route: PopopxBlindRelayDeliveryRoute.DirectSent,
+    textBytes: Int,
+  ): Result<String> {
+    val contactId = route.contactId
+    if (contactId <= 0L || route.itemIds.isEmpty()) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_delivery_failed reason=direct_send_failed contact=$contactId")
+      return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+    }
+    synchronized(lock) {
+      lease.contactId = contactId
+      lease.directTarget = true
+      syncRoutesLocked()
+    }
+    val internalCleaned = try {
+      backend.deleteInternalItems(contactId, route.itemIds)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Throwable) {
       Log.w(
         "POPOPX_MESH",
-        "bridge_anonymous_delivery_failed reason=publish_failed conn=$connectionId",
+        "bridge_anonymous_internal_cleanup_failed contact=$contactId reason=${e::class.simpleName}",
+      )
+      false
+    }
+    if (!internalCleaned) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_internal_cleanup_deferred contact=$contactId items=${route.itemIds.size}",
+      )
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_anonymous_sent conn=0 contact=$contactId items=${route.itemIds.size} " +
+        "bytes=$textBytes direct=1",
+    )
+    return Result.success("smp-anon-$contactId-${route.itemIds.last()}")
+  }
+
+  private suspend fun deliverPreparedTemporary(
+    lease: Lease,
+    route: PopopxBlindRelayDeliveryRoute.Temporary,
+    text: String,
+    textBytes: Int,
+  ): Result<String> {
+    val contactId = route.contactId
+    val connectionId = route.connectionId?.takeIf { it > 0L }
+    if (contactId <= 0L) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_delivery_failed reason=prepare_missing_contact")
+      return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+    }
+    synchronized(lock) {
+      lease.contactId = contactId
+      if (connectionId != null) lease.connectionId = connectionId
+    }
+    connectionId?.let { PopopxSilentChatMask.maskConnection(it) }
+    PopopxSilentChatMask.maskContact(contactId)
+    val readyContact = backend.awaitPreparedContact(contactId, contactReadyTimeoutMillis)
+    if (readyContact == null || readyContact <= 0L) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_delivery_failed reason=contact_not_ready conn=${connectionId ?: 0L} " +
+          "contact=$contactId",
       )
       return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
     }
-    val contactId = backend.awaitTemporaryContact(
-      connectionId,
-      recipientLink,
-      contactReadyTimeoutMillis,
-    )
-    if (contactId == null || contactId <= 0L) {
-      Log.w("POPOPX_MESH", "bridge_anonymous_delivery_failed reason=contact_not_ready conn=$connectionId")
-      return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+    val modelReady = ChatModel.getContactChat(contactId)?.let { chat ->
+      (chat.chatInfo as? ChatInfo.Direct)?.contact?.sndReady == true
+    } == true
+    connectionId?.let {
+      PopopxSilentChatMask.markConnectionContact(
+        it,
+        contactId,
+        ready = modelReady || PopopxSilentChatMask.isContactReady(contactId),
+      )
     }
-    synchronized(lock) { lease.contactId = contactId }
+    PopopxSilentChatMask.markContactReady(contactId, ready = true)
     PopopxSilentChatMask.maskContact(contactId)
     val itemIds = try {
       backend.sendText(contactId, text)
@@ -566,7 +1058,88 @@ class PopopxBlindRelayProductionHost(
     }
     Log.i(
       "POPOPX_MESH",
-      "bridge_anonymous_sent conn=$connectionId contact=$contactId items=${itemIds.size} bytes=$textBytes",
+      "bridge_anonymous_sent conn=${connectionId ?: 0L} contact=$contactId items=${itemIds.size} " +
+        "bytes=$textBytes direct=0",
+    )
+    return Result.success("smp-anon-$contactId-${itemIds.last()}")
+  }
+
+  private suspend fun executeLegacyDelivery(
+    lease: Lease,
+    recipientLink: String,
+    text: String,
+    textBytes: Int,
+  ): Result<String> {
+    val connectionId = backend.connect(recipientLink)
+    if (connectionId == null || connectionId <= 0L) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_delivery_failed reason=connect_failed")
+      return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+    }
+    synchronized(lock) { lease.connectionId = connectionId }
+    PopopxSilentChatMask.maskConnection(connectionId)
+    try {
+      backend.publishPendingConnection(connectionId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_delivery_failed reason=publish_failed conn=$connectionId",
+      )
+      return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+    }
+    val contactId = backend.awaitTemporaryContact(
+      connectionId,
+      recipientLink,
+      contactReadyTimeoutMillis,
+    )
+    if (contactId == null || contactId <= 0L) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_delivery_failed reason=contact_not_ready conn=$connectionId")
+      return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+    }
+    synchronized(lock) { lease.contactId = contactId }
+    val modelReady = ChatModel.getContactChat(contactId)?.let { chat ->
+      (chat.chatInfo as? ChatInfo.Direct)?.contact?.sndReady == true
+    } == true
+    PopopxSilentChatMask.markConnectionContact(
+      connectionId,
+      contactId,
+      ready = modelReady || PopopxSilentChatMask.isContactReady(contactId),
+    )
+    PopopxSilentChatMask.maskContact(contactId)
+    val itemIds = try {
+      backend.sendText(contactId, text)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_delivery_failed reason=send_error contact=$contactId error=${e::class.simpleName}",
+      )
+      emptyList()
+    }
+    if (itemIds.isEmpty()) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_delivery_failed reason=send_failed contact=$contactId")
+      return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
+    }
+    val internalCleaned = try {
+      backend.deleteInternalItems(contactId, itemIds)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_internal_cleanup_failed contact=$contactId reason=${e::class.simpleName}",
+      )
+      false
+    }
+    if (!internalCleaned) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_internal_cleanup_deferred contact=$contactId items=${itemIds.size}")
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_anonymous_sent conn=$connectionId contact=$contactId items=${itemIds.size} " +
+        "bytes=$textBytes direct=0",
     )
     return Result.success("smp-anon-$contactId-${itemIds.last()}")
   }
@@ -714,6 +1287,140 @@ class PopopxBlindRelayProductionHost(
     cleaned
   }
 
+  fun isInboundTemporaryRequest(contact: Contact): Boolean {
+    if (contact.contactId <= 0L || !contact.active) return false
+    if (PopopxBridgeIncomingChats.isBridgeIncoming(contact.contactId)) return false
+    if (contact.nextAcceptContactRequest) return true
+    if (contact.contactRequestId == null || contact.sndReady) return false
+    val status = contact.activeConn?.connStatus ?: return true
+    return status == ConnStatus.New || status == ConnStatus.Prepared
+  }
+
+  /**
+   * Tracks an inbound anonymous bridge contact that has no local delivery/reply lease (for example
+   * the recipient-side row created when a bridge connects to this node's address). It stays hidden
+   * and is deleted after the carrier or acknowledgement has been routed.
+   */
+  fun markInboundTemporaryContact(contact: Contact): Boolean {
+    val contactId = contact.contactId
+    if (contactId <= 0L) return false
+    if (PopopxBridgeIncomingChats.isBridgeIncoming(contactId)) return false
+    val requestLike = isInboundTemporaryRequest(contact)
+    val connectionId = contact.activeConn?.connId?.takeIf { it > 0L }
+    val requestId = contact.contactRequestId?.takeIf { it > 0L }
+    var tracked = false
+    val matched = synchronized(lock) {
+      val lease = (deliveries.values + replyQueues.values).firstOrNull {
+        !it.releasing && !it.directTarget &&
+          ((it.contactId != null && it.contactId == contactId) ||
+            (connectionId != null && it.connectionId == connectionId))
+      }
+      val existing = inboundTemps[contactId]
+      if (existing == null && lease == null && !requestLike) return@synchronized false
+      if (lease != null) {
+        if (lease.connectionId == null && connectionId != null) lease.connectionId = connectionId
+        if (lease.contactId == null) lease.contactId = contactId
+        if (requestId != null) lease.requestIds.add(requestId)
+      } else {
+        if (existing != null) {
+          if (existing.connectionId == null && connectionId != null) existing.connectionId = connectionId
+          if (requestId != null) existing.requestIds.add(requestId)
+        } else {
+          inboundTemps[contactId] = InboundTempContact(contactId, connectionId).also { temp ->
+            if (requestId != null) temp.requestIds.add(requestId)
+          }
+          tracked = true
+        }
+      }
+      true
+    }
+    if (!matched) return false
+    connectionId?.let { PopopxSilentChatMask.maskConnection(it) }
+    PopopxSilentChatMask.maskContact(contactId)
+    requestId?.let { PopopxSilentChatMask.maskRequest(it) }
+    if (tracked) {
+      Log.i(
+        "POPOPX_MESH",
+        "bridge_anonymous_inbound_tracked contact=$contactId conn=${connectionId ?: 0L} " +
+          "request=${requestId ?: 0L}",
+      )
+    }
+    return true
+  }
+
+  fun unmarkInboundTemporaryContact(contactId: Long): Boolean {
+    if (contactId <= 0L) return false
+    val removed = synchronized(lock) { inboundTemps.remove(contactId) } ?: return false
+    val stillLeased = synchronized(lock) {
+      (deliveries.values + replyQueues.values).any { !it.releasing && it.contactId == contactId }
+    }
+    if (!stillLeased) {
+      removed.connectionId?.let {
+        PopopxSilentChatMask.clearConnectionContact(it)
+        PopopxSilentChatMask.unmaskConnection(it)
+      }
+      PopopxSilentChatMask.clearContactReadiness(contactId)
+      PopopxSilentChatMask.unmaskContact(contactId)
+    }
+    for (requestId in removed.requestIds) {
+      val stillRequested = synchronized(lock) {
+        (deliveries.values + replyQueues.values).any { requestId in it.requestIds } ||
+          inboundTemps.values.any { requestId in it.requestIds }
+      }
+      if (!stillRequested) PopopxSilentChatMask.unmaskRequest(requestId)
+    }
+    Log.i("POPOPX_MESH", "bridge_anonymous_inbound_untracked contact=$contactId")
+    return true
+  }
+
+  fun isInboundTemporaryContact(contactId: Long): Boolean =
+    synchronized(lock) { inboundTemps.containsKey(contactId) }
+
+  suspend fun cleanupInboundContact(contactId: Long, reason: String = "inbound"): Boolean {
+    if (contactId <= 0L) return false
+    return lifecycleMutex.withLock {
+      val lease = synchronized(lock) {
+        (deliveries.values + replyQueues.values).firstOrNull {
+          !it.releasing && !it.directTarget && it.contactId == contactId
+        }
+      }
+      if (lease != null) {
+        val cleaned = cleanupLease(lease, reason)
+        if (cleaned) {
+          val temp = synchronized(lock) { inboundTemps.remove(contactId) }
+          temp?.requestIds?.forEach { requestId ->
+            val stillRequested = synchronized(lock) {
+              (deliveries.values + replyQueues.values).any { requestId in it.requestIds } ||
+                inboundTemps.values.any { requestId in it.requestIds }
+            }
+            if (!stillRequested) PopopxSilentChatMask.unmaskRequest(requestId)
+          }
+        }
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_anonymous_inbound_cleanup contact=$contactId reason=$reason matched=1 " +
+            "cleaned=${if (cleaned) 1 else 0}",
+        )
+        return@withLock cleaned
+      }
+      val temp = synchronized(lock) { inboundTemps[contactId] }
+      if (temp != null) {
+        val cleaned = cleanupInboundTemp(temp, reason)
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_anonymous_inbound_cleanup contact=$contactId reason=$reason matched=1 " +
+            "cleaned=${if (cleaned) 1 else 0} kind=inbound",
+        )
+        return@withLock cleaned
+      }
+      Log.i(
+        "POPOPX_MESH",
+        "bridge_anonymous_inbound_cleanup contact=$contactId reason=$reason matched=0",
+      )
+      false
+    }
+  }
+
   fun bindInboundReply(contactId: Long, beaconId: String) {
     val id = beaconId.trim()
     if (contactId <= 0L || id.isEmpty()) return
@@ -722,25 +1429,44 @@ class PopopxBlindRelayProductionHost(
       val lease = replyQueues[id] ?: return
       if (lease.releasing) return
       lease.contactId = contactId
+      val temp = inboundTemps.remove(contactId)
+      temp?.let { entry ->
+        if (lease.connectionId == null && entry.connectionId != null) lease.connectionId = entry.connectionId
+        lease.requestIds.addAll(entry.requestIds)
+      }
       connectionId = lease.connectionId
       true
     }
     if (matched) {
       connectionId?.let { PopopxSilentChatMask.maskConnection(it) }
       PopopxSilentChatMask.maskContact(contactId)
+      val modelReady = ChatModel.getContactChat(contactId)?.let { chat ->
+        (chat.chatInfo as? ChatInfo.Direct)?.contact?.sndReady == true
+      } == true
+      val ready = modelReady || PopopxSilentChatMask.isContactReady(contactId)
+      connectionId?.let { PopopxSilentChatMask.markConnectionContact(it, contactId, ready) }
+      PopopxSilentChatMask.markContactReady(contactId, ready)
       Log.i("POPOPX_MESH", "bridge_anonymous_inbound beacon=$id contact=$contactId")
     }
   }
 
-  fun onInboundContact(connectionId: Long?, contactId: Long, contactLink: String?): Boolean {
+  fun onInboundContact(
+    connectionId: Long?,
+    contactId: Long,
+    contactLink: String?,
+    ready: Boolean = false,
+    requestId: Long? = null,
+  ): Boolean {
     var matched = false
     var connectionToMask: Long? = null
     var contactToMask: Long? = null
+    val requestIdsToMask = LinkedHashSet<Long>()
     synchronized(lock) {
       val all = deliveries.values + replyQueues.values
       for (lease in all) {
-        if (lease.releasing) continue
-        val matches = (connectionId != null && lease.connectionId == connectionId) ||
+        if (lease.releasing || lease.directTarget) continue
+        val matches = (connectionId != null && connectionId > 0L && lease.connectionId == connectionId) ||
+          (contactId > 0L && lease.contactId == contactId) ||
           popopxLinkMatchesRouteTokens(contactLink, lease.routeTokens)
         if (!matches) continue
         matched = true
@@ -752,10 +1478,37 @@ class PopopxBlindRelayProductionHost(
           lease.contactId = contactId
           contactToMask = contactId
         }
+        if (requestId != null && requestId > 0L) {
+          lease.requestIds.add(requestId)
+          requestIdsToMask.add(requestId)
+        }
+      }
+      val temp = if (contactId > 0L) inboundTemps[contactId] else null
+      if (temp != null) {
+        matched = true
+        if (connectionId != null && connectionId > 0L) {
+          temp.connectionId = connectionId
+          connectionToMask = connectionId
+        }
+        if (contactId > 0L) contactToMask = contactId
+        if (requestId != null && requestId > 0L) {
+          temp.requestIds.add(requestId)
+          requestIdsToMask.add(requestId)
+        }
       }
     }
-    connectionToMask?.let { PopopxSilentChatMask.maskConnection(it) }
-    contactToMask?.let { PopopxSilentChatMask.maskContact(it) }
+    if (matched) {
+      connectionToMask?.let { PopopxSilentChatMask.maskConnection(it) }
+      contactToMask?.let { PopopxSilentChatMask.maskContact(it) }
+      requestIdsToMask.forEach { PopopxSilentChatMask.maskRequest(it) }
+      if (contactId > 0L) {
+        if (connectionId != null && connectionId > 0L) {
+          PopopxSilentChatMask.markConnectionContact(connectionId, contactId, ready)
+        } else {
+          PopopxSilentChatMask.markContactReady(contactId, ready)
+        }
+      }
+    }
     return matched
   }
 
@@ -769,27 +1522,39 @@ class PopopxBlindRelayProductionHost(
     }
     val expiredDeliveries = synchronized(lock) {
       deliveries.values.filter {
-        !it.active && (it.releasing || it.expiresAtMillis <= nowMillis)
+        !it.directTarget && !it.active && (it.releasing || it.expiresAtMillis <= nowMillis)
       }.toList()
     }
     for (lease in expiredDeliveries) {
       if (cleanupLease(lease, if (lease.releasing) "retry" else "ttl_expired")) cleaned += 1
+    }
+    val pendingInbound = synchronized(lock) {
+      inboundTemps.values.filter { it.releasing }.toList()
+    }
+    for (temp in pendingInbound) {
+      if (cleanupInboundTemp(temp, "retry")) cleaned += 1
     }
     cleaned
   }
 
   fun clear() {
     val all = takeAllForClear()
-    if (all.isEmpty()) return
+    val temps = takeAllInboundForClear()
+    if (all.isEmpty() && temps.isEmpty()) return
     scope.launch {
-      withContext(NonCancellable) { cleanupCleared(all) }
+      withContext(NonCancellable) {
+        cleanupCleared(all)
+        cleanupInboundCleared(temps)
+      }
     }
   }
 
   suspend fun clearAndCleanup() {
     val all = takeAllForClear()
-    if (all.isEmpty()) return
+    val temps = takeAllInboundForClear()
+    if (all.isEmpty() && temps.isEmpty()) return
     cleanupCleared(all)
+    cleanupInboundCleared(temps)
   }
 
   private fun takeAllForClear(): List<Lease> {
@@ -803,8 +1568,16 @@ class PopopxBlindRelayProductionHost(
       }
       syncRoutesLocked()
       for (lease in all) {
-        lease.connectionId?.let { PopopxSilentChatMask.unmaskConnection(it) }
-        lease.contactId?.let { PopopxSilentChatMask.unmaskContact(it) }
+        if (lease.directTarget) continue
+        lease.connectionId?.let {
+          PopopxSilentChatMask.clearConnectionContact(it)
+          PopopxSilentChatMask.unmaskConnection(it)
+        }
+        lease.contactId?.let {
+          PopopxSilentChatMask.clearContactReadiness(it)
+          PopopxSilentChatMask.unmaskContact(it)
+        }
+        lease.requestIds.forEach { PopopxSilentChatMask.unmaskRequest(it) }
       }
       all
     }
@@ -812,11 +1585,20 @@ class PopopxBlindRelayProductionHost(
 
   private suspend fun cleanupCleared(all: List<Lease>) {
     for (lease in all) {
+      if (lease.directTarget) continue
       try {
         val connectionId = lease.connectionId
         val contactId = lease.contactId
+        val requestIds = lease.requestIds.toSet()
+        if (requestIds.isNotEmpty()) {
+          backend.rejectContactRequests(requestIds)
+        }
         if (contactId != null && contactId > 0L) {
-          backend.deleteContact(contactId)
+          var ok = backend.deleteContact(contactId)
+          if (!ok && connectionId != null && connectionId > 0L) {
+            backend.deleteConnection(connectionId)
+            ok = backend.deleteContact(contactId)
+          }
         } else if (connectionId != null && connectionId > 0L) {
           backend.deleteConnection(connectionId)
         }
@@ -830,21 +1612,163 @@ class PopopxBlindRelayProductionHost(
     Log.i("POPOPX_MESH", "bridge_anonymous_clear count=${all.size}")
   }
 
+  private suspend fun cleanupInboundTemp(temp: InboundTempContact, reason: String): Boolean {
+    val connectionId = temp.connectionId
+    val contactId = temp.contactId
+    val requestIds = temp.requestIds.toSet()
+    synchronized(lock) { temp.releasing = true }
+    var requestsCleaned = true
+    if (requestIds.isNotEmpty()) {
+      requestsCleaned = try {
+        backend.rejectContactRequests(requestIds)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_anonymous_inbound_reject_failed request=${requestIds.size} reason=${e::class.simpleName}",
+        )
+        false
+      }
+    }
+    var coreCleaned = true
+    try {
+      coreCleaned = backend.deleteContact(contactId)
+      if (!coreCleaned && connectionId != null && connectionId > 0L) {
+        backend.deleteConnection(connectionId)
+        coreCleaned = backend.deleteContact(contactId)
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_inbound_delete_failed contact=$contactId reason=${e::class.simpleName}",
+      )
+      coreCleaned = false
+    }
+    val cleaned = coreCleaned && requestsCleaned
+    if (!cleaned) {
+      requestIds.forEach { PopopxSilentChatMask.maskRequest(it) }
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_inbound_cleanup_deferred contact=$contactId reason=$reason " +
+          "core=${if (coreCleaned) 1 else 0} requests=${if (requestsCleaned) 1 else 0}",
+      )
+      return false
+    }
+    synchronized(lock) {
+      if (inboundTemps[contactId] === temp) inboundTemps.remove(contactId)
+    }
+    val stillLeased = synchronized(lock) {
+      (deliveries.values + replyQueues.values).any { !it.releasing && it.contactId == contactId }
+    }
+    if (!stillLeased) {
+      connectionId?.let {
+        PopopxSilentChatMask.clearConnectionContact(it)
+        PopopxSilentChatMask.unmaskConnection(it)
+      }
+      PopopxSilentChatMask.clearContactReadiness(contactId)
+      PopopxSilentChatMask.unmaskContact(contactId)
+    }
+    for (id in requestIds) {
+      val stillRequested = synchronized(lock) {
+        (deliveries.values + replyQueues.values).any { id in it.requestIds } ||
+          inboundTemps.values.any { id in it.requestIds }
+      }
+      if (!stillRequested) PopopxSilentChatMask.unmaskRequest(id)
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_anonymous_inbound_cleaned contact=$contactId reason=$reason " +
+        "conn=${connectionId ?: 0L}",
+    )
+    return true
+  }
+
+  private fun takeAllInboundForClear(): List<InboundTempContact> {
+    return synchronized(lock) {
+      val all = inboundTemps.values.toList()
+      inboundTemps.clear()
+      for (temp in all) {
+        temp.releasing = true
+        temp.connectionId?.let {
+          PopopxSilentChatMask.clearConnectionContact(it)
+          PopopxSilentChatMask.unmaskConnection(it)
+        }
+        PopopxSilentChatMask.clearContactReadiness(temp.contactId)
+        PopopxSilentChatMask.unmaskContact(temp.contactId)
+        temp.requestIds.forEach { PopopxSilentChatMask.unmaskRequest(it) }
+      }
+      all
+    }
+  }
+
+  private suspend fun cleanupInboundCleared(all: List<InboundTempContact>) {
+    for (temp in all) {
+      try {
+        if (temp.requestIds.isNotEmpty()) backend.rejectContactRequests(temp.requestIds.toSet())
+        var ok = backend.deleteContact(temp.contactId)
+        val connectionId = temp.connectionId
+        if (!ok && connectionId != null && connectionId > 0L) {
+          backend.deleteConnection(connectionId)
+          ok = backend.deleteContact(temp.contactId)
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_anonymous_clear_inbound_failed contact=${temp.contactId} reason=${e::class.simpleName}",
+        )
+      }
+    }
+    if (all.isNotEmpty()) {
+      Log.i("POPOPX_MESH", "bridge_anonymous_clear_inbound count=${all.size}")
+    }
+  }
+
   private suspend fun cleanupLease(lease: Lease, reason: String): Boolean {
     var connectionId: Long? = null
     var contactId: Long? = null
+    val requestIds: Set<Long>
     val wasDelivery = lease.kind == Kind.Delivery
+    if (lease.directTarget) {
+      synchronized(lock) {
+        lease.releasing = true
+        if (wasDelivery) lease.active = false
+      }
+      removeLease(lease)
+      Log.i("POPOPX_MESH", "bridge_anonymous_cleanup kind=delivery reason=$reason cleaned=1 direct=1")
+      return true
+    }
     synchronized(lock) {
       lease.releasing = true
       if (wasDelivery) lease.active = false
       connectionId = lease.connectionId
       contactId = lease.contactId
+      requestIds = lease.requestIds.toSet()
       syncRoutesLocked()
+    }
+    var requestsCleaned = true
+    if (requestIds.isNotEmpty()) {
+      requestsCleaned = try {
+        backend.rejectContactRequests(requestIds)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "bridge_anonymous_reject_request_failed reason=${e::class.simpleName}")
+        false
+      }
     }
     var coreCleaned = true
     try {
       if (contactId != null && contactId > 0L) {
         coreCleaned = backend.deleteContact(contactId)
+        if (!coreCleaned && connectionId != null && connectionId > 0L) {
+          backend.deleteConnection(connectionId)
+          coreCleaned = backend.deleteContact(contactId)
+        }
       } else if (connectionId != null && connectionId > 0L) {
         coreCleaned = backend.deleteConnection(connectionId)
       }
@@ -862,7 +1786,7 @@ class PopopxBlindRelayProductionHost(
       Log.w("POPOPX_MESH", "bridge_anonymous_cleanup_leg_failed reason=${e::class.simpleName}")
       false
     }
-    val cleaned = coreCleaned && legCleaned
+    val cleaned = coreCleaned && legCleaned && requestsCleaned
     val kindLabel = if (wasDelivery) "delivery" else "reply"
     if (cleaned) {
       removeLease(lease)
@@ -893,15 +1817,30 @@ class PopopxBlindRelayProductionHost(
           replyQueues.remove(lease.beaconId)
         }
       }
+      if (lease.directTarget) {
+        syncRoutesLocked()
+        return
+      }
       val connectionId = lease.connectionId
+      val remaining = deliveries.values + replyQueues.values
       if (connectionId != null) {
-        val stillUsed = (deliveries.values + replyQueues.values).any { it.connectionId == connectionId }
-        if (!stillUsed) PopopxSilentChatMask.unmaskConnection(connectionId)
+        val stillUsed = remaining.any { it.connectionId == connectionId }
+        if (!stillUsed) {
+          PopopxSilentChatMask.clearConnectionContact(connectionId)
+          PopopxSilentChatMask.unmaskConnection(connectionId)
+        }
       }
       val contactId = lease.contactId
       if (contactId != null) {
-        val stillUsed = (deliveries.values + replyQueues.values).any { it.contactId == contactId }
-        if (!stillUsed) PopopxSilentChatMask.unmaskContact(contactId)
+        val stillUsed = remaining.any { it.contactId == contactId }
+        if (!stillUsed) {
+          PopopxSilentChatMask.clearContactReadiness(contactId)
+          PopopxSilentChatMask.unmaskContact(contactId)
+        }
+      }
+      for (requestId in lease.requestIds) {
+        val stillRequested = (deliveries.values + replyQueues.values).any { requestId in it.requestIds }
+        if (!stillRequested) PopopxSilentChatMask.unmaskRequest(requestId)
       }
       syncRoutesLocked()
     }
@@ -909,14 +1848,20 @@ class PopopxBlindRelayProductionHost(
 
   private fun syncRoutesLocked() {
     val routes = LinkedHashSet<String>()
-    for (lease in deliveries.values) routes += lease.routeTokens
-    for (lease in replyQueues.values) routes += lease.routeTokens
+    for (lease in deliveries.values) {
+      if (!lease.directTarget) routes += lease.routeTokens
+    }
+    for (lease in replyQueues.values) {
+      if (!lease.directTarget) routes += lease.routeTokens
+    }
     PopopxSilentChatMask.replaceBlindRelayRoutes(routes)
   }
 
   fun activeDeliveryCount(): Int = synchronized(lock) { deliveries.size }
 
   fun activeReplyQueueCount(): Int = synchronized(lock) { replyQueues.size }
+
+  fun activeInboundTempCount(): Int = synchronized(lock) { inboundTemps.size }
 
   companion object {
     val shared: PopopxBlindRelayProductionHost by lazy {

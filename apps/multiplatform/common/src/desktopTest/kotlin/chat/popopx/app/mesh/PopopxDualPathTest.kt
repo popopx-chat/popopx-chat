@@ -14,6 +14,7 @@ import chat.popopx.common.mesh.PopopxMeshEngine
 import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshMessageType
 import chat.popopx.common.mesh.PopopxMeshSMPDeliveryHeader
+import chat.popopx.common.mesh.PopopxOfflineQueue
 import chat.popopx.common.mesh.PopopxSendRoute
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
 import chat.popopx.common.mesh.PopopxSMPBridgeDelivering
@@ -25,6 +26,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -166,6 +168,48 @@ class PopopxDualPathTest {
         activeMeshRoute = true,
       ),
     )
+    assertEquals(
+      PopopxSendRoute.SMP_ONLY,
+      PopopxDualPathPolicy.choose(
+        smpOnline = true,
+        localMeshOnly = false,
+        meshBound = false,
+        activeMeshRoute = true,
+        smpLinkAvailable = false,
+      ),
+      "an unbound contact must stay SMP-only even when no SMP link was stored",
+    )
+    assertEquals(
+      PopopxSendRoute.MESH_ONLY,
+      PopopxDualPathPolicy.choose(
+        smpOnline = true,
+        localMeshOnly = false,
+        meshBound = true,
+        activeMeshRoute = true,
+        smpLinkAvailable = false,
+      ),
+      "a bound contact with smp_len=0 must take the offline BLE-only route instead of racing SMP",
+    )
+    assertEquals(
+      PopopxSendRoute.MESH_ONLY,
+      PopopxDualPathPolicy.choose(
+        smpOnline = false,
+        localMeshOnly = false,
+        meshBound = true,
+        activeMeshRoute = false,
+        smpLinkAvailable = false,
+      ),
+    )
+    assertEquals(
+      PopopxSendRoute.MESH_ONLY,
+      PopopxDualPathPolicy.choose(
+        smpOnline = false,
+        localMeshOnly = true,
+        meshBound = true,
+        activeMeshRoute = false,
+        smpLinkAvailable = false,
+      ),
+    )
   }
 
   @Test
@@ -303,6 +347,82 @@ class PopopxDualPathTest {
       assertFalse(ingress.ingest(inbound), "late BLE duplicate must also be dropped")
       assertEquals(1, rows.size, "both transports must still render exactly one chat row")
     } finally {
+      pair.stop()
+    }
+  }
+
+  @Test
+  fun dualPathWithEmptySmpIdentityAndNoContactLinkSendsOnlyOverBle() = runBlocking {
+    val bridgeDeliverer = RecordingSmpDeliverer()
+    val pair = pair()
+    val smpScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    try {
+      pair.start()
+      val binding = assertNotNull(
+        PopopxMeshContactLinkStore(FakeMeshSecrets()).bind(
+          48L,
+          pair.b.localMeshFingerprintHex,
+          "",
+          nowMillis = 100L,
+        )
+      )
+      assertEquals("", binding.smpIdentity)
+      val smpDelivered = CopyOnWriteArrayList<Pair<Long, PopopxMeshBridgeEnvelope>>()
+      val queue = PopopxOfflineQueue.inMemory()
+      val sent = PopopxDirectMeshChat.sendDualPath(
+        engine = pair.a,
+        link = binding,
+        text = "offline smp_len0 hello",
+        messageId = "dual-msg-empty-smp",
+        itemId = -88L,
+        timestampMillis = 1_700_000_000_000L,
+        contactLink = null,
+        smpDeliver = { contactId, envelope ->
+          smpDelivered.add(contactId to envelope)
+          Result.success(PopopxSMPBridgeReceipt("unexpected-$contactId-${envelope.messageId}"))
+        },
+        smpScope = smpScope,
+        offlineQueue = queue,
+        markSentOnTransportSuccess = false,
+      )
+      assertEquals("dual-msg-empty-smp", sent.meta.msgUuid)
+      assertEquals("offline smp_len0 hello", sent.meta.itemText)
+      assertTrue(smpDelivered.isEmpty(), "smp_len=0 must never start an SMP delivery leg")
+      val inbound = awaitMeshText(pair.eventsB, "offline smp_len0 hello")
+      assertEquals("dual-msg-empty-smp", inbound.inbound.messageId)
+      assertTrue(
+        pair.wireA.packets().any { it.type == PopopxMeshMessageType.NOISE_ENCRYPTED.wireValue },
+        "the BLE-only fallback still uses the direct Noise session",
+      )
+      assertTrue(
+        pair.wireA.packets().none { it.type == PopopxMeshMessageType.MESH_BRIDGE.wireValue },
+        "smp_len=0 must not attach or broadcast an anonymous bridge copy",
+      )
+      assertTrue(bridgeDeliverer.delivered.isEmpty())
+
+      val sentOverMesh = PopopxDirectMeshChat.sendOverMesh(
+        engine = pair.a,
+        link = binding,
+        text = "offline smp_len0 over mesh",
+        messageId = "mesh-msg-empty-smp",
+        itemId = -89L,
+        timestampMillis = 1_700_000_000_100L,
+        localMeshOnly = false,
+        allowAnonymousBridge = true,
+        contactLink = null,
+        offlineQueue = queue,
+        markSentOnTransportSuccess = false,
+      )
+      assertEquals("mesh-msg-empty-smp", sentOverMesh.meta.msgUuid)
+      assertEquals("offline smp_len0 over mesh", sentOverMesh.meta.itemText)
+      val inbound2 = awaitMeshText(pair.eventsB, "offline smp_len0 over mesh")
+      assertEquals("mesh-msg-empty-smp", inbound2.inbound.messageId)
+      assertTrue(
+        pair.wireA.packets().none { it.type == PopopxMeshMessageType.MESH_BRIDGE.wireValue },
+        "sendOverMesh without a valid SMP header stays bridge-less",
+      )
+    } finally {
+      smpScope.cancel()
       pair.stop()
     }
   }

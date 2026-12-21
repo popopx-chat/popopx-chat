@@ -92,6 +92,13 @@ interface PopopxReverseMeshEngineListener {
     hopCount: Int,
   ): Boolean = false
 
+  suspend fun onReverseAck(
+    senderMeshPublicKeyHex: String,
+    envelopeId: String,
+    carrierText: String,
+    hopCount: Int,
+  ): Boolean = false
+
   suspend fun onBridgeForwarded(
     messageId: String,
     packetId: String,
@@ -119,6 +126,45 @@ object PopopxReverseMeshBridgeWire {
   const val NACK_PREFIX: String = "PPXREV1_REG_NACK:"
   const val REGISTRATION_KEY: String = PopopxMeshAdvancedSettings.TRUSTED_REVERSE_BRIDGE_KEY_PREFIX
   const val ALLOW_PEER_KEY: String = PopopxMeshAdvancedSettings.ALLOW_REVERSE_BRIDGE_PEER_KEY_PREFIX
+}
+
+data class PopopxNormalizedBoundaryAck(
+  val canonicalText: String,
+  val fallback: Boolean,
+)
+
+/**
+ * Runtime/SMP boundary tolerance for control ACKs carrying a trailing `fallback=0|1` marker or
+ * surrounding whitespace. The strict codecs remain untouched; only the wire boundary normalizes
+ * and re-encodes the canonical payload.
+ */
+object PopopxAckBoundaryNormalizer {
+  private val FALLBACK_SUFFIX = Regex("""(?:[\s;|,]+)fallback=(0|1)\s*$""")
+
+  private fun stripFallback(raw: String): Pair<String, Boolean> {
+    var text = raw.trim()
+    var fallback = false
+    while (true) {
+      val match = FALLBACK_SUFFIX.find(text) ?: break
+      if (match.groupValues[1] == "1") fallback = true
+      text = text.substring(0, match.range.first).trimEnd()
+    }
+    return text to fallback
+  }
+
+  fun normalizeBridgeAck(raw: String): PopopxNormalizedBoundaryAck? {
+    val (text, fallback) = stripFallback(raw)
+    val ack = PopopxMeshBridgeAck.decode(text) ?: return null
+    val canonical = ack.encodedText() ?: return null
+    return PopopxNormalizedBoundaryAck(canonical, fallback)
+  }
+
+  fun normalizeReverseAck(raw: String): PopopxNormalizedBoundaryAck? {
+    val (text, fallback) = stripFallback(raw)
+    val ack = PopopxReverseMeshBridgeCodec.decodeAck(text) ?: return null
+    val canonical = PopopxReverseMeshBridgeCodec.encodeAck(ack) ?: return null
+    return PopopxNormalizedBoundaryAck(canonical, fallback)
+  }
 }
 
 data class PopopxReverseRegistration(

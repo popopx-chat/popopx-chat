@@ -12,6 +12,7 @@ import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.chatModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,9 +45,11 @@ object PopopxDualPathPolicy {
     localMeshOnly: Boolean,
     meshBound: Boolean,
     activeMeshRoute: Boolean,
+    smpLinkAvailable: Boolean = true,
   ): PopopxSendRoute {
     if (!meshBound) return PopopxSendRoute.SMP_ONLY
     if (localMeshOnly) return PopopxSendRoute.MESH_ONLY
+    if (!smpLinkAvailable) return PopopxSendRoute.MESH_ONLY
     if (activeMeshRoute && smpOnline) return PopopxSendRoute.DUAL_PATH
     if (activeMeshRoute) return PopopxSendRoute.MESH_ONLY
     return if (smpOnline) PopopxSendRoute.SMP_ONLY else PopopxSendRoute.MESH_ONLY
@@ -190,6 +193,14 @@ object PopopxDirectMeshChat {
     return PopopxMeshIdentity.fingerprintHex(publicKey)
   }
 
+  private suspend fun resolveMeshPublicKey(
+    engine: PopopxMeshEngine,
+    link: PopopxMeshContactLink,
+    fingerprint: String,
+  ): String? =
+    engine.meshPublicKeyHexForFingerprint(fingerprint)
+      ?: PopopxMeshContactLinkStore.validPublicKeyForFingerprint(link.meshPublicKeyHex, fingerprint)
+
   /**
    * Seals one direct text envelope over the mounted mesh engine. The envelope id is also the message
    * uuid the local row carries, so a copy delivered later over SMP can be deduplicated by the same
@@ -212,7 +223,7 @@ object PopopxDirectMeshChat {
   ): ChatItem {
     val fingerprint = PopopxMeshFingerprint.normalize(link.meshFingerprint)
       ?: throw IllegalArgumentException("invalid mesh fingerprint")
-    val publicKeyHex = engine.meshPublicKeyHexForFingerprint(fingerprint)
+    val publicKeyHex = resolveMeshPublicKey(engine, link, fingerprint)
       ?: throw IllegalArgumentException("mesh peer not observed for fingerprint")
     // The binding snapshot can predate a peer address update; the live contactLink wins when parseable.
     val header =
@@ -290,19 +301,38 @@ object PopopxDirectMeshChat {
   ): ChatItem {
     val fingerprint = PopopxMeshFingerprint.normalize(link.meshFingerprint)
       ?: throw IllegalArgumentException("invalid mesh fingerprint")
-    val publicKeyHex = engine.meshPublicKeyHexForFingerprint(fingerprint)
+    val publicKeyHex = resolveMeshPublicKey(engine, link, fingerprint)
       ?: throw IllegalArgumentException("mesh peer not observed for fingerprint")
+    // Without an SMP link or bridge ciphertext the race collapses to a direct BLE send rather than
+    // failing the whole send with an IllegalArgumentException.
     val header =
       PopopxMeshBridgeHeaderBuilder.header(contactLink) ?:
         PopopxMeshBridgeHeaderBuilder.header(link.smpIdentity)
-          ?: throw IllegalArgumentException("missing mesh SMP delivery header")
-    if (!header.isValid) throw IllegalArgumentException("invalid mesh SMP delivery header")
-    val ciphertext = engine.bridgeCiphertext(messageId, text, publicKeyHex)
-    if (ciphertext == null ||
-      ciphertext.isEmpty() ||
-      ciphertext.size > PopopxMeshBridgeLimits.maxCiphertextBytes
-    ) {
-      throw IllegalArgumentException("mesh bridge ciphertext unavailable")
+    val ciphertext = if (header?.isValid == true) {
+      engine.bridgeCiphertext(messageId, text, publicKeyHex)
+        ?.takeIf { it.isNotEmpty() && it.size <= PopopxMeshBridgeLimits.maxCiphertextBytes }
+    } else {
+      null
+    }
+    if (header == null || !header.isValid || ciphertext == null) {
+      Log.i(
+        "POPOPX_MESH",
+        "dual_path_ble_only id=$messageId contact=${link.contactId} " +
+          "header=${if (header?.isValid == true) 1 else 0} ciphertext=${if (ciphertext != null) 1 else 0}",
+      )
+      return sendOverMesh(
+        engine = engine,
+        link = link,
+        text = text,
+        messageId = messageId,
+        itemId = itemId,
+        timestampMillis = timestampMillis,
+        localMeshOnly = false,
+        allowAnonymousBridge = false,
+        contactLink = contactLink,
+        offlineQueue = offlineQueue,
+        markSentOnTransportSuccess = markSentOnTransportSuccess,
+      )
     }
     val hopTTL = engine.currentDefaultHopTTL
     val smpEnvelope = PopopxMeshBridgeEnvelope(
@@ -316,24 +346,22 @@ object PopopxDirectMeshChat {
       recipientMeshFingerprint = publicKeyHex,
     )
     smpScope.launch {
-      val outcome = runCatching { smpDeliver(link.contactId, smpEnvelope) }
-      outcome.fold(
-        onSuccess = { result ->
-          result.fold(
-            onSuccess = { receipt ->
-              Log.i("POPOPX_MESH", "dual_path_smp_delivery id=$messageId ok=1 receipt=${receipt.relayReference}")
-            },
-            onFailure = { error ->
-              val reason = (error as? PopopxMeshBridgeError)?.code ?: error::class.simpleName
-              Log.w("POPOPX_MESH", "dual_path_smp_delivery id=$messageId ok=0 reason=$reason")
-            },
-          )
-        },
-        onFailure = { error ->
-          val reason = (error as? PopopxMeshBridgeError)?.code ?: error::class.simpleName
-          Log.w("POPOPX_MESH", "dual_path_smp_delivery id=$messageId ok=0 reason=$reason")
-        },
-      )
+      try {
+        smpDeliver(link.contactId, smpEnvelope).fold(
+          onSuccess = { receipt ->
+            Log.i("POPOPX_MESH", "dual_path_smp_delivery id=$messageId ok=1 receipt=${receipt.relayReference}")
+          },
+          onFailure = { error ->
+            val reason = (error as? PopopxMeshBridgeError)?.code ?: error::class.simpleName
+            Log.w("POPOPX_MESH", "dual_path_smp_delivery id=$messageId ok=0 reason=$reason")
+          },
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        val reason = (e as? PopopxMeshBridgeError)?.code ?: e::class.simpleName
+        Log.w("POPOPX_MESH", "dual_path_smp_delivery id=$messageId ok=0 reason=$reason")
+      }
     }
     val envelope = PopopxMeshEnvelope.text(
       id = messageId,
@@ -342,17 +370,20 @@ object PopopxDirectMeshChat {
       localMeshOnly = false,
       smpBridge = null,
     )
-    val ble = runCatching { engine.send(envelope, publicKeyHex) }
-    ble.fold(
-      onSuccess = {
-        Log.i("POPOPX_MESH", "dual_path_ble_sent id=$messageId peer=${publicKeyHex.take(8)} smp_bridge=0")
-      },
-      onFailure = { error ->
-        Log.w("POPOPX_MESH", "dual_path_ble_failed id=$messageId peer=${publicKeyHex.take(8)} reason=${error::class.simpleName}")
-      },
-    )
-    Log.i("POPOPX_MESH", "dual_path_send id=$messageId contact=${link.contactId} ble=${ble.isSuccess} smp=launched")
-    if (ble.isSuccess && markSentOnTransportSuccess) {
+    val bleOk = try {
+      engine.send(envelope, publicKeyHex)
+      true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "dual_path_ble_failed id=$messageId peer=${publicKeyHex.take(8)} reason=${e::class.simpleName}")
+      false
+    }
+    if (bleOk) {
+      Log.i("POPOPX_MESH", "dual_path_ble_sent id=$messageId peer=${publicKeyHex.take(8)} smp_bridge=0")
+    }
+    Log.i("POPOPX_MESH", "dual_path_send id=$messageId contact=${link.contactId} ble=$bleOk smp=launched")
+    if (bleOk && markSentOnTransportSuccess) {
       PopopxOfflineMessaging.markBleSent(messageId, viaBridge = false, store = offlineQueue)
     }
     val ledgerItem = withContext(Dispatchers.IO) { offlineQueue.entry(messageId)?.toChatItem() }
@@ -470,8 +501,12 @@ class PopopxDirectMeshIngress(
     Log.i("POPOPX_MESH", "ingress_start subscribers=${hub.subscriberCount}")
     pump = scope.launch {
       for (event in channel) {
-        runCatching { ingest(event) }.onFailure { error ->
-          Log.w("POPOPX_MESH", "ingress_error kind=${error::class.simpleName}")
+        try {
+          ingest(event)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w("POPOPX_MESH", "ingress_error kind=${e::class.simpleName}")
         }
       }
     }
@@ -516,6 +551,7 @@ class PopopxDirectMeshIngress(
       )
       return false
     }
+    store.bindPublicKey(link.contactId, inbound.senderMeshPublicKey?.meshHex())
     return when (val body = inbound.body) {
       is PopopxMeshBody.Control -> {
         when (val frame = body.frame) {
@@ -549,7 +585,14 @@ class PopopxDirectMeshIngress(
           messageId = inbound.messageId,
           timestampMillis = inbound.receivedAtMillis,
         )
-        val delivered = runCatching { deliver(link.contactId, item) }.getOrDefault(false)
+        val delivered = try {
+          deliver(link.contactId, item)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w("POPOPX_MESH", "ingress_deliver_error contact=${link.contactId} reason=${e::class.simpleName}")
+          false
+        }
         if (!delivered) {
           releaseClaim(inbound.messageId)
           Log.i(

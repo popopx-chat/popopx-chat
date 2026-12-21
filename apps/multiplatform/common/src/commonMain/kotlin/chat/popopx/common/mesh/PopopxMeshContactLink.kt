@@ -18,6 +18,7 @@ data class PopopxMeshContactLink(
   val smpIdentity: String,
   val createdAtMillis: Long,
   val updatedAtMillis: Long,
+  val meshPublicKeyHex: String? = null,
 )
 
 /**
@@ -58,7 +59,18 @@ class PopopxMeshContactLinkStore(
       val smpIdentity = obj["smpIdentity"]?.jsonPrimitive?.contentOrNull ?: ""
       val created = obj["createdAtMillis"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
       val updated = obj["updatedAtMillis"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: created
-      links[key(contactId, fingerprint)] = PopopxMeshContactLink(contactId, fingerprint, smpIdentity, created, updated)
+      val publicKey = validPublicKeyForFingerprint(
+        obj["meshPublicKeyHex"]?.jsonPrimitive?.contentOrNull,
+        fingerprint,
+      )
+      links[key(contactId, fingerprint)] = PopopxMeshContactLink(
+        contactId = contactId,
+        meshFingerprint = fingerprint,
+        smpIdentity = smpIdentity,
+        createdAtMillis = created,
+        updatedAtMillis = updated,
+        meshPublicKeyHex = publicKey,
+      )
     }
     return true
   }
@@ -78,11 +90,17 @@ class PopopxMeshContactLinkStore(
     meshFingerprint: String?,
     smpIdentity: String?,
     nowMillis: Long = System.currentTimeMillis(),
+    meshPublicKeyHex: String? = null,
   ): PopopxMeshContactLink? {
     if (contactId <= 0) return null
     val fingerprint = PopopxMeshFingerprint.normalize(meshFingerprint) ?: return null
     val identity = smpIdentity?.trim().orEmpty()
     if (identity.length > MAX_SMP_IDENTITY_LENGTH) return null
+    val requestedPublicKey = meshPublicKeyHex?.trim()?.lowercase()
+    val publicKey = when {
+      requestedPublicKey.isNullOrEmpty() -> null
+      else -> validPublicKeyForFingerprint(requestedPublicKey, fingerprint) ?: return null
+    }
     if (!ensureLoaded()) return null
     val previous = links[key(contactId, fingerprint)]
     val link = PopopxMeshContactLink(
@@ -91,8 +109,34 @@ class PopopxMeshContactLinkStore(
       smpIdentity = identity,
       createdAtMillis = previous?.createdAtMillis ?: nowMillis,
       updatedAtMillis = nowMillis,
+      meshPublicKeyHex = publicKey ?: previous?.meshPublicKeyHex,
     )
     links[key(contactId, fingerprint)] = link
+    persist()
+    return link
+  }
+
+  /**
+   * Persists the authenticated static public key learned from an inbound bridge/mesh frame on an
+   * already-bound contact link. The key must hash to that link's `mesh_fp`; no new link row is
+   * created when the fingerprint is not bound yet.
+   */
+  fun bindPublicKey(
+    contactId: Long,
+    meshPublicKeyHex: String?,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): PopopxMeshContactLink? {
+    if (contactId <= 0) return null
+    val publicKey = meshPublicKeyHex?.trim()?.lowercase() ?: return null
+    val bytes = publicKey.meshHexToBytes() ?: return null
+    if (bytes.size != PopopxMeshIdentity.KEY_BYTE_COUNT) return null
+    val fingerprint = PopopxMeshFingerprint.normalize(PopopxMeshIdentity.fingerprintHex(bytes)) ?: return null
+    if (!ensureLoaded()) return null
+    val id = key(contactId, fingerprint)
+    val previous = links[id] ?: return null
+    if (previous.meshPublicKeyHex == publicKey) return previous
+    val link = previous.copy(meshPublicKeyHex = publicKey, updatedAtMillis = nowMillis)
+    links[id] = link
     persist()
     return link
   }
@@ -138,6 +182,7 @@ class PopopxMeshContactLinkStore(
             put("smpIdentity", link.smpIdentity)
             put("createdAtMillis", link.createdAtMillis)
             put("updatedAtMillis", link.updatedAtMillis)
+            link.meshPublicKeyHex?.let { put("meshPublicKeyHex", it) }
           })
         }
       })
@@ -153,5 +198,13 @@ class PopopxMeshContactLinkStore(
 
   companion object {
     const val MAX_SMP_IDENTITY_LENGTH: Int = 2048
+
+    internal fun validPublicKeyForFingerprint(publicKeyHex: String?, fingerprint: String): String? {
+      val key = publicKeyHex?.trim()?.lowercase() ?: return null
+      val bytes = key.meshHexToBytes() ?: return null
+      if (bytes.size != PopopxMeshIdentity.KEY_BYTE_COUNT) return null
+      val actual = PopopxMeshFingerprint.normalize(PopopxMeshIdentity.fingerprintHex(bytes)) ?: return null
+      return key.takeIf { actual == fingerprint }
+    }
   }
 }

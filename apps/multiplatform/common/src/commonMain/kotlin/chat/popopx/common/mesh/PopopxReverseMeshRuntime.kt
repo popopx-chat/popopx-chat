@@ -17,6 +17,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 data class PopopxReverseSmpSendResult(
   val contactId: Long,
@@ -152,6 +153,8 @@ class PopopxReverseMeshRuntime(
   private val pruneBlindReplyQueues: suspend (Long) -> Unit = {},
   private val clearBlindReplyQueues: () -> Unit = {},
   private val bindBlindReplyContact: (Long, String) -> Unit = { _, _ -> },
+  private val bindBridgeSenderKey: (Long, String) -> Unit = { _, _ -> },
+  private val cleanupBridgeTempContact: suspend (Long, String) -> Boolean = { _, _ -> false },
 ) : PopopxReverseMeshEngineListener {
   private data class PendingBridge(
     val messageId: String,
@@ -355,6 +358,15 @@ class PopopxReverseMeshRuntime(
           "bridge_carrier_route_failed relay=$relayContactId sender=${senderHex.take(8)} reason=no_target",
         )
         return null
+      }
+      if (!standalone) {
+        try {
+          bindBridgeSenderKey(target, senderHex)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w("POPOPX_MESH", "bridge_sender_key_bind_failed reason=${e::class.simpleName}")
+        }
       }
       val beacon = payload.replyBeacon
       var observedBeacon: PopopxReverseReplyBeacon? = null
@@ -1166,14 +1178,22 @@ class PopopxReverseMeshRuntime(
       return false
     }
     val senderLabel = senderMeshPublicKeyHex.trim().lowercase().take(8)
-    if (opened.text.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)) {
-      val ack = PopopxMeshBridgeAck.decode(opened.text)
-      if (ack == null) {
+    if (opened.text.trimStart().startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)) {
+      val normalized = PopopxAckBoundaryNormalizer.normalizeBridgeAck(opened.text)
+      val ack = normalized?.let { PopopxMeshBridgeAck.decode(it.canonicalText) }
+      if (normalized == null || ack == null) {
         Log.w(
           "POPOPX_MESH",
           "bridge_ack_rejected reason=invalid_inner_ack sender=$senderLabel beacon=${carrier.beaconId}",
         )
         return false
+      }
+      if (normalized.fallback) {
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_ack_boundary_normalized source=ble_inner fallback=1 sender=$senderLabel " +
+            "message=${ack.ackedMessageId.trim().take(128)}",
+        )
       }
       Log.i(
         "POPOPX_MESH",
@@ -1383,12 +1403,78 @@ class PopopxReverseMeshRuntime(
     carrierText: String,
     hopCount: Int,
   ): Boolean {
-    val ack = PopopxMeshBridgeAck.decode(carrierText)
-    if (ack == null) {
+    val normalized = PopopxAckBoundaryNormalizer.normalizeBridgeAck(carrierText)
+    val ack = normalized?.let { PopopxMeshBridgeAck.decode(it.canonicalText) }
+    if (normalized == null || ack == null) {
       Log.w("POPOPX_MESH", "bridge_ack_rejected reason=invalid_ack hops=$hopCount")
       return false
     }
-    return advanceIslandBridgeAck(ack, senderMeshPublicKeyHex.trim().lowercase().take(8), hopCount)
+    val senderLabel = senderMeshPublicKeyHex.trim().lowercase().take(8)
+    if (normalized.fallback) {
+      Log.i(
+        "POPOPX_MESH",
+        "bridge_ack_boundary_normalized source=ble fallback=1 sender=$senderLabel " +
+          "message=${ack.ackedMessageId.trim().take(128)} hops=$hopCount",
+      )
+    }
+    return advanceIslandBridgeAck(ack, senderLabel, hopCount)
+  }
+
+  override suspend fun onReverseAck(
+    senderMeshPublicKeyHex: String,
+    envelopeId: String,
+    carrierText: String,
+    hopCount: Int,
+  ): Boolean {
+    val normalized = PopopxAckBoundaryNormalizer.normalizeReverseAck(carrierText)
+    val ack = normalized?.let { PopopxReverseMeshBridgeCodec.decodeAck(it.canonicalText) }
+    if (normalized == null || ack == null || !ack.delivered) {
+      Log.w("POPOPX_MESH", "reverse_ack_rejected source=ble reason=invalid_ack hops=$hopCount")
+      return false
+    }
+    val senderLabel = senderMeshPublicKeyHex.trim().lowercase().take(8)
+    if (normalized.fallback) {
+      Log.i(
+        "POPOPX_MESH",
+        "reverse_ack_boundary_normalized source=ble fallback=1 sender=$senderLabel " +
+          "message=${ack.messageId.trim().take(128)} beacon=${ack.beaconId}",
+      )
+    }
+    val messageId = ack.messageId.trim()
+    val key = "${ack.beaconId}\u0000$messageId"
+    val pending = synchronized(stateLock) { pendingResponder[key] }
+    if (pending == null) {
+      Log.i(
+        "POPOPX_MESH",
+        "reverse_ack_unknown source=ble sender=$senderLabel message=${messageId.take(128)}",
+      )
+      return false
+    }
+    finalizePendingReverseAck(
+      pending = pending,
+      ack = ack,
+      source = "ble",
+      senderLabel = senderLabel,
+      hops = hopCount,
+      fallback = normalized.fallback,
+    )
+    cleanupBridgeTempContactSafely(pending.contactId, "reverse_ack_ble")
+    return true
+  }
+
+  private suspend fun cleanupBridgeTempContactSafely(contactId: Long, reason: String): Boolean {
+    if (contactId <= 0L) return false
+    return try {
+      cleanupBridgeTempContact(contactId, reason)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_temp_cleanup_failed contact=$contactId reason=$reason error=${e::class.simpleName}",
+      )
+      false
+    }
   }
 
   override suspend fun onReverseDeliveryAck(senderMeshPublicKeyHex: String, messageId: String) {
@@ -1425,15 +1511,25 @@ class PopopxReverseMeshRuntime(
         Log.w("POPOPX_MESH", "reverse_ack_send_failed reason=${e::class.simpleName}")
         emptyList()
       }
-      if (itemIds.isNotEmpty()) {
-        runCatching { deleteInternal(pending.responderContactId, itemIds) }
+      val cleaned = if (itemIds.isEmpty()) {
+        true
+      } else {
+        try {
+          deleteInternal(pending.responderContactId, itemIds)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w("POPOPX_MESH", "reverse_ack_cleanup_failed reason=${e::class.simpleName}")
+          false
+        }
       }
       Log.i(
         "POPOPX_MESH",
         "reverse_ack_sent contact=${pending.responderContactId} " +
-          "message=${pending.messageId.take(128)} cleaned=${itemIds.isNotEmpty()}",
+          "message=${pending.messageId.take(128)} items=${itemIds.size} cleaned=$cleaned",
       )
       withContext(NonCancellable) { releaseBlindReplyQueue(pending.beaconId) }
+      cleanupBridgeTempContactSafely(pending.responderContactId, "reverse_delivery_ack")
     }
   }
 
@@ -1450,22 +1546,31 @@ class PopopxReverseMeshRuntime(
 
   /** Bridge side: validates an inbound SMP `PPXBRG1_ACK:` and forwards it over BLE to its island. */
   suspend fun handleInboundSmpBridgeAck(responderContactId: Long, rawText: String): Boolean {
-    val ack = PopopxMeshBridgeAck.decode(rawText)
-    if (ack == null) {
+    val normalized = PopopxAckBoundaryNormalizer.normalizeBridgeAck(rawText)
+    val ack = normalized?.let { PopopxMeshBridgeAck.decode(it.canonicalText) }
+    if (normalized == null || ack == null) {
       Log.w(
         "POPOPX_MESH",
         "bridge_ack_rejected reason=invalid_ack channel=smp contact=$responderContactId",
       )
       return false
     }
-    val localAdvanced = advanceIslandBridgeAck(ack, "smp", 0)
     val messageId = ack.ackedMessageId.trim()
+    if (normalized.fallback) {
+      Log.i(
+        "POPOPX_MESH",
+        "bridge_ack_boundary_normalized source=smp fallback=1 contact=$responderContactId " +
+          "message=${messageId.take(128)}",
+      )
+    }
+    val localAdvanced = advanceIslandBridgeAck(ack, "smp", 0)
     val islandHex = resolveBridgeAckIsland(messageId)
     if (islandHex == null) {
       Log.i(
         "POPOPX_MESH",
         "bridge_ack_forward_skipped reason=no_active_island contact=$responderContactId " +
-          "message=${messageId.take(128)} local=$localAdvanced",
+          "message=${messageId.take(128)} local=$localAdvanced " +
+          "fallback=${if (normalized.fallback) 1 else 0}",
       )
       return localAdvanced
     }
@@ -1474,8 +1579,40 @@ class PopopxReverseMeshRuntime(
       Log.w("POPOPX_MESH", "bridge_ack_rejected reason=engine_unavailable channel=smp")
       return localAdvanced
     }
+    val beacon = registry.activeBeaconForIsland(islandHex, nowMillis())
+    val carrierMessageId = "ack-" + UUID.randomUUID().toString().lowercase()
+    var wrappedText: String? = null
+    if (beacon != null) {
+      val sealed = try {
+        engine.sealReverseCarrier(carrierMessageId, beacon.beaconId, normalized.canonicalText, beacon.islandPub)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "bridge_ack_seal_failed reason=${e::class.simpleName}")
+        null
+      }
+      if (sealed != null && sealed.isNotEmpty()) {
+        wrappedText = PopopxReverseMeshBridgeCodec.encodeCarrier(
+          PopopxReverseCarrier(
+            beaconId = beacon.beaconId,
+            messageId = carrierMessageId,
+            packetId = carrierMessageId,
+            ciphertext = sealed,
+          ),
+        )
+      }
+    }
     val sent = try {
-      engine.sendReverseBridgeAck(rawText, islandHex)
+      if (wrappedText != null) {
+        engine.sendReverseCarrier(wrappedText, carrierMessageId, islandHex)
+      } else {
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_ack_forward_unsealed reason=seal_unavailable island=${islandHex.take(8)} " +
+            "message=${messageId.take(128)}",
+        )
+        engine.sendReverseBridgeAck(normalized.canonicalText, islandHex)
+      }
       true
     } catch (e: CancellationException) {
       throw e
@@ -1487,10 +1624,12 @@ class PopopxReverseMeshRuntime(
       false
     }
     if (!sent) return localAdvanced
+    val cleaned = cleanupBridgeTempContactSafely(responderContactId, "bridge_ack_forwarded")
     Log.i(
       "POPOPX_MESH",
       "bridge_ack_forwarded contact=$responderContactId island=${islandHex.take(8)} " +
-        "message=${messageId.take(128)} local=$localAdvanced " +
+        "message=${messageId.take(128)} local=$localAdvanced wrapped=${if (wrappedText != null) 1 else 0} " +
+        "fallback=${if (normalized.fallback) 1 else 0} cleaned=$cleaned " +
         "hop_ttl=${PopopxReverseMeshBridgeLimits.MESH_HOP_TTL}",
     )
     return true
@@ -1604,34 +1743,73 @@ class PopopxReverseMeshRuntime(
           "reverse_carrier_retry_exhausted contact=${exhausted.responderContactId} " +
             "message=${exhausted.messageId.take(128)} attempts=$reverseAckMaxRetries",
         )
+        cleanupBridgeTempContactSafely(exhausted.responderContactId, "reverse_carrier_retry_exhausted")
       }
     }
   }
 
   /** Responder side: marks a pending reverse carrier delivered and cleans its transport rows again. */
   suspend fun handleInboundSmpAck(contactId: Long, rawText: String): Boolean {
-    val ack = PopopxReverseMeshBridgeCodec.decodeAck(rawText)
-    if (ack == null || !ack.delivered) {
+    val normalized = PopopxAckBoundaryNormalizer.normalizeReverseAck(rawText)
+    val ack = normalized?.let { PopopxReverseMeshBridgeCodec.decodeAck(it.canonicalText) }
+    if (normalized == null || ack == null || !ack.delivered) {
       Log.w("POPOPX_MESH", "reverse_ack_rejected reason=invalid_ack contact=$contactId")
       return false
     }
-    val key = "${ack.beaconId}\u0000${ack.messageId}"
+    val deliveredId = ack.messageId.trim()
+    if (normalized.fallback) {
+      Log.i(
+        "POPOPX_MESH",
+        "reverse_ack_boundary_normalized source=smp fallback=1 contact=$contactId " +
+          "message=${deliveredId.take(128)} beacon=${ack.beaconId}",
+      )
+    }
+    val key = "${ack.beaconId}\u0000$deliveredId"
     val pending = synchronized(stateLock) { pendingResponder[key] }
     if (pending == null) {
-      Log.i("POPOPX_MESH", "reverse_ack_unknown message=${ack.messageId.take(128)} contact=$contactId")
-      return false
+      val forwarded = forwardReverseAckOverBle(
+        contactId = contactId,
+        canonicalText = normalized.canonicalText,
+        ack = ack,
+        fallback = normalized.fallback,
+      )
+      if (!forwarded) {
+        Log.i("POPOPX_MESH", "reverse_ack_unknown message=${deliveredId.take(128)} contact=$contactId")
+      }
+      return forwarded
     }
     if (contactId > 0L && contactId != pending.contactId && contactId != pending.targetContactId) {
       Log.w(
         "POPOPX_MESH",
-        "reverse_ack_rejected reason=contact_mismatch message=${ack.messageId.take(128)} " +
+        "reverse_ack_rejected reason=contact_mismatch message=${deliveredId.take(128)} " +
           "contact=$contactId expected_transport=${pending.contactId} expected_target=${pending.targetContactId}",
       )
       return false
     }
+    finalizePendingReverseAck(
+      pending = pending,
+      ack = ack,
+      source = "smp",
+      senderLabel = "smp",
+      hops = 0,
+      fallback = normalized.fallback,
+    )
+    cleanupBridgeTempContactSafely(pending.contactId, "reverse_ack_received")
+    return true
+  }
+
+  private suspend fun finalizePendingReverseAck(
+    pending: PendingResponder,
+    ack: PopopxReverseAck,
+    source: String,
+    senderLabel: String,
+    hops: Int,
+    fallback: Boolean,
+  ) {
     val deliveredId = ack.messageId.trim()
+    val key = "${ack.beaconId}\u0000$deliveredId"
     synchronized(stateLock) {
-      pendingResponder.remove(key)
+      if (pendingResponder[key] === pending) pendingResponder.remove(key)
       deliveredAckIds.add(deliveredId)
       while (deliveredAckIds.size > PopopxReverseMeshBridgeLimits.MAX_REPLAY_ENTRIES) {
         val oldest = deliveredAckIds.firstOrNull() ?: break
@@ -1671,8 +1849,63 @@ class PopopxReverseMeshRuntime(
     Log.i(
       "POPOPX_MESH",
       "reverse_ack_received target=$targetContactId contact=${pending.contactId} " +
-        "message=${ack.messageId.take(128)} beacon=${ack.beaconId} cleaned=$cleaned " +
+        "message=${ack.messageId.take(128)} beacon=${ack.beaconId} source=$source sender=$senderLabel " +
+        "hops=$hops fallback=${if (fallback) 1 else 0} cleaned=$cleaned " +
         "status_refreshed=$statusRefreshed",
+    )
+  }
+
+  private suspend fun forwardReverseAckOverBle(
+    contactId: Long,
+    canonicalText: String,
+    ack: PopopxReverseAck,
+    fallback: Boolean,
+  ): Boolean {
+    val messageId = ack.messageId.trim()
+    val now = nowMillis()
+    val beacon = registry.activeBeacon(ack.beaconId, now)
+    val mappedIsland = synchronized(stateLock) {
+      pendingBridge.values.lastOrNull {
+        it.messageId == messageId || it.beaconId == ack.beaconId
+      }?.islandMeshPubHex ?: forwardedBridgeIslands[messageId]
+    }
+    val islandHex = beacon?.islandMeshPubHex ?: mappedIsland ?: run {
+      val active = registry.activeIslands()
+      if (active.size == 1) active.single().islandMeshPubHex else null
+    }
+    if (islandHex == null) {
+      Log.i(
+        "POPOPX_MESH",
+        "reverse_ack_forward_skipped reason=no_active_island contact=$contactId " +
+          "message=${messageId.take(128)} beacon=${ack.beaconId}",
+      )
+      return false
+    }
+    val engine = engineProvider()
+    if (engine == null) {
+      Log.w("POPOPX_MESH", "reverse_ack_forward_skipped reason=engine_unavailable message=${messageId.take(128)}")
+      return false
+    }
+    val sent = try {
+      engine.sendReverseBridgeAck(canonicalText, islandHex)
+      true
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "reverse_ack_forward_failed reason=${e::class.simpleName} message=${messageId.take(128)}",
+      )
+      false
+    }
+    if (!sent) return false
+    val cleaned = cleanupBridgeTempContactSafely(contactId, "reverse_ack_forwarded")
+    Log.i(
+      "POPOPX_MESH",
+      "reverse_ack_forwarded contact=$contactId island=${islandHex.take(8)} " +
+        "message=${messageId.take(128)} beacon=${ack.beaconId} " +
+        "fallback=${if (fallback) 1 else 0} cleaned=$cleaned " +
+        "hop_ttl=${PopopxReverseMeshBridgeLimits.MESH_HOP_TTL}",
     )
     return true
   }
@@ -2073,6 +2306,13 @@ class PopopxReverseMeshRuntime(
         },
         bindBlindReplyContact = { contactId, beaconId ->
           PopopxBlindRelayProductionHost.shared.bindInboundReply(contactId, beaconId)
+        },
+        bindBridgeSenderKey = { contactId, key ->
+          PopopxMeshContactLinkStore(PopopxMeshSecretStore()).bindPublicKey(contactId, key)
+          Unit
+        },
+        cleanupBridgeTempContact = { contactId, reason ->
+          PopopxBlindRelayProductionHost.shared.cleanupInboundContact(contactId, reason)
         },
       )
     }
