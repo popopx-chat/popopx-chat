@@ -177,7 +177,7 @@ struct PopopxLocalAIEnginesEntry: View {
         } label: {
             HStack(spacing: PopopxMetrics.spaceS) {
                 Image(systemName: "brain.head.profile")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(PopopxType.emphasis)
                     .foregroundStyle(PopopxPalette.brand)
                     .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
                     .background(PopopxPalette.brand.opacity(0.10), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -558,7 +558,7 @@ struct PopopxLocalAIEnginesView: View {
                 .foregroundStyle(PopopxPalette.labelSecondary)
             HStack(spacing: PopopxMetrics.spaceXS) {
                 Image(systemName: activeTier.symbol)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(PopopxType.emphasis)
                     .foregroundStyle(PopopxPalette.brand)
                     .accessibilityHidden(true)
                 Text(activeTier.title)
@@ -613,7 +613,7 @@ struct PopopxLocalAIEnginesView: View {
     private func tierRow(_ report: PopopxLocalAIEngineReport) -> some View {
         HStack(alignment: .top, spacing: PopopxMetrics.spaceS) {
             Image(systemName: report.tier.symbol)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(report.state.isReady ? PopopxPalette.brand : PopopxPalette.labelHint)
                 .frame(width: 24)
                 .accessibilityHidden(true)
@@ -705,7 +705,7 @@ struct PopopxLocalAIEnginesView: View {
         } label: {
             HStack(spacing: PopopxMetrics.spaceS) {
                 Image(systemName: model.policy == policy ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(model.policy == policy ? PopopxPalette.brand : PopopxPalette.labelHint)
                 Text(title)
                     .font(PopopxType.secondary)

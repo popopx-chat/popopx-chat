@@ -212,7 +212,7 @@ struct PopopxHealthBriefView: View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
             HStack(spacing: PopopxMetrics.spaceXS) {
                 Image(systemName: "lock.shield.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(PopopxPalette.brand)
                     .accessibilityHidden(true)
                 Text(PopopxHealthBriefCopy.privacyTitle)

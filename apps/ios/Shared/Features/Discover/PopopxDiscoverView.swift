@@ -489,7 +489,7 @@ struct PopopxDiscoverCapabilityCard: View {
         let on = mountedSet.contains(capability)
         return HStack(spacing: 5) {
             Image(systemName: capability.symbol)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.caption2.weight(.semibold))
             Text(capability.title)
                 .font(PopopxType.microTag)
                 .lineLimit(1)
@@ -550,7 +550,7 @@ struct PopopxDiscoverFollowedStrip: View {
         } label: {
             HStack(spacing: PopopxMetrics.spaceS) {
                 Image(systemName: service.symbol)
-                    .font(.system(size: 16, weight: .regular))
+                    .font(PopopxType.secondary)
                     .foregroundStyle(PopopxPalette.brand)
                     .frame(width: 34, height: 34)
                     .background(PopopxPalette.brand.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -572,7 +572,7 @@ struct PopopxDiscoverFollowedStrip: View {
                     .padding(.vertical, 2)
                     .background(PopopxPalette.brand.opacity(0.12), in: .capsule)
                 Image(systemName: "chevron.forward")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(PopopxPalette.labelHint)
             }
             .padding(PopopxMetrics.spaceXS)
@@ -611,7 +611,7 @@ struct PopopxDiscoverBanner: View {
         Button(action: action) {
             HStack(spacing: PopopxMetrics.spaceS) {
                 Image(systemName: PopopxMacNodeVisual.symbol)
-                    .font(.system(size: 22, weight: .regular))
+                    .font(.title2)
                     .foregroundStyle(tint)
                     .frame(width: 38, height: 38)
                     .background(tint.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -631,7 +631,7 @@ struct PopopxDiscoverBanner: View {
                 Spacer(minLength: PopopxMetrics.spaceXS)
 
                 Image(systemName: "chevron.forward")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(PopopxPalette.labelHint)
             }
             .padding(PopopxMetrics.spaceS)
@@ -714,7 +714,7 @@ struct PopopxDiscoverGuideEntry: View {
     private var prominentCard: some View {
         HStack(spacing: PopopxMetrics.spaceS) {
             Image(systemName: "checklist")
-                .font(.system(size: 22, weight: .regular))
+                .font(.title2)
                 .foregroundStyle(PopopxPalette.brand)
                 .frame(width: 38, height: 38)
                 .background(PopopxPalette.brand.opacity(0.14), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -734,7 +734,7 @@ struct PopopxDiscoverGuideEntry: View {
             Spacer(minLength: PopopxMetrics.spaceXS)
 
             Image(systemName: "chevron.forward")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(PopopxPalette.labelHint)
         }
         .padding(PopopxMetrics.spaceS)
@@ -1013,7 +1013,7 @@ struct PopopxDiscoverAssistantEntry: View {
         Button(action: action) {
             HStack(spacing: PopopxMetrics.spaceS) {
                 Image(systemName: "sparkles")
-                    .font(.system(size: 22, weight: .regular))
+                    .font(.title2)
                     .foregroundStyle(tint)
                     .frame(width: 38, height: 38)
                     .background(tint.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -1033,7 +1033,7 @@ struct PopopxDiscoverAssistantEntry: View {
                 Spacer(minLength: PopopxMetrics.spaceXS)
 
                 Image(systemName: "chevron.forward")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(PopopxPalette.labelHint)
             }
             .padding(PopopxMetrics.spaceS)
@@ -1147,7 +1147,7 @@ struct PopopxDiscoverOfficialShelf: View {
             VStack(spacing: PopopxMetrics.spaceXS) {
                 HStack(spacing: PopopxMetrics.spaceS) {
                     Image(systemName: symbol)
-                        .font(.system(size: 18, weight: .regular))
+                        .font(PopopxType.body)
                         .foregroundStyle(PopopxPalette.brand)
                         .frame(width: 38, height: 38)
                         .background(PopopxPalette.brand.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -1170,7 +1170,7 @@ struct PopopxDiscoverOfficialShelf: View {
                             .tint(PopopxPalette.brand)
                     } else {
                         Image(systemName: "chevron.forward")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(PopopxPalette.labelHint)
                     }
                 }
@@ -1208,7 +1208,7 @@ struct PopopxDiscoverSearchField: View {
     var body: some View {
         HStack(spacing: PopopxMetrics.spaceXS) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(PopopxPalette.labelHint)
             TextField(DiscoverCopy.searchPrompt, text: $text)
                 .font(PopopxType.body)
@@ -1221,7 +1221,7 @@ struct PopopxDiscoverSearchField: View {
                     text = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 15))
+                        .font(PopopxType.meta)
                         .foregroundStyle(PopopxPalette.labelHint.opacity(0.9))
                 }
                 .buttonStyle(.plain)
@@ -1322,7 +1322,7 @@ struct PopopxDiscoverShelf: View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
             HStack(spacing: PopopxMetrics.spaceXS) {
                 Image(systemName: section.symbol)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(PopopxPalette.labelSecondary)
                 Text(section.title)
                     .font(PopopxType.sectionHeader)
@@ -1357,7 +1357,7 @@ struct PopopxDiscoverServiceCard: View {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
                 HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
                     Image(systemName: service.symbol)
-                        .font(.system(size: 17, weight: .regular))
+                        .font(PopopxType.body)
                         .foregroundStyle(PopopxPalette.brand)
                         .frame(width: 30, height: 30)
                         .background(PopopxPalette.brand.opacity(0.10), in: .rect(cornerRadius: PopopxMetrics.radiusChip))

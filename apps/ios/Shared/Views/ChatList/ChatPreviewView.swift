@@ -462,7 +462,7 @@ struct ChatPreviewView: View {
                         Image(systemName: "arrow.up.right")
                             .resizable()
                             .foregroundColor(Color.white)
-                            .font(.system(size: 15, weight: .black))
+                            .font(.subheadline.weight(.black))
                             .frame(width: 8, height: 8)
                     }
                     .frame(width: 16, height: 16)

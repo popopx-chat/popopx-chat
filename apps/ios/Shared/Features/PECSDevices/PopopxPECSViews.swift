@@ -356,7 +356,7 @@ struct PopopxDevicesView: View {
     private var emptyCard: some View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
             Image(systemName: "cpu")
-                .font(.system(size: 28, weight: .semibold))
+                .font(.title.weight(.semibold))
                 .foregroundStyle(PopopxPalette.brand)
             Text(Copy.emptyTitle)
                 .font(PopopxType.title)
@@ -381,7 +381,7 @@ struct PopopxDevicesView: View {
         } label: {
             HStack(spacing: PopopxMetrics.spaceS) {
                 Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(PopopxType.emphasis)
                     .foregroundStyle(PopopxPalette.brand)
                     .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
                     .background(PopopxPalette.brand.opacity(0.10), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -1162,7 +1162,7 @@ struct PopopxPECSDiscoverEntry: View {
         } label: {
             HStack(spacing: PopopxMetrics.spaceS) {
                 Image(systemName: "cpu.fill")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(PopopxType.emphasis)
                     .foregroundStyle(PopopxPalette.brand)
                     .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
                     .background(PopopxPalette.brand.opacity(0.10), in: .rect(cornerRadius: PopopxMetrics.radiusControl))

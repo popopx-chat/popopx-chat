@@ -24,7 +24,7 @@ struct OnboardingButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .semibold))
+            .font(PopopxType.emphasis)
             .padding()
             .frame(maxWidth: .infinity)
             .background(

@@ -2595,7 +2595,7 @@ struct ChatView: View {
             let inwardSign: CGFloat = (ci.chatDir.sent ? -1 : 1) * (layoutDirection == .rightToLeft ? -1 : 1)
             return ZStack(alignment: alignment) {
                 Image(systemName: "arrowshape.turn.up.left")
-                    .font(.system(size: 18))
+                    .font(PopopxType.body)
                     .foregroundColor(.secondary)
                     .scaleEffect(x: inwardSign < 0 ? -1 : 1)
                     .opacity(min(1, abs(swipeOffset) / 30))

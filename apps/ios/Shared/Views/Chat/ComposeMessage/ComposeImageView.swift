@@ -41,7 +41,7 @@ struct ComposeImageView: View {
                                         removeImage(index)
                                     } label: {
                                         Image(systemName: "xmark.circle.fill")
-                                            .font(.system(size: 16, weight: .semibold))
+                                            .font(.callout.weight(.semibold))
                                             .symbolRenderingMode(.palette)
                                             .foregroundStyle(Color.white, Color.black.opacity(0.55))
                                             .frame(width: 28, height: 28)

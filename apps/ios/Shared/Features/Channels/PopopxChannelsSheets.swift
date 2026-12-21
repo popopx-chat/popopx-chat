@@ -49,7 +49,7 @@ private struct PopopxChannelsSheetChrome<Content: View>: View {
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(PopopxPalette.labelSecondary)
                         .frame(width: 30, height: 30)
                         .background(PopopxPalette.card, in: Circle())

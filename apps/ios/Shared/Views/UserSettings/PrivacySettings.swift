@@ -613,7 +613,7 @@ struct PopopxLockView: View {
                                 Text("Enable self-destruct")
                                 Image(systemName: "info.circle")
                                     .foregroundColor(theme.colors.primary)
-                                    .font(.system(size: 14))
+                                    .font(PopopxType.meta)
                             }
                             .onTapGesture {
                                 showPasswordAction = .selfDestructInfo

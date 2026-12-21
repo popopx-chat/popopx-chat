@@ -25,7 +25,7 @@ struct ConnectBannerCard: View {
                 withAnimation { addressCreationCardShown = true }
             } label: {
                 Image(systemName: "multiply")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundColor(theme.colors.secondary)
                     .frame(width: 30, height: 30)
                     .background(theme.colors.onBackground.opacity(0.08), in: Circle())
@@ -75,7 +75,7 @@ struct ConnectBannerCard: View {
                 HStack(spacing: 8) {
                     #if POPOPX_ASSETS || SIMPLEX_ASSETS
                     Image(systemName: icon)
-                        .font(.system(size: 18))
+                        .font(PopopxType.body)
                         .foregroundColor(theme.colors.primary)
                     #endif
                     Text(title)

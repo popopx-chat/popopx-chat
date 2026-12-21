@@ -784,7 +784,7 @@ struct PopopxRadioRow: View {
                 Spacer(minLength: PopopxMetrics.spaceXS)
                 if isSelected {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.title3.weight(.semibold))
                         .foregroundStyle(PopopxPalette.brand)
                         .frame(width: PopopxMetrics.spaceM, height: PopopxMetrics.spaceM)
                         .accessibilityHidden(true)

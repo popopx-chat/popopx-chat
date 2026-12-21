@@ -85,7 +85,7 @@ struct DiscoverServiceDetailSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: { dismiss() }) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.footnote.weight(.semibold))
                             .foregroundStyle(PopopxPalette.labelSecondary)
                     }
                     .accessibilityLabel(DiscoverCopy.closeRoom)
@@ -121,7 +121,7 @@ struct DiscoverServiceDetailSheet: View {
                 ForEach(Array(serviceId.highlights.enumerated()), id: \.offset) { _, highlight in
                     HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
                         Image(systemName: "checkmark.circle")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(PopopxPalette.successInk)
                             .padding(.top, 2)
                         Text(highlight)
@@ -363,7 +363,7 @@ struct PopopxDiscoverDetailHero: View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
             HStack(alignment: .top, spacing: PopopxMetrics.spaceS) {
                 Image(systemName: service.symbol)
-                    .font(.system(size: 22, weight: .regular))
+                    .font(.title2)
                     .foregroundStyle(PopopxPalette.brand)
                     .frame(width: 44, height: 44)
                     .background(PopopxPalette.brand.opacity(0.10), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -433,7 +433,7 @@ struct PopopxDiscoverDetailNote: View {
     var body: some View {
         HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
             Image(systemName: systemImage)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(PopopxPalette.labelHint)
                 .padding(.top, 2)
             Text(text)
@@ -462,7 +462,7 @@ struct PopopxDiscoverDetailMenuCard: View {
                 ForEach(service.menuActions) { action in
                     HStack(spacing: PopopxMetrics.spaceXS) {
                         Image(systemName: "arrow.up.forward.app")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(PopopxPalette.brand)
                             .frame(width: 18)
                         Text(action.title)

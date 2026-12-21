@@ -177,12 +177,12 @@ struct ContextProfilePickerView: View {
                 if selectedUser == user && !incognitoDefault {
                     if listExpanded {
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .foregroundColor(theme.colors.secondary)
                             .opacity(0.7)
                     } else if !chat.chatInfo.profileChangeProhibited {
                         Image(systemName: "chevron.up")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .foregroundColor(theme.colors.secondary)
                             .opacity(0.7)
                     }
@@ -257,7 +257,7 @@ struct ContextProfilePickerView: View {
                     .fontWeight(incognitoDefault ? .medium : .regular)
                     .foregroundColor(theme.colors.onBackground)
                 Image(systemName: "info.circle")
-                    .font(.system(size: 16))
+                    .font(PopopxType.secondary)
                     .foregroundColor(theme.colors.primary)
                     .onTapGesture {
                         showIncognitoSheet = true
@@ -268,12 +268,12 @@ struct ContextProfilePickerView: View {
                 if incognitoDefault {
                     if listExpanded {
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .foregroundColor(theme.colors.secondary)
                             .opacity(0.7)
                     } else if !chat.chatInfo.profileChangeProhibited {
                         Image(systemName: "chevron.up")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.caption.weight(.bold))
                             .foregroundColor(theme.colors.secondary)
                             .opacity(0.7)
                     }

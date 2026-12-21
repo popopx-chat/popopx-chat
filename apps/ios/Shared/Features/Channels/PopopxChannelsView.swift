@@ -33,7 +33,7 @@ struct PopopxChannelsDiscoverEntry: View {
         } label: {
             HStack(spacing: PopopxMetrics.spaceS) {
                 Image(systemName: "play.rectangle.on.rectangle")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(PopopxType.emphasis)
                     .foregroundStyle(PopopxPalette.brand)
                     .frame(width: PopopxMetrics.spaceXL, height: PopopxMetrics.spaceXL)
                     .background(PopopxPalette.brand.opacity(0.10), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -175,7 +175,7 @@ struct PopopxChannelsFeedView: View {
     private func overlayButton(symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(width: 36, height: 36)
                 .background(.black.opacity(0.35), in: Circle())
@@ -611,7 +611,7 @@ struct PopopxChannelPlayerPage: View {
     private func railButton(symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.title3.weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
                 .background(.black.opacity(0.35), in: Circle())

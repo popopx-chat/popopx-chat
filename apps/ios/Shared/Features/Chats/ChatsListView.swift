@@ -2273,7 +2273,7 @@ private struct PopopxIcebreakerCard: View {
         Button(action: action) {
             HStack(spacing: PopopxMetrics.spaceS) {
                 Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(PopopxPalette.brand)
                     .frame(width: 38, height: 38)
                     .background(PopopxPalette.brand.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -2290,7 +2290,7 @@ private struct PopopxIcebreakerCard: View {
                 }
                 Spacer(minLength: PopopxMetrics.spaceXS)
                 Image(systemName: "chevron.forward")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(PopopxPalette.labelHint)
             }
             .padding(.vertical, PopopxMetrics.spaceXS)

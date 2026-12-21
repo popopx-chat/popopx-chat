@@ -152,7 +152,7 @@ struct ProfileCardBubbleView: View {
     private var headline: some View {
         HStack(spacing: PopopxMetrics.spaceS) {
             Image(systemName: markSymbol)
-                .font(.system(size: 18, weight: .semibold))
+                .font(PopopxType.emphasis)
                 .foregroundStyle(markInk)
                 .frame(width: PopopxMetrics.space2XL - PopopxMetrics.spaceS)
                 .accessibilityHidden(true)
@@ -187,7 +187,7 @@ struct ProfileCardBubbleView: View {
     @ViewBuilder private var trailingMark: some View {
         if isOpenable {
             Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(secondaryInk)
                 .accessibilityHidden(true)
         } else {

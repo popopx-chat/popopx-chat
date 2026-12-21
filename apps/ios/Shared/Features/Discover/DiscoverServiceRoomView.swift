@@ -66,7 +66,7 @@ struct DiscoverServiceRoomView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(action: { dismiss() }) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.footnote.weight(.semibold))
                             .foregroundStyle(PopopxPalette.labelSecondary)
                     }
                     .accessibilityLabel(DiscoverCopy.closeRoom)
@@ -143,7 +143,7 @@ struct PopopxDiscoverRoomHeader: View {
     var body: some View {
         HStack(alignment: .top, spacing: PopopxMetrics.spaceS) {
             Image(systemName: service.symbol)
-                .font(.system(size: 19))
+                .font(.title3)
                 .foregroundStyle(PopopxPalette.brand)
                 .frame(width: 38, height: 38)
                 .background(PopopxPalette.brand.opacity(0.10), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -207,7 +207,7 @@ struct PopopxDiscoverRoomEmpty: View {
                 ForEach(service.highlights, id: \.self) { highlight in
                     HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
                         Image(systemName: "checkmark.circle")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.caption2.weight(.semibold))
                             .foregroundStyle(PopopxPalette.successInk)
                             .padding(.top, 2)
                         Text(highlight)
@@ -239,7 +239,7 @@ struct PopopxNodeResultCardRow: View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
             HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
                 Image(systemName: card.status.symbol)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(card.status == .succeeded ? PopopxPalette.successInk : PopopxPalette.dangerInk)
                     .padding(.top, 1)
 
@@ -355,7 +355,7 @@ struct PopopxDiscoverMenuButton: View {
                         .tint(PopopxPalette.brand)
                 } else {
                     Image(systemName: "arrow.up.forward.app")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.caption2.weight(.semibold))
                 }
                 Text(action.title)
                     .font(PopopxType.meta)
@@ -387,7 +387,7 @@ struct PopopxDiscoverBlockedBar: View {
         Button(action: action) {
             HStack(spacing: PopopxMetrics.spaceXS) {
                 Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(PopopxPalette.dangerInk)
                 Text(blockerCopy)
                     .font(PopopxType.caption)

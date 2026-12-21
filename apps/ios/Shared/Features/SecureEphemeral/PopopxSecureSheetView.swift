@@ -627,7 +627,7 @@ struct PopopxSecureCardBubble: View {
                 Spacer(minLength: PopopxMetrics.spaceS)
                 if state == .locked {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(PopopxSecureSurface.inkTertiary)
                         .accessibilityHidden(true)
                 }
@@ -648,7 +648,7 @@ struct PopopxSecureCardBubble: View {
 
     private var mark: some View {
         Image(systemName: symbol)
-            .font(.system(size: 18, weight: .semibold))
+            .font(PopopxType.emphasis)
             .foregroundStyle(state == .damaged ? PopopxPalette.danger : PopopxPalette.brand)
             .frame(width: PopopxMetrics.space2XL - PopopxMetrics.spaceS)
             .accessibilityHidden(true)

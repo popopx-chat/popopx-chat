@@ -915,7 +915,7 @@ struct ProfileReaderView: View {
             model.requestClose()
         } label: {
             Image(systemName: "xmark")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(ink)
                 .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
                 .background(closeFill, in: .circle)
@@ -1066,7 +1066,7 @@ struct ProfileReaderView: View {
     private var closingCover: some View {
         VStack(spacing: PopopxMetrics.spaceS) {
             Image(systemName: "lock.shield.fill")
-                .font(.system(size: 28, weight: .semibold))
+                .font(.title.weight(.semibold))
                 .foregroundStyle(PopopxPalette.brand)
                 .accessibilityHidden(true)
             Text(model.isBurned ? Copy.burnedTitle : Copy.closingTitle)

@@ -251,7 +251,7 @@ struct PopopxSplitPlaceholder: View {
     var body: some View {
         VStack(spacing: PopopxMetrics.spaceS) {
             Image(systemName: systemImage)
-                .font(.system(size: 34, weight: .regular))
+                .font(.largeTitle)
                 .foregroundStyle(PopopxPalette.labelHint)
                 .accessibilityHidden(true)
             Text(title)
@@ -447,7 +447,7 @@ struct MainTabView: View {
     private func tabLabel(_ tab: PopopxTab) -> some View {
         Label(tab.title, systemImage: tab.symbol)
             .labelStyle(.titleAndIcon)
-            .font(.system(size: 10, weight: .medium))
+            .font(.caption2.weight(.medium))
             .padding(.horizontal, 2)
     }
 }

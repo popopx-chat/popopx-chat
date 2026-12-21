@@ -157,12 +157,12 @@ struct ContactConnectionInfo: View {
                 Image(systemName: "theatermasks.fill")
                     .frame(maxWidth: 24, maxHeight: 24, alignment: .center)
                     .foregroundColor(Color.indigo)
-                    .font(.system(size: 14))
+                    .font(PopopxType.meta)
                 HStack(spacing: 6) {
                     Text("Incognito")
                     Image(systemName: "info.circle")
                         .foregroundColor(theme.colors.primary)
-                        .font(.system(size: 14))
+                        .font(PopopxType.meta)
                 }
                 .onTapGesture {
                     showIncognitoSheet = true

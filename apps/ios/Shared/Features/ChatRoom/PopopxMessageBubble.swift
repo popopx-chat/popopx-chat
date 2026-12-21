@@ -1585,7 +1585,7 @@ private struct PopopxLocationCardBubble: View {
                 // The pin inside the snapshot is not bound by that restriction - it has the whole base map to give it contrast.
                 placeholderInk.opacity(colorScheme == .dark ? 0.16 : 0.08)
                 Image(systemName: "mappin.and.ellipse")
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(placeholderInk)
                     .accessibilityHidden(true)
             }

@@ -3235,7 +3235,7 @@ struct PopopxCabinGuideCard: View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
             HStack(spacing: PopopxMetrics.spaceXS) {
                 Image(systemName: "dot.radiowaves.left.and.right")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(PopopxPalette.meshInk)
                     .accessibilityHidden(true)
                 Text(PopopxCabinGuideCopy.title)
@@ -3275,7 +3275,7 @@ struct PopopxCabinGuideCard: View {
     private func line(icon: String, text: String) -> some View {
         HStack(alignment: .top, spacing: PopopxMetrics.spaceXS) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.caption2.weight(.semibold))
                 .foregroundStyle(PopopxPalette.labelSecondary)
                 .frame(width: 14)
                 .padding(.top, 2)

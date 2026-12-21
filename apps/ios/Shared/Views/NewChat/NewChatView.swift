@@ -581,7 +581,7 @@ private struct ActiveProfilePicker: View {
                     .foregroundColor(theme.colors.onBackground)
                 Image(systemName: "info.circle")
                     .foregroundColor(theme.colors.primary)
-                    .font(.system(size: 14))
+                    .font(PopopxType.meta)
                     .onTapGesture {
                         showIncognitoSheet = true
                     }
@@ -1044,13 +1044,13 @@ struct IncognitoToggle: View {
             Image(systemName: incognitoEnabled ? "theatermasks.fill" : "theatermasks")
                 .frame(maxWidth: 24, maxHeight: 24, alignment: .center)
                 .foregroundColor(incognitoEnabled ? Color.indigo : theme.colors.secondary)
-                .font(.system(size: 14))
+                .font(PopopxType.meta)
             Toggle(isOn: $incognitoEnabled) {
                 HStack(spacing: 6) {
                     Text("Incognito")
                     Image(systemName: "info.circle")
                         .foregroundColor(theme.colors.primary)
-                        .font(.system(size: 14))
+                        .font(PopopxType.meta)
                 }
                 .onTapGesture {
                     showIncognitoSheet = true

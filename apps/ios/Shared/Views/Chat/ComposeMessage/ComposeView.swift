@@ -1283,7 +1283,7 @@ struct ComposeView: View {
                 content()
                 Spacer()
                 Image(systemName: relayListExpanded ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.caption.weight(.bold))
                     .foregroundColor(theme.colors.secondary)
                     .opacity(0.7)
             }

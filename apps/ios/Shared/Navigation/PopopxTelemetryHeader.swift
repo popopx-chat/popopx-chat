@@ -797,7 +797,7 @@ struct PopopxHomeStatusRow: View {
                     .opacity(relay.pulsing ? 0.7 : 1)
                     .fixedSize()
                 Image(systemName: relay.symbol)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.caption2.weight(.medium))
                     .fixedSize()
                 Text(verbatim: relay.text)
                     .font(PopopxType.microTag)
@@ -1077,7 +1077,7 @@ struct PopopxConnectivityExplainerSheet: View {
     private var current: some View {
         HStack(spacing: PopopxMetrics.spaceS) {
             Image(systemName: model.signal.symbol)
-                .font(.system(size: 18, weight: .regular))
+                .font(PopopxType.body)
                 .foregroundStyle(model.signal.tint)
                 .frame(width: 38, height: 38)
                 .background(model.signal.tint.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusControl))
@@ -1146,7 +1146,7 @@ struct PopopxConnectivityExplainerSheet: View {
     private func modeRow(symbol: String, tint: Color, title: String, body: String) -> some View {
         HStack(alignment: .top, spacing: PopopxMetrics.spaceS) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(tint)
                 .frame(width: 28, height: 28)
                 .background(tint.opacity(0.12), in: .rect(cornerRadius: PopopxMetrics.radiusChip))
@@ -1180,7 +1180,7 @@ struct PopopxChatConnectivityStrip: View {
                         .frame(width: 6, height: 6)
                         .opacity(look.breathing ? 0.7 : 1)
                     Image(systemName: look.symbol)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.caption2.weight(.medium))
                     Text(look.text)
                         .font(PopopxType.microTag)
                         .lineLimit(1)

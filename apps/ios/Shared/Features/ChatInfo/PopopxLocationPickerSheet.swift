@@ -601,7 +601,7 @@ struct PopopxLocationPickerSheet: View {
     /// The centre pin: the pin tip sits in the exact centre of the view, which is to say on `model.center`.
     private var pin: some View {
         Image(systemName: "mappin.circle.fill")
-            .font(.system(size: 34))
+            .font(.largeTitle)
             .foregroundStyle(PopopxPalette.brand)
             .background(
                 Circle()

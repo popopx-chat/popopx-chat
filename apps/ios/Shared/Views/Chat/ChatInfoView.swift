@@ -649,7 +649,7 @@ struct SubStatusRow: View {
             Text("Network status")
             Image(systemName: "info.circle")
                 .foregroundColor(theme.colors.primary)
-                .font(.system(size: 14))
+                .font(PopopxType.meta)
             Spacer()
             Text(status.statusString)
                 .foregroundColor(theme.colors.secondary)
@@ -660,7 +660,7 @@ struct SubStatusRow: View {
     private func serverImage(_ status: SubscriptionStatus) -> some View {
         return Image(systemName: status.imageName)
             .foregroundColor(status == .active ? .green : theme.colors.secondary)
-            .font(.system(size: 12))
+            .font(PopopxType.microTag)
     }
 }
 

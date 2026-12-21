@@ -91,7 +91,7 @@ struct ComposeVoiceView: View {
             if cancelEnabled, let finishRecordingAndSend {
                 Button(action: finishRecordingAndSend) {
                     Image(systemName: "paperplane.fill")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(PopopxPalette.onBrand)
                         .frame(width: PopopxMetrics.minHitTarget, height: PopopxMetrics.minHitTarget)
                         .background(theme.colors.primary, in: Circle())

@@ -461,7 +461,7 @@ struct PopopxNodeChatPicker: View {
                             } label: {
                                 HStack(spacing: PopopxMetrics.spaceS) {
                                     Image(systemName: "desktopcomputer")
-                                        .font(.system(size: 14))
+                                        .font(PopopxType.meta)
                                         .foregroundStyle(PopopxPalette.labelSecondary)
                                         .frame(width: 24)
                                     Text(contact.displayName)
@@ -471,7 +471,7 @@ struct PopopxNodeChatPicker: View {
                                     Spacer(minLength: 0)
                                     if contact.contactId == bindingContactId {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 15))
+                                            .font(PopopxType.meta)
                                             .foregroundStyle(PopopxPalette.brand)
                                     }
                                 }
@@ -535,7 +535,7 @@ struct PopopxNodeScannerSheet: View {
                 if denied {
                     VStack(spacing: PopopxMetrics.spaceS) {
                         Image(systemName: "camera")
-                            .font(.system(size: 28))
+                            .font(.title)
                             .foregroundStyle(PopopxPalette.labelHint)
                         Text(DiscoverCopy.cameraDenied)
                             .font(PopopxType.caption)
