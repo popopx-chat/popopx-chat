@@ -249,4 +249,28 @@ class PopopxMeshBoundChatPolicyTest {
     assertNull(PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(null, "  "))
     assertEquals("raw", PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(" raw ", null))
   }
+
+  @Test
+  fun meshLinkSmpIdentityPrefersPlanShortLinkOverFullLink() {
+    val fullLink =
+      "https://relay.example.invalid/contact#/?v=2-7&smp=smp%3A%2F%2Fid%40relay.example.invalid%2Fq"
+    val shortLink = "https://relay.example.invalid/c#${"A".repeat(43)}"
+    assertEquals(
+      shortLink,
+      PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(null, fullLink, shortLink),
+      "a blank contactLink must bind the plan short link so the bridge can resolve short-link data",
+    )
+    assertEquals(
+      shortLink,
+      PopopxMeshBoundChatPolicy.meshLinkSmpIdentity("smp://live", fullLink, shortLink),
+      "an unparsable live link cannot beat the parsable short plan link",
+    )
+    assertEquals(
+      shortLink,
+      PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(fullLink, fullLink, shortLink),
+      "a full live contact link cannot open anonymous short-link data",
+    )
+    assertEquals(fullLink, PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(null, fullLink, null))
+    assertEquals(fullLink, PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(null, fullLink, "not-a-link"))
+  }
 }

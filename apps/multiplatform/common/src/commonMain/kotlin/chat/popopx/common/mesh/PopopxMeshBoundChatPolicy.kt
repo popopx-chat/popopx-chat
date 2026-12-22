@@ -34,14 +34,15 @@ object PopopxMeshBoundChatPolicy {
 
   /**
    * Picks the SMP identity stored beside a scanned mesh fingerprint. A contact prepared from a contact
-   * address link can arrive with a blank `contactLink`; the plan's full connection link still carries
-   * the SMP header, so whichever candidate parses wins.
+   * address link can arrive with a blank `contactLink`; the plan's short link is the one the remote
+   * core can resolve to short-link data, so a parsable short link outranks the full plan link.
    */
-  fun meshLinkSmpIdentity(contactLink: String?, fallbackLink: String?): String? {
-    val candidates = listOfNotNull(contactLink, fallbackLink)
+  fun meshLinkSmpIdentity(contactLink: String?, fallbackLink: String?, shortLink: String? = null): String? {
+    val candidates = listOfNotNull(contactLink, shortLink, fallbackLink)
       .map { it.trim() }
       .filter { it.isNotEmpty() }
-    return candidates.firstOrNull { PopopxMeshBridgeHeaderBuilder.header(it) != null }
+    return candidates.firstOrNull { PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(it) != null }
+      ?: candidates.firstOrNull { PopopxMeshBridgeHeaderBuilder.header(it) != null }
       ?: candidates.firstOrNull()
   }
 
