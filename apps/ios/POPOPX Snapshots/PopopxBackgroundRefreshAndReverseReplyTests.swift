@@ -268,6 +268,10 @@ final class PopopxBackgroundRefreshAndReverseReplyTests: XCTestCase {
         let sibling = contact(41, requestId: 6)
         let transportItems = [transportItem(1), transportItem(2)]
         XCTAssertTrue(PopopxRelaySiblingHygiene.isCoBornTransportSibling(sibling, chatItems: transportItems, of: relay))
+        // The core allocates a small contiguous request-id block for the one incoming connection and
+        // the transport row can sit at either end of it: both neighbours within the block are siblings.
+        XCTAssertTrue(PopopxRelaySiblingHygiene.isCoBornTransportSibling(contact(42, requestId: 8), chatItems: transportItems, of: relay))
+        XCTAssertTrue(PopopxRelaySiblingHygiene.isCoBornTransportSibling(contact(43, requestId: 9), chatItems: transportItems, of: relay))
         XCTAssertTrue(PopopxRelaySiblingHygiene.isTransportOnly(transportItems[0].content))
         XCTAssertTrue(PopopxRelaySiblingHygiene.isTransportOnly(CIContent.sndChatFeature(
             feature: .files,
@@ -278,7 +282,9 @@ final class PopopxBackgroundRefreshAndReverseReplyTests: XCTestCase {
 
         // Negative controls
         XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(relay, chatItems: transportItems, of: relay))
-        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(contact(41, requestId: 5), chatItems: transportItems, of: relay))
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(contact(41, requestId: 4), chatItems: transportItems, of: relay))
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(contact(41, requestId: 10), chatItems: transportItems, of: relay))
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(contact(41, requestId: 7), chatItems: transportItems, of: relay))
         XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(contact(41, requestId: nil), chatItems: transportItems, of: relay))
         var withConn = sibling
         withConn.activeConn = Connection.sampleData

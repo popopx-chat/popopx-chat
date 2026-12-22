@@ -3808,9 +3808,12 @@ func processReceivedMsg(_ res: ChatEvent) async {
                             also: carrier.sharedMsgId
                         )
                     }
-                    let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
-                        contactId: relayContactId,
-                        itemId: cItem.id
+                    // The arriving event already carries the relay chat's `ChatInfo`: the core's new
+                    // chats may not have reached `ChatModel` yet, so the contact-id lookup would
+                    // skip the cleanup and leave the carrier row in the database.
+                    let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
+                        cInfo,
+                        itemIds: [cItem.id]
                     )
                     let routed = await MainActor.run { () -> ChatItem in
                         let createdAt = Date(timeIntervalSince1970: Double(receivedAtMs) / 1_000)
@@ -3884,9 +3887,11 @@ func processReceivedMsg(_ res: ChatEvent) async {
                             relayContactId: relayContactId,
                             beaconId: opened.replyBeacon?.beaconId
                         )
-                        let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
-                            contactId: relayContactId,
-                            itemId: cItem.id
+                        // Same reason as the standalone branch: clean up through the event's own
+                        // `ChatInfo`, which does not depend on the chat list having caught up.
+                        let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
+                            cInfo,
+                            itemIds: [cItem.id]
                         )
                         let routed = await MainActor.run { () -> ChatItem in
                             let createdAt = Date(timeIntervalSince1970: Double(receivedAtMs) / 1_000)
@@ -5801,35 +5806,61 @@ enum PopopxMeshBridgeProductionDelivery {
         return nil
     }
 
-    /// A bridged delivery makes the core create two direct contacts: the transport row that holds
-    /// the carrier and a co-born contact-request row that only ever exchanges transport feature
-    /// noise. Once the carrier is attributed, the co-born row is residue: it is marked with the
-    /// same durable relay mark as the transport row (every list hides it) and swept once idle.
+    /// A bridged delivery makes the core create a block of direct contacts: the transport row that
+    /// holds the carrier and co-born contact-request siblings that only ever exchange transport
+    /// feature noise. At attribution the core's new chats may not have reached `ChatModel` yet, so
+    /// the same sweep is also driven from the list refresh (`PopopxDuplicateInboundFilter.refresh`)
+    /// once the rows are visible. Every co-born sibling is marked with the same durable relay mark
+    /// as the transport row (every list hides it), is deleted once idle by
+    /// `sweepRelayContactResidues`, and the chat list is repainted so the rows vanish at once.
     @MainActor
-    static func hideCoBornRelaySiblings(of relayContactId: Int64) {
+    @discardableResult
+    static func hideCoBornRelaySiblings(of relayContactId: Int64? = nil) -> Bool {
         let model = ChatModel.shared
-        guard case let .direct(relay)? = model.getContactChat(relayContactId)?.chatInfo else { return }
         let store = PopopxMeshRelayContactsStore()
+        let alreadyMarked = Set(store.all())
+        var relays: [Contact] = []
+        var candidates: [(contact: Contact, chatItems: [ChatItem])] = []
         for chat in model.chats {
-            guard case let .direct(candidate) = chat.chatInfo,
-                  PopopxRelaySiblingHygiene.isCoBornTransportSibling(
-                      candidate,
-                      chatItems: chat.chatItems,
-                      of: relay
-                  )
-            else { continue }
-            let marked = store.mark(contactId: candidate.contactId)
-            PopopxMeshLog.bridge.notice(
-                "PPXBRG1: relay sibling hidden contact=\(candidate.contactId, privacy: .public) relay_contact=\(relayContactId, privacy: .public) new=\(marked ? 1 : 0, privacy: .public)"
-            )
+            guard case let .direct(contact) = chat.chatInfo else { continue }
+            if alreadyMarked.contains(contact.contactId) {
+                if relayContactId == nil || contact.contactId == relayContactId {
+                    relays.append(contact)
+                }
+            } else {
+                candidates.append((contact, chat.chatItems))
+            }
         }
+        guard !relays.isEmpty, !candidates.isEmpty else { return false }
+        var markedAny = false
+        var fresh: Set<Int64> = []
+        for relay in relays {
+            for candidate in candidates where !fresh.contains(candidate.contact.contactId) {
+                guard PopopxRelaySiblingHygiene.isCoBornTransportSibling(
+                    candidate.contact,
+                    chatItems: candidate.chatItems,
+                    of: relay
+                ) else { continue }
+                let marked = store.mark(contactId: candidate.contact.contactId)
+                markedAny = markedAny || marked
+                if marked { fresh.insert(candidate.contact.contactId) }
+                PopopxMeshLog.bridge.notice(
+                    "PPXBRG1: relay sibling hidden contact=\(candidate.contact.contactId, privacy: .public) relay_contact=\(relay.contactId, privacy: .public) request=\(candidate.contact.contactRequestId ?? 0, privacy: .public) relay_request=\(relay.contactRequestId ?? 0, privacy: .public) new=\(marked ? 1 : 0, privacy: .public)"
+                )
+            }
+        }
+        if markedAny {
+            model.objectWillChange.send()
+        }
+        return markedAny
     }
 }
 
 /// A carrier delivered to an anonymous relay link arrives on a contact the core auto-creates
-/// together with a sibling contact-request row: one contact request per leg. Only the transport
-/// row ever carries a message; the sibling only has the transport feature exchange. This predicate
-/// recognises that residue so the relay mark can hide it too.
+/// together with co-born contact-request sibling rows: the core allocates a small contiguous block
+/// of request ids for the one incoming connection, and only the transport row ever carries a
+/// message — the siblings only have the transport feature exchange. This predicate recognises that
+/// residue so the relay mark can hide it too.
 enum PopopxRelaySiblingHygiene {
     static func isCoBornTransportSibling(
         _ candidate: Contact,
@@ -5839,7 +5870,8 @@ enum PopopxRelaySiblingHygiene {
         guard candidate.contactId != relay.contactId,
               let candidateReq = candidate.contactRequestId,
               let relayReq = relay.contactRequestId,
-              candidateReq == relayReq - 1,
+              candidateReq != relayReq,
+              abs(candidateReq - relayReq) <= 2,
               candidate.activeConn == nil,
               candidate.profile.contactLink == nil,
               candidate.preparedContact == nil,
@@ -6651,6 +6683,10 @@ final class PopopxDuplicateInboundFilter: ObservableObject {
                 resolveOwner: popopxLedgerOwnerResolver(resolved: snapshot.resolved, liveContactIds: live)
             )
         )
+        // A carrier's co-born request siblings reach `ChatModel` only after the carrier was already
+        // attributed (the immediate sweep finds no relay chat yet); re-run it here, where the new
+        // rows are finally in the list, and repaint when a sibling was marked.
+        PopopxMeshBridgeProductionDelivery.hideCoBornRelaySiblings()
         PopopxMeshLog.route.info(
             "🧹 owner map refreshed keys=\(self.owners.count, privacy: .public) ledger=\(snapshot.entries.count, privacy: .public) live=\(live.count, privacy: .public)"
         )
