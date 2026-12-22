@@ -12,10 +12,12 @@ import kotlinx.coroutines.launch
 /**
  * Exchanges the full static mesh public key over an already-encrypted SMP friendship channel using
  * the canonical `PPXID1:<lowercase-key>` control payload. A key matching an already-bound fingerprint
- * adopts the existing contact row (preferring the authenticated sender when a fingerprint is forked).
- * The side that created the invitation never scans the peer's link and has no `mesh_fp` yet, so a
- * key whose fingerprint is unbound may bind to the authenticated SMP sender only when that contact
- * has no pinned fingerprint at all; a contact that already has a binding still fails closed.
+ * adopts the existing live contact row (preferring the authenticated sender when a fingerprint is
+ * forked). Deleted contacts may leave stale rows behind, so rows whose contact is no longer live are
+ * ignored and the authenticated SMP sender binds as a new fork instead of silently adopting the
+ * stale row. The side that created the invitation never scans the peer's link and has no `mesh_fp`
+ * yet, so a key whose fingerprint is unbound may bind to the authenticated SMP sender only when that
+ * contact has no pinned fingerprint at all; a contact that already has a binding still fails closed.
  */
 object PopopxMeshIdentityExchange {
   const val ANNOUNCE_COOLDOWN_MILLIS: Long = 15_000L
@@ -169,6 +171,11 @@ object PopopxMeshIdentityExchange {
     rawText: String,
     store: PopopxMeshContactLinkStore = PopopxMeshContactLinkStore(PopopxMeshSecretStore()),
     nowMillis: Long = System.currentTimeMillis(),
+    isLiveContact: (Long) -> Boolean = { id ->
+      runCatching {
+        PopopxMeshBridgeProductionDelivery.productionDirectContactIds().contains(id)
+      }.getOrDefault(false)
+    },
     onAdopted: (Long) -> Unit = { adoptedContactId ->
       PopopxMessageRouter.shared.requestFlushForContact(adoptedContactId, "mesh_identity_smp")
     },
@@ -205,23 +212,27 @@ object PopopxMeshIdentityExchange {
       return null
     }
     val matching = store.forFingerprint(fingerprint)
-    if (matching.isEmpty()) {
-      if (store.forContact(contactId).isNotEmpty()) {
-        Log.w(
-          "POPOPX_MESH",
-          "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=unknown_fingerprint " +
-            "fp=${fingerprint.take(8)}",
-        )
-        return null
-      }
-      val bound = store.bind(
-        contactId = contactId,
-        meshFingerprint = fingerprint,
-        smpIdentity = null,
-        nowMillis = nowMillis,
-        meshPublicKeyHex = frame.meshPublicKey,
+    val own = store.forContact(contactId)
+    if (own.isNotEmpty() && own.none { it.meshFingerprint == fingerprint }) {
+      Log.w(
+        "POPOPX_MESH",
+        "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=unknown_fingerprint " +
+          "fp=${fingerprint.take(8)}",
       )
-      if (bound == null) {
+      return null
+    }
+    val liveMatching = matching.filter { isLiveContact(it.contactId) }
+    if (liveMatching.isNotEmpty()) {
+      val senderIsLive = liveMatching.any { it.contactId == contactId }
+      val preferred = contactId.takeIf { senderIsLive }
+        ?: liveMatching.maxByOrNull { it.updatedAtMillis }?.contactId
+      val adopted = store.adoptPublicKey(
+        meshPublicKeyHex = frame.meshPublicKey,
+        expectedFingerprint = fingerprint,
+        preferredContactId = preferred,
+        nowMillis = nowMillis,
+      )
+      if (adopted == null) {
         Log.w(
           "POPOPX_MESH",
           "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=adopt_failed",
@@ -230,32 +241,55 @@ object PopopxMeshIdentityExchange {
       }
       Log.i(
         "POPOPX_MESH",
-        "mesh_identity_recv channel=smp contact=$contactId adopted=1 newly_bound=1 preferred=1 " +
-          "adopted_contact=${bound.contactId} fp=${fingerprint.take(8)}",
+        "mesh_identity_recv channel=smp contact=$contactId adopted=1 preferred=${if (senderIsLive) 1 else 0} " +
+          "adopted_contact=${adopted.contactId} fp=${fingerprint.take(8)}",
       )
-      onAdopted(bound.contactId)
-      return bound
+      onAdopted(adopted.contactId)
+      return adopted
     }
-    val preferred = contactId.takeIf { id -> matching.any { it.contactId == id } }
-    val adopted = store.adoptPublicKey(
-      meshPublicKeyHex = frame.meshPublicKey,
-      expectedFingerprint = fingerprint,
-      preferredContactId = preferred,
+    if (own.isNotEmpty()) {
+      val adopted = store.adoptPublicKey(
+        meshPublicKeyHex = frame.meshPublicKey,
+        expectedFingerprint = fingerprint,
+        preferredContactId = contactId,
+        nowMillis = nowMillis,
+      )
+      if (adopted == null) {
+        Log.w(
+          "POPOPX_MESH",
+          "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=adopt_failed",
+        )
+        return null
+      }
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_identity_recv channel=smp contact=$contactId adopted=1 preferred=1 " +
+          "adopted_contact=${adopted.contactId} fp=${fingerprint.take(8)}",
+      )
+      onAdopted(adopted.contactId)
+      return adopted
+    }
+    val bound = store.bind(
+      contactId = contactId,
+      meshFingerprint = fingerprint,
+      smpIdentity = null,
       nowMillis = nowMillis,
+      meshPublicKeyHex = frame.meshPublicKey,
     )
-    if (adopted == null) {
+    if (bound == null) {
       Log.w(
         "POPOPX_MESH",
         "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=adopt_failed",
       )
       return null
     }
+    val fork = if (matching.isNotEmpty()) "fork_bound=1 " else ""
     Log.i(
       "POPOPX_MESH",
-      "mesh_identity_recv channel=smp contact=$contactId adopted=1 preferred=${if (preferred != null) 1 else 0} " +
-        "adopted_contact=${adopted.contactId} fp=${fingerprint.take(8)}",
+      "mesh_identity_recv channel=smp contact=$contactId adopted=1 newly_bound=1 preferred=1 ${fork}" +
+        "adopted_contact=${bound.contactId} fp=${fingerprint.take(8)}",
     )
-    onAdopted(adopted.contactId)
-    return adopted
+    onAdopted(bound.contactId)
+    return bound
   }
 }

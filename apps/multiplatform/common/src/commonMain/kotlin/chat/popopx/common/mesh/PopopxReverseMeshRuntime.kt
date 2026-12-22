@@ -2308,10 +2308,9 @@ class PopopxReverseMeshRuntime(
       }.getOrDefault(emptyList()).sortedByDescending { it.updatedAtMillis }
       if (links.isEmpty()) return null
       val contactIds = runCatching {
-        PopopxMeshBridgeProductionDelivery.productionContacts().map { it.contactId }.toSet()
+        PopopxMeshBridgeProductionDelivery.productionDirectContactIds()
       }.getOrDefault(emptySet())
       return links.firstOrNull { it.contactId in contactIds }?.contactId
-        ?: links.firstOrNull()?.contactId
     }
 
     val shared: PopopxReverseMeshRuntime by lazy {

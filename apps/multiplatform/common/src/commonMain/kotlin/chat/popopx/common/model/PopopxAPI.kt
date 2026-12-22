@@ -9,8 +9,10 @@ import chat.popopx.common.mesh.PopopxMessageRouter
 import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
 import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
 import chat.popopx.common.mesh.PopopxMeshCarrierStartupScrub
+import chat.popopx.common.mesh.PopopxMeshContactLinkStore
 import chat.popopx.common.mesh.PopopxMeshControlFrame
 import chat.popopx.common.mesh.PopopxMeshIdentityExchange
+import chat.popopx.common.mesh.PopopxMeshSecretStore
 import chat.popopx.common.mesh.PopopxMeshWireBinding
 import chat.popopx.common.mesh.PopopxReverseMeshBridgeCodec
 import chat.popopx.common.mesh.PopopxReverseMeshBridgeWire
@@ -2209,6 +2211,17 @@ object ChatController {
     }
   }
 
+  private fun clearMeshContactLink(contactId: Long) {
+    if (contactId <= 0L) return
+    runCatching { PopopxMeshContactLinkStore(PopopxMeshSecretStore()).removeContact(contactId) }
+      .onFailure { error ->
+        Log.w(
+          "POPOPX_MESH",
+          "mesh_contact_link_delete_failed contact=$contactId reason=${error::class.simpleName}",
+        )
+      }
+  }
+
   suspend fun apiDeleteChat(rh: Long?, type: ChatType, id: Long, chatDeleteMode: ChatDeleteMode = ChatDeleteMode.Full(notify = true)): Boolean {
     chatModel.deletedChats.value += rh to type.type + id
     val r = sendCmd(rh, CC.ApiDeleteChat(type, id, chatDeleteMode))
@@ -2229,6 +2242,7 @@ object ChatController {
         false
       }
     }
+    if (success && type == ChatType.Direct) clearMeshContactLink(id)
     chatModel.deletedChats.value -= rh to type.type + id
     return success
   }
@@ -2244,6 +2258,7 @@ object ChatController {
       apiErrorAlert("apiDeleteChat", generalGetString(titleId), r)
       null
     }
+    if (contact != null) clearMeshContactLink(id)
     chatModel.deletedChats.value -= rh to type.type + id
     return contact
   }
@@ -2256,9 +2271,15 @@ object ChatController {
     return try {
       val r = sendCmd(rh, CC.ApiDeleteChat(type, id, ChatDeleteMode.Full(notify = false)), log = false)
       val ok = r is API.Result && r.res is CR.ContactDeleted
-      if (ok) return true
+      if (ok) {
+        clearMeshContactLink(id)
+        return true
+      }
       val storeError = ((r as? API.Error)?.err as? ChatError.ChatErrorStore)?.storeError
-      if (storeError is StoreError.ContactNotFound) return true
+      if (storeError is StoreError.ContactNotFound) {
+        clearMeshContactLink(id)
+        return true
+      }
       Log.w(
         TAG,
         "apiDeleteContactQuiet failed contact=$id response=${r.responseType} details=${r.details}",

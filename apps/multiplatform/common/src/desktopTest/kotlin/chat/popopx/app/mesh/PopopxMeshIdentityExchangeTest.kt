@@ -137,6 +137,7 @@ class PopopxMeshIdentityExchangeTest {
         rawText = " \nPPXID1:${key.uppercase()}\t",
         store = store,
         nowMillis = 300L,
+        isLiveContact = { true },
         onAdopted = { callbacks += it },
       )
     )
@@ -158,12 +159,70 @@ class PopopxMeshIdentityExchangeTest {
         rawText = "PPXID1:$key",
         store = reloaded,
         nowMillis = 400L,
+        isLiveContact = { true },
         onAdopted = { callbacks += it },
       )
     )
     assertEquals(52L, rebound.contactId)
     assertEquals(400L, rebound.updatedAtMillis)
     assertEquals(listOf(51L, 52L), callbacks)
+  }
+
+  @Test
+  fun adoptFromSmpForksLiveSenderPastStaleDeletedContactBinding() {
+    val peer = PopopxMeshIdentity.generate()
+    val secrets = FakeMeshSecrets()
+    val store = PopopxMeshContactLinkStore(secrets)
+    assertNotNull(store.bind(51L, peer.meshFingerprintHex, "smp://deleted@relay.example/q", nowMillis = 100L))
+    val callbacks = mutableListOf<Long>()
+
+    val adopted = assertNotNull(
+      PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 52L,
+        rawText = "PPXID1:${peer.meshPublicKeyHex}",
+        store = store,
+        nowMillis = 500L,
+        isLiveContact = { it == 52L },
+        onAdopted = { callbacks += it },
+      )
+    )
+    assertEquals(52L, adopted.contactId)
+    assertEquals(peer.meshFingerprintHex, adopted.meshFingerprint)
+    assertEquals(peer.meshPublicKeyHex, adopted.meshPublicKeyHex)
+    assertEquals(500L, adopted.updatedAtMillis)
+    assertEquals(listOf(52L), callbacks)
+    assertEquals(1, store.forFingerprint(peer.meshFingerprintHex).count { it.contactId == 52L })
+
+    val reloaded = PopopxMeshContactLinkStore(secrets)
+    val persisted = reloaded.forContact(52L).single()
+    assertEquals(peer.meshFingerprintHex, persisted.meshFingerprint)
+    assertEquals(peer.meshPublicKeyHex, persisted.meshPublicKeyHex)
+    assertEquals(1, reloaded.forFingerprint(peer.meshFingerprintHex).count { it.contactId == 52L })
+  }
+
+  @Test
+  fun adoptFromSmpRejectsLiveSenderPinnedToDifferentFingerprintEvenWithStaleRow() {
+    val peer = PopopxMeshIdentity.generate()
+    val other = PopopxMeshIdentity.generate()
+    val secrets = FakeMeshSecrets()
+    val store = PopopxMeshContactLinkStore(secrets)
+    assertNotNull(store.bind(51L, peer.meshFingerprintHex, "smp://deleted@relay.example/q", nowMillis = 100L))
+    assertNotNull(store.bind(52L, other.meshFingerprintHex, "smp://live@relay.example/q", nowMillis = 200L))
+    val callbacks = mutableListOf<Long>()
+
+    assertNull(
+      PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 52L,
+        rawText = "PPXID1:${peer.meshPublicKeyHex}",
+        store = store,
+        nowMillis = 500L,
+        isLiveContact = { it == 52L },
+        onAdopted = { callbacks += it },
+      )
+    )
+    assertTrue(callbacks.isEmpty())
+    assertEquals(listOf(other.meshFingerprintHex), store.forContact(52L).map { it.meshFingerprint })
+    assertNull(store.forContact(52L).single().meshPublicKeyHex)
   }
 
   @Test
