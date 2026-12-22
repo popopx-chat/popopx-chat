@@ -7594,7 +7594,10 @@ actor PopopxMeshReverseHost {
                 await PopopxMeshReverseHost.persistAndRender(message)
             }
         )
-        let blindIsland = PopopxMeshBlindRelayIsland()
+        let blindIsland = PopopxMeshBlindRelayIsland(
+            fileURL: PopopxMeshPaths.meshDirectory()
+                .appendingPathComponent(PopopxMeshBlindRelayIsland.fileName)
+        )
         let blindBridge = PopopxMeshBlindRelayBridge(table: table)
         let blindReceiver = PopopxMeshBlindRelayIslandReceiver(
             island: blindIsland,
@@ -7685,11 +7688,12 @@ actor PopopxMeshReverseHost {
         await bridgeTable.reset()
         await bridgeService.reset()
         await deliveryTracker.clear()
-        await blindIsland.reset()
         await blindBridge.reset()
         // Hidden routes survive a stop: the launch path runs stop-then-start on every boot and the
         // persisted routes are what lets a restarted bridge finish the receipts it already promised.
         // Expired routes are still swept by `PopopxBlindRelaySilentHostDriver.sweepExpiredRoutes()`.
+        // The anonymous island beacon ledger is persisted too (`PopopxMeshBlindRelayIsland.fileName`):
+        // a relaunch must still validate a carrier answering a grant it handed out before the restart.
     }
 
     func outboundReplyBeacon(peerMeshPublicKeyHex: String) async -> PopopxMeshReplyBeacon? {
@@ -7731,7 +7735,9 @@ actor PopopxMeshReverseHost {
             messageId: messageId,
             text: text
         ) else {
-            PopopxMeshLog.bridge.warning(
+            // Expected while online: direct sends are not bridged, so there is deliberately no reply
+            // beacon to attach. Debug keeps the branch visible without warning on every sent message.
+            PopopxMeshLog.bridge.debug(
                 "PPXREV1: remote reply skipped msg_uuid=\(messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) reason=no_active_reply_beacon"
             )
             return

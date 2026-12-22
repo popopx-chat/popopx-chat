@@ -1032,7 +1032,17 @@ public actor PopopxMeshEngine {
         }
         // msg1, from a peer we have never named (or one whose old handshake failed): we are the
         // responder, and the initiator's public key is not knowable yet, because msg1 carries no
-        // identity at all.
+        // identity at all. The mesh dialect sends msg1 with an empty payload, so it is exactly the
+        // ephemeral key; a longer frame here is a msg2/msg3 left over from a simultaneous-msg1
+        // collision that the parked seat above already refused. A fresh responder would take such a
+        // frame's first 32 bytes for an ephemeral key and answer msg2 again — a reply ping-pong,
+        // not a handshake — so anything that is not a msg1 is refused on its bytes.
+        guard packet.payload.count == PopopxNoiseXXHandshake.publicKeySize else {
+            PopopxMeshLog.noise.warning(
+                "🚫 handshake msg from \(sender.hex, privacy: .public) rejected: not a msg1 bytes=\(packet.payload.count, privacy: .public)"
+            )
+            return
+        }
         var responder = PopopxNoiseXXHandshake(role: .responder, localIdentity: identity)
         let reply: (payload: Data, complete: Bool)
         do {

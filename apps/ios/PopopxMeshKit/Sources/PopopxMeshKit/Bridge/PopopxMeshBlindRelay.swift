@@ -407,8 +407,13 @@ public struct PopopxMeshBlindRelayDownlinkEntry: Hashable, Sendable {
 }
 
 /// Island-side ledger for anonymous blind relays. Nothing here touches contacts or chats: every
-/// entry is an in-memory, TTL-bounded beacon the island itself minted for one bridge key.
+/// entry is a TTL-bounded beacon the island itself minted for one bridge key. With a `fileURL` the
+/// ledger is persisted (surviving relaunch and stop/start) so a carrier answering a grant the island
+/// handed out before a restart still validates instead of failing as an unknown beacon.
 public actor PopopxMeshBlindRelayIsland {
+    public static let fileName = "blind_relay_island_beacons.json"
+    public static let schemaVersion = 1
+
     private struct Entry {
         let beaconId: String
         let bridgeMeshPublicKeyHex: String
@@ -419,12 +424,29 @@ public actor PopopxMeshBlindRelayIsland {
         var replyBeacon: PopopxMeshReplyBeacon?
     }
 
+    private struct PersistedEntry: Codable {
+        var beaconId: String
+        var bridgeMeshPublicKeyHex: String
+        var islandPublicKeyBase64: String
+        var nonce: String
+        var issuedAtMs: Int64
+        var expiresAtMs: Int64
+        var replyBeacon: PopopxMeshReplyBeacon?
+    }
+
+    private struct Stored: Codable {
+        var schemaVersion: Int
+        var entries: [PersistedEntry]
+    }
+
     private let admissionProvider: @Sendable (String) -> Bool
     private let nowProvider: @Sendable () -> Date
     private let beaconIDProvider: @Sendable () -> String
     private let nonceProvider: @Sendable () -> Data
     private let ttlSeconds: Int
     private let maxEntries: Int
+    /// `nil` keeps the ledger in memory only (unit tests that do not name a file).
+    private let fileURL: URL?
 
     private var entries: [String: Entry] = [:]
     private var latestByBridge: [String: String] = [:]
@@ -439,7 +461,8 @@ public actor PopopxMeshBlindRelayIsland {
             Data((0..<16).map { _ in UInt8.random(in: 0...255) })
         },
         ttlSeconds: Int = PopopxMeshReverseLimits.defaultTTLSeconds,
-        maxEntries: Int = PopopxMeshReverseLimits.maxBeacons
+        maxEntries: Int = PopopxMeshReverseLimits.maxBeacons,
+        fileURL: URL? = nil
     ) {
         self.admissionProvider = admissionProvider
         self.nowProvider = now
@@ -447,6 +470,46 @@ public actor PopopxMeshBlindRelayIsland {
         self.nonceProvider = nonceProvider
         self.ttlSeconds = ttlSeconds
         self.maxEntries = max(1, maxEntries)
+        self.fileURL = fileURL
+        guard let fileURL,
+              let data = try? Data(contentsOf: fileURL),
+              let stored = try? JSONDecoder().decode(Stored.self, from: data),
+              stored.schemaVersion == Self.schemaVersion
+        else { return }
+        let nowMs = PopopxMeshReverseClock.millis(now())
+        var loaded: [String: Entry] = [:]
+        for item in stored.entries.sorted(by: { ($0.issuedAtMs, $0.beaconId) < ($1.issuedAtMs, $1.beaconId) }) {
+            guard loaded.count < self.maxEntries else { break }
+            let beaconId = item.beaconId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard PopopxMeshReverseCodec.isValidBeaconId(beaconId),
+                  loaded[beaconId] == nil,
+                  let bridgeKey = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(item.bridgeMeshPublicKeyHex),
+                  admissionProvider(bridgeKey),
+                  let islandPublicKey = Data(base64Encoded: item.islandPublicKeyBase64),
+                  islandPublicKey.count == PopopxMeshIdentity.keyByteCount,
+                  PopopxMeshReverseCodec.decodeBase64URL(item.nonce)?.count == 16,
+                  item.expiresAtMs > nowMs
+            else { continue }
+            loaded[beaconId] = Entry(
+                beaconId: beaconId,
+                bridgeMeshPublicKeyHex: bridgeKey,
+                islandPublicKey: islandPublicKey,
+                nonce: item.nonce,
+                issuedAtMs: item.issuedAtMs,
+                expiresAtMs: item.expiresAtMs,
+                replyBeacon: item.replyBeacon
+            )
+        }
+        entries = loaded
+        for (beaconId, entry) in loaded {
+            if let currentId = latestByBridge[entry.bridgeMeshPublicKeyHex],
+               let current = loaded[currentId],
+               (current.issuedAtMs, current.expiresAtMs) >= (entry.issuedAtMs, entry.expiresAtMs)
+            {
+                continue
+            }
+            latestByBridge[entry.bridgeMeshPublicKeyHex] = beaconId
+        }
     }
 
     public func prepareAnonymousRegistration(
@@ -504,6 +567,7 @@ public actor PopopxMeshBlindRelayIsland {
         )
         entries[beaconId] = entry
         latestByBridge[bridgeKey] = beaconId
+        persist()
         return .success(
             PopopxMeshBlindRelayRegistration(
                 registration: registration,
@@ -548,6 +612,7 @@ public actor PopopxMeshBlindRelayIsland {
             if latestByBridge[entry.bridgeMeshPublicKeyHex] == grant.beaconId {
                 latestByBridge.removeValue(forKey: entry.bridgeMeshPublicKeyHex)
             }
+            persist()
             return .failure(.expiredBeacon)
         }
         let maxExpiry = nowMs + Int64(PopopxMeshReverseLimits.maxTTLSeconds) * 1_000
@@ -555,6 +620,7 @@ public actor PopopxMeshBlindRelayIsland {
         entry.replyBeacon = grant.replyBeacon
         entries[grant.beaconId] = entry
         prune(nowMs: nowMs)
+        persist()
         return .success(grant.replyBeacon)
     }
 
@@ -650,6 +716,7 @@ public actor PopopxMeshBlindRelayIsland {
                 latestByBridge.removeValue(forKey: entry.bridgeMeshPublicKeyHex)
             }
             prune(nowMs: nowMs)
+            persist()
             return .failure(.expiredBeacon)
         }
         prune(nowMs: nowMs)
@@ -671,6 +738,7 @@ public actor PopopxMeshBlindRelayIsland {
 
     public func discardBeacon(beaconId: String) {
         guard let removed = entries.removeValue(forKey: beaconId) else { return }
+        defer { persist() }
         guard latestByBridge[removed.bridgeMeshPublicKeyHex] == beaconId else { return }
         latestByBridge.removeValue(forKey: removed.bridgeMeshPublicKeyHex)
         if let replacement = entries.values
@@ -699,6 +767,7 @@ public actor PopopxMeshBlindRelayIsland {
     public func reset() {
         entries.removeAll()
         latestByBridge.removeAll()
+        persist()
     }
 
     private func prune(nowMs: Int64) {
@@ -708,6 +777,36 @@ public actor PopopxMeshBlindRelayIsland {
                latestByBridge[entry.bridgeMeshPublicKeyHex] == beaconId {
                 latestByBridge.removeValue(forKey: entry.bridgeMeshPublicKeyHex)
             }
+        }
+    }
+
+    private func persist() {
+        guard let fileURL else { return }
+        let items = entries.values
+            .sorted { ($0.issuedAtMs, $0.beaconId) < ($1.issuedAtMs, $1.beaconId) }
+            .map { entry in
+                PersistedEntry(
+                    beaconId: entry.beaconId,
+                    bridgeMeshPublicKeyHex: entry.bridgeMeshPublicKeyHex,
+                    islandPublicKeyBase64: entry.islandPublicKey.base64EncodedString(),
+                    nonce: entry.nonce,
+                    issuedAtMs: entry.issuedAtMs,
+                    expiresAtMs: entry.expiresAtMs,
+                    replyBeacon: entry.replyBeacon
+                )
+            }
+        let stored = Stored(schemaVersion: Self.schemaVersion, entries: items)
+        do {
+            try PopopxMeshFileStore.write(stored, to: fileURL)
+        } catch {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            guard let data = try? encoder.encode(stored) else { return }
+            try? FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? data.write(to: fileURL, options: [.atomic])
         }
     }
 }

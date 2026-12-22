@@ -490,3 +490,93 @@ func lostMsg2IsRecoveredByARetriedMsg1() async throws {
         await bob.engine.stop()
     }
 }
+
+// MARK: - Simultaneous msg1 collision
+
+@Test("a simultaneous msg1 collision answers each msg1 once and refuses the crossed msg2s instead of ping-ponging")
+func simultaneousMsg1CollisionDoesNotPingPong() async throws {
+    var aliceConfig = PopopxMeshConfig()
+    aliceConfig.handshakeTimeout = 15
+    aliceConfig.connectTimeout = 5
+    aliceConfig.maintenanceInterval = 60
+    var bobConfig = PopopxMeshConfig()
+    bobConfig.handshakeTimeout = 15
+    bobConfig.connectTimeout = 5
+    bobConfig.maintenanceInterval = 60
+    let alice = try await makeHandshakeNode(nickname: "Alice", config: aliceConfig)
+    let bob = try await makeHandshakeNode(nickname: "Bob", config: bobConfig)
+    let aliceKey = await alice.engine.localMeshPublicKeyHex
+    let bobKey = await bob.engine.localMeshPublicKeyHex
+
+    try await withTeardown {
+        // Both sides open a handshake at once: each parks an initiator seat and sends msg1.
+        await alice.engine.beginHandshake(with: bobKey)
+        await bob.engine.beginHandshake(with: aliceKey)
+        let aliceSent = await handshakeUntil { alice.transport.frames(of: .noiseHandshake).count >= 1 }
+        #expect(aliceSent, "Alice sends her msg1")
+        let bobSent = await handshakeUntil { bob.transport.frames(of: .noiseHandshake).count >= 1 }
+        #expect(bobSent, "Bob sends his msg1")
+        let aliceMsg1Frame = try #require(alice.transport.frames(of: .noiseHandshake).first)
+        let bobMsg1Frame = try #require(bob.transport.frames(of: .noiseHandshake).first)
+        let aliceMsg1 = try #require(alice.transport.packets(of: .noiseHandshake).first)
+        let bobMsg1 = try #require(bob.transport.packets(of: .noiseHandshake).first)
+        #expect(aliceMsg1.payload.count == 32)
+        #expect(bobMsg1.payload.count == 32)
+
+        // Cross the two msg1s: each side's parked initiator refuses a msg1, abandons that seat, and
+        // answers the other side's msg1 as a fresh responder with one msg2.
+        bob.engine.bleTransport(bob.transport, didReceive: aliceMsg1Frame, from: bob.link.linkID)
+        let bobAnswered = await handshakeUntil { bob.transport.frames(of: .noiseHandshake).count >= 2 }
+        #expect(bobAnswered, "Bob answers Alice's msg1 with msg2")
+        alice.engine.bleTransport(alice.transport, didReceive: bobMsg1Frame, from: alice.link.linkID)
+        let aliceAnswered = await handshakeUntil { alice.transport.frames(of: .noiseHandshake).count >= 2 }
+        #expect(aliceAnswered, "Alice answers Bob's msg1 with msg2")
+        let aliceToBobMsg2Frame = try #require(alice.transport.frames(of: .noiseHandshake).last)
+        let bobToAliceMsg2Frame = try #require(bob.transport.frames(of: .noiseHandshake).last)
+        let aliceToBobMsg2 = try #require(alice.transport.packets(of: .noiseHandshake).last)
+        let bobToAliceMsg2 = try #require(bob.transport.packets(of: .noiseHandshake).last)
+        #expect(aliceToBobMsg2.payload.count == 96, "the responder reply is a real msg2")
+        #expect(bobToAliceMsg2.payload.count == 96, "the responder reply is a real msg2")
+
+        // Cross the two msg2s: each side refuses the other's msg2 against its parked responder
+        // seat. A fresh responder must not take that 96-byte frame for another msg1 and answer it
+        // with yet another msg2 — that would be a reply ping-pong, not a handshake.
+        alice.transport.clearFrames()
+        bob.transport.clearFrames()
+        bob.engine.bleTransport(bob.transport, didReceive: aliceToBobMsg2Frame, from: bob.link.linkID)
+        alice.engine.bleTransport(alice.transport, didReceive: bobToAliceMsg2Frame, from: alice.link.linkID)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        #expect(bob.transport.frames(of: .noiseHandshake).isEmpty, "Bob must not answer a crossed msg2 with another msg2")
+        #expect(alice.transport.frames(of: .noiseHandshake).isEmpty, "Alice must not answer a crossed msg2 with another msg2")
+
+        // Both sides are idle again once the collision is refused; a fresh msg1 from either side
+        // completes the normal three-message exchange.
+        await bob.engine.beginHandshake(with: aliceKey)
+        let freshMsg1Sent = await handshakeUntil { !bob.transport.frames(of: .noiseHandshake).isEmpty }
+        #expect(freshMsg1Sent, "Bob's fresh msg1 goes out after the collision")
+        let freshMsg1 = try #require(bob.transport.packets(of: .noiseHandshake).last)
+        #expect(freshMsg1.payload.count == 32)
+        alice.engine.bleTransport(alice.transport, didReceive: try #require(bob.transport.frames(of: .noiseHandshake).last), from: alice.link.linkID)
+        let freshMsg2Sent = await handshakeUntil { !alice.transport.frames(of: .noiseHandshake).isEmpty }
+        #expect(freshMsg2Sent, "Alice answers the fresh msg1 with msg2")
+        let freshMsg2 = try #require(alice.transport.packets(of: .noiseHandshake).last)
+        #expect(freshMsg2.payload.count == 96)
+        bob.engine.bleTransport(bob.transport, didReceive: try #require(alice.transport.frames(of: .noiseHandshake).last), from: bob.link.linkID)
+        let freshMsg3Sent = await handshakeUntil { bob.transport.frames(of: .noiseHandshake).count >= 2 }
+        #expect(freshMsg3Sent, "Bob finishes with msg3")
+        let freshMsg3 = try #require(bob.transport.packets(of: .noiseHandshake).last)
+        #expect(freshMsg3.payload.count == 64)
+        alice.engine.bleTransport(alice.transport, didReceive: try #require(bob.transport.frames(of: .noiseHandshake).last), from: alice.link.linkID)
+        let aliceHasBob = await handshakeUntil { await hasPeer(alice.engine, meshHex: bobKey) }
+        #expect(aliceHasBob, "the fresh handshake installs the session on Alice")
+        let bobHasAlice = await handshakeUntil { await hasPeer(bob.engine, meshHex: aliceKey) }
+        #expect(bobHasAlice, "the fresh handshake installs the session on Bob")
+    } teardown: {
+        alice.log.stop()
+        bob.log.stop()
+        try? FileManager.default.removeItem(at: alice.directory)
+        try? FileManager.default.removeItem(at: bob.directory)
+        await alice.engine.stop()
+        await bob.engine.stop()
+    }
+}

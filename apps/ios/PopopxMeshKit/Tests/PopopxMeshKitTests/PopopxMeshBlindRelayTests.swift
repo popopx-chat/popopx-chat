@@ -947,6 +947,179 @@ struct PopopxMeshBlindRelayTests {
         #expect(!closedRefresh)
     }
 
+    @Test("blind island ledger survives a relaunch with its grant and reply header, and drops expired or discarded beacons")
+    func blindIslandLedgerSurvivesRelaunch() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-blind-island-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storeURL = directory.appendingPathComponent(PopopxMeshBlindRelayIsland.fileName)
+        let clock = BlindRelayClock(Date(timeIntervalSince1970: 1_800_000_000))
+        let nowProvider: @Sendable () -> Date = { clock.now }
+        let startMs = PopopxMeshReverseClock.millis(clock.now)
+
+        let first = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: nowProvider,
+            beaconIDProvider: { "beacon-persist-0001" },
+            nonceProvider: { Data(repeating: 0x36, count: 16) },
+            ttlSeconds: 1_200,
+            fileURL: storeURL
+        )
+        let bundle = try await first.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            islandIdentity: island,
+            ttlSec: 1_200,
+            now: clock.now
+        ).get()
+        let replyBeacon = try #require(PopopxMeshReplyBeacon(
+            beaconId: bundle.beaconId,
+            relayAddress: bridgeHeader.relayAddress,
+            queueId: "queue-bridge",
+            islandPublicKey: island.publicKey,
+            expiresAt: startMs + 1_200_000
+        ))
+        let grant = try #require(PopopxMeshReverseBeaconGrant(
+            beaconId: bundle.beaconId,
+            islandPublicKey: island.publicKey,
+            replyBeacon: replyBeacon,
+            issuedAt: startMs
+        ))
+        let accepted = try await first.acceptGrant(
+            try #require(grant.encodedText()),
+            fromBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        ).get()
+        #expect(accepted == replyBeacon)
+
+        // Relaunch two seconds later into a fresh instance, as a process restart does: the beacon,
+        // its expiry and the granted reply header must all come back, so a carrier answering the
+        // grant validates instead of failing as an unknown beacon.
+        clock.advance(2)
+        let second = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: nowProvider,
+            beaconIDProvider: { "beacon-persist-0002" },
+            nonceProvider: { Data(repeating: 0x37, count: 16) },
+            ttlSeconds: 1_200,
+            fileURL: storeURL
+        )
+        let restoredCount = await second.count(now: clock.now)
+        #expect(restoredCount == 1)
+        let restoredGranted = await second.grantedCount(now: clock.now)
+        #expect(restoredGranted == 1)
+        let restoredBeacon = await second.replyBeacon(
+            forBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        )
+        #expect(restoredBeacon == replyBeacon)
+        let refreshRestored = await second.shouldRegisterOrRefresh(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        )
+        #expect(!refreshRestored, "a live restored beacon must not trigger a duplicate registration")
+        let downlink = await second.validateDownlink(
+            beaconId: bundle.beaconId,
+            islandPublicKey: island.publicKey,
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        )
+        let restoredEntry = try downlink.get()
+        #expect(restoredEntry.expiresAtMs == startMs + 1_200_000)
+        #expect(restoredEntry.replyBeacon == replyBeacon)
+
+        // The bridge's NACK removes the entry, and the removal is what the next launch sees.
+        let nack = try #require(PopopxMeshReverseBeaconNack(
+            beaconId: bundle.beaconId,
+            reason: "mint_unavailable"
+        ))
+        _ = try await second.acceptNack(
+            try #require(nack.encodedText()),
+            fromBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        ).get()
+        let third = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: nowProvider,
+            fileURL: storeURL
+        )
+        let countAfterNack = await third.count(now: clock.now)
+        #expect(countAfterNack == 0)
+
+        // A beacon that expired before the relaunch is dropped on load; an unadmitted bridge is too.
+        let expiring = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: nowProvider,
+            beaconIDProvider: { "beacon-persist-0003" },
+            nonceProvider: { Data(repeating: 0x38, count: 16) },
+            ttlSeconds: 600,
+            fileURL: storeURL
+        )
+        _ = try await expiring.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: otherBridge.meshPublicKeyHex,
+            islandIdentity: island,
+            ttlSec: 600,
+            now: clock.now
+        ).get()
+        let relaunchLater = clock.now.addingTimeInterval(1_300)
+        let expiredLoad = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: { relaunchLater },
+            fileURL: storeURL
+        )
+        let countAfterExpiry = await expiredLoad.count(now: relaunchLater)
+        #expect(countAfterExpiry == 0)
+        let closedLoad = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in false },
+            now: nowProvider,
+            fileURL: storeURL
+        )
+        let countWhenClosed = await closedLoad.count(now: clock.now)
+        #expect(countWhenClosed == 0, "a relaunch no longer admitted to relay must not resurrect beacons")
+
+        // Corrupt and foreign-schema files leave the ledger empty, and reset clears the file.
+        try Data("not json".utf8).write(to: storeURL)
+        let corruptLoad = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: nowProvider,
+            fileURL: storeURL
+        )
+        let countAfterCorrupt = await corruptLoad.count(now: clock.now)
+        #expect(countAfterCorrupt == 0)
+        try Data(#"{"schemaVersion":99,"entries":[]}"#.utf8).write(to: storeURL)
+        let foreignLoad = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: nowProvider,
+            fileURL: storeURL
+        )
+        let countAfterForeign = await foreignLoad.count(now: clock.now)
+        #expect(countAfterForeign == 0)
+
+        let fifth = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: nowProvider,
+            beaconIDProvider: { "beacon-persist-0005" },
+            nonceProvider: { Data(repeating: 0x3A, count: 16) },
+            ttlSeconds: 600,
+            fileURL: storeURL
+        )
+        _ = try await fifth.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            islandIdentity: island,
+            ttlSec: 600,
+            now: clock.now
+        ).get()
+        let persistedBeforeReset = await fifth.count(now: clock.now)
+        #expect(persistedBeforeReset == 1)
+        await fifth.reset()
+        let afterReset = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: nowProvider,
+            fileURL: storeURL
+        )
+        let countAfterReset = await afterReset.count(now: clock.now)
+        #expect(countAfterReset == 0, "reset clears the persisted ledger too")
+    }
+
     @Test("blind bridge admits an unfamiliar island, answers with its own return header and shares the registration table")
     func blindBridgeGrantsOwnReturnHeaderAndSharesTable() async throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
