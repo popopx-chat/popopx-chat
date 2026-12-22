@@ -654,6 +654,76 @@ struct PopopxMeshBlindRelayTests {
         #expect(failureError(closedNack) == .unauthorizedSender)
     }
 
+    @Test("a granted blind island beacon refreshes only in the lead window while an ungranted one retries after the grant wait")
+    func blindIslandGrantedBeaconRefreshesInLeadWindow() async throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let clock = BlindRelayClock(start)
+        let ledger = PopopxMeshBlindRelayIsland(
+            admissionProvider: { _ in true },
+            now: { clock.now },
+            beaconIDProvider: BlindRelayIDSequence(["beacon-lead-0001", "beacon-lead-0002"]).next,
+            nonceProvider: { Data(repeating: 0x45, count: 16) },
+            ttlSeconds: 600
+        )
+        _ = try await ledger.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            islandIdentity: island,
+            ttlSec: 600,
+            now: clock.now
+        ).get()
+        // Still ungranted: the retry wait is shorter than the refresh lead, so the island asks again
+        // long before the TTL's last minutes.
+        clock.advance(PopopxMeshReverseLimits.grantRetrySeconds)
+        let ungrantedRetry = await ledger.shouldRegisterOrRefresh(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        )
+        #expect(ungrantedRetry)
+        let retriedMs = PopopxMeshReverseClock.millis(clock.now)
+        let bundle = try await ledger.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            islandIdentity: island,
+            ttlSec: 600,
+            now: clock.now
+        ).get()
+        #expect(bundle.beaconId == "beacon-lead-0002")
+        let beacon = try #require(PopopxMeshReplyBeacon(
+            beaconId: bundle.beaconId,
+            relayAddress: bridgeHeader.relayAddress,
+            queueId: "queue-bridge",
+            islandPublicKey: island.publicKey,
+            expiresAt: retriedMs + 600_000
+        ))
+        let grant = try #require(PopopxMeshReverseBeaconGrant(
+            beaconId: bundle.beaconId,
+            islandPublicKey: island.publicKey,
+            replyBeacon: beacon,
+            issuedAt: retriedMs
+        ))
+        _ = try await ledger.acceptGrant(
+            try #require(grant.encodedText()),
+            fromBridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        ).get()
+        let grantedFresh = await ledger.shouldRegisterOrRefresh(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        )
+        #expect(!grantedFresh, "a freshly granted beacon must not be re-registered")
+        clock.advance(PopopxMeshReverseLimits.refreshLeadSeconds - 1)
+        let grantedBeforeLead = await ledger.shouldRegisterOrRefresh(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        )
+        #expect(!grantedBeforeLead)
+        clock.advance(1)
+        let grantedInLead = await ledger.shouldRegisterOrRefresh(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        )
+        #expect(grantedInLead, "a granted beacon refreshes once its remaining TTL reaches the lead window")
+    }
+
     @Test("blind island ledger registers, refreshes, accepts the bridge grant, bounds its table and expires")
     func blindIslandLedgerLifecycle() async throws {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -696,18 +766,25 @@ struct PopopxMeshBlindRelayTests {
             now: start
         )
         #expect(!refreshFresh)
-        clock.advance(299)
-        let refreshBeforeLead = await ledger.shouldRegisterOrRefresh(
+        clock.advance(PopopxMeshReverseLimits.grantRetrySeconds - 1)
+        let refreshBeforeRetry = await ledger.shouldRegisterOrRefresh(
             bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
             now: clock.now
         )
-        #expect(!refreshBeforeLead)
+        #expect(!refreshBeforeRetry)
         clock.advance(1)
-        let refreshInLead = await ledger.shouldRegisterOrRefresh(
+        let refreshUngranted = await ledger.shouldRegisterOrRefresh(
             bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
             now: clock.now
         )
-        #expect(refreshInLead)
+        #expect(refreshUngranted)
+        // The ungranted retry cadence keeps answering past the refresh lead until a grant lands.
+        clock.advance(240)
+        let refreshStillUngranted = await ledger.shouldRegisterOrRefresh(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            now: clock.now
+        )
+        #expect(refreshStillUngranted)
 
         // Registration input guards.
         let badBridge = await ledger.prepareAnonymousRegistration(

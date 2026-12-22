@@ -661,8 +661,13 @@ public actor PopopxMeshBlindRelayIsland {
               let entry = entries[beaconId],
               entry.expiresAtMs > nowMs
         else { return true }
-        let remainingMs = entry.expiresAtMs - nowMs
-        return remainingMs <= Int64(PopopxMeshReverseLimits.refreshLeadSeconds * 1_000)
+        guard let grant = entry.replyBeacon, grant.expiresAt > nowMs else {
+            // No live grant: the bridge refused silently, lost its grant table on a relaunch, or
+            // never answered. Retry on a short cadence instead of waiting out the whole TTL.
+            return nowMs - entry.issuedAtMs >= Int64(PopopxMeshReverseLimits.grantRetrySeconds * 1_000)
+        }
+        let liveUntilMs = min(entry.expiresAtMs, grant.expiresAt)
+        return liveUntilMs - nowMs <= Int64(PopopxMeshReverseLimits.refreshLeadSeconds * 1_000)
     }
 
     /// The newest granted return header for outbound bridged sends: exact bridge match first, then

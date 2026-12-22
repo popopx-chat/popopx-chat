@@ -44,6 +44,10 @@ public enum PopopxMeshReverseLimits {
     public static let maxCachedReplyBeacons = 256
     public static let maxTrackedDeliveries = 512
     public static let refreshLeadSeconds: TimeInterval = 300
+    /// How long an island waits before re-sending a registration whose beacon the bridge never
+    /// granted. Without this, a silently refused (or restart-amnesiac) bridge would hold the island
+    /// out of registration for the whole TTL because the fresh entry still looks live in the ledger.
+    public static let grantRetrySeconds: TimeInterval = 60
     public static let reverseHopTTL = 5
     public static let cryptoHeaderBytes = 33
     public static let cryptoOverheadBytes = 61
