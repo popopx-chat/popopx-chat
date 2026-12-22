@@ -40,6 +40,7 @@ object PopopxSilentChatMask {
   private val blindRelayRoutes = MutableStateFlow<Set<String>>(emptySet())
   private val connectionContacts = MutableStateFlow<Map<Long, ConnectionContact>>(emptyMap())
   private val readyContacts = MutableStateFlow<Set<Long>>(emptySet())
+  private val preMaskedRelayIds = MutableStateFlow(PopopxPreMaskedRelayIds())
 
   fun maskConnection(connId: Long) {
     connections.value = connections.value + connId
@@ -69,7 +70,61 @@ object PopopxSilentChatMask {
   }
 
   fun hidesRequest(contactRequestId: Long): Boolean =
-    contactRequestId > 0L && contactRequestId in requests.value
+    contactRequestId > 0L && (
+      contactRequestId in requests.value ||
+        contactRequestId in preMaskedRelayIds.value.requestIds
+      )
+
+  /**
+   * Pre-masks the ids of a relay contact as soon as its anonymous connection is accepted, before the
+   * relay carrier has been decoded and the contact is persisted in the relay store. Without this the
+   * contact row can render for the whole connection window (~2 min) before `relay_contact_marked`.
+   */
+  fun premaskRelayIds(
+    contactId: Long? = null,
+    connectionId: Long? = null,
+    requestId: Long? = null,
+  ) {
+    val c = contactId?.takeIf { it > 0L }
+    val conn = connectionId?.takeIf { it > 0L }
+    val req = requestId?.takeIf { it > 0L }
+    if (c == null && conn == null && req == null) return
+    synchronized(lock) {
+      val current = preMaskedRelayIds.value
+      preMaskedRelayIds.value = current.copy(
+        contactIds = if (c != null) current.contactIds + c else current.contactIds,
+        connectionIds = if (conn != null) current.connectionIds + conn else current.connectionIds,
+        requestIds = if (req != null) current.requestIds + req else current.requestIds,
+      )
+    }
+  }
+
+  fun clearPremaskedRelayIds(
+    contactId: Long? = null,
+    connectionId: Long? = null,
+    requestId: Long? = null,
+  ) {
+    val c = contactId?.takeIf { it > 0L }
+    val conn = connectionId?.takeIf { it > 0L }
+    val req = requestId?.takeIf { it > 0L }
+    if (c == null && conn == null && req == null) return
+    synchronized(lock) {
+      val current = preMaskedRelayIds.value
+      preMaskedRelayIds.value = current.copy(
+        contactIds = if (c != null) current.contactIds - c else current.contactIds,
+        connectionIds = if (conn != null) current.connectionIds - conn else current.connectionIds,
+        requestIds = if (req != null) current.requestIds - req else current.requestIds,
+      )
+    }
+  }
+
+  fun preMaskedRelayIdsSnapshot(): PopopxPreMaskedRelayIds = preMaskedRelayIds.value
+
+  fun isPremaskedRelayContact(contactId: Long): Boolean =
+    contactId > 0L && contactId in preMaskedRelayIds.value.contactIds
+
+  fun isPremaskedRelayConnection(connectionId: Long): Boolean =
+    connectionId > 0L && connectionId in preMaskedRelayIds.value.connectionIds
 
   /**
    * Readiness observed on the raw contact stream for a temporary blind-relay connection. The
@@ -159,10 +214,14 @@ object PopopxSilentChatMask {
   }
 
   fun hidesConnection(connId: Long): Boolean =
-    connId in connections.value || connId in retiredConnections.value
+    connId in connections.value ||
+      connId in retiredConnections.value ||
+      connId in preMaskedRelayIds.value.connectionIds
 
   fun hidesContact(contactId: Long): Boolean =
-    contactId in contacts.value || contactId in retiredContacts.value
+    contactId in contacts.value ||
+      contactId in retiredContacts.value ||
+      contactId in preMaskedRelayIds.value.contactIds
 
   /**
    * Route tokens (full link, short link, queue id, or a relay address that carries a queue) of a
@@ -216,12 +275,19 @@ object PopopxSilentChatMask {
       blindRelayRoutes.value = emptySet()
       connectionContacts.value = emptyMap()
       readyContacts.value = emptySet()
+      preMaskedRelayIds.value = PopopxPreMaskedRelayIds()
     }
   }
 
   private fun normalizeBlindRelayRoute(route: String?): String? =
     route?.trim()?.takeIf { it.isNotEmpty() }
 }
+
+data class PopopxPreMaskedRelayIds(
+  val contactIds: Set<Long> = emptySet(),
+  val connectionIds: Set<Long> = emptySet(),
+  val requestIds: Set<Long> = emptySet(),
+)
 
 private fun contactLinkMatchesBlindRoute(link: String?): Boolean {
   if (link.isNullOrBlank()) return false

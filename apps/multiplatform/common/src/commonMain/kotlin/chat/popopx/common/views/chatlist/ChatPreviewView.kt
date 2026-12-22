@@ -44,8 +44,11 @@ import chat.popopx.common.platform.*
 import chat.popopx.common.views.chat.*
 import chat.popopx.common.views.newchat.planAndConnect
 import chat.popopx.common.views.chat.item.*
+import chat.popopx.common.mesh.PopopxChatListLedger
+import chat.popopx.common.mesh.PopopxChatListLedgerSnapshot
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
+import kotlinx.datetime.Instant
 
 // Spec: spec/client/chat-list.md#ChatPreviewView
 @Composable
@@ -59,9 +62,14 @@ fun ChatPreviewView(
   linkMode: PopopxLinkMode,
   inProgress: Boolean,
   progressByTimeout: Boolean,
-  defaultClickAction: () -> Unit
+  defaultClickAction: () -> Unit,
+  ledgerSnapshot: PopopxChatListLedgerSnapshot = PopopxChatListLedgerSnapshot.Empty
 ) {
   val cInfo = chat.chatInfo
+  val effectivePreview = remember(chat.chatItems, chat.chatInfo, ledgerSnapshot) {
+    PopopxChatListLedger.effectivePreview(chat, ledgerSnapshot)
+  }
+  val effectiveCi = effectivePreview.item
 
   @Composable
   fun inactiveIcon() {
@@ -236,7 +244,7 @@ fun ChatPreviewView(
   @Composable
   fun chatPreviewText() {
     val previewText = chatPreviewInfoText()
-    val ci = chat.chatItems.lastOrNull()
+    val ci = effectiveCi
     // A machine line is very often the last message of its conversation, and until this device deletes the row
     // the list is the only place it could be read — iOS returns an empty preview here (ChatPreviewView.swift:305).
     if (popopxEcoSuppressesText(ci?.content?.msgContent?.text)) return
@@ -479,7 +487,7 @@ fun ChatPreviewView(
             chatPreviewTitle()
           }
           Spacer(Modifier.width(8.sp.toDp()))
-          val ts = getTimestampText(chat.chatItems.lastOrNull()?.meta?.itemTs ?: chat.chatInfo.chatTs)
+          val ts = getTimestampText(Instant.fromEpochMilliseconds(effectivePreview.timestampMs))
           // iOS closes the row with a trailing VStack: timestamp, then the channel badge under it
           // (ChatsListView.swift:1225-1304). Desktop keeps the single timestamp.
           if (appPlatform.isAndroid) {
@@ -494,7 +502,7 @@ fun ChatPreviewView(
         // The agent status capsule sits between the name row and the preview, the same slot the golden
         // image gives it. Keyed on the last item's identity: a task state change always arrives as a new
         // message, so the scan reruns exactly when it can matter and not on every scrolled frame.
-        val pillTask = remember(chat.id, chat.chatItems.lastOrNull()?.id) { PopopxAgentTaskScan.pillTask(chat) }
+        val pillTask = remember(chat.id, effectiveCi?.id) { PopopxAgentTaskScan.pillTask(chat) }
         if (pillTask != null) {
           Row(Modifier.padding(top = 2.sp.toDp())) {
             PopopxAgentStatusPill(pillTask, showsRetention = true)
@@ -504,7 +512,7 @@ fun ChatPreviewView(
           Row(Modifier.padding(top = 3.sp.toDp()).weight(1f)) {
             val activeVoicePreview: MutableState<(ActiveVoicePreview)?> = remember(chat.id) { mutableStateOf(null) }
             val chat = activeVoicePreview.value?.chat ?: chat
-            val ci = activeVoicePreview.value?.ci ?: chat.chatItems.lastOrNull()
+            val ci = activeVoicePreview.value?.ci ?: effectiveCi
             val mc = ci?.content?.msgContent
             val deleted = ci?.isDeletedContent == true || ci?.meta?.itemDeleted != null
             val showContentPreview = (showChatPreviews && chatModelDraftChatId != chat.id && !deleted) || activeVoicePreview.value != null

@@ -43,7 +43,11 @@ import chat.popopx.common.health.popopxHealthBriefFromLink
 import chat.popopx.common.health.popopxHealthSyncFromLink
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxLinkOffer
+import chat.popopx.common.mesh.PopopxChatListLedger
+import chat.popopx.common.mesh.PopopxChatListLedgerSnapshot
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.mesh.PopopxOfflineQueue
+import chat.popopx.common.mesh.PopopxSyntheticInboxStore
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatController.stopRemoteHostAndReloadHosts
@@ -1256,8 +1260,24 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   // (ChatsListView.swift:543-548). Desktop keeps its original call untouched.
   val entries = filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), null)
   val routeFilter = remember { mutableStateOf(PopopxChatFilter.ALL) }
+  val ledgerSnapshot by if (appPlatform.isAndroid) {
+    val syntheticRevision by PopopxSyntheticInboxStore.shared.revision.collectAsState()
+    val offlineRevision by PopopxOfflineQueue.shared.revision.collectAsState()
+    produceState(
+      PopopxChatListLedgerSnapshot.Empty,
+      syntheticRevision,
+      offlineRevision,
+    ) {
+      value = PopopxChatListLedgerSnapshot.loadAsync()
+    }
+  } else {
+    remember { mutableStateOf(PopopxChatListLedgerSnapshot.Empty) }
+  }
   val chats = if (appPlatform.isAndroid) {
-    entries.filter { popopxChatFilterMatches(routeFilter.value, it) && filtered(it, activeFilter.value) }
+    PopopxChatListLedger.sortByEffectiveTimestamp(
+      entries.filter { popopxChatFilterMatches(routeFilter.value, it) && filtered(it, activeFilter.value) },
+      ledgerSnapshot,
+    )
   } else {
     filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), activeFilter.value)
   }
@@ -1521,7 +1541,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
       val nextChatSelected = remember(chat.id, chats) { derivedStateOf {
         chatModel.chatId.value != null && chats.getOrNull(index + 1)?.id == chatModel.chatId.value
       } }
-      ChatListNavLinkView(chat, nextChatSelected)
+      ChatListNavLinkView(chat, nextChatSelected, ledgerSnapshot)
     }
     // The legacy two-tile "create link / connect" card is not on iOS; Android drops it too (the actions
     // live in the new-chat flow there). Desktop keeps it.

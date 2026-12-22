@@ -819,6 +819,7 @@ class PopopxBlindRelayProductionHost(
     },
   ),
   private val onAnonymousRelayIds: (Long?, Long?) -> Unit = { _, _ -> },
+  private val onAnonymousSent: (Long) -> Unit = {},
 ) {
   private enum class Kind { Delivery, Reply }
 
@@ -850,6 +851,13 @@ class PopopxBlindRelayProductionHost(
     var releasing: Boolean = false,
   )
 
+  private class PremaskedInboundContact(
+    val contactId: Long,
+    var connectionId: Long? = null,
+    val requestIds: MutableSet<Long> = LinkedHashSet(),
+    var expiresAtMillis: Long,
+  )
+
   private val deliveryTtlMillis: Long = deliveryTtlMillis.coerceAtLeast(1L)
   private val lock = Any()
   private val lifecycleMutex = Mutex()
@@ -857,6 +865,7 @@ class PopopxBlindRelayProductionHost(
   private val deliveries = LinkedHashMap<Long, Lease>()
   private val replyQueues = LinkedHashMap<String, Lease>()
   private val inboundTemps = LinkedHashMap<Long, InboundTempContact>()
+  private val premaskedInbound = LinkedHashMap<Long, PremaskedInboundContact>()
   private val anonymousHandler: PopopxAnonymousSMPDelivering = PopopxAnonymousSMPHandler { text, to ->
     deliverAnonymousText(text, to)
   }
@@ -871,6 +880,15 @@ class PopopxBlindRelayProductionHost(
       onAnonymousRelayIds(normalizedContact, normalizedConnection)
     } catch (e: Throwable) {
       Log.w("POPOPX_MESH", "bridge_anonymous_retire_failed reason=${e::class.simpleName}")
+    }
+  }
+
+  private fun notifyAnonymousSent(contactId: Long) {
+    if (contactId <= 0L) return
+    try {
+      onAnonymousSent(contactId)
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_sent_wake_failed contact=$contactId reason=${e::class.simpleName}")
     }
   }
 
@@ -1053,6 +1071,7 @@ class PopopxBlindRelayProductionHost(
       "bridge_anonymous_sent conn=0 contact=$contactId items=${route.itemIds.size} " +
         "bytes=$textBytes direct=1",
     )
+    notifyAnonymousSent(contactId)
     return Result.success("smp-anon-$contactId-${route.itemIds.last()}")
   }
 
@@ -1132,6 +1151,7 @@ class PopopxBlindRelayProductionHost(
       "bridge_anonymous_sent conn=${connectionId ?: 0L} contact=$contactId items=${itemIds.size} " +
         "bytes=$textBytes direct=0",
     )
+    notifyAnonymousSent(contactId)
     return Result.success("smp-anon-$contactId-${itemIds.last()}")
   }
 
@@ -1216,6 +1236,7 @@ class PopopxBlindRelayProductionHost(
       "bridge_anonymous_sent conn=$connectionId contact=$contactId items=${itemIds.size} " +
         "bytes=$textBytes direct=0",
     )
+    notifyAnonymousSent(contactId)
     return Result.success("smp-anon-$contactId-${itemIds.last()}")
   }
 
@@ -1386,6 +1407,82 @@ class PopopxBlindRelayProductionHost(
   }
 
   /**
+   * Hides the accepted anonymous connection from the first frame, before the relay carrier proves
+   * the contact is a relay row. The pre-mask never retires ids or creates inbound temp tracking:
+   * the receiver keeps this contact for reverse replies and only hides it permanently once the
+   * relay store marks it after carrier routing.
+   */
+  fun premaskInboundContact(contact: Contact): Boolean {
+    val contactId = contact.contactId
+    if (contactId <= 0L) return false
+    if (!isInboundTemporaryRequest(contact)) return false
+    if (PopopxMeshRelayContactsStore.shared.isRelayContact(contactId)) return false
+    val connectionId = contact.activeConn?.connId?.takeIf { it > 0L }
+    val requestId = contact.contactRequestId?.takeIf { it > 0L }
+    val expiresAt = nowMillis() + PREMASK_INBOUND_TTL_MILLIS
+    synchronized(lock) {
+      val existing = premaskedInbound[contactId]
+      if (existing != null) {
+        if (existing.connectionId == null && connectionId != null) existing.connectionId = connectionId
+        if (requestId != null) existing.requestIds.add(requestId)
+        existing.expiresAtMillis = expiresAt
+      } else {
+        premaskedInbound[contactId] = PremaskedInboundContact(
+          contactId = contactId,
+          connectionId = connectionId,
+          expiresAtMillis = expiresAt,
+        ).also { entry -> if (requestId != null) entry.requestIds.add(requestId) }
+      }
+    }
+    PopopxSilentChatMask.premaskRelayIds(contactId, connectionId, requestId)
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_anonymous_inbound_premasked contact=$contactId conn=${connectionId ?: 0L} " +
+        "request=${requestId ?: 0L}",
+    )
+    return true
+  }
+
+  fun isPremaskedInboundContact(contactId: Long): Boolean =
+    contactId > 0L && synchronized(lock) { premaskedInbound.containsKey(contactId) }
+
+  fun releasePremaskedInboundContact(contactId: Long, reason: String): Boolean {
+    if (contactId <= 0L) return false
+    val entry = synchronized(lock) { premaskedInbound.remove(contactId) } ?: return false
+    PopopxSilentChatMask.clearPremaskedRelayIds(
+      contactId = entry.contactId,
+      connectionId = entry.connectionId,
+      requestId = null,
+    )
+    for (requestId in entry.requestIds) {
+      PopopxSilentChatMask.clearPremaskedRelayIds(requestId = requestId)
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_anonymous_inbound_unpremasked contact=$contactId conn=${entry.connectionId ?: 0L} " +
+        "reason=$reason",
+    )
+    return true
+  }
+
+  private fun takeAllPremaskedForClear(): List<PremaskedInboundContact> {
+    val all = synchronized(lock) {
+      premaskedInbound.values.toList().also { premaskedInbound.clear() }
+    }
+    for (entry in all) {
+      PopopxSilentChatMask.clearPremaskedRelayIds(
+        contactId = entry.contactId,
+        connectionId = entry.connectionId,
+        requestId = null,
+      )
+      for (requestId in entry.requestIds) {
+        PopopxSilentChatMask.clearPremaskedRelayIds(requestId = requestId)
+      }
+    }
+    return all
+  }
+
+  /**
    * Tracks an inbound anonymous bridge contact that has no local delivery/reply lease (for example
    * the recipient-side row created when a bridge connects to this node's address). It stays hidden
    * and is deleted after the carrier or acknowledgement has been routed.
@@ -1397,6 +1494,16 @@ class PopopxBlindRelayProductionHost(
     val requestLike = isInboundTemporaryRequest(contact)
     val connectionId = contact.activeConn?.connId?.takeIf { it > 0L }
     val requestId = contact.contactRequestId?.takeIf { it > 0L }
+    val premasked = synchronized(lock) {
+      premaskedInbound[contactId]?.also { entry ->
+        if (entry.connectionId == null && connectionId != null) entry.connectionId = connectionId
+        if (requestId != null) entry.requestIds.add(requestId)
+      }
+    }
+    if (premasked != null) {
+      PopopxSilentChatMask.premaskRelayIds(contactId, connectionId, requestId)
+      return false
+    }
     var tracked = false
     var learnedConnectionId: Long? = connectionId
     val matched = synchronized(lock) {
@@ -1570,6 +1677,14 @@ class PopopxBlindRelayProductionHost(
         )
         return@withLock cleaned
       }
+      if (releasePremaskedInboundContact(contactId, reason)) {
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_anonymous_inbound_cleanup contact=$contactId reason=$reason matched=1 " +
+            "cleaned=1 kind=premask",
+        )
+        return@withLock true
+      }
       Log.i(
         "POPOPX_MESH",
         "bridge_anonymous_inbound_cleanup contact=$contactId reason=$reason matched=0",
@@ -1637,45 +1752,67 @@ class PopopxBlindRelayProductionHost(
     ready: Boolean = false,
     requestId: Long? = null,
   ): Boolean {
+    var premaskMatched = false
+    var premaskContactId: Long? = null
+    var premaskConnectionId: Long? = null
+    var premaskRequestId: Long? = null
     var matched = false
     var connectionToMask: Long? = null
     var contactToMask: Long? = null
     val requestIdsToMask = LinkedHashSet<Long>()
     synchronized(lock) {
-      val all = deliveries.values + replyQueues.values
-      for (lease in all) {
-        if (lease.releasing || lease.directTarget) continue
-        val matches = (connectionId != null && connectionId > 0L && lease.connectionId == connectionId) ||
-          (contactId > 0L && lease.contactId == contactId) ||
-          popopxLinkMatchesRouteTokens(contactLink, lease.routeTokens)
-        if (!matches) continue
-        matched = true
+      val premasked = (if (contactId > 0L) premaskedInbound[contactId] else null)
+        ?: connectionId?.takeIf { it > 0L }?.let { conn -> premaskedInbound.values.firstOrNull { it.connectionId == conn } }
+      if (premasked != null) {
+        premaskMatched = true
+        premaskContactId = premasked.contactId
         if (connectionId != null && connectionId > 0L) {
-          lease.connectionId = connectionId
-          connectionToMask = connectionId
+          premasked.connectionId = connectionId
         }
-        if (contactId > 0L) {
-          lease.contactId = contactId
-          contactToMask = contactId
+        if (requestId != null && requestId > 0L) premasked.requestIds.add(requestId)
+        premaskConnectionId = premasked.connectionId
+        premaskRequestId = requestId
+      }
+      if (!premaskMatched) {
+        val all = deliveries.values + replyQueues.values
+        for (lease in all) {
+          if (lease.releasing || lease.directTarget) continue
+          val matches = (connectionId != null && connectionId > 0L && lease.connectionId == connectionId) ||
+            (contactId > 0L && lease.contactId == contactId) ||
+            popopxLinkMatchesRouteTokens(contactLink, lease.routeTokens)
+          if (!matches) continue
+          matched = true
+          if (connectionId != null && connectionId > 0L) {
+            lease.connectionId = connectionId
+            connectionToMask = connectionId
+          }
+          if (contactId > 0L) {
+            lease.contactId = contactId
+            contactToMask = contactId
+          }
+          if (requestId != null && requestId > 0L) {
+            lease.requestIds.add(requestId)
+            requestIdsToMask.add(requestId)
+          }
         }
-        if (requestId != null && requestId > 0L) {
-          lease.requestIds.add(requestId)
-          requestIdsToMask.add(requestId)
+        val temp = if (contactId > 0L) inboundTemps[contactId] else null
+        if (temp != null) {
+          matched = true
+          if (connectionId != null && connectionId > 0L) {
+            temp.connectionId = connectionId
+            connectionToMask = connectionId
+          }
+          if (contactId > 0L) contactToMask = contactId
+          if (requestId != null && requestId > 0L) {
+            temp.requestIds.add(requestId)
+            requestIdsToMask.add(requestId)
+          }
         }
       }
-      val temp = if (contactId > 0L) inboundTemps[contactId] else null
-      if (temp != null) {
-        matched = true
-        if (connectionId != null && connectionId > 0L) {
-          temp.connectionId = connectionId
-          connectionToMask = connectionId
-        }
-        if (contactId > 0L) contactToMask = contactId
-        if (requestId != null && requestId > 0L) {
-          temp.requestIds.add(requestId)
-          requestIdsToMask.add(requestId)
-        }
-      }
+    }
+    if (premaskMatched) {
+      PopopxSilentChatMask.premaskRelayIds(premaskContactId, premaskConnectionId, premaskRequestId)
+      return true
     }
     if (matched) {
       retireAnonymousIds(contactToMask, connectionToMask)
@@ -1728,13 +1865,20 @@ class PopopxBlindRelayProductionHost(
     for (temp in pendingInbound) {
       if (cleanupInboundTemp(temp, "retry")) cleaned += 1
     }
+    val expiredPromasks = synchronized(lock) {
+      premaskedInbound.values.filter { it.expiresAtMillis <= nowMillis }.map { it.contactId }
+    }
+    for (contactId in expiredPromasks) {
+      if (releasePremaskedInboundContact(contactId, "ttl_expired")) cleaned += 1
+    }
     cleaned
   }
 
   fun clear() {
     val all = takeAllForClear()
     val temps = takeAllInboundForClear()
-    if (all.isEmpty() && temps.isEmpty()) return
+    val promasks = takeAllPremaskedForClear()
+    if (all.isEmpty() && temps.isEmpty() && promasks.isEmpty()) return
     scope.launch {
       withContext(NonCancellable) {
         cleanupCleared(all)
@@ -1746,7 +1890,8 @@ class PopopxBlindRelayProductionHost(
   suspend fun clearAndCleanup() {
     val all = takeAllForClear()
     val temps = takeAllInboundForClear()
-    if (all.isEmpty() && temps.isEmpty()) return
+    val promasks = takeAllPremaskedForClear()
+    if (all.isEmpty() && temps.isEmpty() && promasks.isEmpty()) return
     cleanupCleared(all)
     cleanupInboundCleared(temps)
   }
@@ -2089,11 +2234,16 @@ class PopopxBlindRelayProductionHost(
   fun activeInboundTempCount(): Int = synchronized(lock) { inboundTemps.size }
 
   companion object {
+    private const val PREMASK_INBOUND_TTL_MILLIS: Long = 600_000L
+
     val shared: PopopxBlindRelayProductionHost by lazy {
       PopopxBlindRelayProductionHost(
         backend = PopopxChatBlindRelayHostBackend(),
         onAnonymousRelayIds = { contactId, connectionId ->
           PopopxSilentSignalingRouter.shared.retireAnonymousRelayIds(contactId, connectionId)
+        },
+        onAnonymousSent = { contactId ->
+          PopopxMessageRouter.shared.requestFlushForContact(contactId, "bridge_anonymous_sent")
         },
       )
     }

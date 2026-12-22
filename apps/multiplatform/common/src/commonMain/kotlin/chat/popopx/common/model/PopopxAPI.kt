@@ -2213,6 +2213,7 @@ object ChatController {
 
   private fun clearMeshContactLink(contactId: Long) {
     if (contactId <= 0L) return
+    PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(contactId, "contact_deleted")
     runCatching { PopopxMeshContactLinkStore(PopopxMeshSecretStore()).removeContact(contactId) }
       .onFailure { error ->
         Log.w(
@@ -3403,11 +3404,18 @@ object ChatController {
     val r = msg.result
     when (r) {
       is CR.ContactDeletedByContact -> {
+        PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(
+          r.contact.contactId,
+          "deleted_by_contact",
+        )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateContact(rhId, r.contact)
           }
         }
+      }
+      is CR.AcceptingContactRequest -> {
+        PopopxBlindRelayProductionHost.shared.premaskInboundContact(r.contact)
       }
       is CR.ContactConnected -> {
         // Mount point 1's pre-check, run BEFORE any row reaches the model: when this connection
@@ -3734,6 +3742,12 @@ object ChatController {
             if (carrier == null || opened == null || payload == null) {
               Log.w("POPOPX_MESH", "bridge_carrier_rejected chat=${cInfo.apiId} item=${cItem.id}")
               PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+              if (directContact != null && directContact.contactId > 0L) {
+                PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(
+                  directContact.contactId,
+                  "bridge_carrier_rejected",
+                )
+              }
               if (inboundTemp && directContact != null) {
                 if (requestTemp) {
                   cleanupInboundTempContact(directContact.contactId, "bridge_carrier_rejected")
@@ -3755,6 +3769,12 @@ object ChatController {
               now = runtime.currentTimeMillis(),
               sharedMsgId = carrier.sharedMsgId,
             )
+            if (relayContactId > 0L) {
+              PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(
+                relayContactId,
+                if (outcome?.delivered == true) "bridge_carrier_routed" else "bridge_carrier_failed",
+              )
+            }
             if (inboundTemp && directContact != null) {
               val deliveredOutcome = outcome?.takeIf { it.delivered }
               val resolvedSameRelay = deliveredOutcome != null &&
@@ -3793,6 +3813,10 @@ object ChatController {
           if (!cItem.chatDir.sent && cInfo.chatType == ChatType.Direct) {
             val directContact = (cInfo as? ChatInfo.Direct)?.contact
             if (directContact != null && directContact.contactId > 0L) {
+              PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(
+                directContact.contactId,
+                "inbound_message",
+              )
               PopopxMeshIdentityExchange.requestAnnounce(directContact.contactId, "inbound_message")
             }
           }

@@ -5,6 +5,8 @@ import chat.popopx.common.mesh.PopopxBridgeIncomingChats
 import chat.popopx.common.mesh.PopopxBridgeIncomingStatus
 import chat.popopx.common.mesh.PopopxCarrierSqlResult
 import chat.popopx.common.mesh.PopopxCarrierSqlExecutor
+import chat.popopx.common.mesh.PopopxChatListLedger
+import chat.popopx.common.mesh.PopopxChatListLedgerSnapshot
 import chat.popopx.common.mesh.PopopxDirectMeshChat
 import chat.popopx.common.mesh.PopopxDirectMeshBridgeAck
 import chat.popopx.common.mesh.PopopxDirectMeshIngress
@@ -76,6 +78,7 @@ import chat.popopx.common.mesh.PopopxOfflineMessaging
 import chat.popopx.common.mesh.PopopxOfflinePhase
 import chat.popopx.common.mesh.PopopxOfflineQueue
 import chat.popopx.common.mesh.PopopxOfflineQueueEntry
+import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
 import chat.popopx.common.mesh.meshHexToBytes
 import chat.popopx.common.mesh.PopopxReverseAck
 import chat.popopx.common.mesh.PopopxReverseBridgePayload
@@ -8816,5 +8819,721 @@ class PopopxReverseMeshBridgeTest {
     assertFalse(reverseZero.fallback)
     assertNull(PopopxAckBoundaryNormalizer.normalizeReverseAck("$reverseAck; fallback=2"))
     assertNull(PopopxAckBoundaryNormalizer.normalizeReverseAck("PPXREV1_ACK:not-base64; fallback=1"))
+  }
+
+  private fun ledgerCoreItem(
+    id: Long,
+    tsMs: Long,
+    text: String,
+    sharedId: String? = null,
+  ): ChatItem =
+    ChatItem(
+      chatDir = CIDirection.DirectRcv(),
+      meta = CIMeta.getSample(
+        id = id,
+        ts = Instant.fromEpochMilliseconds(tsMs),
+        text = text,
+        status = CIStatus.RcvRead(),
+        msgUuid = sharedId,
+        itemSharedMsgId = sharedId,
+      ),
+      content = CIContent.RcvMsgContent(msgContent = MsgContent.MCText(text)),
+      quotedItem = null,
+      reactions = emptyList(),
+      file = null,
+    )
+
+  private fun ledgerDirectChat(
+    contactId: Long,
+    items: List<ChatItem> = emptyList(),
+    chatTsMs: Long? = null,
+  ): Chat {
+    val contact = Contact.sampleData.copy(
+      contactId = contactId,
+      localDisplayName = "peer$contactId",
+      profile = LocalProfile.sampleData.copy(
+        profileId = contactId,
+        displayName = "peer$contactId",
+        fullName = "peer$contactId",
+      ),
+      chatTs = chatTsMs?.let { Instant.fromEpochMilliseconds(it) },
+    )
+    return Chat(
+      remoteHostId = null,
+      chatInfo = ChatInfo.Direct(contact),
+      chatItems = items,
+    )
+  }
+
+  private suspend fun deliverAnonymousForTest(
+    header: PopopxMeshSMPDeliveryHeader,
+    messageId: String,
+    now: Long,
+    backend: FakeBlindRelayBackend,
+    onAnonymousSent: (Long) -> Unit = {},
+  ): Pair<Result<PopopxSMPBridgeReceipt>, PopopxBlindRelayProductionHost> {
+    val host = PopopxBlindRelayProductionHost(
+      backend = backend,
+      nowMillis = { now },
+      deliveryTtlMillis = 5_000L,
+      contactReadyTimeoutMillis = 1_000L,
+      onAnonymousSent = onAnonymousSent,
+    )
+    val transport = PopopxAnonymousSMPTransport()
+    PopopxMeshBridgeProduction.installAnonymousHandler(transport = transport, host = host)
+    val delivery = PopopxMeshBridgeProductionDelivery(
+      enabled = { true },
+      online = { true },
+      contacts = { emptyList() },
+      sendCarrier = { _, _ -> emptyList() },
+      deleteInternal = { _, _ -> false },
+      nowMillis = { now },
+      anonymousTransport = transport,
+    )
+    return delivery.deliverBridgeEnvelope(envelopeFor(header, messageId)) to host
+  }
+
+  @Test
+  fun silentChatMaskPremasksRelayIdsUntilCleared() {
+    PopopxSilentChatMask.clear()
+    try {
+      PopopxSilentChatMask.premaskRelayIds(contactId = 701L, connectionId = 702L, requestId = 703L)
+      val snapshot = PopopxSilentChatMask.preMaskedRelayIdsSnapshot()
+      assertEquals(setOf(701L), snapshot.contactIds)
+      assertEquals(setOf(702L), snapshot.connectionIds)
+      assertEquals(setOf(703L), snapshot.requestIds)
+      assertTrue(PopopxSilentChatMask.isPremaskedRelayContact(701L))
+      assertTrue(PopopxSilentChatMask.isPremaskedRelayConnection(702L))
+      assertTrue(PopopxSilentChatMask.hidesContact(701L))
+      assertTrue(PopopxSilentChatMask.hidesConnection(702L))
+      assertTrue(PopopxSilentChatMask.hidesRequest(703L))
+      assertFalse(PopopxSilentChatMask.isPremaskedRelayContact(0L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(0L))
+      val direct = ChatInfo.Direct(Contact.sampleData.copy(contactId = 701L))
+      assertTrue(popopxHidesSilentChat(direct))
+
+      PopopxSilentChatMask.premaskRelayIds(contactId = 0L, connectionId = -1L, requestId = null)
+      assertEquals(snapshot, PopopxSilentChatMask.preMaskedRelayIdsSnapshot())
+
+      PopopxSilentChatMask.clearPremaskedRelayIds(connectionId = 702L)
+      assertFalse(PopopxSilentChatMask.hidesConnection(702L))
+      assertTrue(PopopxSilentChatMask.hidesContact(701L))
+      assertTrue(PopopxSilentChatMask.hidesRequest(703L))
+      PopopxSilentChatMask.clearPremaskedRelayIds(contactId = 701L)
+      assertFalse(PopopxSilentChatMask.hidesContact(701L))
+      assertTrue(PopopxSilentChatMask.hidesRequest(703L))
+      PopopxSilentChatMask.clearPremaskedRelayIds(requestId = 703L)
+      assertFalse(PopopxSilentChatMask.hidesRequest(703L))
+      assertFalse(PopopxSilentChatMask.hidesContact(701L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(702L))
+
+      PopopxSilentChatMask.premaskRelayIds(contactId = 711L, connectionId = 712L, requestId = 713L)
+      PopopxSilentChatMask.clear()
+      val cleared = PopopxSilentChatMask.preMaskedRelayIdsSnapshot()
+      assertTrue(cleared.contactIds.isEmpty())
+      assertTrue(cleared.connectionIds.isEmpty())
+      assertTrue(cleared.requestIds.isEmpty())
+      assertFalse(PopopxSilentChatMask.hidesContact(711L))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun blindRelayHostPremasksInboundRelayUntilCarrierRouteOrTtl() = runBlocking<Unit> {
+    val base = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val backend = FakeBlindRelayBackend()
+      val host = PopopxBlindRelayProductionHost(backend = backend, nowMillis = { base })
+      val baseConn = assertNotNull(Contact.sampleData.activeConn)
+      fun requestContact(contactId: Long, connId: Long, requestId: Long): Contact =
+        Contact.sampleData.copy(
+          contactId = contactId,
+          localDisplayName = "ZanyPremask",
+          profile = LocalProfile.sampleData.copy(
+            profileId = contactId,
+            displayName = "ZanyPremask",
+            fullName = "ZanyPremask",
+          ),
+          activeConn = baseConn.copy(connId = connId, connStatus = ConnStatus.Prepared),
+          contactRequestId = requestId,
+        )
+
+      val premask = requestContact(940L, 301L, 551L)
+      assertTrue(host.isInboundTemporaryRequest(premask))
+      assertTrue(host.premaskInboundContact(premask))
+      assertTrue(host.isPremaskedInboundContact(940L))
+      assertFalse(host.isInboundTemporaryContact(940L))
+      assertEquals(0, host.activeInboundTempCount())
+      assertTrue(PopopxSilentChatMask.isPremaskedRelayContact(940L))
+      assertTrue(PopopxSilentChatMask.isPremaskedRelayConnection(301L))
+      assertTrue(PopopxSilentChatMask.hidesContact(940L))
+      assertTrue(PopopxSilentChatMask.hidesConnection(301L))
+      assertTrue(PopopxSilentChatMask.hidesRequest(551L))
+      assertTrue(popopxHidesSilentChat(ChatInfo.Direct(premask)))
+      assertFalse(PopopxSilentChatMask.isContactReady(940L))
+      assertFalse(PopopxSilentChatMask.isBlindRelayContact(940L))
+      assertTrue(backend.calls.isEmpty())
+
+      assertTrue(host.onInboundContact(301L, 940L, null, ready = true, requestId = 552L))
+      assertTrue(PopopxSilentChatMask.hidesRequest(552L))
+      assertFalse(PopopxSilentChatMask.isContactReady(940L))
+      assertFalse(PopopxSilentChatMask.isBlindRelayContact(940L))
+      assertEquals(0, host.activeInboundTempCount())
+      assertTrue(host.onInboundContact(301L, 0L, null, requestId = 553L))
+      assertTrue(PopopxSilentChatMask.hidesRequest(553L))
+      assertFalse(host.onInboundContact(9999L, 0L, null, ready = true, requestId = 554L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(554L))
+      assertFalse(host.markInboundTemporaryContact(requestContact(940L, 301L, 555L)))
+      assertTrue(PopopxSilentChatMask.hidesRequest(555L))
+      assertEquals(0, host.activeInboundTempCount())
+      assertFalse(host.isInboundTemporaryContact(940L))
+
+      assertTrue(host.releasePremaskedInboundContact(940L, "bridge_carrier_routed"))
+      assertFalse(host.isPremaskedInboundContact(940L))
+      assertFalse(PopopxSilentChatMask.hidesContact(940L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(301L))
+      for (requestId in listOf(551L, 552L, 553L, 555L)) {
+        assertFalse(PopopxSilentChatMask.hidesRequest(requestId))
+      }
+      assertFalse(host.releasePremaskedInboundContact(940L, "already_released"))
+      assertTrue(backend.calls.isEmpty())
+
+      assertTrue(host.premaskInboundContact(requestContact(941L, 302L, 561L)))
+      assertTrue(host.cleanupInboundContact(941L, "bridge_carrier_routed"))
+      assertFalse(host.isPremaskedInboundContact(941L))
+      assertFalse(PopopxSilentChatMask.hidesContact(941L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(302L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(561L))
+      assertTrue(backend.calls.isEmpty())
+
+      assertTrue(host.premaskInboundContact(requestContact(942L, 303L, 571L)))
+      assertEquals(0, host.prune(base + 599_999L))
+      assertTrue(host.isPremaskedInboundContact(942L))
+      assertTrue(PopopxSilentChatMask.hidesContact(942L))
+      assertEquals(1, host.prune(base + 600_000L))
+      assertFalse(host.isPremaskedInboundContact(942L))
+      assertFalse(PopopxSilentChatMask.hidesContact(942L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(303L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(571L))
+      assertTrue(backend.calls.isEmpty())
+
+      assertTrue(host.premaskInboundContact(requestContact(943L, 304L, 581L)))
+      host.clearAndCleanup()
+      assertFalse(host.isPremaskedInboundContact(943L))
+      assertFalse(PopopxSilentChatMask.hidesContact(943L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(304L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(581L))
+      assertTrue(backend.calls.isEmpty())
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun blindRelayHostPremaskRejectsMarkedRelayAndNonRequestContacts() {
+    PopopxSilentChatMask.clear()
+    val relayContactId = 987_654_323L
+    val relayStore = PopopxMeshRelayContactsStore.shared
+    val wasMarked = relayStore.isRelayContact(relayContactId)
+    try {
+      if (!wasMarked) assertTrue(relayStore.mark(relayContactId))
+      val backend = FakeBlindRelayBackend()
+      val host = PopopxBlindRelayProductionHost(backend = backend, nowMillis = { 1_800_000_000_000L })
+      val baseConn = assertNotNull(Contact.sampleData.activeConn)
+      val markedRequest = Contact.sampleData.copy(
+        contactId = relayContactId,
+        activeConn = baseConn.copy(connId = 311L, connStatus = ConnStatus.Prepared),
+        contactRequestId = 591L,
+      )
+      assertTrue(host.isInboundTemporaryRequest(markedRequest))
+      assertFalse(host.premaskInboundContact(markedRequest))
+      assertFalse(host.isPremaskedInboundContact(relayContactId))
+      assertFalse(PopopxSilentChatMask.hidesContact(relayContactId))
+      assertFalse(PopopxSilentChatMask.hidesConnection(311L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(591L))
+
+      val normal = Contact.sampleData.copy(contactId = 949L)
+      assertFalse(host.isInboundTemporaryRequest(normal))
+      assertFalse(host.premaskInboundContact(normal))
+      assertFalse(host.isPremaskedInboundContact(949L))
+      assertFalse(host.premaskInboundContact(normal.copy(contactId = 0L)))
+      assertFalse(host.premaskInboundContact(normal.copy(contactId = -5L)))
+      val snapshot = PopopxSilentChatMask.preMaskedRelayIdsSnapshot()
+      assertTrue(snapshot.contactIds.isEmpty())
+      assertTrue(snapshot.connectionIds.isEmpty())
+      assertTrue(snapshot.requestIds.isEmpty())
+      assertTrue(backend.calls.isEmpty())
+    } finally {
+      if (!wasMarked) relayStore.remove(relayContactId)
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun chatListLedgerPrefersNewerSyntheticInboundAndMatchesDetailTimeline() {
+    val base = 1_800_000_000_000L
+    val contactId = 4_101L
+    val peerHex = identitySeed(301).meshPublicKeyHex
+    val coreItem = ledgerCoreItem(
+      id = 401L,
+      tsMs = base - 10_000L,
+      text = "core last",
+      sharedId = "core-shared-0001",
+    )
+    val chat = ledgerDirectChat(contactId, listOf(coreItem))
+    val sharedId = "ledger-inbound-0001"
+    val inbound = PopopxSyntheticInboxMessage(
+      localItemId = PopopxSyntheticInboxStore.itemIdFor(sharedId),
+      sharedMsgId = sharedId,
+      text = "local inbound newest",
+      routedContactId = contactId,
+      receivedAtMs = base + 2_000L,
+      senderMeshPublicKeyHex = peerHex,
+      messageId = sharedId,
+    )
+    val snapshot = PopopxChatListLedgerSnapshot(syntheticMessages = listOf(inbound))
+    val preview = PopopxChatListLedger.effectivePreview(chat, snapshot)
+    assertTrue(preview.fromLocalLedger)
+    val previewItem = assertNotNull(preview.item)
+    assertEquals(inbound.localItemId, previewItem.id)
+    assertEquals(sharedId, previewItem.meta.itemSharedMsgId)
+    assertEquals("local inbound newest", previewItem.meta.itemText)
+    assertEquals(base + 2_000L, preview.timestampMs)
+    assertEquals(base + 2_000L, previewItem.meta.itemTs.toEpochMilliseconds())
+    assertIs<CIStatus.RcvRead>(previewItem.meta.itemStatus)
+
+    val store = PopopxSyntheticInboxStore.inMemory()
+    assertTrue(store.append(inbound))
+    val restored = PopopxSyntheticInboxReconciler.restoreChatItems(
+      store = store,
+      contactId = contactId,
+      existingItems = chat.chatItems,
+      pruneExisting = false,
+    )
+    val merged = PopopxSyntheticInboxReconciler.mergeChronological(chat.chatItems, restored)
+    assertEquals(listOf(coreItem.id, inbound.localItemId), merged.map { it.id })
+    assertEquals(previewItem.id, merged.last().id)
+    assertEquals(previewItem.meta.itemText, merged.last().meta.itemText)
+    assertEquals(preview.timestampMs, merged.last().meta.itemTs.toEpochMilliseconds())
+  }
+
+  @Test
+  fun chatListLedgerAppliesOutboundSyntheticOnlyToBridgeIncomingChats() {
+    val base = 1_800_000_000_000L
+    val peerHex = identitySeed(302).meshPublicKeyHex
+    val bridgeContactId = assertNotNull(PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(peerHex))
+    val coreItem = ledgerCoreItem(402L, base - 5_000L, "bridge core last")
+    val outbound = assertNotNull(
+      PopopxSyntheticInboxMessage.outbound(
+        contactId = bridgeContactId,
+        senderMeshPublicKeyHex = peerHex,
+        localItemId = 1_800_000_000_402L,
+        messageId = "ledger-outbound-0001",
+        text = "standalone outbound newest",
+        sentAtMs = base + 4_000L,
+        status = PopopxSyntheticInboxMessage.OUTBOUND_DELIVERED,
+      ),
+    )
+    val outboundItemId = PopopxSyntheticInboxStore.itemIdFor(requireNotNull(outbound.primaryKey))
+    val snapshot = PopopxChatListLedgerSnapshot(syntheticMessages = listOf(outbound))
+    val bridgeChat = ledgerDirectChat(bridgeContactId, listOf(coreItem))
+    val preview = PopopxChatListLedger.effectivePreview(bridgeChat, snapshot)
+    assertTrue(preview.fromLocalLedger)
+    val previewItem = assertNotNull(preview.item)
+    assertEquals(outboundItemId, previewItem.id)
+    assertEquals("standalone outbound newest", previewItem.meta.itemText)
+    assertIs<CIStatus.SndRcvd>(previewItem.meta.itemStatus)
+    assertEquals(base + 4_000L, preview.timestampMs)
+
+    val store = PopopxSyntheticInboxStore.inMemory()
+    assertTrue(store.append(outbound))
+    val restored = PopopxSyntheticInboxReconciler.restoreChatItems(
+      store = store,
+      contactId = bridgeContactId,
+      existingItems = bridgeChat.chatItems,
+      pruneExisting = false,
+    )
+    val merged = PopopxSyntheticInboxReconciler.mergeChronological(bridgeChat.chatItems, restored)
+    assertEquals(listOf(coreItem.id, outboundItemId), merged.map { it.id })
+    assertEquals(previewItem.id, merged.last().id)
+
+    val regularContactId = 4_102L
+    val regularChat = ledgerDirectChat(regularContactId, listOf(coreItem))
+    val regularMessage = outbound.copy(routedContactId = regularContactId)
+    val regularPreview = PopopxChatListLedger.effectivePreview(
+      regularChat,
+      PopopxChatListLedgerSnapshot(syntheticMessages = listOf(regularMessage)),
+    )
+    assertFalse(regularPreview.fromLocalLedger)
+    assertEquals(coreItem.id, regularPreview.item?.id)
+    assertEquals(base - 5_000L, regularPreview.timestampMs)
+    val regularStore = PopopxSyntheticInboxStore.inMemory()
+    assertTrue(regularStore.append(regularMessage))
+    assertTrue(
+      PopopxSyntheticInboxReconciler.restoreChatItems(
+        store = regularStore,
+        contactId = regularContactId,
+        existingItems = regularChat.chatItems,
+        pruneExisting = false,
+      ).isEmpty(),
+    )
+  }
+
+  @Test
+  fun chatListLedgerColdRestoresOfflineAndSyntheticRowsForPreview() {
+    val tempDir = Files.createTempDirectory("popopx-chat-list-ledger").toFile()
+    val base = 1_800_000_000_000L
+    try {
+      val syntheticFile = File(tempDir, PopopxSyntheticInboxStore.FILE_NAME)
+      val queueFile = File(tempDir, PopopxOfflineQueue.FILE_NAME)
+      val contactId = 4_103L
+      val peerHex = identitySeed(303).meshPublicKeyHex
+      val inboundId = "ledger-cold-inbound-0001"
+      val inbound = PopopxSyntheticInboxMessage(
+        localItemId = PopopxSyntheticInboxStore.itemIdFor(inboundId),
+        sharedMsgId = inboundId,
+        text = "cold inbound",
+        routedContactId = contactId,
+        receivedAtMs = base + 3_000L,
+        senderMeshPublicKeyHex = peerHex,
+        messageId = inboundId,
+      )
+      assertTrue(PopopxSyntheticInboxStore(fileURL = syntheticFile).append(inbound))
+      val offlineMessageId = "ledger-cold-queue-0001"
+      val offline = PopopxOfflineQueueEntry(
+        messageId = offlineMessageId,
+        contactId = contactId,
+        text = "cold queued newest",
+        localItemId = PopopxOfflineQueue.localItemIdFor(offlineMessageId),
+        createdAtMs = base + 5_000L,
+        updatedAtMs = base + 90_000L,
+        phase = PopopxOfflinePhase.SENT,
+      )
+      assertTrue(PopopxOfflineQueue(fileURL = queueFile).append(offline, base + 5_000L))
+
+      val reopenedSynthetic = PopopxSyntheticInboxStore(fileURL = syntheticFile)
+      val reopenedQueue = PopopxOfflineQueue(fileURL = queueFile)
+      val snapshot = PopopxChatListLedgerSnapshot.load(
+        synthetic = reopenedSynthetic,
+        queue = reopenedQueue,
+        nowMs = base + 100_000L,
+      )
+      assertEquals(listOf(inboundId), snapshot.syntheticMessages.map { it.sharedMsgId })
+      assertEquals(listOf(offlineMessageId), snapshot.offlineEntries.map { it.messageId })
+
+      val coreItem = ledgerCoreItem(403L, base - 10_000L, "cold core")
+      val chat = ledgerDirectChat(contactId, listOf(coreItem))
+      val preview = PopopxChatListLedger.effectivePreview(chat, snapshot)
+      assertTrue(preview.fromLocalLedger)
+      val previewItem = assertNotNull(preview.item)
+      assertEquals(offline.localItemId, previewItem.id)
+      assertEquals("cold queued newest", previewItem.meta.itemText)
+      assertEquals(base + 5_000L, preview.timestampMs)
+      assertEquals(base + 5_000L, previewItem.meta.itemTs.toEpochMilliseconds())
+
+      val restoredSynthetic = PopopxSyntheticInboxReconciler.restoreChatItems(
+        store = reopenedSynthetic,
+        contactId = contactId,
+        existingItems = chat.chatItems,
+        pruneExisting = false,
+      )
+      val restoredOffline = PopopxOfflineQueueReconciler.restoreChatItems(
+        store = reopenedQueue,
+        contactId = contactId,
+        existingItems = chat.chatItems,
+        pruneExisting = false,
+        nowMs = base + 100_000L,
+      )
+      val merged = PopopxOfflineQueueReconciler.mergeChronological(
+        PopopxSyntheticInboxReconciler.mergeChronological(chat.chatItems, restoredSynthetic),
+        restoredOffline,
+      )
+      assertEquals(listOf(coreItem.id, inbound.localItemId, offline.localItemId), merged.map { it.id })
+      assertEquals(previewItem.id, merged.last().id)
+      assertEquals(preview.timestampMs, merged.last().meta.itemTs.toEpochMilliseconds())
+    } finally {
+      tempDir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun chatListLedgerKeepsCoreOnOlderEqualDuplicateAndFallbackRows() {
+    val base = 1_800_000_000_000L
+    val contactId = 4_104L
+    val peerHex = identitySeed(304).meshPublicKeyHex
+    val coreItem = ledgerCoreItem(
+      id = 404L,
+      tsMs = base,
+      text = "core newest",
+      sharedId = "core-shared-0001",
+    )
+    val chat = ledgerDirectChat(contactId, listOf(coreItem))
+    fun inbound(
+      messageId: String,
+      sharedId: String,
+      ts: Long,
+      text: String = "local",
+    ): PopopxSyntheticInboxMessage =
+      PopopxSyntheticInboxMessage(
+        localItemId = PopopxSyntheticInboxStore.itemIdFor(messageId),
+        sharedMsgId = sharedId,
+        text = text,
+        routedContactId = contactId,
+        receivedAtMs = ts,
+        senderMeshPublicKeyHex = peerHex,
+        messageId = messageId,
+      )
+
+    val olderPreview = PopopxChatListLedger.effectivePreview(
+      chat,
+      PopopxChatListLedgerSnapshot(
+        syntheticMessages = listOf(inbound("ledger-old-0001", "ledger-old-0001", base - 1L)),
+      ),
+    )
+    assertFalse(olderPreview.fromLocalLedger)
+    assertEquals(coreItem.id, olderPreview.item?.id)
+    assertEquals(base, olderPreview.timestampMs)
+
+    val tiePreview = PopopxChatListLedger.effectivePreview(
+      chat,
+      PopopxChatListLedgerSnapshot(
+        syntheticMessages = listOf(inbound("ledger-tie-0001", "ledger-tie-0001", base)),
+      ),
+    )
+    assertFalse(tiePreview.fromLocalLedger)
+    assertEquals(coreItem.id, tiePreview.item?.id)
+    assertEquals(base, tiePreview.timestampMs)
+
+    val duplicatePreview = PopopxChatListLedger.effectivePreview(
+      chat,
+      PopopxChatListLedgerSnapshot(
+        syntheticMessages = listOf(
+          inbound("different-router-id", "  CORE-SHARED-0001  ", base + 10_000L),
+        ),
+      ),
+    )
+    assertFalse(duplicatePreview.fromLocalLedger)
+    assertEquals(coreItem.id, duplicatePreview.item?.id)
+
+    val offlineDuplicatePreview = PopopxChatListLedger.effectivePreview(
+      chat,
+      PopopxChatListLedgerSnapshot(
+        offlineEntries = listOf(
+          PopopxOfflineQueueEntry(
+            messageId = "CORE-SHARED-0001",
+            contactId = contactId,
+            text = "duplicate offline",
+            localItemId = PopopxOfflineQueue.localItemIdFor("CORE-SHARED-0001"),
+            createdAtMs = base + 20_000L,
+          ),
+        ),
+      ),
+    )
+    assertFalse(offlineDuplicatePreview.fromLocalLedger)
+    assertEquals(coreItem.id, offlineDuplicatePreview.item?.id)
+
+    val emptySnapshotPreview = PopopxChatListLedger.effectivePreview(chat, PopopxChatListLedgerSnapshot.Empty)
+    assertFalse(emptySnapshotPreview.fromLocalLedger)
+    assertEquals(coreItem.id, emptySnapshotPreview.item?.id)
+    assertEquals(base, emptySnapshotPreview.timestampMs)
+
+    val localNewer = PopopxChatListLedgerSnapshot(
+      syntheticMessages = listOf(inbound("ledger-empty-core-0001", "ledger-empty-core-0001", base + 1_000L)),
+    )
+    val emptyCoreChat = ledgerDirectChat(contactId, emptyList(), chatTsMs = base)
+    val newerOverChatTs = PopopxChatListLedger.effectivePreview(emptyCoreChat, localNewer)
+    assertTrue(newerOverChatTs.fromLocalLedger)
+    assertEquals(base + 1_000L, newerOverChatTs.timestampMs)
+    val olderThanChatTs = PopopxChatListLedger.effectivePreview(
+      emptyCoreChat,
+      PopopxChatListLedgerSnapshot(
+        syntheticMessages = listOf(inbound("ledger-empty-old-0001", "ledger-empty-old-0001", base - 1L)),
+      ),
+    )
+    assertFalse(olderThanChatTs.fromLocalLedger)
+    assertNull(olderThanChatTs.item)
+    assertEquals(base, olderThanChatTs.timestampMs)
+
+    val invalidContactChat = ledgerDirectChat(0L, listOf(coreItem))
+    val invalidContactPreview = PopopxChatListLedger.effectivePreview(
+      invalidContactChat,
+      PopopxChatListLedgerSnapshot(
+        syntheticMessages = localNewer.syntheticMessages.map { it.copy(routedContactId = 0L) },
+      ),
+    )
+    assertFalse(invalidContactPreview.fromLocalLedger)
+    assertEquals(coreItem.id, invalidContactPreview.item?.id)
+  }
+
+  @Test
+  fun chatListLedgerSortsByEffectiveTimestampAndKeepsStableTies() {
+    val base = 1_800_000_000_000L
+    val peerHex = identitySeed(305).meshPublicKeyHex
+    val chatA = ledgerDirectChat(4_111L, listOf(ledgerCoreItem(411L, base - 1_000L, "a core")))
+    val chatB = ledgerDirectChat(4_112L, listOf(ledgerCoreItem(412L, base + 1_000L, "b core")))
+    val chatC = ledgerDirectChat(4_113L, listOf(ledgerCoreItem(413L, base + 5_000L, "c core")))
+    val chatD = ledgerDirectChat(4_114L, listOf(ledgerCoreItem(414L, base + 2_000L, "d core")))
+    val snapshot = PopopxChatListLedgerSnapshot(
+      syntheticMessages = listOf(
+        PopopxSyntheticInboxMessage(
+          localItemId = PopopxSyntheticInboxStore.itemIdFor("ledger-sort-a-0001"),
+          sharedMsgId = "ledger-sort-a-0001",
+          text = "a local newest",
+          routedContactId = 4_111L,
+          receivedAtMs = base + 5_000L,
+          senderMeshPublicKeyHex = peerHex,
+          messageId = "ledger-sort-a-0001",
+        ),
+      ),
+      offlineEntries = listOf(
+        PopopxOfflineQueueEntry(
+          messageId = "ledger-sort-d-0001",
+          contactId = 4_114L,
+          text = "d local newest",
+          localItemId = PopopxOfflineQueue.localItemIdFor("ledger-sort-d-0001"),
+          createdAtMs = base + 6_000L,
+          updatedAtMs = base + 30_000L,
+          phase = PopopxOfflinePhase.SENT,
+        ),
+      ),
+    )
+    val input = listOf(chatB, chatA, chatC, chatD)
+    val sorted = PopopxChatListLedger.sortByEffectiveTimestamp(input, snapshot)
+    assertEquals(
+      listOf(chatD.chatInfo.id, chatA.chatInfo.id, chatC.chatInfo.id, chatB.chatInfo.id),
+      sorted.map { it.chatInfo.id },
+    )
+    assertEquals(
+      listOf(chatB.chatInfo.id, chatA.chatInfo.id, chatC.chatInfo.id, chatD.chatInfo.id),
+      PopopxChatListLedger.sortByEffectiveTimestamp(input, PopopxChatListLedgerSnapshot.Empty)
+        .map { it.chatInfo.id },
+    )
+    assertEquals(
+      listOf(chatB.chatInfo.id),
+      PopopxChatListLedger.sortByEffectiveTimestamp(listOf(chatB), snapshot).map { it.chatInfo.id },
+    )
+  }
+
+  @Test
+  fun blindRelayHostNotifiesAnonymousSentOncePerSuccessfulPath() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val header = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(relayFullLink("a")))
+
+      val legacyBackend = FakeBlindRelayBackend()
+      val legacySent = CopyOnWriteArrayList<Long>()
+      val (legacyResult, _) = deliverAnonymousForTest(
+        header = header,
+        messageId = "wake-legacy-0001",
+        now = now,
+        backend = legacyBackend,
+        onAnonymousSent = { legacySent += it },
+      )
+      val legacyReceipt = assertNotNull(legacyResult.getOrNull())
+      assertEquals("smp-anon-912-1202", legacyReceipt.relayReference)
+      assertEquals(listOf(912L), legacySent.toList())
+      assertEquals(
+        listOf("connect", "publish:811", "await:811", "send:912", "deleteInternal:912"),
+        legacyBackend.calls.toList(),
+      )
+
+      val preparedBackend = FakeBlindRelayBackend()
+      preparedBackend.preparedRoute = PopopxBlindRelayDeliveryRoute.Temporary(912L, 811L)
+      preparedBackend.awaitContactId = null
+      preparedBackend.awaitPreparedContactId = 912L
+      val preparedSent = CopyOnWriteArrayList<Long>()
+      val (preparedResult, _) = deliverAnonymousForTest(
+        header = header,
+        messageId = "wake-prepared-0001",
+        now = now,
+        backend = preparedBackend,
+        onAnonymousSent = { preparedSent += it },
+      )
+      val preparedReceipt = assertNotNull(preparedResult.getOrNull())
+      assertEquals("smp-anon-912-1202", preparedReceipt.relayReference)
+      assertEquals(listOf(912L), preparedSent.toList())
+      assertEquals(listOf("send:912", "deleteInternal:912"), preparedBackend.calls.toList())
+
+      val directBackend = FakeBlindRelayBackend()
+      directBackend.preparedRoute = PopopxBlindRelayDeliveryRoute.DirectSent(920L, listOf(1401L, 1402L))
+      val directSent = CopyOnWriteArrayList<Long>()
+      val (directResult, _) = deliverAnonymousForTest(
+        header = header,
+        messageId = "wake-direct-0001",
+        now = now,
+        backend = directBackend,
+        onAnonymousSent = { directSent += it },
+      )
+      val directReceipt = assertNotNull(directResult.getOrNull())
+      assertEquals("smp-anon-920-1402", directReceipt.relayReference)
+      assertEquals(listOf(920L), directSent.toList())
+      assertEquals(listOf("deleteInternal:920"), directBackend.calls.toList())
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun blindRelayHostSkipsAnonymousSentWakeOnFailuresAndIsolatesCallbackErrors() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val header = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(relayFullLink("a")))
+      var failureCounter = 0
+      suspend fun assertFailureNoWake(setup: (FakeBlindRelayBackend) -> Unit) {
+        failureCounter += 1
+        val backend = FakeBlindRelayBackend().also(setup)
+        val sent = CopyOnWriteArrayList<Long>()
+        val (result, _) = deliverAnonymousForTest(
+          header = header,
+          messageId = "wake-fail-$failureCounter",
+          now = now,
+          backend = backend,
+          onAnonymousSent = { sent += it },
+        )
+        assertEquals(PopopxMeshBridgeError.DeliveryUnavailable, result.exceptionOrNull())
+        assertTrue(sent.isEmpty())
+      }
+      assertFailureNoWake { backend -> backend.connectConnectionId = null }
+      assertFailureNoWake { backend -> backend.publishError = IllegalStateException("publish") }
+      assertFailureNoWake { backend -> backend.awaitContactId = null }
+      assertFailureNoWake { backend -> backend.sendError = IllegalStateException("send") }
+      assertFailureNoWake { backend -> backend.sendItems = emptyList() }
+      assertFailureNoWake { backend ->
+        backend.preparedRoute = PopopxBlindRelayDeliveryRoute.Temporary(912L, 811L)
+        backend.awaitPreparedContactId = null
+      }
+      assertFailureNoWake { backend ->
+        backend.preparedRoute = PopopxBlindRelayDeliveryRoute.Failed("plan_rejected")
+      }
+      assertFailureNoWake { backend ->
+        backend.preparedRoute = PopopxBlindRelayDeliveryRoute.DirectSent(0L, listOf(1201L))
+      }
+
+      val throwingSent = CopyOnWriteArrayList<Long>()
+      val throwingBackend = FakeBlindRelayBackend()
+      val (throwingResult, _) = deliverAnonymousForTest(
+        header = header,
+        messageId = "wake-throwing-0001",
+        now = now,
+        backend = throwingBackend,
+        onAnonymousSent = { contactId ->
+          throwingSent += contactId
+          throw IllegalStateException("wake failed")
+        },
+      )
+      val throwingReceipt = assertNotNull(throwingResult.getOrNull())
+      assertEquals("smp-anon-912-1202", throwingReceipt.relayReference)
+      assertEquals(listOf(912L), throwingSent.toList())
+      assertEquals(
+        listOf("connect", "publish:811", "await:811", "send:912", "deleteInternal:912"),
+        throwingBackend.calls.toList(),
+      )
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
   }
 }

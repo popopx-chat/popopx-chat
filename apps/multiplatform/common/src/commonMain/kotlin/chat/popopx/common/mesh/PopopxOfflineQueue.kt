@@ -30,6 +30,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -145,9 +147,16 @@ class PopopxOfflineQueue(
   private val lock = Any()
   private val maxCount: Int = maxOf(1, maxCount)
   private val memory = ArrayList<PopopxOfflineQueueEntry>()
+  private val revisions = MutableStateFlow(0L)
+
+  val revision: StateFlow<Long> = revisions
 
   @Suppress("unused")
   val isPersistent: Boolean get() = persists
+
+  private fun bumpRevision() {
+    revisions.value = revisions.value + 1L
+  }
 
   fun append(entry: PopopxOfflineQueueEntry, nowMs: Long = entry.createdAtMs): Boolean = synchronized(lock) {
     val key = normalizeKey(entry.messageId) ?: return false
@@ -157,12 +166,13 @@ class PopopxOfflineQueue(
       if (memory.any { normalizeKey(it.messageId) == key }) return false
       memory.add(normalized)
       while (memory.size > maxCount) memory.removeAt(0)
+      bumpRevision()
       return true
     }
     val current = readAllLocked()
     if (current.any { normalizeKey(it.messageId) == key }) return false
     val updated = (current + normalized).filterNot { isExpired(it, nowMs) }.takeLast(maxCount)
-    return writeLocked(updated)
+    return writeLocked(updated).also { if (it) bumpRevision() }
   }
 
   fun enqueue(entry: PopopxOfflineQueueEntry, nowMs: Long = entry.createdAtMs): Boolean =
@@ -318,9 +328,13 @@ class PopopxOfflineQueue(
       if (!persists) {
         memory.clear()
         memory.addAll(next)
+        bumpRevision()
         changed
       } else {
-        if (!writeLocked(next)) emptyList() else changed
+        if (!writeLocked(next)) emptyList() else {
+          bumpRevision()
+          changed
+        }
       }
     }
   }
@@ -330,21 +344,25 @@ class PopopxOfflineQueue(
     if (!persists) {
       val before = memory.size
       memory.removeAll { normalizeKey(it.messageId) == key }
-      return memory.size != before
+      if (memory.size == before) return false
+      bumpRevision()
+      return true
     }
     val current = readAllLocked()
     val filtered = current.filterNot { normalizeKey(it.messageId) == key }
     if (filtered.size == current.size) return false
-    return writeLocked(filtered)
+    return writeLocked(filtered).also { if (it) bumpRevision() }
   }
 
   fun clear(): Boolean = synchronized(lock) {
     if (!persists) {
+      if (memory.isEmpty()) return true
       memory.clear()
+      bumpRevision()
       return true
     }
     if (!resolvedFileURL().exists()) return true
-    return writeLocked(emptyList())
+    return writeLocked(emptyList()).also { if (it) bumpRevision() }
   }
 
   private fun updateEntry(
@@ -358,6 +376,7 @@ class PopopxOfflineQueue(
         if (index < 0) return false
         val updated = transform(memory[index]) ?: return false
         memory[index] = updated
+        bumpRevision()
         return true
       }
       val current = readAllLocked()
@@ -366,7 +385,7 @@ class PopopxOfflineQueue(
       val updated = transform(current[index]) ?: return false
       val next = current.toMutableList()
       next[index] = updated
-      return writeLocked(next)
+      return writeLocked(next).also { if (it) bumpRevision() }
     }
   }
 

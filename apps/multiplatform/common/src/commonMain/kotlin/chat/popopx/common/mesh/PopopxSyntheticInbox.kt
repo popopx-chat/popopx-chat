@@ -20,6 +20,8 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -163,9 +165,16 @@ class PopopxSyntheticInboxStore(
     private val lock = Any()
     private val maxCount: Int = maxOf(1, maxCount)
     private val memory = ArrayList<PopopxSyntheticInboxMessage>()
+    private val revisions = MutableStateFlow(0L)
+
+    val revision: StateFlow<Long> = revisions
 
     @Suppress("unused")
     val isPersistent: Boolean get() = persists
+
+    private fun bumpRevision() {
+        revisions.value = revisions.value + 1L
+    }
 
     fun append(message: PopopxSyntheticInboxMessage): Boolean = synchronized(lock) {
         val normalized = message.canonicalized()
@@ -175,12 +184,13 @@ class PopopxSyntheticInboxStore(
             if (memory.any { existing -> keysOf(existing).any { it in keys } }) return false
             memory.add(normalized)
             while (memory.size > maxCount) memory.removeAt(0)
+            bumpRevision()
             return true
         }
         val current = readAllLocked()
         if (current.any { existing -> keysOf(existing).any { it in keys } }) return false
         val updated = (current + normalized).takeLast(maxCount)
-        return writeLocked(updated)
+        return writeLocked(updated).also { if (it) bumpRevision() }
     }
 
     fun messages(): List<PopopxSyntheticInboxMessage> = synchronized(lock) {
@@ -221,6 +231,7 @@ class PopopxSyntheticInboxStore(
             if (index < 0) return false
             if (memory[index].sharedMsgId == shared) return false
             memory[index] = memory[index].copy(sharedMsgId = shared)
+            bumpRevision()
             return true
         }
         val current = readAllLocked()
@@ -229,7 +240,7 @@ class PopopxSyntheticInboxStore(
         if (current[index].sharedMsgId == shared) return false
         val updated = current.toMutableList()
         updated[index] = updated[index].copy(sharedMsgId = shared)
-        return writeLocked(updated)
+        return writeLocked(updated).also { if (it) bumpRevision() }
     }
 
     fun remove(messageId: String): Boolean = synchronized(lock) {
@@ -237,12 +248,14 @@ class PopopxSyntheticInboxStore(
         if (!persists) {
             val before = memory.size
             memory.removeAll { it.matchesKey(key) }
-            return memory.size != before
+            if (memory.size == before) return false
+            bumpRevision()
+            return true
         }
         val current = readAllLocked()
         val filtered = current.filterNot { it.matchesKey(key) }
         if (filtered.size == current.size) return false
-        return writeLocked(filtered)
+        return writeLocked(filtered).also { if (it) bumpRevision() }
     }
 
     /** Removes every row matching either the router UUID or the stamped wire id. */
@@ -251,12 +264,14 @@ class PopopxSyntheticInboxStore(
         if (!persists) {
             val before = memory.size
             memory.removeAll { it.matchesKey(key) }
-            return memory.size != before
+            if (memory.size == before) return false
+            bumpRevision()
+            return true
         }
         val current = readAllLocked()
         val filtered = current.filterNot { it.matchesKey(key) }
         if (filtered.size == current.size) return false
-        return writeLocked(filtered)
+        return writeLocked(filtered).also { if (it) bumpRevision() }
     }
 
     /** Advances the delivery state of a persisted outbound reply; false when not a journalled outbound row. */
@@ -267,6 +282,7 @@ class PopopxSyntheticInboxStore(
             if (index < 0 || !memory[index].isOutbound) return false
             if (memory[index].outboundStatus == status) return false
             memory[index] = memory[index].withOutboundStatus(status)
+            bumpRevision()
             return true
         }
         val current = readAllLocked()
@@ -275,16 +291,18 @@ class PopopxSyntheticInboxStore(
         if (current[index].outboundStatus == status) return false
         val updated = current.toMutableList()
         updated[index] = updated[index].withOutboundStatus(status)
-        return writeLocked(updated)
+        return writeLocked(updated).also { if (it) bumpRevision() }
     }
 
-  fun clear(): Boolean = synchronized(lock) {
+    fun clear(): Boolean = synchronized(lock) {
         if (!persists) {
+            if (memory.isEmpty()) return true
             memory.clear()
+            bumpRevision()
             return true
         }
         if (!resolvedFileURL().exists()) return true
-        return writeLocked(emptyList())
+        return writeLocked(emptyList()).also { if (it) bumpRevision() }
     }
 
     private fun resolvedFileURL(): File = fileURL ?: defaultFileURL(filesRoot())
