@@ -114,20 +114,49 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    /// One read of the accessibility tree, flattened, as plain snapshot values. A live XCUIElement
+    /// re-resolves its snapshot on every property access, so walking `allElementsBoundByIndex` raises
+    /// "Failed to get matching snapshot: No matches found for Element at index N" when the app
+    /// re-renders between the query and the read — Round-7 t1-b-poll's second dump died there (the
+    /// 5 s mesh-freshness tick rebuilt the bridge's chat list mid-dump). `snapshot()` reads the tree
+    /// once and the walk never re-queries.
+    private func snapshotNodes(_ target: XCUIApplication) -> [XCUIElementSnapshot] {
+        func flatten(_ node: XCUIElementSnapshot, _ out: inout [XCUIElementSnapshot]) {
+            out.append(node)
+            for child in node.children { flatten(child, &out) }
+        }
+        for _ in 0..<3 {
+            if let root = try? target.snapshot() {
+                var out: [XCUIElementSnapshot] = []
+                flatten(root, &out)
+                return out
+            }
+            usleep(300_000)
+        }
+        return []
+    }
+
+    private func visible(_ node: XCUIElementSnapshot) -> Bool {
+        node.frame.width > 0 && node.frame.height > 0
+    }
+
     private func dumpState(_ name: String, target: XCUIApplication? = nil) {
         let target = target ?? app
-        let buttons = target.buttons.allElementsBoundByIndex.filter { onScreen($0) }.map {
-            ["label": $0.label, "id": $0.identifier, "enabled": $0.isEnabled, "hittable": $0.isHittable, "frame": rect($0.frame)]
+        let nodes = snapshotNodes(target)
+        let screenWidth = nodes.first(where: { $0.elementType == .window })?.frame.width ?? nodes.first?.frame.width ?? 0
+        let buttons = nodes.filter { $0.elementType == .button && visible($0) }.map {
+            ["label": $0.label, "id": $0.identifier, "enabled": $0.isEnabled, "frame": rect($0.frame)]
         }
-        let fields = target.textFields.allElementsBoundByIndex.filter { onScreen($0) }.map {
+        let fields = nodes.filter { $0.elementType == .textField && visible($0) }.map {
             ["label": $0.label, "id": $0.identifier, "value": ($0.value as? String) ?? "", "placeholder": $0.placeholderValue ?? "", "enabled": $0.isEnabled, "frame": rect($0.frame)]
         }
-        let texts = target.staticTexts.allElementsBoundByIndex.filter { onScreen($0) }.prefix(120).map {
+        let texts = nodes.filter { $0.elementType == .staticText && visible($0) }.prefix(120).map {
             ["label": $0.label, "id": $0.identifier, "frame": rect($0.frame)]
         }
-        let switches = target.switches.allElementsBoundByIndex.filter { onScreen($0) }.map {
+        let switches = nodes.filter { $0.elementType == .switch && visible($0) }.map {
             ["label": $0.label, "id": $0.identifier, "value": ($0.value as? String) ?? "", "frame": rect($0.frame)]
         }
+        let alerts = nodes.filter { $0.elementType == .alert }
         let summary: [String: Any] = [
             "name": name,
             "iso": ISO8601DateFormatter().string(from: Date()),
@@ -136,10 +165,10 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
             "textFields": fields,
             "staticTexts": Array(texts),
             "switches": switches,
-            "alerts": target.alerts.count,
-            "alertLabels": target.alerts.allElementsBoundByIndex.prefix(4).map { $0.label },
-            "sheets": target.sheets.count,
-            "keyboards": target.keyboards.count
+            "alerts": alerts.count,
+            "alertLabels": alerts.prefix(4).map { $0.label },
+            "sheets": nodes.filter { $0.elementType == .sheet }.count,
+            "keyboards": nodes.filter { $0.elementType == .keyboard }.count
         ]
         if let data = try? JSONSerialization.data(withJSONObject: summary, options: [.prettyPrinted, .sortedKeys]) {
             writeData("\(name).json", data)
@@ -151,7 +180,7 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         }
         writeData("\(name).png", target.screenshot().pngRepresentation)
         NSLog("POPREG[live] dump %@ state=%ld buttons=%d fields=%d", name, target.state.rawValue, buttons.count, fields.count)
-        let rows = target.buttons.allElementsBoundByIndex.filter { onScreen($0) && $0.frame.width >= target.windows.firstMatch.frame.width * 0.5 }
+        let rows = nodes.filter { $0.elementType == .button && visible($0) && $0.frame.width >= screenWidth * 0.5 }
             .prefix(10).map { $0.label.isEmpty ? $0.identifier : $0.label }
         print("POPROWS[\(name)] \(Array(rows))", terminator: "\n")
         print("POPSTEP[\(name)] state=\(target.state.rawValue) buttons=\(buttons.count) fields=\(fields.count)", terminator: "\n")
@@ -216,38 +245,37 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         return [(step["text"] as? String) ?? ""].filter { !$0.isEmpty }
     }
 
-    /// Elements whose label carries `needle` (and `also`, when given): plain `staticTexts` plus the
+    /// Labels whose text carries `needle` (and `also`, when given): plain `staticTexts` plus the
     /// merged bubble accessibility elements (`Other`) whose single spoken sentence carries the
     /// receipt words ("…, 5:53, Delivered, SMP online encryption") that never appear in
     /// `staticTexts` (Round-6 §10 measured `POPCOUNT[Delivered]=0` on a bubble showing the tick).
-    private func labelHits(_ needle: String, in target: XCUIApplication, also: String = "") -> [XCUIElement] {
-        var format = "label CONTAINS %@"
-        var args: [Any] = [needle]
-        if !also.isEmpty {
-            format += " AND label CONTAINS %@"
-            args.append(also)
-        }
-        let predicate = NSPredicate(format: format, argumentArray: args)
-        let texts = target.staticTexts.matching(predicate).allElementsBoundByIndex.filter { onScreen($0) }
-        let merged = target.otherElements.matching(predicate).allElementsBoundByIndex.filter { onScreen($0) }
-        return texts + merged
+    /// One snapshot read per call, for the same re-render reason as `snapshotNodes`.
+    private func labelHits(_ needle: String, in target: XCUIApplication, also: String = "") -> [CGRect] {
+        snapshotNodes(target).filter { node in
+            (node.elementType == .staticText || node.elementType == .other) && visible(node)
+                && node.label.contains(needle)
+                && (also.isEmpty || node.label.contains(also))
+        }.map { $0.frame }
     }
 
     private func presentNeedle(in target: XCUIApplication, _ needles: [String]) -> String? {
+        let labels = snapshotNodes(target)
+            .filter { ($0.elementType == .staticText || $0.elementType == .other) && visible($0) }
+            .map { $0.label }
         for needle in needles {
-            if !labelHits(needle, in: target).isEmpty { return needle }
+            if labels.contains(where: { $0.contains(needle) }) { return needle }
         }
         return nil
     }
 
     /// A row is a wide button (a contact cell) or, when the list renders it as plain text, that text.
     private func rowPresent(prefix: String) -> Bool {
-        let w = app.windows.firstMatch.frame
-        let buttons = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", prefix))
-            .allElementsBoundByIndex.filter { onScreen($0) && $0.frame.width >= w.width * 0.5 }
-        if !buttons.isEmpty { return true }
-        return !app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", prefix))
-            .allElementsBoundByIndex.filter { onScreen($0) }.isEmpty
+        let nodes = snapshotNodes(app)
+        let screenWidth = nodes.first(where: { $0.elementType == .window })?.frame.width ?? nodes.first?.frame.width ?? 0
+        if nodes.contains(where: { $0.elementType == .button && visible($0) && $0.frame.width >= screenWidth * 0.5 && $0.label.contains(prefix) }) {
+            return true
+        }
+        return nodes.contains { $0.elementType == .staticText && visible($0) && $0.label.contains(prefix) }
     }
 
     /// Tap the first on-screen control whose label is one of `labels`. Exact matches win over substring
@@ -588,7 +616,7 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                 let needle = (step["text"] as? String) ?? ""
                 let also = (step["also"] as? String) ?? ""
                 let hits = labelHits(needle, in: app, also: also)
-                let ys = hits.map { Int($0.frame.minY) }
+                let ys = hits.map { Int($0.minY) }
                 let label = also.isEmpty ? needle : "\(needle)+\(also)"
                 entry["count"] = hits.count
                 entry["y"] = ys
