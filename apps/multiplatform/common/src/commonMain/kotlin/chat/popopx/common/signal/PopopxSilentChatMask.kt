@@ -223,6 +223,10 @@ object PopopxSilentChatMask {
       contactId in retiredContacts.value ||
       contactId in preMaskedRelayIds.value.contactIds
 
+  /** Hard hidden/retired contact mask, excluding the reversible anonymous-relay premask. */
+  fun hidesContactWithoutPremask(contactId: Long): Boolean =
+    contactId in contacts.value || contactId in retiredContacts.value
+
   /**
    * Route tokens (full link, short link, queue id, or a relay address that carries a queue) of a
    * blind relay connection. Never add a bare host-only short-link relay address: that would hide

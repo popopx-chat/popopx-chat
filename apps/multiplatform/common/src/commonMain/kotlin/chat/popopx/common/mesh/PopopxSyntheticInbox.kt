@@ -40,6 +40,7 @@ data class PopopxSyntheticInboxMessage(
     @SerialName("direction") val direction: String = DIRECTION_INBOUND,
     @SerialName("outbound_status") val outboundStatus: String? = null,
     @SerialName("message_id") val messageId: String = "",
+    @SerialName("read") val read: Boolean = false,
 ) {
     val isOutbound: Boolean
         get() = direction.trim().equals(DIRECTION_OUTBOUND, ignoreCase = true)
@@ -108,6 +109,8 @@ data class PopopxSyntheticInboxMessage(
 
     fun withSharedMsgId(sharedMsgId: String): PopopxSyntheticInboxMessage =
         copy(sharedMsgId = sharedMsgId)
+
+    fun withRead(): PopopxSyntheticInboxMessage = copy(read = true)
 
     companion object {
         const val SOURCE_BRIDGE: String = "bridge"
@@ -241,6 +244,62 @@ class PopopxSyntheticInboxStore(
         val updated = current.toMutableList()
         updated[index] = updated[index].copy(sharedMsgId = shared)
         return writeLocked(updated).also { if (it) bumpRevision() }
+    }
+
+    /** Marks a persisted inbound row as read; false when missing, outbound, or already read. */
+    fun markRead(messageId: String): Boolean = synchronized(lock) {
+        val key = normalizeKey(messageId) ?: return false
+        if (!persists) {
+            val index = memory.indexOfFirst { it.matchesKey(key) }
+            if (index < 0 || !memory[index].isInbound || memory[index].read) return false
+            memory[index] = memory[index].withRead()
+            bumpRevision()
+            return true
+        }
+        val current = readAllLocked()
+        val index = current.indexOfFirst { it.matchesKey(key) }
+        if (index < 0 || !current[index].isInbound || current[index].read) return false
+        val updated = current.toMutableList()
+        updated[index] = updated[index].withRead()
+        return writeLocked(updated).also { if (it) bumpRevision() }
+    }
+
+    /**
+     * Marks inbound rows for one contact as read. With [itemIds], only rows whose synthetic negative
+     * row id is listed are marked (partial visible-row reads).
+     */
+    fun markReadForContact(contactId: Long, itemIds: Set<Long>? = null): Int = synchronized(lock) {
+        if (contactId <= 0L) return 0
+        fun matches(entry: PopopxSyntheticInboxMessage): Boolean {
+            if (!entry.isInbound || entry.routedContactId != contactId || entry.read) return false
+            if (itemIds == null) return true
+            val key = entry.primaryKey ?: entry.wireKey ?: return false
+            return itemIdFor(key) in itemIds
+        }
+        if (!persists) {
+            var changed = 0
+            for (i in memory.indices) {
+                val entry = memory[i]
+                if (!matches(entry)) continue
+                memory[i] = entry.withRead()
+                changed++
+            }
+            if (changed > 0) bumpRevision()
+            return changed
+        }
+        val current = readAllLocked()
+        val updated = current.toMutableList()
+        var changed = 0
+        for (i in updated.indices) {
+            val entry = updated[i]
+            if (!matches(entry)) continue
+            updated[i] = entry.withRead()
+            changed++
+        }
+        if (changed == 0) return 0
+        if (!writeLocked(updated)) return 0
+        bumpRevision()
+        changed
     }
 
     fun remove(messageId: String): Boolean = synchronized(lock) {
@@ -422,6 +481,7 @@ data class PopopxSyntheticInboxMergeOutcome(
     val targetContactId: Long?,
     val suppressDuplicateInbound: Boolean = false,
     val matchedMessageId: String? = null,
+    val inheritedRead: Boolean = false,
 )
 
 data class PopopxSyntheticInboxSmpResult(
@@ -432,6 +492,7 @@ data class PopopxSyntheticInboxSmpResult(
     val shouldRemoveSyntheticRows: Boolean get() = merge.shouldRemoveSyntheticRows
     val crossContactRetained: Boolean get() = merge.crossContactRetained
     val matchedMessageId: String? get() = merge.matchedMessageId
+    val inheritedRead: Boolean get() = merge.inheritedRead
 
     /** A main-SMP copy that landed in a duplicate contact chat must not split the routed bubble. */
     val suppressDuplicateInbound: Boolean
@@ -556,6 +617,7 @@ object PopopxSyntheticInboxReconciler {
             ?: return PopopxSyntheticInboxMergeOutcome(false, false, false, null)
         if (!entry.isInbound) return PopopxSyntheticInboxMergeOutcome(false, false, false, null)
         val matchedMessageId = entry.messageId.ifBlank { entry.primaryKey }
+        val inheritedRead = entry.read
         val owner = resolveOwner?.invoke(entry) ?: entry.routedContactId
         if (owner != inboundContactId) {
             return PopopxSyntheticInboxMergeOutcome(
@@ -565,6 +627,7 @@ object PopopxSyntheticInboxReconciler {
                 targetContactId = owner,
                 suppressDuplicateInbound = true,
                 matchedMessageId = matchedMessageId,
+                inheritedRead = inheritedRead,
             )
         }
         entry.primaryKey?.let { store.remove(it) }
@@ -576,6 +639,7 @@ object PopopxSyntheticInboxReconciler {
             targetContactId = owner,
             suppressDuplicateInbound = false,
             matchedMessageId = matchedMessageId,
+            inheritedRead = inheritedRead,
         )
     }
 
@@ -717,6 +781,17 @@ object PopopxSyntheticInboxReconciler {
         if (keys.isEmpty()) return
         removeSyntheticChatItems(chatModel.chatsContext, sharedMsgId, alternateId)
         chatModel.secondaryChatsContext.value?.let { removeSyntheticChatItems(it, sharedMsgId, alternateId) }
+    }
+
+    /** Keeps a promoted main copy read when the synthetic row it supersedes was already read. */
+    fun promotedMainCopyItem(cItem: ChatItem, inheritedRead: Boolean): ChatItem =
+        if (inheritedRead && cItem.isRcvNew) cItem.withStatus(CIStatus.RcvRead()) else cItem
+
+    /** Runs the main-copy notification callback unless the superseded synthetic row was already read. */
+    fun dispatchMainCopyNotification(inheritedRead: Boolean, notify: () -> Unit): Boolean {
+        if (inheritedRead) return false
+        notify()
+        return true
     }
 }
 

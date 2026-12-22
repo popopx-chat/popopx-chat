@@ -122,7 +122,9 @@ import chat.popopx.common.model.MsgReceiptStatus
 import chat.popopx.common.model.NavigationInfo
 import chat.popopx.common.model.PendingContactConnection
 import chat.popopx.common.model.SndCIStatusProgress
+import chat.popopx.common.model.User
 import chat.popopx.common.model.UserContactRequest
+import chat.popopx.common.model.UserInfo
 import chat.popopx.common.model.VersionRange
 import chat.popopx.common.model.popopxChatLink
 import chat.popopx.common.platform.chatModel
@@ -9534,6 +9536,341 @@ class PopopxReverseMeshBridgeTest {
       )
     } finally {
       PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun offlineReadSyntheticInboundInheritsReadOnMainCopyPromotionWithoutNotification() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    val tempDir = Files.createTempDirectory("popopx-synthetic-read-promotion").toFile()
+    val ledgerFile = File(tempDir, PopopxSyntheticInboxStore.FILE_NAME)
+    val contactId = 4_242L
+    val sharedMsgId = "read-promotion-shared-1"
+    val messageId = "read-promotion-router-1"
+    val body = "read offline before reconnect"
+    val previousChatId = chatModel.chatId.value
+    val previousCurrentUser = chatModel.currentUser.value
+    val previousUsers = chatModel.users.toList()
+    try {
+      val store = PopopxSyntheticInboxStore(fileURL = ledgerFile)
+      val message = PopopxSyntheticInboxMessage(
+        localItemId = PopopxSyntheticInboxStore.itemIdFor(messageId),
+        sharedMsgId = sharedMsgId,
+        text = body,
+        routedContactId = contactId,
+        receivedAtMs = now,
+        senderMeshPublicKeyHex = identitySeed(311).meshPublicKeyHex,
+        messageId = messageId,
+      )
+      assertTrue(store.append(message))
+      val user = User.sampleData.copy(userId = 77L, remoteHostId = null)
+      val contact = Contact.sampleData.copy(
+        contactId = contactId,
+        localDisplayName = "buddy",
+        profile = LocalProfile.sampleData.copy(
+          profileId = contactId,
+          displayName = "buddy",
+          fullName = "Buddy",
+        ),
+      )
+      val chatInfo = ChatInfo.Direct(contact)
+      val chatsCtx = ChatModel.ChatsContext(null, store)
+      val chat = Chat(remoteHostId = null, chatInfo = chatInfo, chatItems = emptyList())
+      withContext(Dispatchers.Main) {
+        chatModel.chatId.value = chatInfo.id
+        chatModel.currentUser.value = user
+        chatModel.users.clear()
+        chatModel.users.add(UserInfo(user, 0))
+        chatsCtx.chats.value.clear()
+        chatsCtx.chats.value.add(chat)
+        chatsCtx.chatItems.value.clear()
+      }
+      val syntheticItem = message.toChatItem()
+      assertTrue(syntheticItem.isRcvNew)
+      withContext(Dispatchers.Main) {
+        chatsCtx.addChatItem(null, chatInfo, syntheticItem)
+      }
+      assertEquals(1, chatsCtx.chats.value.first { it.id == chatInfo.id }.chatStats.unreadCount)
+      assertEquals(1, chatModel.users.first { it.user.userId == 77L }.unreadCount)
+
+      withContext(Dispatchers.Main) {
+        chatsCtx.markChatItemsRead(null, chatInfo.id, listOf(syntheticItem.id))
+      }
+      assertEquals(0, chatsCtx.chats.value.first { it.id == chatInfo.id }.chatStats.unreadCount)
+      assertEquals(0, chatModel.users.first { it.user.userId == 77L }.unreadCount)
+      assertIs<CIStatus.RcvRead>(
+        assertNotNull(chatsCtx.chatItems.value.firstOrNull { it.id == syntheticItem.id }).meta.itemStatus
+      )
+      val reopened = PopopxSyntheticInboxStore(fileURL = ledgerFile)
+      assertTrue(assertNotNull(reopened.message(messageId = messageId)).read)
+
+      withContext(Dispatchers.Main) {
+        PopopxSyntheticInboxReconciler.removeSyntheticChatItems(chatsCtx, sharedMsgId, messageId)
+      }
+      val promoted = PopopxSyntheticInboxReconciler.reconcileInboundSmpSharedId(
+        sharedMsgId = sharedMsgId,
+        inboundContactId = contactId,
+        dedup = PopopxSharedMessageDeduplicator.inMemory(),
+        store = reopened,
+      )
+      assertTrue(promoted.accept)
+      assertTrue(promoted.synthetic)
+      assertTrue(promoted.shouldRemoveSyntheticRows)
+      assertTrue(promoted.inheritedRead)
+      assertFalse(PopopxSyntheticInboxStore(fileURL = ledgerFile).contains(messageId))
+
+      val realItem = ChatItem(
+        chatDir = CIDirection.DirectRcv(),
+        meta = CIMeta.getSample(
+          id = 202L,
+          ts = Instant.fromEpochMilliseconds(now),
+          text = body,
+          status = CIStatus.RcvNew(),
+          msgUuid = messageId,
+          itemSharedMsgId = sharedMsgId,
+        ),
+        content = CIContent.RcvMsgContent(msgContent = MsgContent.MCText(body)),
+        quotedItem = null,
+        reactions = emptyList(),
+        file = null,
+      )
+      assertTrue(realItem.isRcvNew)
+      val promotedItem = PopopxSyntheticInboxReconciler.promotedMainCopyItem(realItem, promoted.inheritedRead)
+      assertFalse(promotedItem.isRcvNew)
+      assertIs<CIStatus.RcvRead>(promotedItem.meta.itemStatus)
+      withContext(Dispatchers.Main) {
+        chatsCtx.addChatItem(null, chatInfo, promotedItem)
+      }
+      assertEquals(0, chatsCtx.chats.value.first { it.id == chatInfo.id }.chatStats.unreadCount)
+      assertEquals(0, chatModel.users.first { it.user.userId == 77L }.unreadCount)
+
+      var notifications = 0
+      assertFalse(
+        PopopxSyntheticInboxReconciler.dispatchMainCopyNotification(promoted.inheritedRead) {
+          notifications++
+        }
+      )
+      assertEquals(0, notifications)
+
+      val unreadItem = ChatItem(
+        chatDir = CIDirection.DirectRcv(),
+        meta = CIMeta.getSample(
+          id = 203L,
+          ts = Instant.fromEpochMilliseconds(now + 1_000L),
+          text = "fresh unread",
+          status = CIStatus.RcvNew(),
+          msgUuid = "fresh-unread-1",
+          itemSharedMsgId = "fresh-unread-1",
+        ),
+        content = CIContent.RcvMsgContent(msgContent = MsgContent.MCText("fresh unread")),
+        quotedItem = null,
+        reactions = emptyList(),
+        file = null,
+      )
+      assertTrue(PopopxSyntheticInboxReconciler.promotedMainCopyItem(unreadItem, false).isRcvNew)
+      assertTrue(
+        PopopxSyntheticInboxReconciler.dispatchMainCopyNotification(false) {
+          notifications++
+        }
+      )
+      assertEquals(1, notifications)
+      withContext(Dispatchers.Main) {
+        chatsCtx.addChatItem(null, chatInfo, unreadItem)
+      }
+      assertEquals(1, chatsCtx.chats.value.first { it.id == chatInfo.id }.chatStats.unreadCount)
+      assertEquals(1, chatModel.users.first { it.user.userId == 77L }.unreadCount)
+    } finally {
+      withContext(Dispatchers.Main) {
+        chatModel.chatId.value = previousChatId
+        chatModel.currentUser.value = previousCurrentUser
+        chatModel.users.clear()
+        chatModel.users.addAll(previousUsers)
+      }
+      tempDir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun identityAdoptReleasesPremaskOnlyWhenFingerprintMatchesKnownFriend() {
+    val base = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val backend = FakeBlindRelayBackend()
+      val host = PopopxBlindRelayProductionHost(backend = backend, nowMillis = { base })
+      val baseConn = assertNotNull(Contact.sampleData.activeConn)
+      fun requestContact(contactId: Long, connId: Long, requestId: Long): Contact =
+        Contact.sampleData.copy(
+          contactId = contactId,
+          localDisplayName = "ZanyPremask",
+          profile = LocalProfile.sampleData.copy(
+            profileId = contactId,
+            displayName = "ZanyPremask",
+            fullName = "ZanyPremask",
+          ),
+          activeConn = baseConn.copy(connId = connId, connStatus = ConnStatus.Prepared),
+          contactRequestId = requestId,
+        )
+      val friend = PopopxMeshIdentity.generate()
+      val linkStore = PopopxMeshContactLinkStore(FakeMeshSecrets())
+      val friendId = 4_301L
+      assertNotNull(
+        linkStore.bind(
+          contactId = friendId,
+          meshFingerprint = friend.meshFingerprintHex,
+          smpIdentity = null,
+          nowMillis = base,
+          meshPublicKeyHex = friend.meshPublicKeyHex,
+        )
+      )
+      val premasked = requestContact(940L, 301L, 551L)
+      assertTrue(host.premaskInboundContact(premasked))
+      assertTrue(PopopxSilentChatMask.isPremaskedRelayContact(940L))
+      assertTrue(PopopxSilentChatMask.hidesContact(940L))
+      val adoptedIds = mutableListOf<Long>()
+      val adopted = PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 940L,
+        rawText = "PPXID1:${friend.meshPublicKeyHex}",
+        store = linkStore,
+        nowMillis = base + 1_000L,
+        isLiveContact = { it == friendId },
+        onAdopted = { adoptedIds += it },
+        releasePremasked = { host.releasePremaskedInboundContact(it, "mesh_identity") },
+      )
+      assertEquals(friendId, assertNotNull(adopted).contactId)
+      assertEquals(listOf(friendId), adoptedIds)
+      assertFalse(host.isPremaskedInboundContact(940L))
+      assertFalse(PopopxSilentChatMask.isPremaskedRelayContact(940L))
+      assertFalse(PopopxSilentChatMask.hidesContact(940L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(301L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(551L))
+
+      assertTrue(host.premaskInboundContact(requestContact(941L, 302L, 561L)))
+      val stranger = PopopxMeshIdentity.generate()
+      val unknownAdopted = PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 941L,
+        rawText = "PPXID1:${stranger.meshPublicKeyHex}",
+        store = linkStore,
+        nowMillis = base + 2_000L,
+        isLiveContact = { it == friendId },
+        onAdopted = { adoptedIds += it },
+        releasePremasked = { host.releasePremaskedInboundContact(it, "mesh_identity") },
+      )
+      assertNull(unknownAdopted)
+      assertEquals(listOf(friendId), adoptedIds)
+      assertTrue(host.isPremaskedInboundContact(941L))
+      assertTrue(PopopxSilentChatMask.isPremaskedRelayContact(941L))
+      assertTrue(PopopxSilentChatMask.hidesContact(941L))
+
+      PopopxSilentChatMask.premaskRelayIds(contactId = 4_944L)
+      val fallbackAdopted = PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 4_944L,
+        rawText = "PPXID1:${friend.meshPublicKeyHex}",
+        store = linkStore,
+        nowMillis = base + 3_000L,
+        isLiveContact = { it == friendId },
+        onAdopted = { adoptedIds += it },
+      )
+      assertEquals(friendId, assertNotNull(fallbackAdopted).contactId)
+      assertFalse(PopopxSilentChatMask.isPremaskedRelayContact(4_944L))
+      assertFalse(PopopxSilentChatMask.hidesContact(4_944L))
+
+      PopopxSilentChatMask.premaskRelayIds(contactId = 945L)
+      PopopxSilentChatMask.maskContact(945L)
+      val hardMaskedAdopted = PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 945L,
+        rawText = "PPXID1:${friend.meshPublicKeyHex}",
+        store = linkStore,
+        nowMillis = base + 4_000L,
+        isLiveContact = { it == friendId },
+        onAdopted = { adoptedIds += it },
+        releasePremasked = { host.releasePremaskedInboundContact(it, "mesh_identity") },
+      )
+      assertNull(hardMaskedAdopted)
+      assertTrue(PopopxSilentChatMask.hidesContact(945L))
+      assertEquals(listOf(friendId, friendId), adoptedIds)
+      assertTrue(backend.calls.isEmpty())
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun offlineQueuePurgesOrphanedEntriesForDeletedContactWithoutSending() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    fun queued(messageId: String, contactId: Long): PopopxOfflineQueueEntry =
+      PopopxOfflineQueueEntry(
+        messageId = messageId,
+        contactId = contactId,
+        text = "queued $messageId",
+        localItemId = PopopxOfflineQueue.localItemIdFor(messageId),
+        createdAtMs = now,
+        updatedAtMs = now,
+        phase = PopopxOfflinePhase.QUEUED,
+        bleDelivered = false,
+        pendingSmp = true,
+      )
+    val previousChatId = chatModel.chatId.value
+    try {
+      val queue = PopopxOfflineQueue.inMemory()
+      assertTrue(queue.append(queued("orphan-restore", 5L), now))
+      assertTrue(queue.append(queued("live-restore", 6L), now + 1))
+      val ctx = ChatModel.ChatsContext(null, PopopxSyntheticInboxStore.inMemory())
+      assertFalse(ctx.isContactDeleted(5L))
+      val liveContact = Contact.sampleData.copy(
+        contactId = 6L,
+        localDisplayName = "live",
+        profile = LocalProfile.sampleData.copy(
+          profileId = 6L,
+          displayName = "live",
+          fullName = "Live",
+        ),
+      )
+      val liveChat = Chat(
+        remoteHostId = null,
+        chatInfo = ChatInfo.Direct(liveContact),
+        chatItems = emptyList(),
+      )
+      ctx.updateChats(listOf(liveChat))
+      assertTrue(ctx.isContactDeleted(5L))
+      assertFalse(ctx.isContactDeleted(6L))
+      val syntheticId = assertNotNull(
+        PopopxMeshBridgeInboundRouting.bridgeIncomingContactId(identitySeed(306).meshPublicKeyHex)
+      )
+      assertFalse(ctx.isContactDeleted(syntheticId))
+
+      val smpCalls = CopyOnWriteArrayList<String>()
+      val flushed = CopyOnWriteArrayList<String>()
+      val router = PopopxMessageRouter(
+        queue = queue,
+        online = { true },
+        nowMillis = { now + 10 },
+        membershipAllows = { true },
+        sendSmp = { entry ->
+          smpCalls += entry.messageId
+          true
+        },
+        onFlushed = { flushed += it.messageId },
+        contactDeleted = { ctx.isContactDeleted(it) },
+      )
+      assertEquals(1, router.flushPendingMessagesOnNetworkRestore(now + 10))
+      assertEquals(listOf("live-restore"), smpCalls.toList())
+      assertEquals(listOf("live-restore"), flushed.toList())
+      assertNull(queue.entry("orphan-restore"))
+      assertNull(queue.entry("live-restore"))
+      assertTrue(queue.queuedEntries(now + 10).isEmpty())
+
+      assertTrue(queue.append(queued("orphan-contact", 5L), now + 15))
+      assertTrue(queue.append(queued("live-contact", 6L), now + 16))
+      assertEquals(0, router.flushQueuedForContact(5L, "contact_connected", now + 20))
+      assertEquals(listOf("live-restore"), smpCalls.toList())
+      assertNull(queue.entry("orphan-contact"))
+      assertEquals(1, router.flushQueuedForContact(6L, "contact_connected", now + 20))
+      assertEquals(listOf("live-restore", "live-contact"), smpCalls.toList())
+      assertEquals(listOf("live-restore", "live-contact"), flushed.toList())
+      assertNull(queue.entry("live-contact"))
+      assertTrue(queue.queuedEntries(now + 20).isEmpty())
+    } finally {
+      chatModel.chatId.value = previousChatId
     }
   }
 }

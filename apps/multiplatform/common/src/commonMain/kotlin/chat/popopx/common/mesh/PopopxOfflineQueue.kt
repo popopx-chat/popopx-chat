@@ -825,6 +825,9 @@ class PopopxMessageRouter(
   private val onFlushed: suspend (PopopxOfflineQueueEntry) -> Unit = {
     PopopxOfflineQueueReconciler.removeOptimisticRows(it.messageId)
   },
+  private val contactDeleted: suspend (Long) -> Boolean = { contactId ->
+    withContext(Dispatchers.Main) { chatModel.chatsContext.isContactDeleted(contactId) }
+  },
 ) {
   private val flushLock = Mutex()
   private val scope = CoroutineScope(
@@ -885,6 +888,7 @@ class PopopxMessageRouter(
       )
       var flushed = 0
       var skipped = 0
+      var purged = 0
       for (snapshot in entries) {
         val current = withContext(Dispatchers.IO) { queue.entry(snapshot.messageId) }
         if (current == null ||
@@ -897,6 +901,16 @@ class PopopxMessageRouter(
             "POPOPX_MESH",
             "offline_queue_contact_flush_skip message=${snapshot.messageId.take(128)} contact=$contactId " +
               "phase=${current?.phase?.wire ?: "gone"}",
+          )
+          continue
+        }
+        if (contactDeleted(current.contactId)) {
+          withContext(Dispatchers.IO) { queue.remove(current.messageId) }
+          purged++
+          Log.i(
+            "POPOPX_MESH",
+            "offline_queue_orphaned_purged message=${current.messageId.take(128)} contact=${current.contactId} " +
+              "trigger=$reason",
           )
           continue
         }
@@ -949,7 +963,7 @@ class PopopxMessageRouter(
       Log.i(
         "POPOPX_MESH",
         "offline_queue_contact_flush_done contact=$contactId trigger=$reason flushed=$flushed " +
-          "skipped=$skipped pending=$remaining",
+          "skipped=$skipped purged=$purged pending=$remaining",
       )
       flushed
     }
@@ -973,6 +987,7 @@ class PopopxMessageRouter(
       Log.i("POPOPX_MESH", "offline_queue_flush_start pending=${entries.size}")
       var flushed = 0
       var skipped = 0
+      var purged = 0
       for (snapshot in entries) {
         val current = withContext(Dispatchers.IO) { queue.entry(snapshot.messageId) }
         if (current == null ||
@@ -984,6 +999,16 @@ class PopopxMessageRouter(
             "POPOPX_MESH",
             "offline_queue_flush_skip message=${snapshot.messageId.take(128)} " +
               "phase=${current?.phase?.wire ?: "gone"}",
+          )
+          continue
+        }
+        if (contactDeleted(current.contactId)) {
+          withContext(Dispatchers.IO) { queue.remove(current.messageId) }
+          purged++
+          Log.i(
+            "POPOPX_MESH",
+            "offline_queue_orphaned_purged message=${current.messageId.take(128)} " +
+              "contact=${current.contactId} trigger=network_restore",
           )
           continue
         }
@@ -1034,7 +1059,7 @@ class PopopxMessageRouter(
       val remaining = withContext(Dispatchers.IO) { queue.queuedEntries(nowMs).size }
       Log.i(
         "POPOPX_MESH",
-        "offline_queue_flush_done flushed=$flushed skipped=$skipped pending=$remaining",
+        "offline_queue_flush_done flushed=$flushed skipped=$skipped purged=$purged pending=$remaining",
       )
       flushed
     }

@@ -2621,9 +2621,22 @@ object ChatController {
     return r.result is CR.CmdOk
   }
 
+  private fun persistSyntheticRead(type: ChatType, id: Long, itemIds: List<Long>?) {
+    if (type != ChatType.Direct || id <= 0L) return
+    if (itemIds == null) {
+      PopopxSyntheticInboxStore.shared.markReadForContact(id)
+      return
+    }
+    val negativeIds = itemIds.filterTo(HashSet()) { it < 0L }
+    if (negativeIds.isNotEmpty()) PopopxSyntheticInboxStore.shared.markReadForContact(id, negativeIds)
+  }
+
   suspend fun apiChatRead(rh: Long?, type: ChatType, id: Long): Boolean {
     val r = sendCmd(rh, CC.ApiChatRead(type, id, scope = null))
-    if (r.result is CR.CmdOk) return true
+    if (r.result is CR.CmdOk) {
+      persistSyntheticRead(type, id, null)
+      return true
+    }
     Log.e(TAG, "apiChatRead bad response: ${r.responseType} ${r.details}")
     return false
   }
@@ -2637,7 +2650,10 @@ object ChatController {
 
   suspend fun apiChatItemsRead(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemIds: List<Long>): ChatInfo? {
     val r = sendCmd(rh, CC.ApiChatItemsRead(type, id, scope, itemIds))
-    if (r is API.Result && r.res is CR.ItemsReadForChat) return r.res.chatInfo
+    if (r is API.Result && r.res is CR.ItemsReadForChat) {
+      persistSyntheticRead(type, id, itemIds)
+      return r.res.chatInfo
+    }
     Log.e(TAG, "apiChatItemsRead bad response: ${r.responseType} ${r.details}")
     return null
   }
@@ -3615,6 +3631,7 @@ object ChatController {
         r.chatItems.forEach { chatItem ->
           val cInfo = chatItem.chatInfo
           var cItem = chatItem.chatItem
+          var inheritedRead = false
           val rawText = (cItem.content.msgContent as? MsgContent.MCText)?.text
           if (cInfo.chatType == ChatType.Direct && rawText != null) {
             val controlText = rawText.trim()
@@ -3827,12 +3844,14 @@ object ChatController {
                 sharedMsgId = sharedMsgId,
                 inboundContactId = cInfo.apiId,
               )
+              inheritedRead = synthetic.inheritedRead
               Log.i(
                 "POPOPX_MESH",
                 "dedup_claim channel=smp_shared id=${sharedMsgId.take(8)} item=${cItem.id} " +
                   "duplicate=${if (synthetic.claimed) 0 else 1} synthetic=${if (synthetic.synthetic) 1 else 0} " +
                   "cross_contact=${if (synthetic.crossContactRetained) 1 else 0} " +
                   "suppress_duplicate=${if (synthetic.suppressDuplicateInbound) 1 else 0} " +
+                  "inherited_read=${if (synthetic.inheritedRead) 1 else 0} " +
                   "target_contact=${synthetic.merge.targetContactId ?: 0} inbound_contact=${cInfo.apiId}",
               )
               if (synthetic.shouldRemoveSyntheticRows) {
@@ -3885,15 +3904,16 @@ object ChatController {
             Log.i("POPOPX_MESH", "dedup_drop channel=app id=$dedupID")
             return@forEach
           }
+          val promotedItem = PopopxSyntheticInboxReconciler.promotedMainCopyItem(cItem, inheritedRead)
           if (active(r.user)) {
             withContext(Dispatchers.Main) {
-              chatModel.chatsContext.addChatItem(rhId, cInfo, cItem)
-              if (cItem.isActiveReport) {
+              chatModel.chatsContext.addChatItem(rhId, cInfo, promotedItem)
+              if (promotedItem.isActiveReport) {
                 chatModel.chatsContext.increaseGroupReportsCounter(rhId, cInfo.id)
               }
-              chatModel.secondaryChatsContext.value?.addChatItem(rhId, cInfo, cItem)
+              chatModel.secondaryChatsContext.value?.addChatItem(rhId, cInfo, promotedItem)
             }
-          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem) && !popopxServerConfigHiddenChatId(r.user.userId, cInfo.chatType, cInfo.apiId) && !popopxHidesSilentChat(cInfo)) {
+          } else if (promotedItem.isRcvNew && cInfo.ntfsEnabled(promotedItem) && !popopxServerConfigHiddenChatId(r.user.userId, cInfo.chatType, cInfo.apiId) && !popopxHidesSilentChat(cInfo)) {
             withContext(Dispatchers.Main) {
               chatModel.chatsContext.increaseUnreadCounter(rhId, r.user)
             }
@@ -3944,9 +3964,19 @@ object ChatController {
             // own inference lane and returns here at once — this handler must never sit behind a
             // model generation, or the next message's UI update would. Received 1:1 text only;
             // the decider re-checks shape, activity and trust itself.
-            popopxAutoReplyObserveIncoming(rhId, cInfo, cItem)
+            popopxAutoReplyObserveIncoming(rhId, cInfo, promotedItem)
           }
-          ntfManager.notifyMessageReceived(rhId, r.user, cInfo, cItem)
+          val notified = PopopxSyntheticInboxReconciler.dispatchMainCopyNotification(inheritedRead) {
+            ntfManager.notifyMessageReceived(rhId, r.user, cInfo, promotedItem)
+          }
+          if (!notified) {
+            val msgId = promotedItem.meta.itemSharedMsgId?.trim().orEmpty()
+            Log.i(
+              "POPOPX_MESH",
+              "synthetic_promotion_read_inherited message=${msgId.take(128)} item=${promotedItem.id} " +
+                "contact=${cInfo.apiId} notified=0",
+            )
+          }
         }
       }
       is CR.ChatItemsStatusesUpdated ->

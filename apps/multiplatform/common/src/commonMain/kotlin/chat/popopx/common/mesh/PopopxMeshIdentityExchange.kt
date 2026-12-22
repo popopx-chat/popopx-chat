@@ -50,15 +50,41 @@ object PopopxMeshIdentityExchange {
     return PopopxMeshControlFrame.of(trimmed) as? PopopxMeshControlFrame.MeshIdentity
   }
 
-  private fun skipsContact(contactId: Long): Boolean {
+  private fun isPremaskOnly(contactId: Long): Boolean =
+    PopopxSilentChatMask.isPremaskedRelayContact(contactId) &&
+      !PopopxSilentChatMask.hidesContactWithoutPremask(contactId) &&
+      !PopopxSilentChatMask.isBlindRelayContact(contactId) &&
+      !PopopxMeshRelayContactsStore.shared.isRelayContact(contactId) &&
+      !PopopxBlindRelayProductionHost.shared.isInboundTemporaryContact(contactId) &&
+      !PopopxMeshBridgeInboundRouting.isBridgeIncomingContactId(contactId) &&
+      !PopopxBridgeIncomingChats.isBridgeIncoming(contactId)
+
+  private fun skipsContact(contactId: Long, allowPremasked: Boolean = false): Boolean {
     if (contactId <= 0L) return true
-    if (PopopxSilentChatMask.hidesContact(contactId)) return true
+    if (PopopxSilentChatMask.hidesContact(contactId)) {
+      if (!allowPremasked || !isPremaskOnly(contactId)) return true
+    }
     if (PopopxSilentChatMask.isBlindRelayContact(contactId)) return true
     if (PopopxMeshRelayContactsStore.shared.isRelayContact(contactId)) return true
     if (PopopxBlindRelayProductionHost.shared.isInboundTemporaryContact(contactId)) return true
     if (PopopxMeshBridgeInboundRouting.isBridgeIncomingContactId(contactId)) return true
     if (PopopxBridgeIncomingChats.isBridgeIncoming(contactId)) return true
     return false
+  }
+
+  private fun releasePremaskAfterIdentity(
+    contactId: Long,
+    premaskOnly: Boolean,
+    fingerprint: String,
+    releasePremasked: (Long) -> Boolean,
+  ) {
+    if (!premaskOnly) return
+    val released = releasePremasked(contactId)
+    Log.i(
+      "POPOPX_MESH",
+      "mesh_identity_recv channel=smp contact=$contactId premask_released=${if (released) 1 else 0} " +
+        "fp=${fingerprint.take(8)}",
+    )
   }
 
   /** Fire-and-forget, rate-limited announce on contactConnected/contactSndReady/inbound message. */
@@ -179,6 +205,11 @@ object PopopxMeshIdentityExchange {
     onAdopted: (Long) -> Unit = { adoptedContactId ->
       PopopxMessageRouter.shared.requestFlushForContact(adoptedContactId, "mesh_identity_smp")
     },
+    releasePremasked: (Long) -> Boolean = { id ->
+      val released = PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(id, "mesh_identity")
+      if (!released) PopopxSilentChatMask.clearPremaskedRelayIds(contactId = id)
+      released || !PopopxSilentChatMask.isPremaskedRelayContact(id)
+    },
   ): PopopxMeshContactLink? {
     if (contactId <= 0L) {
       Log.w("POPOPX_MESH", "mesh_identity_recv channel=smp contact=0 rejected=1 reason=invalid_contact")
@@ -203,7 +234,8 @@ object PopopxMeshIdentityExchange {
       return null
     }
     val fingerprint = PopopxMeshIdentity.fingerprintHex(keyBytes)
-    if (skipsContact(contactId)) {
+    val premaskOnly = isPremaskOnly(contactId)
+    if (skipsContact(contactId, allowPremasked = premaskOnly)) {
       Log.w(
         "POPOPX_MESH",
         "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=skipped_contact " +
@@ -212,6 +244,14 @@ object PopopxMeshIdentityExchange {
       return null
     }
     val matching = store.forFingerprint(fingerprint)
+    if (premaskOnly && matching.isEmpty()) {
+      Log.w(
+        "POPOPX_MESH",
+        "mesh_identity_recv channel=smp contact=$contactId rejected=1 " +
+          "reason=premask_unknown_fingerprint fp=${fingerprint.take(8)}",
+      )
+      return null
+    }
     val own = store.forContact(contactId)
     if (own.isNotEmpty() && own.none { it.meshFingerprint == fingerprint }) {
       Log.w(
@@ -244,6 +284,7 @@ object PopopxMeshIdentityExchange {
         "mesh_identity_recv channel=smp contact=$contactId adopted=1 preferred=${if (senderIsLive) 1 else 0} " +
           "adopted_contact=${adopted.contactId} fp=${fingerprint.take(8)}",
       )
+      releasePremaskAfterIdentity(contactId, premaskOnly, fingerprint, releasePremasked)
       onAdopted(adopted.contactId)
       return adopted
     }
@@ -266,6 +307,7 @@ object PopopxMeshIdentityExchange {
         "mesh_identity_recv channel=smp contact=$contactId adopted=1 preferred=1 " +
           "adopted_contact=${adopted.contactId} fp=${fingerprint.take(8)}",
       )
+      releasePremaskAfterIdentity(contactId, premaskOnly, fingerprint, releasePremasked)
       onAdopted(adopted.contactId)
       return adopted
     }
@@ -289,6 +331,7 @@ object PopopxMeshIdentityExchange {
       "mesh_identity_recv channel=smp contact=$contactId adopted=1 newly_bound=1 preferred=1 ${fork}" +
         "adopted_contact=${bound.contactId} fp=${fingerprint.take(8)}",
     )
+    releasePremaskAfterIdentity(contactId, premaskOnly, fingerprint, releasePremasked)
     onAdopted(bound.contactId)
     return bound
   }

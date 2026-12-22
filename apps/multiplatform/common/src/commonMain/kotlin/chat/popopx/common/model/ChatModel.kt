@@ -10,6 +10,8 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
 import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChatId
+import chat.popopx.common.mesh.PopopxMeshBridgeInboundRouting
+import chat.popopx.common.mesh.PopopxSyntheticInboxStore
 import chat.popopx.common.signal.popopxHidesSilentChat
 import chat.popopx.common.model.MsgFilter.*
 import chat.popopx.common.platform.*
@@ -440,7 +442,10 @@ object ChatModel {
   }
 
   // Spec: spec/state.md#ChatsContext
-  class ChatsContext(val secondaryContextFilter: SecondaryContextFilter?) {
+  class ChatsContext(
+    val secondaryContextFilter: SecondaryContextFilter?,
+    private val syntheticInbox: PopopxSyntheticInboxStore = PopopxSyntheticInboxStore.shared,
+  ) {
     val chats = mutableStateOf(SnapshotStateList<Chat>())
     /** if you modify the items by adding/removing them, use helpers methods like [addToChatItems], [removeLastChatItems], [removeAllAndNotify], [clearAndNotify] and so on.
      * If some helper is missing, create it. Notify is needed to track state of items that we added manually (not via api call). See [apiLoadMessages].
@@ -450,6 +455,7 @@ object ChatModel {
     // set listener here that will be notified on every add/delete of a chat item
     val chatState = ActiveChatState()
     private val syntheticUnreadKeys = HashMap<ChatId, MutableSet<String>>()
+    private val chatsLoaded = MutableStateFlow(false)
 
     private fun syntheticUnreadKey(item: ChatItem): String? =
       item.meta.itemSharedMsgId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
@@ -600,6 +606,7 @@ object ChatModel {
       }
       syntheticUnreadKeys.clear()
       popChatCollector.clear()
+      chatsLoaded.value = true
 
       val cId = chatId.value
       // If chat is null, it was deleted in background after apiGetChats call
@@ -607,6 +614,13 @@ object ChatModel {
         chatId.value = null
       }
     }
+
+    /** True once the chat list has loaded and [contactId] has no direct chat row (deleted contact). */
+    fun isContactDeleted(contactId: Long): Boolean =
+      contactId > 0L &&
+        chatsLoaded.value &&
+        !PopopxMeshBridgeInboundRouting.isBridgeIncomingContactId(contactId) &&
+        chats.value.none { it.chatInfo is ChatInfo.Direct && it.chatInfo.apiId == contactId }
 
     suspend fun replaceChat(rhId: Long?, id: String, chat: Chat) {
       val i = getChatIndex(rhId, id)
@@ -958,7 +972,20 @@ object ChatModel {
       }
     }
 
+    private fun persistSyntheticRead(id: ChatId, itemIds: List<Long>?) {
+      val chat = getChat(id) ?: return
+      val contactId = (chat.chatInfo as? ChatInfo.Direct)?.apiId ?: return
+      if (contactId <= 0L) return
+      if (itemIds == null) {
+        syntheticInbox.markReadForContact(contactId)
+        return
+      }
+      val negativeIds = itemIds.filterTo(HashSet()) { it < 0L }
+      if (negativeIds.isNotEmpty()) syntheticInbox.markReadForContact(contactId, negativeIds)
+    }
+
     fun markChatItemsRead(remoteHostId: Long?, id: ChatId, itemIds: List<Long>? = null) {
+      persistSyntheticRead(id, itemIds)
       if (itemIds == null) {
         syntheticUnreadKeys.remove(id)
       }
