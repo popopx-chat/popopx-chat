@@ -1196,6 +1196,162 @@ struct PopopxMeshReverseBridgeTests {
         #expect(expired == nil)
     }
 
+    @Test("reply beacon cache keeps the carrier sender key per contact and drops it with the beacon")
+    func replyBeaconCacheSenderKey() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let expires = PopopxMeshReverseClock.millis(now) + 2_000
+        let cache = PopopxMeshReverseReplyBeaconCache(now: { now }, maxEntries: 3)
+        func makeBeacon(_ id: String) -> PopopxMeshReplyBeacon {
+            PopopxMeshReplyBeacon(
+                beaconId: id,
+                relayAddress: "smp://relay.sender.popopx.chat",
+                queueId: "sender-queue",
+                islandPublicKey: island.publicKey,
+                expiresAt: expires
+            )!
+        }
+        let senderKey = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(sender.meshPublicKeyHex)
+
+        #expect(await cache.store(
+            makeBeacon("beacon-sender-a"),
+            contactId: 1,
+            senderMeshPublicKeyHex: sender.meshPublicKeyHex.uppercased(),
+            now: now
+        ))
+        #expect(await cache.activeSenderMeshPublicKeyHex(contactId: 1, now: now) == senderKey)
+        #expect(await cache.activeBeacon(contactId: 1, now: now) == makeBeacon("beacon-sender-a"))
+
+        #expect(await cache.store(makeBeacon("beacon-sender-b"), contactId: 2, now: now))
+        #expect(await cache.activeSenderMeshPublicKeyHex(contactId: 2, now: now) == nil)
+        #expect(await cache.store(
+            makeBeacon("beacon-sender-c"),
+            contactId: 3,
+            senderMeshPublicKeyHex: "not-a-key",
+            now: now
+        ))
+        #expect(await cache.activeSenderMeshPublicKeyHex(contactId: 3, now: now) == nil)
+        #expect(await cache.activeBeacon(contactId: 3, now: now) == makeBeacon("beacon-sender-c"))
+
+        let expiredNow = now.addingTimeInterval(3)
+        #expect(await cache.activeSenderMeshPublicKeyHex(contactId: 1, now: expiredNow) == nil)
+
+        let clock = ReverseTestClock(now)
+        let responder = PopopxMeshReverseRemoteResponder(identityProvider: { self.sender }, now: { clock.now })
+        #expect(await responder.cacheBeacon(
+            makeBeacon("beacon-sender-d"),
+            contactId: 7,
+            senderMeshPublicKeyHex: sender.meshPublicKeyHex,
+            now: now
+        ))
+        #expect(await responder.activeBeaconSenderMeshPublicKeyHex(contactId: 7, now: now) == senderKey)
+        let plan = try #require(await responder.prepareReply(
+            contactId: 7,
+            messageId: "sender-cache-reply-0001",
+            text: "reply",
+            now: now
+        ))
+        #expect(plan.messageId == "sender-cache-reply-0001")
+        #expect(plan.beaconId == "beacon-sender-d")
+        clock.advance(3)
+        #expect(await responder.activeBeaconSenderMeshPublicKeyHex(contactId: 7) == nil)
+    }
+
+    @Test("restored beacons keep the registration trust, expiry, ownership and LRU rules after a relaunch")
+    func beaconTableRestoreAfterRelaunch() async {
+        let clock = ReverseTestClock(Date(timeIntervalSince1970: 1_800_000_000))
+        let nowMs = PopopxMeshReverseClock.millis(clock.now)
+        let table = PopopxMeshReverseBeaconTable(
+            trustedProvider: { $0 == self.island.meshPublicKeyHex || $0 == self.sender.meshPublicKeyHex },
+            now: { clock.now },
+            maxBeacons: 2
+        )
+        let expiresAt = nowMs + 60_000
+
+        #expect(await table.restore(
+            beaconId: "bad",
+            islandMeshPublicKeyHex: island.meshPublicKeyHex,
+            islandPublicKey: island.publicKey,
+            expiresAtMs: expiresAt
+        ) == false)
+        #expect(await table.restore(
+            beaconId: "beacon-restore-0001",
+            islandMeshPublicKeyHex: "zz",
+            islandPublicKey: island.publicKey,
+            expiresAtMs: expiresAt
+        ) == false)
+        #expect(await table.restore(
+            beaconId: "beacon-restore-0001",
+            islandMeshPublicKeyHex: island.meshPublicKeyHex,
+            islandPublicKey: Data(repeating: 1, count: 4),
+            expiresAtMs: expiresAt
+        ) == false)
+        #expect(await table.restore(
+            beaconId: "beacon-restore-0001",
+            islandMeshPublicKeyHex: island.meshPublicKeyHex,
+            islandPublicKey: island.publicKey,
+            expiresAtMs: nowMs
+        ) == false)
+        #expect(await table.restore(
+            beaconId: "beacon-restore-0001",
+            islandMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            islandPublicKey: bridge.publicKey,
+            expiresAtMs: expiresAt
+        ) == false)
+        let emptyCount = await table.count()
+        #expect(emptyCount == 0)
+
+        let restored = await table.restore(
+            beaconId: "beacon-restore-0001",
+            islandMeshPublicKeyHex: island.meshPublicKeyHex.uppercased(),
+            islandPublicKey: island.publicKey,
+            expiresAtMs: expiresAt
+        )
+        #expect(restored)
+        let active = await table.activeBeacon(beaconId: "beacon-restore-0001")
+        #expect(active?.islandMeshPublicKeyHex == island.meshPublicKeyHex)
+        #expect(active?.islandPublicKey == island.publicKey)
+        #expect(active?.expiresAtMs == expiresAt)
+        let byIsland = await table.activeBeacon(forIslandMeshPublicKeyHex: island.meshPublicKeyHex)
+        #expect(byIsland?.beaconId == "beacon-restore-0001")
+
+        #expect(await table.restore(
+            beaconId: "beacon-restore-0001",
+            islandMeshPublicKeyHex: sender.meshPublicKeyHex,
+            islandPublicKey: sender.publicKey,
+            expiresAtMs: expiresAt
+        ) == false)
+        let owned = await table.activeBeacon(beaconId: "beacon-restore-0001")
+        #expect(owned?.islandMeshPublicKeyHex == island.meshPublicKeyHex)
+
+        #expect(await table.restore(
+            beaconId: "beacon-restore-0002",
+            islandMeshPublicKeyHex: sender.meshPublicKeyHex,
+            islandPublicKey: sender.publicKey,
+            expiresAtMs: expiresAt
+        ))
+        _ = await table.validateActiveBeacon(beaconId: "beacon-restore-0001")
+        #expect(await table.restore(
+            beaconId: "beacon-restore-0003",
+            islandMeshPublicKeyHex: island.meshPublicKeyHex,
+            islandPublicKey: island.publicKey,
+            expiresAtMs: expiresAt
+        ))
+        let cappedCount = await table.count()
+        #expect(cappedCount == 2)
+        let evicted = await table.activeBeacon(beaconId: "beacon-restore-0002")
+        #expect(evicted == nil)
+        let keptFirst = await table.activeBeacon(beaconId: "beacon-restore-0001")
+        let keptThird = await table.activeBeacon(beaconId: "beacon-restore-0003")
+        #expect(keptFirst != nil)
+        #expect(keptThird != nil)
+
+        clock.advance(61)
+        let expired = await table.validateActiveBeacon(beaconId: "beacon-restore-0001")
+        #expect(expired == .failure(.unknownBeacon))
+        let remaining = await table.count()
+        #expect(remaining == 0)
+    }
+
     @Test("inbox store persists deduped reverse messages and survives reload")
     func inboxStorePersistence() throws {
         let directory = FileManager.default.temporaryDirectory

@@ -579,6 +579,40 @@ struct PopopxMeshRelayContactsStoreTests {
         #expect(reopened.all().isEmpty)
         #expect(PopopxMeshRelayContactsStore(fileURL: url).all().isEmpty)
     }
+
+    @Test("relay contacts snapshots are shared across instances and load a file once per path")
+    func relayContactsSnapshotSharedAcrossInstances() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-relay-contacts-cache-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent(PopopxMeshRelayContactsStore.fileName)
+        let first = PopopxMeshRelayContactsStore(fileURL: url, maxCount: 4)
+        let second = PopopxMeshRelayContactsStore(fileURL: url, maxCount: 4)
+
+        #expect(first.mark(contactId: 31))
+        #expect(second.isRelayContact(31))
+        #expect(second.all() == [31])
+        #expect(second.mark(contactId: 32))
+        #expect(first.all() == [31, 32])
+        #expect(first.remove(contactId: 31))
+        #expect(second.all() == [32])
+        #expect(second.isRelayContact(31) == false)
+        second.clear()
+        #expect(first.all().isEmpty)
+
+        let seededURL = directory.appendingPathComponent("seeded")
+            .appendingPathComponent(PopopxMeshRelayContactsStore.fileName)
+        try FileManager.default.createDirectory(
+            at: seededURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data(#"{"schemaVersion":1,"contactIds":[41,42]}"#.utf8).write(to: seededURL)
+        let loaded = PopopxMeshRelayContactsStore(fileURL: seededURL)
+        #expect(loaded.all() == [41, 42])
+        #expect(loaded.isRelayContact(42))
+        #expect(loaded.mark(contactId: 43))
+        #expect(PopopxMeshRelayContactsStore(fileURL: seededURL).all() == [41, 42, 43])
+    }
 }
 
 @Suite("PopopxMeshRelayIdentityGuard")

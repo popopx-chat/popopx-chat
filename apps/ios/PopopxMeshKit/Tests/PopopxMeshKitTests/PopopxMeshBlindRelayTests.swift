@@ -2459,4 +2459,151 @@ struct PopopxMeshBlindRelayTests {
         let destroyed = await host.destroyed
         #expect(destroyed.isEmpty)
     }
+
+    @Test("hidden routes persist the island binding and pending uplifts so a relaunched bridge rebuilds its beacon table")
+    func hiddenRouteIslandBindingAndUpliftsPersist() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-hidden-island-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storeURL = directory.appendingPathComponent(PopopxBlindRelayHiddenRoutes.fileName)
+        let epoch = BlindRelayEpoch(1_800_000_000_000)
+        let nowMs: @Sendable () -> Int64 = { epoch.nowMs }
+        let expiresAt = epoch.nowMs + 600_000
+
+        let first = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        defer { first.reset() }
+        _ = try #require(first.register(
+            routeId: "route-island",
+            link: "https://relay.popopx.chat/a#island",
+            connectionId: 71,
+            beaconId: "beacon-island-0001",
+            expiresAtMs: expiresAt
+        ))
+
+        #expect(first.bindIsland(
+            routeId: "missing",
+            islandMeshPublicKeyHex: island.meshPublicKeyHex,
+            islandPublicKey: island.publicKey,
+            expiresAtMs: expiresAt
+        ) == false)
+        #expect(first.bindIsland(
+            routeId: "route-island",
+            islandMeshPublicKeyHex: "zz",
+            islandPublicKey: island.publicKey,
+            expiresAtMs: expiresAt
+        ) == false)
+        #expect(first.bindIsland(
+            routeId: "route-island",
+            islandMeshPublicKeyHex: island.meshPublicKeyHex,
+            islandPublicKey: Data(repeating: 1, count: 4),
+            expiresAtMs: expiresAt
+        ) == false)
+        #expect(first.bindIsland(
+            routeId: "route-island",
+            islandMeshPublicKeyHex: island.meshPublicKeyHex.uppercased(),
+            islandPublicKey: island.publicKey,
+            expiresAtMs: expiresAt
+        ))
+        #expect(first.bindIsland(
+            routeId: "route-island",
+            islandMeshPublicKeyHex: remote.meshPublicKeyHex,
+            islandPublicKey: remote.publicKey,
+            expiresAtMs: expiresAt
+        ) == false)
+        #expect(first.route(routeId: "route-island")?.islandMeshPublicKeyHex == island.meshPublicKeyHex)
+        #expect(first.route(routeId: "route-island")?.islandPublicKey == island.publicKey)
+
+        #expect(first.noteForwardedUplift(messageId: "uplift-1", islandMeshPublicKeyHex: island.meshPublicKeyHex))
+        #expect(first.noteForwardedUplift(messageId: "uplift-1", islandMeshPublicKeyHex: island.meshPublicKeyHex.uppercased()))
+        #expect(first.noteForwardedUplift(messageId: "uplift-2", islandMeshPublicKeyHex: island.meshPublicKeyHex))
+        #expect(first.noteForwardedUplift(messageId: "uplift-stranger", islandMeshPublicKeyHex: remote.meshPublicKeyHex) == false)
+        #expect(first.noteForwardedUplift(messageId: "   ", islandMeshPublicKeyHex: island.meshPublicKeyHex) == false)
+        #expect(first.route(routeId: "route-island")?.forwardedMessageIds == ["uplift-1", "uplift-2"])
+        #expect(first.noteForwardedUplift(messageId: "uplift-3", islandMeshPublicKeyHex: island.meshPublicKeyHex, maxPerRoute: 2))
+        #expect(first.route(routeId: "route-island")?.forwardedMessageIds == ["uplift-2", "uplift-3"])
+        #expect(first.clearForwardedUplift(messageId: "uplift-2"))
+        #expect(first.clearForwardedUplift(messageId: "uplift-2") == false)
+        #expect(first.route(routeId: "route-island")?.forwardedMessageIds == ["uplift-3"])
+
+        let second = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        defer { second.reset() }
+        let restored = try #require(second.route(routeId: "route-island"))
+        #expect(second.activeRoutes().map(\.routeId) == ["route-island"])
+        #expect(restored.islandMeshPublicKeyHex == island.meshPublicKeyHex)
+        #expect(restored.islandPublicKey == island.publicKey)
+        #expect(restored.beaconId == "beacon-island-0001")
+        #expect(restored.connectionId == 71)
+        #expect(restored.forwardedMessageIds == ["uplift-3"])
+        #expect(restored.expiresAtMs == expiresAt)
+
+        epoch.advance(600_000)
+        let third = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(third.activeRoutes().isEmpty)
+    }
+
+    @Test("a return-link mint window hides a late pending connection and survives a relaunch")
+    func mintWindowHidesLateConnectionResidueAcrossRelaunch() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-mint-window-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storeURL = directory.appendingPathComponent(PopopxBlindRelayHiddenRoutes.fileName)
+        let epoch = BlindRelayEpoch(1_800_000_000_000)
+        let nowMs: @Sendable () -> Int64 = { epoch.nowMs }
+        let base = epoch.nowMs
+        let ttl = PopopxBlindRelayHiddenRoutes.mintWindowTTLMs
+        let slack = PopopxBlindRelayHiddenRoutes.mintWindowSlackMs
+
+        let first = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(first.noteMintAttempt(routeId: "  ") == false)
+        #expect(first.noteMintAttempt(routeId: "mint-route-1"))
+        #expect(first.mintWindowCount == 1)
+        #expect(first.hidesMintedResidue(updatedAtMs: base))
+        #expect(first.hidesMintedResidue(updatedAtMs: base - slack))
+        #expect(first.hidesMintedResidue(updatedAtMs: base - slack - 1) == false)
+        #expect(first.hidesMintedResidue(updatedAtMs: base + ttl))
+        #expect(first.hidesMintedResidue(updatedAtMs: base + ttl + 1) == false)
+        #expect(first.hidesMintedResidue(updatedAtMs: 0) == false)
+
+        let second = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(second.mintWindowCount == 1)
+        #expect(second.hidesMintedResidue(updatedAtMs: base + 10_000))
+        #expect(second.clearMintAttempt(routeId: "mint-route-1"))
+        #expect(second.clearMintAttempt(routeId: "mint-route-1") == false)
+        #expect(second.mintWindowCount == 0)
+        #expect(second.hidesMintedResidue(updatedAtMs: base + 10_000) == false)
+        let third = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(third.mintWindowCount == 0)
+
+        let attempts = PopopxBlindRelayHiddenRoutes.maximumMintWindows + 4
+        for index in 0..<attempts {
+            epoch.advance(1_000)
+            #expect(third.noteMintAttempt(routeId: "mint-\(index)"))
+        }
+        #expect(third.mintWindowCount == PopopxBlindRelayHiddenRoutes.maximumMintWindows)
+        let keptStart = base + Int64(attempts) * 1_000
+        #expect(third.hidesMintedResidue(updatedAtMs: keptStart))
+        #expect(third.hidesMintedResidue(updatedAtMs: base + 1_000) == false)
+
+        epoch.advance(ttl + 1)
+        let fourth = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        #expect(fourth.mintWindowCount == 0)
+        third.reset()
+    }
+
+    @Test("hideConnection tombstones a minted pending connection id until the tombstone TTL runs out")
+    func hideConnectionTombstoneCoversLateMintedConnection() throws {
+        let epoch = BlindRelayEpoch(1_800_000_000_000)
+        let routes = PopopxBlindRelayHiddenRoutes(nowMs: { epoch.nowMs })
+        defer { routes.reset() }
+
+        #expect(routes.hideConnection(connectionId: 0) == false)
+        #expect(routes.hideConnection(connectionId: 901))
+        #expect(routes.hides(connectionId: 901))
+        #expect(routes.hides(contactId: 901) == false)
+        #expect(routes.tombstoneCount == 1)
+
+        epoch.advance(PopopxBlindRelayHiddenRoutes.tombstoneTTLMs + 1)
+        #expect(routes.tombstoneCount == 0)
+        #expect(routes.hides(connectionId: 901) == false)
+    }
 }

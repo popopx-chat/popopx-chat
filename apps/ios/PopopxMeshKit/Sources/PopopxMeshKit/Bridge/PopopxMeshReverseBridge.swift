@@ -1012,6 +1012,48 @@ public actor PopopxMeshReverseBeaconTable {
         return handleRegistration(frameText: frame, sourceMeshPublicKeyHex: sourceMeshPublicKeyHex, now: now)
     }
 
+    /// Re-installs a beacon recorded before a relaunch (from the persisted hidden-route island binding).
+    /// The same trust checks the registration path applies still hold: a restored record is only
+    /// accepted when `trustedProvider` admits its island key, its expiry is still ahead and the
+    /// beacon id is not owned by another island.
+    @discardableResult
+    public func restore(
+        beaconId: String,
+        islandMeshPublicKeyHex raw: String,
+        islandPublicKey: Data,
+        expiresAtMs: Int64,
+        now: Date? = nil
+    ) -> Bool {
+        guard PopopxMeshReverseCodec.isValidBeaconId(beaconId),
+              let source = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(raw),
+              trustedProvider(source),
+              islandPublicKey.count == PopopxMeshIdentity.keyByteCount,
+              (try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: islandPublicKey)) != nil
+        else { return false }
+        let nowMs = Self.nowMs(now, provider: nowProvider)
+        guard expiresAtMs > nowMs else { return false }
+        prune(nowMs: nowMs)
+        if let existing = records[beaconId], existing.islandMeshPublicKeyHex != source {
+            return false
+        }
+        if records[beaconId] == nil, records.count >= maxBeacons {
+            if let oldest = lruOrder.first {
+                records.removeValue(forKey: oldest)
+                lruOrder.removeFirst()
+            }
+        }
+        let record = Record(
+            beaconId: beaconId,
+            islandMeshPublicKeyHex: source,
+            islandPublicKey: islandPublicKey,
+            expiresAtMs: expiresAtMs,
+            lastUsedAtMs: nowMs
+        )
+        records[beaconId] = record
+        touch(beaconId: beaconId)
+        return true
+    }
+
     public func validateActiveBeacon(
         beaconId: String,
         now: Date? = nil
@@ -1610,6 +1652,7 @@ public actor PopopxMeshReverseIslandRegistry {
 public actor PopopxMeshReverseReplyBeaconCache {
     private struct Cached {
         let beacon: PopopxMeshReplyBeacon
+        let senderMeshPublicKeyHex: String?
         let order: Int64
     }
 
@@ -1627,15 +1670,21 @@ public actor PopopxMeshReverseReplyBeaconCache {
     }
 
     @discardableResult
-    public func store(_ beacon: PopopxMeshReplyBeacon, contactId: Int64, now: Date? = nil) -> Bool {
+    public func store(
+        _ beacon: PopopxMeshReplyBeacon,
+        contactId: Int64,
+        senderMeshPublicKeyHex: String? = nil,
+        now: Date? = nil
+    ) -> Bool {
         let nowDate = now ?? nowProvider()
         prune(now: nowDate)
         guard beacon.isValid(now: nowDate) else {
             entries.removeValue(forKey: contactId)
             return false
         }
+        let senderKey = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(senderMeshPublicKeyHex)
         nextOrder += 1
-        entries[contactId] = Cached(beacon: beacon, order: nextOrder)
+        entries[contactId] = Cached(beacon: beacon, senderMeshPublicKeyHex: senderKey, order: nextOrder)
         if entries.count > maxEntries,
            let oldest = entries.min(by: { $0.value.order < $1.value.order })?.key {
             entries.removeValue(forKey: oldest)
@@ -1651,6 +1700,16 @@ public actor PopopxMeshReverseReplyBeaconCache {
             return nil
         }
         return cached.beacon
+    }
+
+    public func activeSenderMeshPublicKeyHex(contactId: Int64, now: Date? = nil) -> String? {
+        let nowDate = now ?? nowProvider()
+        prune(now: nowDate)
+        guard let cached = entries[contactId], cached.beacon.isValid(now: nowDate) else {
+            entries.removeValue(forKey: contactId)
+            return nil
+        }
+        return cached.senderMeshPublicKeyHex
     }
 
     public func remove(contactId: Int64) {
@@ -2193,13 +2252,23 @@ public actor PopopxMeshReverseRemoteResponder {
     public func cacheBeacon(
         _ beacon: PopopxMeshReplyBeacon,
         contactId: Int64,
+        senderMeshPublicKeyHex: String? = nil,
         now: Date? = nil
     ) async -> Bool {
-        await cache.store(beacon, contactId: contactId, now: now ?? nowProvider())
+        await cache.store(
+            beacon,
+            contactId: contactId,
+            senderMeshPublicKeyHex: senderMeshPublicKeyHex,
+            now: now ?? nowProvider()
+        )
     }
 
     public func activeBeacon(contactId: Int64, now: Date? = nil) async -> PopopxMeshReplyBeacon? {
         await cache.activeBeacon(contactId: contactId, now: now ?? nowProvider())
+    }
+
+    public func activeBeaconSenderMeshPublicKeyHex(contactId: Int64, now: Date? = nil) async -> String? {
+        await cache.activeSenderMeshPublicKeyHex(contactId: contactId, now: now ?? nowProvider())
     }
 
     public func prepareReply(

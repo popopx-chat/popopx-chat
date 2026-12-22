@@ -13,6 +13,7 @@
 //  temporary contact out of sight and to sweep it the moment the delivery settles.
 //
 
+import CryptoKit
 import Foundation
 
 /// Derives the connectable invitation/address link a bridge may open for a stranger's delivery header.
@@ -55,6 +56,13 @@ public struct PopopxBlindRelayHiddenRoute: Hashable, Sendable {
     public let beaconId: String?
     public let createdAtMs: Int64
     public let expiresAtMs: Int64
+    /// The island this route serves: its mesh identity key (hex) and the Curve25519 key its beacon
+    /// registration carried. Restoring the beacon table after a relaunch needs both.
+    public let islandMeshPublicKeyHex: String?
+    public let islandPublicKey: Data?
+    /// Uplift carrier message ids forwarded for this island whose bridge receipt has not come back
+    /// yet. A restarted bridge rebuilds its ack routing table from this list.
+    public let forwardedMessageIds: [String]
 
     public init(
         routeId: String,
@@ -63,7 +71,10 @@ public struct PopopxBlindRelayHiddenRoute: Hashable, Sendable {
         connectionId: Int64? = nil,
         beaconId: String? = nil,
         createdAtMs: Int64,
-        expiresAtMs: Int64
+        expiresAtMs: Int64,
+        islandMeshPublicKeyHex: String? = nil,
+        islandPublicKey: Data? = nil,
+        forwardedMessageIds: [String] = []
     ) {
         self.routeId = routeId
         self.link = link
@@ -72,6 +83,9 @@ public struct PopopxBlindRelayHiddenRoute: Hashable, Sendable {
         self.beaconId = beaconId
         self.createdAtMs = createdAtMs
         self.expiresAtMs = expiresAtMs
+        self.islandMeshPublicKeyHex = islandMeshPublicKeyHex
+        self.islandPublicKey = islandPublicKey
+        self.forwardedMessageIds = forwardedMessageIds
     }
 }
 
@@ -93,6 +107,12 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
     public static let maximumTombstones = 128
     /// A settled id stays hidden for an hour — long enough for every replayed core event to land.
     public static let tombstoneTTLMs: Int64 = 3_600_000
+    /// A return-link mint that timed out on the command fence can still surface its pending
+    /// connection seconds later; the window marks the span the mint was in flight so that late row
+    /// is hidden and swept although no route record ever bound it.
+    public static let mintWindowTTLMs: Int64 = 300_000
+    public static let mintWindowSlackMs: Int64 = 2_000
+    public static let maximumMintWindows = 16
 
     private let lock = NSLock()
     private let nowProvider: @Sendable () -> Int64
@@ -107,6 +127,9 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
         var beaconId: String?
         let createdAtMs: Int64
         var expiresAtMs: Int64
+        var islandMeshPublicKeyHex: String? = nil
+        var islandPublicKeyBase64: String? = nil
+        var forwardedMessageIds: [String]? = nil
 
         var snapshot: PopopxBlindRelayHiddenRoute {
             PopopxBlindRelayHiddenRoute(
@@ -116,7 +139,10 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
                 connectionId: connectionId,
                 beaconId: beaconId,
                 createdAtMs: createdAtMs,
-                expiresAtMs: expiresAtMs
+                expiresAtMs: expiresAtMs,
+                islandMeshPublicKeyHex: islandMeshPublicKeyHex,
+                islandPublicKey: islandPublicKeyBase64.flatMap { Data(base64Encoded: $0) },
+                forwardedMessageIds: forwardedMessageIds ?? []
             )
         }
     }
@@ -127,14 +153,22 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
         var retiredAtMs: Int64
     }
 
+    private struct MintWindow: Codable, Equatable {
+        var routeId: String
+        var startedAtMs: Int64
+        var expiresAtMs: Int64
+    }
+
     private struct Stored: Codable {
         var schemaVersion: Int
         var records: [Record]
         var tombstones: [Tombstone]
+        var mintWindows: [MintWindow]? = nil
     }
 
     private var records: [String: Record] = [:]
     private var tombstones: [Tombstone] = []
+    private var mintWindows: [MintWindow] = []
 
     public init(
         storeURL: URL? = nil,
@@ -224,6 +258,97 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
         }
     }
 
+    /// Binds the island a route serves: its mesh key (hex) and the Curve25519 key its beacon grant
+    /// carried. Persisted so a restarted bridge rebuilds the beacon table and its receipt routing.
+    public func bindIsland(
+        routeId: String,
+        islandMeshPublicKeyHex: String,
+        islandPublicKey: Data,
+        expiresAtMs: Int64
+    ) -> Bool {
+        guard let canonical = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(islandMeshPublicKeyHex),
+              islandPublicKey.count == PopopxMeshIdentity.keyByteCount,
+              (try? Curve25519.KeyAgreement.PublicKey(rawRepresentation: islandPublicKey)) != nil
+        else { return false }
+        return withLock {
+            guard var record = records[routeId] else { return false }
+            if let existing = record.islandMeshPublicKeyHex, existing != canonical { return false }
+            record.islandMeshPublicKeyHex = canonical
+            record.islandPublicKeyBase64 = islandPublicKey.base64EncodedString()
+            record.expiresAtMs = max(record.expiresAtMs, expiresAtMs)
+            records[routeId] = record
+            persistLocked()
+            return true
+        }
+    }
+
+    /// Remembers an uplift carrier forwarded for this island so its bridge receipt still resolves after
+    /// a process relaunch. Returns false when no live route serves the island.
+    @discardableResult
+    public func noteForwardedUplift(
+        messageId: String,
+        islandMeshPublicKeyHex: String,
+        maxPerRoute: Int = 64
+    ) -> Bool {
+        let trimmedId = messageId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedId.isEmpty, trimmedId.utf8.count <= PopopxMeshReverseLimits.maxMessageIdBytes,
+              let canonical = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(islandMeshPublicKeyHex)
+        else { return false }
+        return withLock {
+            let nowMs = nowProvider()
+            let candidates = records.values
+                .filter { $0.islandMeshPublicKeyHex == canonical && $0.expiresAtMs > nowMs }
+                .sorted { ($0.createdAtMs, $0.routeId) > ($1.createdAtMs, $1.routeId) }
+            guard var record = candidates.first else { return false }
+            var list = record.forwardedMessageIds ?? []
+            if list.contains(trimmedId) { return true }
+            list.append(trimmedId)
+            let cap = max(1, maxPerRoute)
+            if list.count > cap { list.removeFirst(list.count - cap) }
+            record.forwardedMessageIds = list
+            records[record.routeId] = record
+            persistLocked()
+            return true
+        }
+    }
+
+    /// Drops a settled uplift id from every route that still carries it.
+    @discardableResult
+    public func clearForwardedUplift(messageId: String) -> Bool {
+        let trimmedId = messageId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedId.isEmpty else { return false }
+        return withLock {
+            var changed = false
+            for (routeId, var record) in records {
+                guard var list = record.forwardedMessageIds, list.contains(trimmedId) else { continue }
+                list.removeAll { $0 == trimmedId }
+                record.forwardedMessageIds = list
+                records[routeId] = record
+                changed = true
+            }
+            if changed { persistLocked() }
+            return changed
+        }
+    }
+
+    /// Tombstones an id pair the core created outside any tracked route (a minted pending connection
+    /// that surfaced after its mint already failed), keeping it dark until the tombstone TTL runs out.
+    @discardableResult
+    public func hideConnection(connectionId: Int64, contactId: Int64? = nil) -> Bool {
+        guard connectionId > 0 || (contactId ?? 0) > 0 else { return false }
+        return withLock {
+            let nowMs = nowProvider()
+            tombstoneLocked(
+                contactId: contactId,
+                connectionId: connectionId > 0 ? connectionId : nil,
+                nowMs: nowMs
+            )
+            pruneTombstonesLocked(nowMs: nowMs)
+            persistLocked()
+            return true
+        }
+    }
+
     /// Called from the contact event handlers: a connection bound to a route takes the contact id the
     /// core assigned it. Never steals an id another route already owns; a tombstoned connection still
     /// answers true so a late duplicate event stays hidden.
@@ -241,6 +366,65 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
             }
             return tombstones.contains { $0.connectionId == connectionId }
         }
+    }
+
+    // MARK: Mint windows
+
+    /// Opens the window a return-link mint is in flight: a pending connection the core surfaces
+    /// inside it is a blind-relay residue even when no route record names it. Persisted so a
+    /// relaunch between the timeout and the late row still hides and sweeps it.
+    @discardableResult
+    public func noteMintAttempt(routeId: String) -> Bool {
+        let trimmed = routeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.utf8.count <= 128 else { return false }
+        return withLock {
+            let nowMs = nowProvider()
+            pruneMintWindowsLocked(nowMs: nowMs)
+            mintWindows.removeAll { $0.routeId == trimmed }
+            mintWindows.append(
+                MintWindow(
+                    routeId: trimmed,
+                    startedAtMs: nowMs,
+                    expiresAtMs: nowMs + Self.mintWindowTTLMs
+                )
+            )
+            if mintWindows.count > Self.maximumMintWindows {
+                mintWindows.sort { $0.startedAtMs < $1.startedAtMs }
+                mintWindows.removeFirst(mintWindows.count - Self.maximumMintWindows)
+            }
+            persistLocked()
+            return true
+        }
+    }
+
+    /// Closes the window once the mint succeeded and the route record itself hides its ids.
+    @discardableResult
+    public func clearMintAttempt(routeId: String) -> Bool {
+        let trimmed = routeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return withLock {
+            let before = mintWindows.count
+            mintWindows.removeAll { $0.routeId == trimmed }
+            guard mintWindows.count != before else { return false }
+            persistLocked()
+            return true
+        }
+    }
+
+    /// True when a pending connection last updated at `updatedAtMs` falls inside a live mint window:
+    /// the only witness a timed-out return-link mint leaves behind.
+    public func hidesMintedResidue(updatedAtMs: Int64) -> Bool {
+        guard updatedAtMs > 0 else { return false }
+        return withLock {
+            mintWindows.contains {
+                updatedAtMs >= $0.startedAtMs - Self.mintWindowSlackMs
+                    && updatedAtMs <= $0.expiresAtMs
+            }
+        }
+    }
+
+    public var mintWindowCount: Int {
+        withLock { mintWindows.count }
     }
 
     // MARK: Visibility
@@ -345,7 +529,10 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
                 connectionId: finalConnection,
                 beaconId: record.beaconId,
                 createdAtMs: record.createdAtMs,
-                expiresAtMs: record.expiresAtMs
+                expiresAtMs: record.expiresAtMs,
+                islandMeshPublicKeyHex: record.islandMeshPublicKeyHex,
+                islandPublicKey: record.islandPublicKeyBase64.flatMap { Data(base64Encoded: $0) },
+                forwardedMessageIds: record.forwardedMessageIds ?? []
             )
         }
     }
@@ -405,6 +592,7 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
         withLock {
             records.removeAll()
             tombstones.removeAll()
+            mintWindows.removeAll()
             persistLocked()
         }
     }
@@ -449,6 +637,13 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
         return tombstones != before
     }
 
+    @discardableResult
+    private func pruneMintWindowsLocked(nowMs: Int64) -> Bool {
+        let before = mintWindows.count
+        mintWindows.removeAll { nowMs > $0.expiresAtMs }
+        return mintWindows.count != before
+    }
+
     // MARK: Durable ledger
 
     /// A record whose link outlived its TTL stays loaded here on purpose: its ids must remain hidden
@@ -479,11 +674,31 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
                 connectionId: candidate.connectionId,
                 beaconId: candidate.beaconId,
                 createdAtMs: candidate.createdAtMs,
-                expiresAtMs: candidate.expiresAtMs
+                expiresAtMs: candidate.expiresAtMs,
+                islandMeshPublicKeyHex: candidate.islandMeshPublicKeyHex,
+                islandPublicKeyBase64: candidate.islandPublicKeyBase64,
+                forwardedMessageIds: candidate.forwardedMessageIds
             )
         }
         tombstones = stored.tombstones
-        if pruneTombstonesLocked(nowMs: nowProvider()) {
+        var seenWindow: Set<String> = []
+        mintWindows = (stored.mintWindows ?? []).filter { candidate in
+            let routeId = candidate.routeId.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !routeId.isEmpty, routeId.utf8.count <= 128,
+                  candidate.expiresAtMs > candidate.startedAtMs,
+                  seenWindow.insert(routeId).inserted
+            else { return false }
+            return true
+        }
+        let nowMs = nowProvider()
+        var changed = pruneTombstonesLocked(nowMs: nowMs)
+        if pruneMintWindowsLocked(nowMs: nowMs) { changed = true }
+        if mintWindows.count > Self.maximumMintWindows {
+            mintWindows.sort { $0.startedAtMs < $1.startedAtMs }
+            mintWindows.removeFirst(mintWindows.count - Self.maximumMintWindows)
+            changed = true
+        }
+        if changed {
             persistLocked()
         }
     }
@@ -493,7 +708,8 @@ public final class PopopxBlindRelayHiddenRoutes: @unchecked Sendable {
         let stored = Stored(
             schemaVersion: Self.schemaVersion,
             records: records.values.sorted { $0.routeId < $1.routeId },
-            tombstones: tombstones
+            tombstones: tombstones,
+            mintWindows: mintWindows.isEmpty ? nil : mintWindows
         )
         do {
             try PopopxMeshFileStore.write(stored, to: storeURL)

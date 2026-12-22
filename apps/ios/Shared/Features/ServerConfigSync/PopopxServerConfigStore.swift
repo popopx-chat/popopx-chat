@@ -269,15 +269,23 @@ enum PopopxSystemChatFilter {
         // is written through an ordinary contact/connection the core creates, and neither it nor the
         // chat row it would insert may surface in any list, counter or banner.
         if case let .direct(contact) = info {
+            if PopopxMeshRelayContactsStore().isRelayContact(contact.contactId) { return true }
             if PopopxBlindRelayHiddenRoutes.shared.hides(contactId: contact.contactId) { return true }
             if let connId = contact.activeConn?.connId,
                PopopxBlindRelayHiddenRoutes.shared.hides(connectionId: connId) {
                 return true
             }
         }
-        if case let .contactConnection(connection) = info,
-           PopopxBlindRelayHiddenRoutes.shared.hides(connectionId: connection.pccConnId) {
-            return true
+        if case let .contactConnection(connection) = info {
+            if PopopxBlindRelayHiddenRoutes.shared.hides(connectionId: connection.pccConnId) { return true }
+            // A return-link mint that timed out on the fence can surface its pending connection late,
+            // with no route record naming it. The live mint window is the only witness left.
+            if connection.incognito, connection.initiated, !connection.viaContactUri,
+               PopopxBlindRelayHiddenRoutes.shared.hidesMintedResidue(
+                   updatedAtMs: Int64(connection.updatedAt.timeIntervalSince1970 * 1_000)
+               ) {
+                return true
+            }
         }
         guard let ref = PopopxSystemChatRef(chatType: info.chatType, apiId: info.apiId) else { return false }
         return refs.contains(ref)

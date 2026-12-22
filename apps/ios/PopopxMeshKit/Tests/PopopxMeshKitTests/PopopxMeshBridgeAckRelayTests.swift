@@ -229,6 +229,100 @@ struct PopopxMeshBridgeAckRelayTests {
         #expect(forwardedAfterReplay.count == 1)
     }
 
+    @Test("a relaunched bridge rebuilds its beacon table and uplift routing from the persisted route ledger")
+    func relaunchedBridgeForwardsReceiptFromPersistedRouteState() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_001)
+        let fixture = try await makeRelayFixture(now: now)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-bridge-restart-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storeURL = directory.appendingPathComponent(PopopxBlindRelayHiddenRoutes.fileName)
+        let nowMs: @Sendable () -> Int64 = { PopopxMeshReverseClock.millis(now) }
+        let islandKey = island.meshPublicKeyHex
+
+        let persisted = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        defer { persisted.reset() }
+        let routeId = "route-ack-restart"
+        _ = try #require(persisted.register(
+            routeId: routeId,
+            link: "https://relay.popopx.chat/a#\(String(repeating: "B", count: 43))",
+            connectionId: 77,
+            beaconId: fixture.beaconBundle.replyBeacon.beaconId,
+            expiresAtMs: fixture.beaconBundle.expiresAtMs
+        ))
+        #expect(persisted.bindIsland(
+            routeId: routeId,
+            islandMeshPublicKeyHex: islandKey,
+            islandPublicKey: island.publicKey,
+            expiresAtMs: fixture.beaconBundle.expiresAtMs
+        ))
+        let upliftId = "ack-restart-msg-0001"
+        #expect(persisted.noteForwardedUplift(messageId: upliftId, islandMeshPublicKeyHex: islandKey))
+
+        // Process launch: a fresh ledger reads the file, every persisted beacon is re-installed in a
+        // fresh table, and the uplifts that never got their receipt are noted again.
+        let reloaded = PopopxBlindRelayHiddenRoutes(storeURL: storeURL, nowMs: nowMs)
+        let table = PopopxMeshReverseBeaconTable(trustedProvider: { $0 == islandKey }, now: { now })
+        var restored = 0
+        for route in reloaded.activeRoutes() {
+            guard let beaconId = route.beaconId,
+                  let islandHex = route.islandMeshPublicKeyHex,
+                  let islandPublicKey = route.islandPublicKey
+            else { continue }
+            if await table.restore(
+                beaconId: beaconId,
+                islandMeshPublicKeyHex: islandHex,
+                islandPublicKey: islandPublicKey,
+                expiresAtMs: route.expiresAtMs,
+                now: now
+            ) {
+                restored += 1
+            }
+        }
+        #expect(restored == 1)
+        let service = PopopxMeshReverseBridgeService(table: table, now: { now })
+        let spy = AckRelayForwardSpy()
+        let relayIdentity = relay
+        let node = PopopxMeshReverseBridgeNode(
+            service: service,
+            tracker: PopopxMeshReverseDeliveryTracker(now: { now }),
+            cleanup: { row, mode in await spy.cleanup(row, mode) },
+            forward: { plan in await spy.forwardCarrier(plan) },
+            forwardBridgeAck: { plan in await spy.forwardAck(plan) },
+            identityProvider: { relayIdentity },
+            now: { now }
+        )
+        var renoted = 0
+        for route in reloaded.activeRoutes() {
+            for messageId in route.forwardedMessageIds {
+                if await node.noteForwardedBridgeUplift(
+                    messageId: messageId,
+                    islandMeshPublicKeyHex: route.islandMeshPublicKeyHex ?? "",
+                    now: now
+                ) {
+                    renoted += 1
+                }
+            }
+        }
+        #expect(renoted == 1)
+
+        let ack = try #require(PopopxMeshBridgeDeliveryAck(ackedMessageId: upliftId))
+        let ackText = try #require(ack.encodedText())
+        let row = PopopxMeshReverseSMPRow(contactId: 321, itemId: 654)
+        let result = await node.processInboundBridgeAck(text: ackText, smpRow: row, now: now)
+        let plan = try result.get()
+        #expect(plan.beaconId == fixture.beaconBundle.replyBeacon.beaconId)
+        #expect(plan.ackedMessageId == upliftId)
+        #expect(plan.islandMeshPublicKeyHex == islandKey)
+        let forwarded = await spy.forwardedAcks
+        #expect(forwarded == [plan])
+        let cleanups = await spy.cleanups
+        #expect(cleanups == [AckRelayCleanupCall(row: row, mode: .cidmInternal)])
+
+        #expect(reloaded.clearForwardedUplift(messageId: upliftId))
+        #expect(reloaded.route(routeId: routeId)?.forwardedMessageIds.isEmpty == true)
+    }
+
     @Test("receipt forwarding requires a live registration, an internalized row, and a delivered BLE carrier")
     func relayForwardGuardsAndRetry() async throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)

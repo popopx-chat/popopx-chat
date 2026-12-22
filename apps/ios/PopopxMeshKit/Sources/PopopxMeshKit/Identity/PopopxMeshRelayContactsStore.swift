@@ -15,10 +15,29 @@
 
 import Foundation
 
+private final class PopopxMeshRelayContactsSnapshotCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [String: [Int64]] = [:]
+
+    func withLockedIDs<T>(_ key: String, load: () -> [Int64], _ body: (inout [Int64]) -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        var ids = entries[key] ?? load()
+        let result = body(&ids)
+        entries[key] = ids
+        return result
+    }
+}
+
 public struct PopopxMeshRelayContactsStore: Sendable {
     public static let fileName = "relay_contacts.json"
     public static let schemaVersion = 1
     public static let defaultMaxCount = 128
+
+    // View bodies and unread counters gate on `isRelayContact`; the disk read on every call made
+    // that a synchronous file read per rendered row. The cache is keyed by the standardized path so
+    // every instance pointing at the same file shares one snapshot.
+    private static let snapshotCache = PopopxMeshRelayContactsSnapshotCache()
 
     private struct Stored: Codable {
         var schemaVersion: Int
@@ -37,44 +56,53 @@ public struct PopopxMeshRelayContactsStore: Sendable {
         self.maxCount = max(1, maxCount)
     }
 
+    private var cacheKey: String {
+        fileURL.standardizedFileURL.path
+    }
+
     public func all() -> [Int64] {
-        readStored().contactIds
+        Self.snapshotCache.withLockedIDs(cacheKey, load: { readStored().contactIds }) { $0 }
     }
 
     public func isRelayContact(_ contactId: Int64) -> Bool {
         guard contactId > 0 else { return false }
-        return readStored().contactIds.contains(contactId)
+        return Self.snapshotCache.withLockedIDs(cacheKey, load: { readStored().contactIds }) {
+            $0.contains(contactId)
+        }
     }
 
     @discardableResult
     public func mark(contactId: Int64) -> Bool {
         guard contactId > 0 else { return false }
-        var stored = readStored()
-        guard !stored.contactIds.contains(contactId) else { return false }
-        stored.contactIds.append(contactId)
-        if stored.contactIds.count > maxCount {
-            stored.contactIds.removeFirst(stored.contactIds.count - maxCount)
+        return Self.snapshotCache.withLockedIDs(cacheKey, load: { readStored().contactIds }) { ids in
+            guard !ids.contains(contactId) else { return false }
+            ids.append(contactId)
+            if ids.count > maxCount {
+                ids.removeFirst(ids.count - maxCount)
+            }
+            try? write(Stored(schemaVersion: Self.schemaVersion, contactIds: ids))
+            return true
         }
-        try? write(stored)
-        return true
     }
 
     @discardableResult
     public func remove(contactId: Int64) -> Bool {
         guard contactId > 0 else { return false }
-        var stored = readStored()
-        let before = stored.contactIds.count
-        stored.contactIds.removeAll { $0 == contactId }
-        guard stored.contactIds.count != before else { return false }
-        try? write(stored)
-        return true
+        return Self.snapshotCache.withLockedIDs(cacheKey, load: { readStored().contactIds }) { ids in
+            let before = ids.count
+            ids.removeAll { $0 == contactId }
+            guard ids.count != before else { return false }
+            try? write(Stored(schemaVersion: Self.schemaVersion, contactIds: ids))
+            return true
+        }
     }
 
     public func clear() {
-        var stored = readStored()
-        guard !stored.contactIds.isEmpty else { return }
-        stored.contactIds = []
-        try? write(stored)
+        Self.snapshotCache.withLockedIDs(cacheKey, load: { readStored().contactIds }) { ids in
+            guard !ids.isEmpty else { return }
+            ids = []
+            try? write(Stored(schemaVersion: Self.schemaVersion, contactIds: []))
+        }
     }
 
     private func readStored() -> Stored {

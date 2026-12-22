@@ -3708,10 +3708,11 @@ func processReceivedMsg(_ res: ChatEvent) async {
                 if let replyBeacon = opened.replyBeacon {
                     let cached = await PopopxMeshReverseHost.shared.cacheReplyBeacon(
                         replyBeacon,
-                        contactId: attributedContactId
+                        contactId: attributedContactId,
+                        senderMeshPublicKeyHex: opened.senderMeshPublicKeyHex
                     )
                     PopopxMeshLog.bridge.notice(
-                        "PPXBRG1: reply_beacon beacon=\(replyBeacon.beaconId.prefix(8), privacy: .public) contact=\(attributedContactId, privacy: .public) relay_contact=\(relayContactId, privacy: .public) cached=\(cached ? 1 : 0, privacy: .public)"
+                        "PPXBRG1: reply_beacon beacon=\(replyBeacon.beaconId.prefix(8), privacy: .public) contact=\(attributedContactId, privacy: .public) relay_contact=\(relayContactId, privacy: .public) sender=\(opened.senderMeshPublicKeyHex?.prefix(8) ?? "-", privacy: .public) cached=\(cached ? 1 : 0, privacy: .public)"
                     )
                 }
                 guard await PopopxSharedMessageDeduplicator.shared.claim(id: carrier.messageId) else {
@@ -3847,6 +3848,11 @@ func processReceivedMsg(_ res: ChatEvent) async {
                                 also: carrier.sharedMsgId
                             )
                         }
+                        PopopxMeshBridgeIncomingChats.shared.recordRelayContact(
+                            contactId: attributedContactId,
+                            relayContactId: relayContactId,
+                            beaconId: opened.replyBeacon?.beaconId
+                        )
                         let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
                             contactId: relayContactId,
                             itemId: cItem.id
@@ -3890,6 +3896,16 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     PopopxMeshLog.bridge.warning(
                         "PPXBRG1: synthetic inbox write failed msg_uuid=\(carrier.messageId.prefix(8), privacy: .public) — carrier kept in relay chat contact=\(relayContactId, privacy: .public)"
                     )
+                }
+                // The carrier stays visible in the relay chat as plaintext from here on: that chat is
+                // the conversation now, so it must not remain marked as an anonymous transport leg.
+                if relayContactId != attributedContactId {
+                    let unmarked = PopopxMeshRelayContactsStore().remove(contactId: relayContactId)
+                    if unmarked {
+                        PopopxMeshLog.bridge.notice(
+                            "PPXBRG1: relay contact unmarked contact=\(relayContactId, privacy: .public) attributed=\(attributedContactId, privacy: .public) reason=carrier_visible"
+                        )
+                    }
                 }
                 let openedText = opened.text
                 PopopxMeshLog.bridge.notice(
@@ -6011,6 +6027,43 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
                 "PopopxBlindRelay: swept expired route=\(route.routeId, privacy: .public) contact=\(route.contactId ?? 0, privacy: .public) connection=\(route.connectionId ?? 0, privacy: .public)"
             )
         }
+        await sweepMintedConnectionResidues()
+    }
+
+    /// Deletes incognito pending connections that surfaced inside a return-link mint window without
+    /// any route record naming them (the late row a timed-out mint leaves behind).
+    private func sweepMintedConnectionResidues() async {
+        let candidates: [(connectionId: Int64, updatedAtMs: Int64)] = await MainActor.run {
+            ChatModel.shared.chats.compactMap { chat in
+                guard case let .contactConnection(pcc) = chat.chatInfo,
+                      pcc.incognito, pcc.initiated, !pcc.viaContactUri
+                else { return nil }
+                return (pcc.pccConnId, Int64(pcc.updatedAt.timeIntervalSince1970 * 1_000))
+            }
+        }
+        for candidate in candidates {
+            guard routes.hidesMintedResidue(updatedAtMs: candidate.updatedAtMs) else { continue }
+            guard !routes.hides(connectionId: candidate.connectionId) else { continue }
+            do {
+                try await apiDeleteChat(
+                    type: .contactConnection,
+                    id: candidate.connectionId,
+                    chatDeleteMode: .full(notify: false)
+                )
+            } catch {
+                if !isConnectionAlreadyGone(error) {
+                    PopopxMeshLog.bridge.warning(
+                        "PopopxBlindRelay: minted residue delete failed connection=\(candidate.connectionId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+                    )
+                    continue
+                }
+            }
+            await MainActor.run { ChatModel.shared.removeChat(":\(candidate.connectionId)") }
+            routes.hideConnection(connectionId: candidate.connectionId)
+            PopopxMeshLog.bridge.notice(
+                "PopopxBlindRelay: swept minted connection residue connection=\(candidate.connectionId, privacy: .public)"
+            )
+        }
     }
 
     func mintReturnLink(routeId: String) async -> Result<PopopxBlindRelayMintedLink, PopopxBlindRelaySilentError> {
@@ -6020,6 +6073,7 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
             )
             return .failure(.mintFailed)
         }
+        routes.noteMintAttempt(routeId: routeId)
         let r: APIResult<ChatResponse1> = await PopopxCreationFailover.runCommand(
             .apiAddContact(userId: userId, incognito: true),
             bgTask: false
@@ -6060,6 +6114,7 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
         PopopxMeshLog.bridge.notice(
             "PopopxBlindRelay: minted one-time return link route=\(routeId, privacy: .public) connection=\(connection.pccConnId, privacy: .public)"
         )
+        routes.clearMintAttempt(routeId: routeId)
         return .success(PopopxBlindRelayMintedLink(
             routeId: routeId,
             link: chosen.0,
@@ -7200,6 +7255,7 @@ actor PopopxMeshReverseHost {
 
     func start() async {
         if eventTask == nil {
+            await restorePersistedHiddenRoutes()
             eventTask = Task { [weak self] in
                 let stream = await PopopxMeshEventHub.shared.subscribe()
                 for await event in stream {
@@ -7222,6 +7278,41 @@ actor PopopxMeshReverseHost {
         }
     }
 
+    /// Rebuilds the beacon table and the forwarded-uplift routing from the persisted hidden routes.
+    /// The launch path stops and starts the mesh layer on every boot, so without this a bridge that
+    /// restarted mid-relay could no longer map a returning `PPXBRG1_ACK` to its island beacon.
+    private func restorePersistedHiddenRoutes() async {
+        let routes = PopopxBlindRelayHiddenRoutes.shared.activeRoutes()
+        var beacons = 0
+        var uplifts = 0
+        for route in routes {
+            guard let beaconId = route.beaconId,
+                  let islandKey = route.islandMeshPublicKeyHex,
+                  let islandPublicKey = route.islandPublicKey
+            else { continue }
+            let restored = await bridgeTable.restore(
+                beaconId: beaconId,
+                islandMeshPublicKeyHex: islandKey,
+                islandPublicKey: islandPublicKey,
+                expiresAtMs: route.expiresAtMs
+            )
+            guard restored else { continue }
+            beacons += 1
+            for messageId in route.forwardedMessageIds {
+                if await bridgeNode.noteForwardedBridgeUplift(
+                    messageId: messageId,
+                    islandMeshPublicKeyHex: islandKey
+                ) {
+                    uplifts += 1
+                }
+            }
+        }
+        guard !routes.isEmpty else { return }
+        PopopxMeshLog.bridge.notice(
+            "PPXREV1: restored hidden routes active=\(routes.count, privacy: .public) beacons=\(beacons, privacy: .public) uplifts=\(uplifts, privacy: .public)"
+        )
+    }
+
     func stop() async {
         eventTask?.cancel()
         eventTask = nil
@@ -7234,9 +7325,9 @@ actor PopopxMeshReverseHost {
         await remoteResponder.cache.removeAll()
         await blindIsland.reset()
         await blindBridge.reset()
-        for route in PopopxBlindRelayHiddenRoutes.shared.drainAll() {
-            await PopopxBlindRelaySilentHostDriver.shared.destroySilently(route)
-        }
+        // Hidden routes survive a stop: the launch path runs stop-then-start on every boot and the
+        // persisted routes are what lets a restarted bridge finish the receipts it already promised.
+        // Expired routes are still swept by `PopopxBlindRelaySilentHostDriver.sweepExpiredRoutes()`.
     }
 
     func outboundReplyBeacon(peerMeshPublicKeyHex: String) async -> PopopxMeshReplyBeacon? {
@@ -7259,8 +7350,16 @@ actor PopopxMeshReverseHost {
     }
 
     @discardableResult
-    func cacheReplyBeacon(_ beacon: PopopxMeshReplyBeacon, contactId: Int64) async -> Bool {
-        await remoteResponder.cacheBeacon(beacon, contactId: contactId)
+    func cacheReplyBeacon(
+        _ beacon: PopopxMeshReplyBeacon,
+        contactId: Int64,
+        senderMeshPublicKeyHex: String? = nil
+    ) async -> Bool {
+        await remoteResponder.cacheBeacon(
+            beacon,
+            contactId: contactId,
+            senderMeshPublicKeyHex: senderMeshPublicKeyHex
+        )
     }
 
     func handleRemoteDirectReply(contactId: Int64, text: String, messageId: String) async {
@@ -7446,10 +7545,17 @@ actor PopopxMeshReverseHost {
 
     @discardableResult
     func noteForwardedBridgeUplift(messageId: String, islandMeshPublicKeyHex: String) async -> Bool {
-        await bridgeNode.noteForwardedBridgeUplift(
+        let noted = await bridgeNode.noteForwardedBridgeUplift(
             messageId: messageId,
             islandMeshPublicKeyHex: islandMeshPublicKeyHex
         )
+        if noted {
+            _ = PopopxBlindRelayHiddenRoutes.shared.noteForwardedUplift(
+                messageId: messageId,
+                islandMeshPublicKeyHex: islandMeshPublicKeyHex
+            )
+        }
+        return noted
     }
 
     func handleBridgeDeliveryAck(
@@ -7461,6 +7567,7 @@ actor PopopxMeshReverseHost {
         let result = await bridgeNode.processInboundBridgeAck(text: text, smpRow: row)
         switch result {
         case let .success(plan):
+            _ = PopopxBlindRelayHiddenRoutes.shared.clearForwardedUplift(messageId: plan.ackedMessageId)
             PopopxMeshLog.bridge.notice(
                 "🛰 bridge_ack_forwarded beacon=\(plan.beaconId.prefix(8), privacy: .public) acked_message_id=\(plan.ackedMessageId.prefix(8), privacy: .public) island=\(plan.islandMeshPublicKeyHex.prefix(8), privacy: .public) hop_ttl=\(plan.hopTTL, privacy: .public)"
             )
@@ -7808,6 +7915,20 @@ actor PopopxMeshReverseHost {
             ) else {
                 PopopxMeshLog.bridge.warning(
                     "PPXREV1_REG: return route bind failed route=\(minted.routeId.prefix(8), privacy: .public)"
+                )
+                await abandonMintedReturnLink(routeId: minted.routeId)
+                return
+            }
+            guard let islandPublicKey = grant.replyBeacon.islandPublicKey,
+                  PopopxBlindRelayHiddenRoutes.shared.bindIsland(
+                      routeId: minted.routeId,
+                      islandMeshPublicKeyHex: islandMeshPublicKeyHex,
+                      islandPublicKey: islandPublicKey,
+                      expiresAtMs: grant.replyBeacon.expiresAt
+                  )
+            else {
+                PopopxMeshLog.bridge.warning(
+                    "PPXREV1_REG: return route island bind failed route=\(minted.routeId.prefix(8), privacy: .public)"
                 )
                 await abandonMintedReturnLink(routeId: minted.routeId)
                 return
