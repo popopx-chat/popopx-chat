@@ -210,6 +210,7 @@ object PopopxMeshIdentityExchange {
       if (!released) PopopxSilentChatMask.clearPremaskedRelayIds(contactId = id)
       released || !PopopxSilentChatMask.isPremaskedRelayContact(id)
     },
+    announce: (Long, String) -> Unit = { id, reason -> requestAnnounce(id, reason) },
   ): PopopxMeshContactLink? {
     if (contactId <= 0L) {
       Log.w("POPOPX_MESH", "mesh_identity_recv channel=smp contact=0 rejected=1 reason=invalid_contact")
@@ -278,6 +279,7 @@ object PopopxMeshIdentityExchange {
       )
       releasePremaskAfterIdentity(contactId, premaskOnly, fingerprint, releasePremasked)
       onAdopted(adopted.contactId)
+      if (premaskOnly) announce(adopted.contactId, "mesh_identity_adopted")
       return adopted
     }
     if (own.isNotEmpty()) {
@@ -301,6 +303,7 @@ object PopopxMeshIdentityExchange {
       )
       releasePremaskAfterIdentity(contactId, premaskOnly, fingerprint, releasePremasked)
       onAdopted(adopted.contactId)
+      if (premaskOnly) announce(adopted.contactId, "mesh_identity_adopted")
       return adopted
     }
     val bound = store.bind(
@@ -325,6 +328,7 @@ object PopopxMeshIdentityExchange {
     )
     releasePremaskAfterIdentity(contactId, premaskOnly, fingerprint, releasePremasked)
     onAdopted(bound.contactId)
+    if (premaskOnly) announce(bound.contactId, "mesh_identity_adopted")
     return bound
   }
 }

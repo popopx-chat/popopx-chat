@@ -9727,6 +9727,7 @@ class PopopxReverseMeshBridgeTest {
       assertTrue(PopopxSilentChatMask.isPremaskedRelayContact(940L))
       assertTrue(PopopxSilentChatMask.hidesContact(940L))
       val adoptedIds = mutableListOf<Long>()
+      val announced = mutableListOf<Pair<Long, String>>()
       val adopted = PopopxMeshIdentityExchange.adoptFromSmp(
         contactId = 940L,
         rawText = "PPXID1:${friend.meshPublicKeyHex}",
@@ -9735,9 +9736,11 @@ class PopopxReverseMeshBridgeTest {
         isLiveContact = { it == friendId },
         onAdopted = { adoptedIds += it },
         releasePremasked = { host.releasePremaskedInboundContact(it, "mesh_identity") },
+        announce = { id, reason -> announced += id to reason },
       )
       assertEquals(friendId, assertNotNull(adopted).contactId)
       assertEquals(listOf(friendId), adoptedIds)
+      assertEquals(listOf(friendId to "mesh_identity_adopted"), announced)
       assertFalse(host.isPremaskedInboundContact(940L))
       assertFalse(PopopxSilentChatMask.isPremaskedRelayContact(940L))
       assertFalse(PopopxSilentChatMask.hidesContact(940L))
@@ -9754,9 +9757,14 @@ class PopopxReverseMeshBridgeTest {
         isLiveContact = { it == friendId },
         onAdopted = { adoptedIds += it },
         releasePremasked = { host.releasePremaskedInboundContact(it, "mesh_identity") },
+        announce = { id, reason -> announced += id to reason },
       )
       assertEquals(941L, assertNotNull(newcomerAdopted).contactId)
       assertEquals(listOf(friendId, 941L), adoptedIds)
+      assertEquals(
+        listOf(friendId to "mesh_identity_adopted", 941L to "mesh_identity_adopted"),
+        announced,
+      )
       assertEquals(
         newcomer.meshFingerprintHex,
         assertNotNull(linkStore.forContact(941L).singleOrNull()).meshFingerprint,
@@ -9775,6 +9783,7 @@ class PopopxReverseMeshBridgeTest {
         nowMillis = base + 3_000L,
         isLiveContact = { it == friendId },
         onAdopted = { adoptedIds += it },
+        announce = { id, reason -> announced += id to reason },
       )
       assertEquals(friendId, assertNotNull(fallbackAdopted).contactId)
       assertFalse(PopopxSilentChatMask.isPremaskedRelayContact(4_944L))
@@ -9790,11 +9799,20 @@ class PopopxReverseMeshBridgeTest {
         isLiveContact = { it == friendId },
         onAdopted = { adoptedIds += it },
         releasePremasked = { host.releasePremaskedInboundContact(it, "mesh_identity") },
+        announce = { id, reason -> announced += id to reason },
       )
       assertNull(hardMaskedAdopted)
       assertTrue(PopopxSilentChatMask.hidesContact(945L))
       assertTrue(host.isPremaskedInboundContact(945L) || PopopxSilentChatMask.isPremaskedRelayContact(945L))
       assertEquals(listOf(friendId, 941L, friendId), adoptedIds)
+      assertEquals(
+        listOf(
+          friendId to "mesh_identity_adopted",
+          941L to "mesh_identity_adopted",
+          friendId to "mesh_identity_adopted",
+        ),
+        announced,
+      )
       assertTrue(backend.calls.isEmpty())
     } finally {
       PopopxSilentChatMask.clear()
