@@ -810,9 +810,9 @@ class PopopxChatBlindRelayHostBackend(
 class PopopxBlindRelayProductionHost(
   private val backend: PopopxBlindRelayHostBackend,
   private val nowMillis: () -> Long = { System.currentTimeMillis() },
-  deliveryTtlMillis: Long = 60_000L,
-  // Slow SMP handshakes have been observed near 30 s; keep anonymous delivery from failing early.
-  private val contactReadyTimeoutMillis: Long = 60_000L,
+  deliveryTtlMillis: Long = 180_000L,
+  // Slow SMP handshakes have been observed past 60 s; keep anonymous delivery from failing early.
+  private val contactReadyTimeoutMillis: Long = 150_000L,
   private val scope: CoroutineScope = CoroutineScope(
     SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
       Log.w("POPOPX_MESH", "bridge_anonymous_scope_failed reason=${error::class.simpleName}")
@@ -911,7 +911,10 @@ class PopopxBlindRelayProductionHost(
         executeDelivery(lease, recipientLink, text, trimmed.encodeToByteArray().size)
       }
       delivered ?: run {
-        Log.w("POPOPX_MESH", "bridge_anonymous_delivery_failed reason=timeout")
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_anonymous_delivery_failed reason=timeout delivery_ttl_ms=$deliveryTtlMillis",
+        )
         Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
       }
     } catch (e: CancellationException) {
@@ -1075,7 +1078,7 @@ class PopopxBlindRelayProductionHost(
       Log.w(
         "POPOPX_MESH",
         "bridge_anonymous_delivery_failed reason=contact_not_ready conn=${connectionId ?: 0L} " +
-          "contact=$contactId",
+          "contact=$contactId ready_timeout_ms=$contactReadyTimeoutMillis",
       )
       return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
     }
