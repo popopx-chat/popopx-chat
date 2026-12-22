@@ -304,6 +304,8 @@ class PopopxDirectMeshFallbackTest {
 
   private fun pair(
     bridgeService: PopopxMeshBridgeService? = null,
+    secretsA: FakeMeshSecrets = FakeMeshSecrets(),
+    secretsB: FakeMeshSecrets = FakeMeshSecrets(),
   ): DuplexPair {
     val wireA = DuplexMeshWire(mtu = 4096)
     val wireB = DuplexMeshWire(mtu = 4096)
@@ -316,7 +318,7 @@ class PopopxDirectMeshFallbackTest {
       config = config,
       transport = wireA,
       hub = hubA,
-      secrets = FakeMeshSecrets(),
+      secrets = secretsA,
       nowMillis = { System.currentTimeMillis() },
       relayDelay = { 0.0 },
       bridgeService = bridgeService,
@@ -325,12 +327,61 @@ class PopopxDirectMeshFallbackTest {
       config = config,
       transport = wireB,
       hub = hubB,
-      secrets = FakeMeshSecrets(),
+      secrets = secretsB,
       nowMillis = { System.currentTimeMillis() },
       relayDelay = { 0.0 },
       bridgeService = bridgeService,
     )
     return DuplexPair(a, b, wireA, wireB, EventLog(hubA.subscribe()), EventLog(hubB.subscribe()))
+  }
+
+  @Test
+  fun bleHandshakeExchangesFullPublicKeysAndPersistsFingerprintBindings() = runBlocking {
+    val secretsA = FakeMeshSecrets()
+    val secretsB = FakeMeshSecrets()
+    val pair = pair(secretsA = secretsA, secretsB = secretsB)
+    try {
+      val linkA = assertNotNull(
+        PopopxMeshContactLinkStore(secretsA).bind(
+          81L,
+          pair.b.localMeshFingerprintHex,
+          "smp://peer-b@relay.example/q",
+          nowMillis = 1L,
+        )
+      )
+      val linkB = assertNotNull(
+        PopopxMeshContactLinkStore(secretsB).bind(
+          82L,
+          pair.a.localMeshFingerprintHex,
+          "smp://peer-a@relay.example/q",
+          nowMillis = 1L,
+        )
+      )
+      assertNull(linkA.meshPublicKeyHex)
+      assertNull(linkB.meshPublicKeyHex)
+      pair.start()
+      withTimeout(5_000) {
+        while (true) {
+          val adoptedA = PopopxMeshContactLinkStore(secretsA).forContact(81L).singleOrNull()
+          val adoptedB = PopopxMeshContactLinkStore(secretsB).forContact(82L).singleOrNull()
+          if (adoptedA?.meshPublicKeyHex == pair.b.localMeshPublicKeyHex &&
+            adoptedB?.meshPublicKeyHex == pair.a.localMeshPublicKeyHex
+          ) break
+          delay(10)
+        }
+      }
+      assertEquals(
+        pair.b.localMeshFingerprintHex,
+        PopopxMeshIdentity.fingerprintHex(
+          assertNotNull(
+            assertNotNull(PopopxMeshContactLinkStore(secretsA).forContact(81L).single().meshPublicKeyHex)
+              .meshHexToBytes()
+          )
+        ),
+      )
+    } finally {
+      pair.stop()
+    }
   }
 
   private suspend fun awaitBridgedAck(events: EventLog, messageId: String): PopopxMeshEvent.BridgedAck =
@@ -817,24 +868,45 @@ class PopopxDirectMeshFallbackTest {
   }
 
   @Test
-  fun sendOverMeshRejectsUnknownOrInvalidFingerprintBeforeSending() = runBlocking {
+  fun sendOverMeshDefersUnknownFingerprintAndRejectsInvalidFingerprintBeforeSending() = runBlocking {
     val pair = pair()
+    val queue = PopopxOfflineQueue.inMemory()
     try {
       pair.start()
-      // pair.start() returns once the peer key is recorded; an in-flight Noise XX reply may still land on the wire.
-      fun dataPackets() = pair.wireA.packets().count { it.type != PopopxMeshMessageType.NOISE_HANDSHAKE.wireValue }
+      // pair.start() returns once the peer key is recorded; Noise XX and identity frames may still land on the wire.
+      fun dataPackets() = pair.wireA.packets().count {
+        it.type != PopopxMeshMessageType.NOISE_HANDSHAKE.wireValue &&
+          it.type != PopopxMeshMessageType.NOISE_ENCRYPTED.wireValue
+      }
       val sentBefore = dataPackets()
       val unknown = link(45L, "ab".repeat(32), updated = 1L)
-      assertFailsWith<IllegalArgumentException> {
-        PopopxDirectMeshChat.sendOverMesh(pair.a, unknown, "nobody home", messageId = "unknown-1")
-      }
+      val deferred = PopopxDirectMeshChat.sendOverMesh(
+        pair.a,
+        unknown,
+        "nobody home",
+        messageId = "unknown-1",
+        itemId = -4501L,
+        timestampMillis = 1_800_000_000_000L,
+        offlineQueue = queue,
+      )
+      assertEquals("unknown-1", deferred.meta.msgUuid)
+      assertTrue(deferred.meta.itemStatus is CIStatus.SndQueued)
+      val queued = assertNotNull(queue.entry("unknown-1"))
+      assertEquals(45L, queued.contactId)
+      assertEquals(PopopxOfflinePhase.QUEUED, queued.phase)
+      assertFalse(queued.bleDelivered)
+      assertTrue(queued.pendingSmp)
+      assertEquals("nobody home", queued.text)
+
       val invalid = link(46L, "not-a-key", updated = 1L)
       assertFailsWith<IllegalArgumentException> {
-        PopopxDirectMeshChat.sendOverMesh(pair.a, invalid, "bad", messageId = "invalid-1")
+        PopopxDirectMeshChat.sendOverMesh(pair.a, invalid, "bad", messageId = "invalid-1", offlineQueue = queue)
       }
+      assertNull(queue.entry("invalid-1"))
       assertEquals(sentBefore, dataPackets())
     } finally {
       pair.stop()
+      queue.clear()
     }
   }
 

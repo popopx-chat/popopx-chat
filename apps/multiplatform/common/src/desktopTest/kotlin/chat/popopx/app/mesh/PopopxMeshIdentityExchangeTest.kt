@@ -1,0 +1,211 @@
+package chat.popopx.app.mesh
+
+import chat.popopx.common.mesh.PopopxMeshContactLinkStore
+import chat.popopx.common.mesh.PopopxMeshControlFrame
+import chat.popopx.common.mesh.PopopxMeshIdentity
+import chat.popopx.common.mesh.PopopxMeshIdentityExchange
+import chat.popopx.common.mesh.PopopxMeshMessageType
+import chat.popopx.common.mesh.PopopxMeshSecretStore
+import kotlinx.coroutines.runBlocking
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PopopxMeshIdentityExchangeTest {
+  @Test
+  fun meshIdentityFrameParsesCanonicalLowercaseAndRejectsMalformedKeys() {
+    val identity = PopopxMeshIdentity.generate()
+    val key = identity.meshPublicKeyHex
+    val frame = PopopxMeshControlFrame.MeshIdentity(key.uppercase())
+    assertEquals("PPXID1:$key", frame.text)
+    assertEquals(key, frame.meshPublicKey)
+    assertEquals(PopopxMeshMessageType.MESH_IDENTITY, frame.messageType)
+    assertEquals(frame.text, frame.payload.decodeToString())
+
+    val parsed = assertNotNull(
+      PopopxMeshControlFrame.of("PPXID1:${key.uppercase()}") as? PopopxMeshControlFrame.MeshIdentity
+    )
+    assertEquals("PPXID1:$key", parsed.text)
+    assertEquals(PopopxMeshMessageType.MESH_IDENTITY, parsed.messageType)
+    assertEquals(parsed, PopopxMeshIdentityExchange.parseIdentity(" \n PPXID1:$key \t"))
+
+    for (bad in listOf(
+      "PPXID1:",
+      "PPXID1:abc",
+      "PPXID1:${key.dropLast(2)}",
+      "PPXID1:${key}00",
+      "PPXID1:${"zz".repeat(32)}",
+      "PPXID2:$key",
+      "prefix PPXID1:$key",
+    )) {
+      assertNull(PopopxMeshIdentityExchange.parseIdentity(bad), "must reject $bad")
+    }
+  }
+
+  @Test
+  fun localPublicKeyReadsStoredIdentityWithoutGeneratingOne() {
+    val identity = PopopxMeshIdentity.generate()
+    val secrets = FakeMeshSecrets()
+    secrets.items[
+      "${PopopxMeshSecretStore.IDENTITY_SERVICE}/${PopopxMeshSecretStore.IDENTITY_ACCOUNT}"
+    ] = identity.privateSeed
+    assertEquals(
+      identity.meshPublicKeyHex,
+      PopopxMeshIdentityExchange.localPublicKeyHex(secrets, mountedEngine = null),
+    )
+    assertNull(PopopxMeshIdentityExchange.localPublicKeyHex(FakeMeshSecrets(), mountedEngine = null))
+  }
+
+  @Test
+  fun announceSendsCanonicalKeyOnlyPayloadAndDeletesInternalItems() = runBlocking<Unit> {
+    val identity = PopopxMeshIdentity.generate()
+    val sent = mutableListOf<Pair<Long, String>>()
+    val deleted = mutableListOf<Pair<Long, List<Long>>>()
+    val sentOk = PopopxMeshIdentityExchange.announceNow(
+      contactId = 4242L,
+      keyHex = identity.meshPublicKeyHex.uppercase(),
+      reason = "test",
+      nowMillis = 1_000L,
+      sendText = { contactId, text ->
+        sent += contactId to text
+        listOf(71L, 72L)
+      },
+      deleteItems = { contactId, itemIds ->
+        deleted += contactId to itemIds
+        true
+      },
+    )
+    assertTrue(sentOk)
+    assertEquals(4242L to "PPXID1:${identity.meshPublicKeyHex}", sent.single())
+    assertEquals(4242L to listOf(71L, 72L), deleted.single())
+
+    sent.clear()
+    deleted.clear()
+    var deleteCalled = false
+    val emptySend = PopopxMeshIdentityExchange.announceNow(
+      contactId = 4243L,
+      keyHex = identity.meshPublicKeyHex,
+      sendText = { _, _ ->
+        sent += 4243L to "sent"
+        emptyList()
+      },
+      deleteItems = { _, _ ->
+        deleteCalled = true
+        true
+      },
+    )
+    assertFalse(emptySend)
+    assertTrue(sent.isNotEmpty())
+    assertFalse(deleteCalled)
+    assertFalse(
+      PopopxMeshIdentityExchange.announceNow(
+        contactId = 4244L,
+        keyHex = "not-a-key",
+        sendText = { _, _ -> error("invalid key must not be sent") },
+        deleteItems = { _, _ -> true },
+      )
+    )
+    assertFalse(
+      PopopxMeshIdentityExchange.announceNow(
+        contactId = 0L,
+        keyHex = identity.meshPublicKeyHex,
+        sendText = { _, _ -> error("invalid contact must not be sent") },
+        deleteItems = { _, _ -> true },
+      )
+    )
+  }
+
+  @Test
+  fun adoptFromSmpValidatesFingerprintPersistsAndRebindsPreferredOrNewestContact() {
+    val peer = PopopxMeshIdentity.generate()
+    val key = peer.meshPublicKeyHex
+    val fp = peer.meshFingerprintHex
+    val secrets = FakeMeshSecrets()
+    val store = PopopxMeshContactLinkStore(secrets)
+    assertNotNull(store.bind(51L, fp, "smp://peer-old@relay.example/q", nowMillis = 100L))
+    assertNotNull(store.bind(52L, fp, "smp://peer-new@relay.example/q", nowMillis = 200L))
+
+    val callbacks = mutableListOf<Long>()
+    val preferred = assertNotNull(
+      PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 51L,
+        rawText = " \nPPXID1:${key.uppercase()}\t",
+        store = store,
+        nowMillis = 300L,
+        onAdopted = { callbacks += it },
+      )
+    )
+    assertEquals(51L, preferred.contactId)
+    assertEquals(key, preferred.meshPublicKeyHex)
+    assertEquals(300L, preferred.updatedAtMillis)
+    assertEquals(listOf(51L), callbacks)
+
+    val reloaded = PopopxMeshContactLinkStore(secrets)
+    assertEquals(listOf(key, key), reloaded.forFingerprint(fp).map { it.meshPublicKeyHex })
+    assertEquals(200L, reloaded.forContact(52L).single().updatedAtMillis)
+
+    assertNotNull(
+      reloaded.bind(52L, fp, "smp://peer-new@relay.example/q", nowMillis = 350L)
+    )
+    val rebound = assertNotNull(
+      PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 99L,
+        rawText = "PPXID1:$key",
+        store = reloaded,
+        nowMillis = 400L,
+        onAdopted = { callbacks += it },
+      )
+    )
+    assertEquals(52L, rebound.contactId)
+    assertEquals(400L, rebound.updatedAtMillis)
+    assertEquals(listOf(51L, 52L), callbacks)
+  }
+
+  @Test
+  fun adoptFromSmpRejectsUnknownFingerprintMalformedPayloadAndInvalidContact() {
+    val peer = PopopxMeshIdentity.generate()
+    val other = PopopxMeshIdentity.generate()
+    val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+    assertNotNull(store.bind(61L, peer.meshFingerprintHex, "smp://peer@relay.example/q", nowMillis = 10L))
+    val callbacks = mutableListOf<Long>()
+
+    assertNull(
+      PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 61L,
+        rawText = "PPXID1:${other.meshPublicKeyHex}",
+        store = store,
+        onAdopted = { callbacks += it },
+      )
+    )
+    for (bad in listOf(
+      "PPXID1:",
+      "PPXID1:abc",
+      "PPXID1:${peer.meshPublicKeyHex}00",
+      "PPXID2:${peer.meshPublicKeyHex}",
+      "not an identity",
+    )) {
+      assertNull(
+        PopopxMeshIdentityExchange.adoptFromSmp(
+          contactId = 61L,
+          rawText = bad,
+          store = store,
+          onAdopted = { callbacks += it },
+        ),
+        "must reject $bad",
+      )
+    }
+    assertNull(
+      PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 0L,
+        rawText = "PPXID1:${peer.meshPublicKeyHex}",
+        store = store,
+        onAdopted = { callbacks += it },
+      )
+    )
+    assertTrue(callbacks.isEmpty())
+    assertNull(store.forContact(61L).single().meshPublicKeyHex)
+  }
+}

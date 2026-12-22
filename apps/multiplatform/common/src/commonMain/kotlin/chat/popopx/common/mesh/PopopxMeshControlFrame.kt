@@ -27,6 +27,12 @@ sealed class PopopxMeshControlFrame(val text: String) {
   class ReverseBeaconNack(val nackPayload: String) :
     PopopxMeshControlFrame(REVERSE_BEACON_NACK_PREFIX + nackPayload)
 
+  /** Canonical full mesh public key exchange (`PPXID1:`), wire key-only and lowercase. */
+  class MeshIdentity(meshPublicKey: String) :
+    PopopxMeshControlFrame(MESH_IDENTITY_PREFIX + meshPublicKey.trim().lowercase()) {
+    val meshPublicKey: String = text.removePrefix(MESH_IDENTITY_PREFIX)
+  }
+
   val messageType: PopopxMeshMessageType
     get() = when (this) {
       is PairingRequest -> PopopxMeshMessageType.PAIRING_REQUEST
@@ -36,6 +42,7 @@ sealed class PopopxMeshControlFrame(val text: String) {
       is ReverseBeaconRegistration -> PopopxMeshMessageType.REVERSE_BEACON_REGISTRATION
       is ReverseBeaconGrant -> PopopxMeshMessageType.REVERSE_BEACON_GRANT
       is ReverseBeaconNack -> PopopxMeshMessageType.REVERSE_BEACON_NACK
+      is MeshIdentity -> PopopxMeshMessageType.MESH_IDENTITY
     }
 
   val payload: ByteArray get() = text.encodeToByteArray()
@@ -53,6 +60,7 @@ sealed class PopopxMeshControlFrame(val text: String) {
     const val PAIRING_ACK_PREFIX: String = "SYS_POPOPX_ACK:"
     const val DELIVERY_ACK_PREFIX: String = "BLE_ACK:"
     const val BRIDGED_ACK_PREFIX: String = "BRIDGED_ACK:"
+    const val MESH_IDENTITY_PREFIX: String = "PPXID1:"
     const val REVERSE_BEACON_REGISTRATION_PREFIX: String =
       PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX
     const val REVERSE_BEACON_GRANT_PREFIX: String =
@@ -92,6 +100,11 @@ sealed class PopopxMeshControlFrame(val text: String) {
       text.startsWith(BRIDGED_ACK_PREFIX) -> {
         val id = text.substring(BRIDGED_ACK_PREFIX.length)
         if (id.isEmpty() || id.length > MAX_ARGUMENT_LENGTH) null else BridgedAck(id)
+      }
+
+      text.startsWith(MESH_IDENTITY_PREFIX) -> {
+        val key = text.substring(MESH_IDENTITY_PREFIX.length)
+        if (key.isMeshPublicKey()) MeshIdentity(key) else null
       }
 
       text.startsWith(REVERSE_BEACON_REGISTRATION_PREFIX) -> {

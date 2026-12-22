@@ -163,6 +163,7 @@ class PopopxMeshEngine(
     sendState = { payload, target, messageId -> sendGroupStateInternal(payload, target, messageId) },
   )
   private val bindingStore = PopopxMeshBindingStore(secrets)
+  private val contactLinks = PopopxMeshContactLinkStore(secrets)
   private val pairingCoordinator = PopopxMeshPairingCoordinator(
     bindings = bindingStore,
     policyStore = pairingPolicyStore,
@@ -1295,6 +1296,7 @@ class PopopxMeshEngine(
       PopopxMeshMessageType.REVERSE_BEACON_REGISTRATION,
       PopopxMeshMessageType.REVERSE_BEACON_GRANT,
       PopopxMeshMessageType.REVERSE_BEACON_NACK,
+      PopopxMeshMessageType.MESH_IDENTITY,
       -> {
         Log.i(
           "POPOPX_MESH",
@@ -1493,6 +1495,14 @@ class PopopxMeshEngine(
     publish(PopopxMeshEvent.PeerAppeared(record.peer))
     settleHandshakeWaiters(meshHex)
     if (knownMeshPublicKeyHex != null && knownMeshPublicKeyHex != meshHex) settleHandshakeWaiters(knownMeshPublicKeyHex)
+    try {
+      sendControlOnThread(PopopxMeshControlFrame.MeshIdentity(identityValue.meshPublicKeyHex), meshHex)
+      Log.i("POPOPX_MESH", "mesh_identity_sent channel=ble peer=${meshHex.take(8)}")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "mesh_identity_send_failed channel=ble peer=${meshHex.take(8)} reason=${e::class.simpleName}")
+    }
   }
 
   /**
@@ -1691,6 +1701,32 @@ class PopopxMeshEngine(
         is PopopxMeshControlFrame.ReverseBeaconRegistration -> {}
         is PopopxMeshControlFrame.ReverseBeaconGrant -> {}
         is PopopxMeshControlFrame.ReverseBeaconNack -> {}
+        is PopopxMeshControlFrame.MeshIdentity -> {
+          val authenticated = meshHex
+          val carried = frame.meshPublicKey
+          val expected = PopopxMeshIdentity.fingerprintHex(authenticated.meshHexToBytes() ?: ByteArray(0))
+          if (carried != authenticated) {
+            Log.w(
+              "POPOPX_MESH",
+              "mesh_identity_reject channel=ble sender=${authenticated.take(8)} reason=key_mismatch",
+            )
+          } else {
+            val adopted = contactLinks.adoptPublicKey(
+              meshPublicKeyHex = carried,
+              expectedFingerprint = expected,
+              authenticatedPublicKeyHex = authenticated,
+            )
+            Log.i(
+              "POPOPX_MESH",
+              "mesh_identity_recv channel=ble sender=${authenticated.take(8)} " +
+                "adopted=${if (adopted != null) 1 else 0} contact=${adopted?.contactId ?: 0L}",
+            )
+            if (adopted != null) {
+              PopopxMessageRouter.shared.requestFlushForContact(adopted.contactId, "mesh_identity_ble")
+            }
+          }
+          return true
+        }
       }
     }
     publish(

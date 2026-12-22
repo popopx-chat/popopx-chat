@@ -9,6 +9,7 @@ import chat.popopx.common.invite.classifyReceivedLink
 import chat.popopx.common.invite.popopxInviteLinkURI
 import chat.popopx.common.invite.popopxSharedLink
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
+import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxMeshSecretStore
 import chat.popopx.common.mesh.PopopxMeshWipe
 import chat.popopx.common.model.CreatedConnLink
@@ -178,6 +179,59 @@ class PopopxMeshQrFingerprintTest {
     assertTrue(store.removeContact(7L))
     assertEquals(emptyList(), store.all())
     assertEquals(emptyList(), PopopxMeshContactLinkStore(secrets).all())
+  }
+
+  @Test
+  fun adoptPublicKeyPersistsValidatedKeyAndFailsClosed() {
+    val identity = PopopxMeshIdentity.generate()
+    val other = PopopxMeshIdentity.generate()
+    val key = identity.meshPublicKeyHex
+    val keyFp = identity.meshFingerprintHex
+    val secrets = FakeMeshSecrets()
+    val store = PopopxMeshContactLinkStore(secrets)
+    assertNotNull(store.bind(71L, keyFp, "smp://peer-a@relay.example/q", nowMillis = 100L))
+    assertNotNull(store.bind(72L, keyFp, "smp://peer-b@relay.example/q", nowMillis = 200L))
+
+    assertNull(store.adoptPublicKey(key, expectedFingerprint = fp, nowMillis = 300L))
+    assertNull(store.adoptPublicKey(key, expectedFingerprint = keyFp, authenticatedPublicKeyHex = other.meshPublicKeyHex))
+    assertNull(store.adoptPublicKey(key, expectedFingerprint = "bad"))
+    assertNull(store.adoptPublicKey("not-a-key", expectedFingerprint = keyFp))
+    assertNull(store.adoptPublicKey(key.dropLast(2), expectedFingerprint = keyFp))
+    assertNull(store.adoptPublicKey("$key" + "00", expectedFingerprint = keyFp))
+    assertNull(store.adoptPublicKey(other.meshPublicKeyHex))
+    assertNull(store.adoptPublicKey(key, authenticatedPublicKeyHex = other.meshPublicKeyHex))
+    assertTrue(store.forContact(71L).single().meshPublicKeyHex == null)
+    assertTrue(store.forContact(72L).single().meshPublicKeyHex == null)
+
+    val newest = assertNotNull(
+      store.adoptPublicKey(
+        key.uppercase(),
+        expectedFingerprint = keyFp.uppercase(),
+        authenticatedPublicKeyHex = key.uppercase(),
+        nowMillis = 300L,
+      )
+    )
+    assertEquals(72L, newest.contactId)
+    assertEquals(key, newest.meshPublicKeyHex)
+    assertEquals(300L, newest.updatedAtMillis)
+    val promotedA = store.forContact(71L).single()
+    assertEquals(key, promotedA.meshPublicKeyHex)
+    assertEquals(100L, promotedA.updatedAtMillis)
+
+    val preferred = assertNotNull(
+      store.adoptPublicKey(
+        key,
+        expectedFingerprint = keyFp,
+        preferredContactId = 71L,
+        nowMillis = 400L,
+      )
+    )
+    assertEquals(71L, preferred.contactId)
+    assertEquals(400L, preferred.updatedAtMillis)
+    val reloaded = PopopxMeshContactLinkStore(secrets)
+    assertEquals(listOf(key, key), reloaded.forFingerprint(keyFp).map { it.meshPublicKeyHex })
+    assertEquals(key, reloaded.forFingerprint(keyFp).first { it.contactId == 71L }.meshPublicKeyHex)
+    assertEquals(300L, reloaded.forFingerprint(keyFp).first { it.contactId == 72L }.updatedAtMillis)
   }
 
   @Test

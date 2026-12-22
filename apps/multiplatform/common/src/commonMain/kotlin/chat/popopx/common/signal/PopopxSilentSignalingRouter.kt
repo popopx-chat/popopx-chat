@@ -179,6 +179,8 @@ class PopopxSilentSignalingRouter(
   private val retiredContacts = LinkedHashSet<Long>()
   private val retiredConnections = LinkedHashSet<Long>()
   private var loaded = false
+  private val loadLock = Any()
+  private val tombstoneLock = Any()
 
   /**
    * Restore the persisted pending table once. Start-up only: the one non-suspend writer, justified
@@ -188,17 +190,32 @@ class PopopxSilentSignalingRouter(
    * consumed stays hidden from the first frame of this one.
    */
   fun loadIfNeeded() {
-    if (loaded) return
-    loaded = true
-    pendingRequests.clear()
-    pendingRequests.putAll(pendingStore.load())
-    publishSnapshots()
-    for (connectionId in pendingRequests.keys) PopopxSilentChatMask.maskConnection(connectionId)
-    retiredContacts.clear()
-    retiredContacts.addAll(tombstoneStore.loadContactIds())
-    retiredConnections.clear()
-    retiredConnections.addAll(tombstoneStore.loadConnectionIds())
-    PopopxSilentChatMask.setRetired(retiredContacts.toSet(), retiredConnections.toSet())
+    synchronized(loadLock) {
+      if (loaded) return
+      loaded = true
+      pendingRequests.clear()
+      pendingRequests.putAll(pendingStore.load())
+      publishSnapshots()
+      for (connectionId in pendingRequests.keys) PopopxSilentChatMask.maskConnection(connectionId)
+      synchronized(tombstoneLock) {
+        retiredContacts.clear()
+        retiredContacts.addAll(tombstoneStore.loadContactIds())
+        retiredConnections.clear()
+        retiredConnections.addAll(tombstoneStore.loadConnectionIds())
+        PopopxSilentChatMask.setRetired(retiredContacts.toSet(), retiredConnections.toSet())
+      }
+    }
+  }
+
+  /**
+   * Persists anonymous blind-relay ids as tombstones immediately, even while a lease is still live.
+   * The host mints/observes these ids off the UI thread and a process kill must not bring their rows
+   * back on the next launch; the synchronous variant lets non-suspend host entry points retire ids
+   * before returning.
+   */
+  fun retireAnonymousRelayIds(contactId: Long? = null, connectionId: Long? = null) {
+    loadIfNeeded()
+    retireSilentIdsSync(contactId, connectionId)
   }
 
   private fun savePendingRequests() = pendingStore.save(pendingSnapshot)
@@ -742,28 +759,37 @@ class PopopxSilentSignalingRouter(
   }
 
   /**
-   * Moves consumed ids out of the live masks into the retired table and persists it. The mutation
-   * is serialized under [stateLock] (the inbound pump and a leg timer can settle concurrently);
-   * the settings write and the mask push run outside it, off the published copies.
+   * Moves consumed ids out of the live masks into the retired table and persists it. The mutation,
+   * settings write and mask push share [tombstoneLock]: the host now retires live anonymous ids from
+   * non-suspend event callbacks while the inbound pump and a leg timer can settle concurrently, and
+   * a stale snapshot must never overwrite a newer tombstone table.
    */
   private suspend fun retireSilentIds(contactId: Long?, connectionId: Long?) {
-    val (contacts, connections) = stateLock.withLock {
-      contactId?.let {
+    retireSilentIdsSync(contactId, connectionId)
+  }
+
+  private fun retireSilentIdsSync(contactId: Long?, connectionId: Long?) {
+    val normalizedContact = contactId?.takeIf { it > 0L }
+    val normalizedConnection = connectionId?.takeIf { it > 0L }
+    if (normalizedContact == null && normalizedConnection == null) return
+    synchronized(tombstoneLock) {
+      normalizedContact?.let {
         retiredContacts.remove(it)
         retiredContacts.add(it)
       }
-      connectionId?.let {
+      normalizedConnection?.let {
         retiredConnections.remove(it)
         retiredConnections.add(it)
       }
       while (retiredContacts.size > PopopxSignalLimits.MAXIMUM_TOMBSTONES) retiredContacts.remove(retiredContacts.first())
       while (retiredConnections.size > PopopxSignalLimits.MAXIMUM_TOMBSTONES) retiredConnections.remove(retiredConnections.first())
-      retiredContacts.toSet() to retiredConnections.toSet()
+      val contacts = retiredContacts.toSet()
+      val connections = retiredConnections.toSet()
+      tombstoneStore.save(contacts, connections)
+      PopopxSilentChatMask.setRetired(contacts, connections)
+      normalizedContact?.let { PopopxSilentChatMask.unmaskContact(it) }
+      normalizedConnection?.let { PopopxSilentChatMask.unmaskConnection(it) }
     }
-    tombstoneStore.save(contacts, connections)
-    PopopxSilentChatMask.setRetired(contacts, connections)
-    contactId?.let { PopopxSilentChatMask.unmaskContact(it) }
-    connectionId?.let { PopopxSilentChatMask.unmaskConnection(it) }
   }
 
   /**

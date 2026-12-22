@@ -63,6 +63,7 @@ internal object PopopxMeshVerdicts {
         PopopxMeshMessageType.REVERSE_BEACON_REGISTRATION -> "reverseBeaconRegistration"
         PopopxMeshMessageType.REVERSE_BEACON_GRANT -> "reverseBeaconGrant"
         PopopxMeshMessageType.REVERSE_BEACON_NACK -> "reverseBeaconNack"
+        PopopxMeshMessageType.MESH_IDENTITY -> "meshIdentity"
         PopopxMeshMessageType.MESH_BRIDGE -> "meshBridge"
       }
     return "Optional(PopopxMeshKit.PopopxMeshMessageType.$case)"

@@ -141,6 +141,51 @@ class PopopxMeshContactLinkStore(
     return link
   }
 
+  /**
+   * Persists a full key announced for an already-bound fingerprint, verifying it hashes to that
+   * fingerprint and, when supplied, equals the key authenticated by the transport. Existing rows
+   * sharing the fingerprint all receive the key; the preferred (or newest) active friend row is
+   * refreshed so a fingerprint fork rebinds to the newest live contact. Unknown fingerprints fail
+   * closed.
+   */
+  fun adoptPublicKey(
+    meshPublicKeyHex: String?,
+    expectedFingerprint: String? = null,
+    authenticatedPublicKeyHex: String? = null,
+    preferredContactId: Long? = null,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): PopopxMeshContactLink? {
+    val publicKey = meshPublicKeyHex?.trim()?.lowercase()?.takeIf { it.isMeshPublicKey() } ?: return null
+    val bytes = publicKey.meshHexToBytes() ?: return null
+    if (bytes.size != PopopxMeshIdentity.KEY_BYTE_COUNT) return null
+    val fingerprint = PopopxMeshFingerprint.normalize(PopopxMeshIdentity.fingerprintHex(bytes)) ?: return null
+    val expected = expectedFingerprint?.let {
+      PopopxMeshFingerprint.normalize(it) ?: return null
+    }
+    if (expected != null && expected != fingerprint) return null
+    val authenticated = authenticatedPublicKeyHex?.trim()?.lowercase()
+    if (authenticated != null && authenticated != publicKey) return null
+    if (!ensureLoaded()) return null
+    val matching = links.values.filter { it.meshFingerprint == fingerprint }
+    if (matching.isEmpty()) return null
+    val preferred = preferredContactId?.takeIf { it > 0L }
+    val target = matching.firstOrNull { preferred != null && it.contactId == preferred }
+      ?: matching.maxByOrNull { it.updatedAtMillis }
+      ?: return null
+    for (link in matching) {
+      val rebound = link.contactId == target.contactId
+      val updatedKey = publicKey.takeIf { link.meshPublicKeyHex != publicKey }
+      if (rebound || updatedKey != null) {
+        links[key(link.contactId, link.meshFingerprint)] = link.copy(
+          meshPublicKeyHex = publicKey,
+          updatedAtMillis = if (rebound) maxOf(link.updatedAtMillis, nowMillis) else link.updatedAtMillis,
+        )
+      }
+    }
+    persist()
+    return links[key(target.contactId, target.meshFingerprint)]
+  }
+
   fun forContact(contactId: Long): List<PopopxMeshContactLink> {
     if (!ensureLoaded()) return emptyList()
     return links.values.filter { it.contactId == contactId }.sortedByDescending { it.updatedAtMillis }

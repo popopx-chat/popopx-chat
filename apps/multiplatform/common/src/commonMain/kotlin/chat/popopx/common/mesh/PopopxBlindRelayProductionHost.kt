@@ -18,6 +18,7 @@ import chat.popopx.common.model.PopopxDomain
 import chat.popopx.common.model.popopxChatLink
 import chat.popopx.common.platform.Log
 import chat.popopx.common.signal.PopopxSilentChatMask
+import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -816,6 +817,7 @@ class PopopxBlindRelayProductionHost(
       Log.w("POPOPX_MESH", "bridge_anonymous_scope_failed reason=${error::class.simpleName}")
     },
   ),
+  private val onAnonymousRelayIds: (Long?, Long?) -> Unit = { _, _ -> },
 ) {
   private enum class Kind { Delivery, Reply }
 
@@ -857,6 +859,17 @@ class PopopxBlindRelayProductionHost(
   }
 
   fun handler(): PopopxAnonymousSMPDelivering = anonymousHandler
+
+  private fun retireAnonymousIds(contactId: Long? = null, connectionId: Long? = null) {
+    val normalizedContact = contactId?.takeIf { it > 0L }
+    val normalizedConnection = connectionId?.takeIf { it > 0L }
+    if (normalizedContact == null && normalizedConnection == null) return
+    try {
+      onAnonymousRelayIds(normalizedContact, normalizedConnection)
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "bridge_anonymous_retire_failed reason=${e::class.simpleName}")
+    }
+  }
 
   suspend fun deliverAnonymousText(
     text: String,
@@ -1053,6 +1066,7 @@ class PopopxBlindRelayProductionHost(
       lease.contactId = contactId
       if (connectionId != null) lease.connectionId = connectionId
     }
+    retireAnonymousIds(contactId, connectionId)
     connectionId?.let { PopopxSilentChatMask.maskConnection(it) }
     PopopxSilentChatMask.maskContact(contactId)
     val readyContact = backend.awaitPreparedContact(contactId, contactReadyTimeoutMillis)
@@ -1127,6 +1141,7 @@ class PopopxBlindRelayProductionHost(
       return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
     }
     synchronized(lock) { lease.connectionId = connectionId }
+    retireAnonymousIds(connectionId = connectionId)
     PopopxSilentChatMask.maskConnection(connectionId)
     try {
       backend.publishPendingConnection(connectionId)
@@ -1149,6 +1164,7 @@ class PopopxBlindRelayProductionHost(
       return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
     }
     synchronized(lock) { lease.contactId = contactId }
+    retireAnonymousIds(contactId = contactId)
     val modelReady = ChatModel.getContactChat(contactId)?.let { chat ->
       (chat.chatInfo as? ChatInfo.Direct)?.contact?.sndReady == true
     } == true
@@ -1230,6 +1246,7 @@ class PopopxBlindRelayProductionHost(
         Log.w("POPOPX_MESH", "bridge_anonymous_mint_failed reason=invitation_unavailable beacon=$id")
         return@withLock null
       }
+      retireAnonymousIds(connectionId = invitation.connectionId)
       val fullLink = invitation.fullInvitationLink.trim()
       val shortLink = invitation.shortInvitationLink?.trim()?.takeIf { it.isNotEmpty() }
       val header = resolveMintedHeader(fullLink)
@@ -1308,6 +1325,7 @@ class PopopxBlindRelayProductionHost(
     shortLink: String?,
     connectionId: Long,
   ) {
+    retireAnonymousIds(connectionId = connectionId)
     val deleted = try {
       backend.deleteConnection(connectionId)
     } catch (e: CancellationException) {
@@ -1362,6 +1380,7 @@ class PopopxBlindRelayProductionHost(
     val connectionId = contact.activeConn?.connId?.takeIf { it > 0L }
     val requestId = contact.contactRequestId?.takeIf { it > 0L }
     var tracked = false
+    var learnedConnectionId: Long? = connectionId
     val matched = synchronized(lock) {
       val lease = (deliveries.values + replyQueues.values).firstOrNull {
         !it.releasing && !it.directTarget &&
@@ -1372,11 +1391,13 @@ class PopopxBlindRelayProductionHost(
       if (existing == null && lease == null && !requestLike) return@synchronized false
       if (lease != null) {
         if (lease.connectionId == null && connectionId != null) lease.connectionId = connectionId
+        if (lease.connectionId != null) learnedConnectionId = lease.connectionId
         if (lease.contactId == null) lease.contactId = contactId
         if (requestId != null) lease.requestIds.add(requestId)
       } else {
         if (existing != null) {
           if (existing.connectionId == null && connectionId != null) existing.connectionId = connectionId
+          if (existing.connectionId != null) learnedConnectionId = existing.connectionId
           if (requestId != null) existing.requestIds.add(requestId)
         } else {
           inboundTemps[contactId] = InboundTempContact(contactId, connectionId).also { temp ->
@@ -1388,6 +1409,7 @@ class PopopxBlindRelayProductionHost(
       true
     }
     if (!matched) return false
+    retireAnonymousIds(contactId, learnedConnectionId)
     connectionId?.let { PopopxSilentChatMask.maskConnection(it) }
     PopopxSilentChatMask.maskContact(contactId)
     requestId?.let { PopopxSilentChatMask.maskRequest(it) }
@@ -1491,7 +1513,9 @@ class PopopxBlindRelayProductionHost(
       true
     }
     if (matched) {
-      connectionId?.let { PopopxSilentChatMask.maskConnection(it) }
+      val learnedConnection = connectionId
+      retireAnonymousIds(contactId, learnedConnection)
+      learnedConnection?.let { PopopxSilentChatMask.maskConnection(it) }
       PopopxSilentChatMask.maskContact(contactId)
       val modelReady = ChatModel.getContactChat(contactId)?.let { chat ->
         (chat.chatInfo as? ChatInfo.Direct)?.contact?.sndReady == true
@@ -1551,6 +1575,7 @@ class PopopxBlindRelayProductionHost(
       }
     }
     if (matched) {
+      retireAnonymousIds(contactToMask, connectionToMask)
       connectionToMask?.let { PopopxSilentChatMask.maskConnection(it) }
       contactToMask?.let { PopopxSilentChatMask.maskContact(it) }
       requestIdsToMask.forEach { PopopxSilentChatMask.maskRequest(it) }
@@ -1957,7 +1982,12 @@ class PopopxBlindRelayProductionHost(
 
   companion object {
     val shared: PopopxBlindRelayProductionHost by lazy {
-      PopopxBlindRelayProductionHost(PopopxChatBlindRelayHostBackend())
+      PopopxBlindRelayProductionHost(
+        backend = PopopxChatBlindRelayHostBackend(),
+        onAnonymousRelayIds = { contactId, connectionId ->
+          PopopxSilentSignalingRouter.shared.retireAnonymousRelayIds(contactId, connectionId)
+        },
+      )
     }
   }
 }

@@ -5,9 +5,12 @@ import chat.popopx.common.mesh.PopopxBlindRelayProductionHost
 import chat.popopx.common.mesh.PopopxBridgeRelaySource
 import chat.popopx.common.mesh.PopopxMeshBridgeAck
 import chat.popopx.common.mesh.PopopxMeshBridgeCarrier
+import chat.popopx.common.mesh.PopopxMessageRouter
 import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
 import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
 import chat.popopx.common.mesh.PopopxMeshCarrierStartupScrub
+import chat.popopx.common.mesh.PopopxMeshControlFrame
+import chat.popopx.common.mesh.PopopxMeshIdentityExchange
 import chat.popopx.common.mesh.PopopxMeshWireBinding
 import chat.popopx.common.mesh.PopopxReverseMeshBridgeCodec
 import chat.popopx.common.mesh.PopopxReverseMeshBridgeWire
@@ -3425,6 +3428,10 @@ object ChatController {
           // tells the user the redemption's result, and a "new contact connected" banner would announce
           // the machinery the whole leg exists to keep invisible.
           if (!silentRedemption && !blindRelay) ntfManager.notifyContactConnected(r.user, r.contact)
+          if (!silentRedemption && !blindRelay && r.contact.contactId > 0L) {
+            PopopxMeshIdentityExchange.requestAnnounce(r.contact.contactId, "contact_connected")
+            PopopxMessageRouter.shared.requestFlushForContact(r.contact.contactId, "contact_connected")
+          }
         }
       }
       is CR.ContactConnecting -> {
@@ -3461,6 +3468,14 @@ object ChatController {
               chatModel.chatsContext.removeChat(rhId, conn.id)
             }
           }
+        }
+        if (r.contact.directOrUsed &&
+          r.contact.contactId > 0L &&
+          !PopopxSilentChatMask.hidesContact(r.contact.contactId) &&
+          !PopopxBlindRelayProductionHost.shared.isInboundTemporaryContact(r.contact.contactId)
+        ) {
+          PopopxMeshIdentityExchange.requestAnnounce(r.contact.contactId, "contact_snd_ready")
+          PopopxMessageRouter.shared.requestFlushForContact(r.contact.contactId, "contact_snd_ready")
         }
       }
       is CR.ReceivedContactRequest -> {
@@ -3558,15 +3573,16 @@ object ChatController {
             val isReverseCarrier = controlText.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
             val isBridgeAck = controlText.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
             val isBridgeWireBinding = controlText.startsWith(PopopxMeshWireBinding.WIRE_PREFIX)
+            val isMeshIdentity = controlText.startsWith(PopopxMeshControlFrame.MESH_IDENTITY_PREFIX)
             if (isReverseAck || isReverseRegistration || isReverseGrant || isReverseNack ||
-              isReverseCarrier || isBridgeAck || isBridgeWireBinding
+              isReverseCarrier || isBridgeAck || isBridgeWireBinding || isMeshIdentity
             ) {
               val directContact = (cInfo as? ChatInfo.Direct)?.contact
               val directContactId = directContact?.contactId ?: 0L
               val inboundTemp = directContact != null &&
                 PopopxBlindRelayProductionHost.shared.markInboundTemporaryContact(directContact)
               if (inboundTemp && directContact != null) cancelInboundTempNotification(directContact)
-              val discarded = if (isBridgeWireBinding) {
+              val discarded = if (isBridgeWireBinding || isMeshIdentity) {
                 false
               } else {
                 PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
@@ -3584,6 +3600,16 @@ object ChatController {
                     "reverse_registration_rejected reason=smp_unexpected chat=${cInfo.apiId}",
                   )
                   false
+                }
+                isMeshIdentity -> {
+                  val adopted = PopopxMeshIdentityExchange.adoptFromSmp(directContactId, controlText)
+                  val cleaned = PopopxMeshBridgeProductionDelivery.discardInternalItem(rhId, cInfo, cItem.id)
+                  Log.i(
+                    "POPOPX_MESH",
+                    "mesh_identity_smp_discard item=${cItem.id} contact=$directContactId " +
+                      "adopted=${if (adopted != null) 1 else 0} cleaned=${if (cleaned) 1 else 0}",
+                  )
+                  adopted != null
                 }
                 isBridgeAck -> runtime.handleInboundSmpBridgeAck(directContactId, controlText)
                 isBridgeWireBinding -> {
@@ -3620,6 +3646,7 @@ object ChatController {
                 isReverseGrant -> "grant"
                 isReverseNack -> "nack"
                 isBridgeWireBinding -> "bridge_wire_binding"
+                isMeshIdentity -> "mesh_identity"
                 isBridgeAck -> "bridge_ack"
                 isReverseAck -> "ack"
                 else -> "carrier"
@@ -3708,6 +3735,12 @@ object ChatController {
                 "discarded=$discarded duplicate=${if (outcome.duplicate) 1 else 0}",
             )
             return@forEach
+          }
+          if (!cItem.chatDir.sent && cInfo.chatType == ChatType.Direct) {
+            val directContact = (cInfo as? ChatInfo.Direct)?.contact
+            if (directContact != null && directContact.contactId > 0L) {
+              PopopxMeshIdentityExchange.requestAnnounce(directContact.contactId, "inbound_message")
+            }
           }
           if (!cItem.chatDir.sent) {
             val sharedMsgId = cItem.meta.itemSharedMsgId?.trim()

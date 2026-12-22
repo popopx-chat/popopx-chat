@@ -27,7 +27,11 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -195,6 +199,21 @@ class PopopxOfflineQueue(
     entries(nowMs)
       .filter { it.phase == PopopxOfflinePhase.QUEUED && it.pendingSmp && !it.bleDelivered }
       .sortedWith(compareBy({ it.createdAtMs }, { it.localItemId }))
+
+  /**
+   * Never-sent queue rows regardless of `pendingSmp`. Pre-connect rows are queued with `pending_smp=0`
+   * because no SMP link was ready yet; once the contact connects they must still be flushed instead
+   * of staying queued forever.
+   */
+  fun queuedEntries(nowMs: Long = System.currentTimeMillis()): List<PopopxOfflineQueueEntry> =
+    entries(nowMs)
+      .filter { it.phase == PopopxOfflinePhase.QUEUED && !it.bleDelivered }
+      .sortedWith(compareBy({ it.createdAtMs }, { it.localItemId }))
+
+  fun queuedEntries(contactId: Long, nowMs: Long = System.currentTimeMillis()): List<PopopxOfflineQueueEntry> {
+    if (contactId <= 0L) return emptyList()
+    return queuedEntries(nowMs).filter { it.contactId == contactId }
+  }
 
   /** Forward-only phase advancement; returns true only when the stored rank moved forward. */
   fun note(
@@ -789,8 +808,133 @@ class PopopxMessageRouter(
   },
 ) {
   private val flushLock = Mutex()
+  private val scope = CoroutineScope(
+    SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
+      Log.w("POPOPX_MESH", "offline_queue_contact_flush_failed reason=${error::class.simpleName}")
+    },
+  )
 
-  fun pendingCount(nowMs: Long = nowMillis()): Int = queue.pendingSmpEntries(nowMs).size
+  fun pendingCount(nowMs: Long = nowMillis()): Int = queue.queuedEntries(nowMs).size
+
+  /** Triggers a non-blocking per-contact flush after a contact becomes connected/ready. */
+  fun requestFlushForContact(contactId: Long, reason: String) {
+    if (contactId <= 0L) return
+    scope.launch {
+      try {
+        flushQueuedForContact(contactId, reason)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w(
+          "POPOPX_MESH",
+          "offline_queue_contact_flush_failed contact=$contactId reason=$reason error=${e::class.simpleName}",
+        )
+      }
+    }
+  }
+
+  /**
+   * Flushes every never-sent row for one contact, including pre-connect rows queued with
+   * `pending_smp=0`. `localMeshOnly` contacts stay out of SMP; membership and online checks apply.
+   */
+  suspend fun flushQueuedForContact(
+    contactId: Long,
+    reason: String = "contact_connected",
+    nowMs: Long = nowMillis(),
+  ): Int {
+    if (contactId <= 0L) return 0
+    if (!online()) {
+      Log.i(
+        "POPOPX_MESH",
+        "offline_queue_contact_flush_skipped contact=$contactId reason=offline trigger=$reason",
+      )
+      return 0
+    }
+    if (!membershipAllows()) {
+      Log.i(
+        "POPOPX_MESH",
+        "offline_queue_contact_flush_skipped contact=$contactId reason=membership trigger=$reason",
+      )
+      return 0
+    }
+    return flushLock.withLock {
+      val entries = withContext(Dispatchers.IO) { queue.queuedEntries(contactId, nowMs) }
+      if (entries.isEmpty()) return@withLock 0
+      Log.i(
+        "POPOPX_MESH",
+        "offline_queue_contact_flush_start contact=$contactId trigger=$reason pending=${entries.size}",
+      )
+      var flushed = 0
+      var skipped = 0
+      for (snapshot in entries) {
+        val current = withContext(Dispatchers.IO) { queue.entry(snapshot.messageId) }
+        if (current == null ||
+          current.contactId != contactId ||
+          current.phase != PopopxOfflinePhase.QUEUED ||
+          current.bleDelivered
+        ) {
+          skipped++
+          Log.i(
+            "POPOPX_MESH",
+            "offline_queue_contact_flush_skip message=${snapshot.messageId.take(128)} contact=$contactId " +
+              "phase=${current?.phase?.wire ?: "gone"}",
+          )
+          continue
+        }
+        if (PopopxMeshAdvancedSettings().localMeshOnly(current.contactId)) {
+          skipped++
+          Log.i(
+            "POPOPX_MESH",
+            "offline_queue_contact_flush_skip message=${current.messageId.take(128)} contact=$contactId " +
+              "reason=local_mesh_only",
+          )
+          continue
+        }
+        val sent = try {
+          sendSmp(current)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w(
+            "POPOPX_MESH",
+            "offline_queue_send_failed message=${current.messageId.take(128)} reason=${e::class.simpleName}",
+          )
+          false
+        }
+        if (!sent) {
+          Log.i(
+            "POPOPX_MESH",
+            "offline_queue_send_deferred message=${current.messageId.take(128)} contact=$contactId " +
+              "trigger=$reason",
+          )
+          continue
+        }
+        withContext(Dispatchers.IO) { queue.remove(current.messageId) }
+        flushed++
+        Log.i(
+          "POPOPX_MESH",
+          "offline_queue_flushed message=${current.messageId.take(128)} contact=$contactId trigger=$reason",
+        )
+        try {
+          onFlushed(current)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w(
+            "POPOPX_MESH",
+            "offline_queue_post_flush_failed message=${current.messageId.take(128)} reason=${e::class.simpleName}",
+          )
+        }
+      }
+      val remaining = withContext(Dispatchers.IO) { queue.queuedEntries(contactId, nowMs).size }
+      Log.i(
+        "POPOPX_MESH",
+        "offline_queue_contact_flush_done contact=$contactId trigger=$reason flushed=$flushed " +
+          "skipped=$skipped pending=$remaining",
+      )
+      flushed
+    }
+  }
 
   /**
    * Flushes only entries that were never handed off over Bluetooth or a relay. Direct BLE sends and
@@ -806,7 +950,7 @@ class PopopxMessageRouter(
       return 0
     }
     return flushLock.withLock {
-      val entries = withContext(Dispatchers.IO) { queue.pendingSmpEntries(nowMs) }
+      val entries = withContext(Dispatchers.IO) { queue.queuedEntries(nowMs) }
       Log.i("POPOPX_MESH", "offline_queue_flush_start pending=${entries.size}")
       var flushed = 0
       var skipped = 0
@@ -814,7 +958,6 @@ class PopopxMessageRouter(
         val current = withContext(Dispatchers.IO) { queue.entry(snapshot.messageId) }
         if (current == null ||
           current.phase != PopopxOfflinePhase.QUEUED ||
-          !current.pendingSmp ||
           current.bleDelivered
         ) {
           skipped++
@@ -822,6 +965,15 @@ class PopopxMessageRouter(
             "POPOPX_MESH",
             "offline_queue_flush_skip message=${snapshot.messageId.take(128)} " +
               "phase=${current?.phase?.wire ?: "gone"}",
+          )
+          continue
+        }
+        if (PopopxMeshAdvancedSettings().localMeshOnly(current.contactId)) {
+          skipped++
+          Log.i(
+            "POPOPX_MESH",
+            "offline_queue_flush_skip message=${current.messageId.take(128)} " +
+              "contact=${current.contactId} reason=local_mesh_only",
           )
           continue
         }
@@ -860,7 +1012,7 @@ class PopopxMessageRouter(
           )
         }
       }
-      val remaining = withContext(Dispatchers.IO) { queue.pendingSmpEntries(nowMs).size }
+      val remaining = withContext(Dispatchers.IO) { queue.queuedEntries(nowMs).size }
       Log.i(
         "POPOPX_MESH",
         "offline_queue_flush_done flushed=$flushed skipped=$skipped pending=$remaining",

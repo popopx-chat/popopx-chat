@@ -180,6 +180,18 @@ class PopopxSysMarkerTest {
   }
 
   @Test
+  fun meshIdentityPrefixIsSuppressedFromEveryChatSurface() {
+    val frame = "PPXID1:${"ab".repeat(32)}"
+    assertTrue(PopopxSysMarker.isSignalText(frame))
+    assertTrue(PopopxSysMarker.isSignalText(" \t\n$frame\r\n"))
+    assertTrue(PopopxSysMarker.isSignalText("PPXID1:"))
+    assertNull(PopopxSysMarker.parse(frame))
+    assertTrue(popopxSysSignalSuppression().suppresses(frame))
+    assertTrue(popopxSysSignalSuppression { false }.suppresses(" \n$frame"))
+    assertFalse(PopopxSysMarker.isSignalText("quoted PPXID1:$frame mid-sentence"))
+  }
+
+  @Test
   fun requestAndGroupFlagsAreTheMeasuredTables() {
     // Models:1131-1133 and :1142-1149, listed rather than inferred.
     val inGroup = PopopxSignalKind.entries.filter { it.acceptedInGroup }.map { it.raw }.sorted()

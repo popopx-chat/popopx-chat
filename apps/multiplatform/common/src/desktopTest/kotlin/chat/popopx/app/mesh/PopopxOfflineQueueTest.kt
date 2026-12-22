@@ -313,6 +313,104 @@ class PopopxOfflineQueueTest {
   }
 
   @Test
+  fun queuedEntriesIncludesPreConnectRowsWithPendingSmpFalse() {
+    val now = 1_800_000_000_000L
+    val store = PopopxOfflineQueue.inMemory()
+    assertTrue(store.append(entry("setup-a2c", contactId = 7L, createdAtMs = now, pendingSmp = false), now))
+    assertTrue(store.append(entry("other-contact", contactId = 8L, createdAtMs = now + 1, pendingSmp = true), now + 1))
+
+    assertEquals(listOf("setup-a2c", "other-contact"), store.queuedEntries(now + 10).map { it.messageId })
+    assertEquals(listOf("setup-a2c"), store.queuedEntries(7L, now + 10).map { it.messageId })
+    assertEquals(listOf("other-contact"), store.pendingSmpEntries(now + 10).map { it.messageId })
+  }
+
+  @Test
+  fun routerFlushesPreConnectPendingSmpFalseRowsForContactAndHonorsGates() = runBlocking {
+    val now = 1_800_000_000_000L
+    val store = PopopxOfflineQueue.inMemory()
+    assertTrue(
+      store.append(
+        entry("setup-a2c", contactId = 7L, createdAtMs = now, pendingSmp = false),
+        now,
+      )
+    )
+    assertTrue(
+      store.append(
+        entry("setup-other", contactId = 8L, createdAtMs = now + 1, pendingSmp = false),
+        now + 1,
+      )
+    )
+    val smpCalls = CopyOnWriteArrayList<String>()
+    val flushed = CopyOnWriteArrayList<PopopxOfflineQueueEntry>()
+    var online = false
+    var membership = true
+    var succeed = false
+    val router = PopopxMessageRouter(
+      queue = store,
+      online = { online },
+      nowMillis = { now + 10 },
+      membershipAllows = { membership },
+      sendSmp = { entry ->
+        smpCalls += entry.messageId
+        succeed
+      },
+      onFlushed = { flushed += it },
+    )
+
+    assertEquals(0, router.flushQueuedForContact(7L, "contact_connected", now + 10))
+    online = true
+    membership = false
+    assertEquals(0, router.flushQueuedForContact(7L, "contact_connected", now + 10))
+    membership = true
+    assertEquals(0, router.flushQueuedForContact(7L, "contact_connected", now + 10))
+    assertEquals(listOf("setup-a2c"), smpCalls.toList())
+    assertEquals(PopopxOfflinePhase.QUEUED, assertNotNull(store.entry("setup-a2c")).phase)
+    assertTrue(flushed.isEmpty())
+    assertNotNull(store.entry("setup-other"), "contact-scoped flush must not touch another contact")
+
+    succeed = true
+    assertEquals(1, router.flushQueuedForContact(7L, "contact_connected", now + 20))
+    assertEquals(listOf("setup-a2c", "setup-a2c"), smpCalls.toList())
+    assertNull(store.entry("setup-a2c"))
+    assertEquals("setup-a2c", flushed.single().messageId)
+    assertFalse(flushed.single().pendingSmp)
+    assertEquals(listOf("setup-other"), store.queuedEntries(8L, now + 20).map { it.messageId })
+
+    assertEquals(1, router.flushQueuedForContact(8L, "contact_snd_ready", now + 30))
+    assertNull(store.entry("setup-other"))
+    assertEquals(0, router.pendingCount(now + 30))
+  }
+
+  @Test
+  fun networkRestoreFlushesQueuedRowsThatStartedWithPendingSmpFalse() = runBlocking {
+    val now = 1_800_000_000_000L
+    val store = PopopxOfflineQueue.inMemory()
+    assertTrue(
+      store.append(
+        entry("pre-connect", contactId = 7L, createdAtMs = now, pendingSmp = false),
+        now,
+      )
+    )
+    val smpCalls = CopyOnWriteArrayList<String>()
+    val flushed = CopyOnWriteArrayList<String>()
+    val router = PopopxMessageRouter(
+      queue = store,
+      online = { true },
+      nowMillis = { now + 10 },
+      membershipAllows = { true },
+      sendSmp = { entry ->
+        smpCalls += entry.messageId
+        true
+      },
+      onFlushed = { flushed += it.messageId },
+    )
+    assertEquals(1, router.flushPendingMessagesOnNetworkRestore(now + 10))
+    assertEquals(listOf("pre-connect"), smpCalls.toList())
+    assertEquals(listOf("pre-connect"), flushed.toList())
+    assertNull(store.entry("pre-connect"))
+  }
+
+  @Test
   fun directMeshOfflineQueueEntryUsesStableOptimisticIdentity() {
     val id = PopopxOfflineQueue.localItemIdFor("  MSG-Abc  ")
     assertEquals(id, PopopxOfflineQueue.localItemIdFor("msg-abc"))

@@ -121,7 +121,11 @@ import chat.popopx.common.model.UserContactRequest
 import chat.popopx.common.model.VersionRange
 import chat.popopx.common.model.popopxChatLink
 import chat.popopx.common.platform.chatModel
+import chat.popopx.app.signal.RecordingTransport
+import chat.popopx.app.signal.ScriptedGate
 import chat.popopx.common.signal.PopopxSilentChatMask
+import chat.popopx.common.signal.PopopxSilentSignalingRouter
+import chat.popopx.common.signal.PopopxSignalTombstoneStore
 import chat.popopx.common.signal.PopopxSysMarker
 import chat.popopx.common.signal.popopxHidesSilentChat
 import chat.popopx.common.views.chat.apiLoadMessages
@@ -6006,6 +6010,75 @@ class PopopxReverseMeshBridgeTest {
       assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute("reply-pop"))
       assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(shortLink))
       assertFalse(popopxHidesSilentChat(direct))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun blindRelayMintPersistsAnonymousTombstonesAcrossColdRestartAndCleansBackendIds() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val settings = PropertiesSettings(Properties()) { }
+      val transport = RecordingTransport()
+      val gate = ScriptedGate()
+      val router = PopopxSilentSignalingRouter(transport, gate, settings, nowMs = { now })
+      val fullLink = relayFullLink("persist")
+      val backend = FakeBlindRelayBackend()
+      backend.invitations.add(PopopxBlindRelayInvitation(fullLink, null, 731L))
+      val host = PopopxBlindRelayProductionHost(
+        backend = backend,
+        nowMillis = { now },
+        deliveryTtlMillis = 1_000L,
+        contactReadyTimeoutMillis = 500L,
+        onAnonymousRelayIds = { contactId, connectionId ->
+          router.retireAnonymousRelayIds(contactId, connectionId)
+        },
+      )
+      val minted = assertNotNull(host.mintReplyQueue("beacon-persist-0001", now + 600_000L))
+      assertEquals("reply-persist", minted.deliveryHeader.queueID)
+      assertTrue(PopopxSilentChatMask.hidesConnection(731L))
+      assertEquals(listOf(731L), PopopxSignalTombstoneStore(settings).loadConnectionIds())
+
+      // Cold restart before any contact id is learned: only the persisted tombstone can hide conn=731.
+      PopopxSilentChatMask.clear()
+      assertFalse(PopopxSilentChatMask.hidesConnection(731L))
+      val coldRestart = PopopxSilentSignalingRouter(transport, gate, settings, nowMs = { now })
+      coldRestart.loadIfNeeded()
+      assertTrue(PopopxSilentChatMask.hidesConnection(731L))
+      assertFalse(PopopxSilentChatMask.hidesContact(913L))
+
+      assertTrue(host.onInboundContact(731L, 913L, fullLink, ready = true, requestId = 887L))
+      assertTrue(PopopxSilentChatMask.hidesConnection(731L))
+      assertTrue(PopopxSilentChatMask.hidesContact(913L))
+      assertTrue(PopopxSilentChatMask.hidesRequest(887L))
+
+      PopopxSilentChatMask.clear()
+      val secondColdRestart = PopopxSilentSignalingRouter(transport, gate, settings, nowMs = { now })
+      secondColdRestart.loadIfNeeded()
+      assertTrue(PopopxSilentChatMask.hidesConnection(731L))
+      assertTrue(PopopxSilentChatMask.hidesContact(913L))
+      val tombstones = PopopxSignalTombstoneStore(settings)
+      assertEquals(listOf(913L), tombstones.loadContactIds())
+      assertEquals(listOf(731L), tombstones.loadConnectionIds())
+
+      assertEquals(1, host.prune(now + 600_000L))
+      assertEquals(0, host.activeReplyQueueCount())
+      assertEquals(listOf(913L), backend.deletedContacts.toList())
+      assertEquals(listOf(731L), backend.deletedConnections.toList())
+      assertEquals(
+        listOf(BlindLegCleanup(fullLink, null, 731L, 913L)),
+        backend.cleanedLegs.toList(),
+      )
+      assertTrue(PopopxSilentChatMask.hidesConnection(731L))
+      assertTrue(PopopxSilentChatMask.hidesContact(913L))
+
+      PopopxSilentChatMask.clear()
+      val thirdColdRestart = PopopxSilentSignalingRouter(transport, gate, settings, nowMs = { now })
+      thirdColdRestart.loadIfNeeded()
+      assertTrue(PopopxSilentChatMask.hidesConnection(731L))
+      assertTrue(PopopxSilentChatMask.hidesContact(913L))
     } finally {
       PopopxSilentChatMask.clear()
     }

@@ -30,6 +30,9 @@ enum class PopopxMeshMessageType(val wireValue: Int) {
   REVERSE_BEACON_GRANT(0x35),
   REVERSE_BEACON_NACK(0x36),
 
+  /** Full mesh public key exchange (`PPXID1:`), carried Noise-encrypted. */
+  MESH_IDENTITY(0x37),
+
   /**
    * Creator-signed group state, directed, payload is a Noise frame. Bitchat carries the same thing
    * as NoisePayloadType 0x06/0x07; a mesh type of its own is what lets a node that is not the

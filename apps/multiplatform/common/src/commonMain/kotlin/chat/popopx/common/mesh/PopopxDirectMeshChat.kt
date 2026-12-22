@@ -201,6 +201,41 @@ object PopopxDirectMeshChat {
     engine.meshPublicKeyHexForFingerprint(fingerprint)
       ?: PopopxMeshContactLinkStore.validPublicKeyForFingerprint(link.meshPublicKeyHex, fingerprint)
 
+  private suspend fun deferMissingPeerKey(
+    link: PopopxMeshContactLink,
+    text: String,
+    messageId: String,
+    itemId: Long,
+    timestampMillis: Long,
+    localMeshOnly: Boolean,
+    offlineQueue: PopopxOfflineQueue,
+    route: String,
+  ): ChatItem {
+    Log.i(
+      "POPOPX_MESH",
+      "mesh_send_deferred reason=missing_peer_pubkey route=$route message=${messageId.take(128)} " +
+        "contact=${link.contactId} fp=${link.meshFingerprint.take(8)}",
+    )
+    val entry = withContext(Dispatchers.IO) {
+      offlineQueue.append(
+        PopopxOfflineQueueEntry(
+          messageId = messageId,
+          contactId = link.contactId,
+          text = text,
+          localItemId = itemId,
+          createdAtMs = timestampMillis,
+          updatedAtMs = timestampMillis,
+          phase = PopopxOfflinePhase.QUEUED,
+          bleDelivered = false,
+          pendingSmp = !localMeshOnly,
+        )
+      )
+      offlineQueue.entry(messageId)
+    }
+    return entry?.toChatItem()
+      ?: sentItem(text, messageId, itemId, timestampMillis, status = CIStatus.SndQueued())
+  }
+
   /**
    * Seals one direct text envelope over the mounted mesh engine. The envelope id is also the message
    * uuid the local row carries, so a copy delivered later over SMP can be deduplicated by the same
@@ -224,7 +259,9 @@ object PopopxDirectMeshChat {
     val fingerprint = PopopxMeshFingerprint.normalize(link.meshFingerprint)
       ?: throw IllegalArgumentException("invalid mesh fingerprint")
     val publicKeyHex = resolveMeshPublicKey(engine, link, fingerprint)
-      ?: throw IllegalArgumentException("mesh peer not observed for fingerprint")
+      ?: return deferMissingPeerKey(
+        link, text, messageId, itemId, timestampMillis, localMeshOnly, offlineQueue, "MESH_ONLY",
+      )
     // The binding snapshot can predate a peer address update; the live contactLink wins when parseable.
     val header =
       PopopxMeshBridgeHeaderBuilder.header(contactLink) ?:
@@ -303,7 +340,9 @@ object PopopxDirectMeshChat {
     val fingerprint = PopopxMeshFingerprint.normalize(link.meshFingerprint)
       ?: throw IllegalArgumentException("invalid mesh fingerprint")
     val publicKeyHex = resolveMeshPublicKey(engine, link, fingerprint)
-      ?: throw IllegalArgumentException("mesh peer not observed for fingerprint")
+      ?: return deferMissingPeerKey(
+        link, text, messageId, itemId, timestampMillis, localMeshOnly = false, offlineQueue, "DUAL_PATH",
+      )
     // Without an SMP link or bridge ciphertext the race collapses to a direct BLE send rather than
     // failing the whole send with an IllegalArgumentException.
     val header =
@@ -566,6 +605,25 @@ class PopopxDirectMeshIngress(
             val entry = withContext(Dispatchers.IO) { offlineQueue.entry(frame.messageId) } ?: return false
             if (entry.contactId != link.contactId) return false
             PopopxOfflineMessaging.markDelivered(link.contactId, frame.messageId, store = offlineQueue)
+            true
+          }
+          is PopopxMeshControlFrame.MeshIdentity -> {
+            val authenticated = inbound.senderMeshPublicKey?.meshHex()
+            val adopted = store.adoptPublicKey(
+              meshPublicKeyHex = frame.meshPublicKey,
+              expectedFingerprint = fingerprint,
+              authenticatedPublicKeyHex = authenticated,
+              preferredContactId = link.contactId,
+            )
+            Log.i(
+              "POPOPX_MESH",
+              "mesh_identity_recv channel=ingress sender=${fingerprint.take(8)} " +
+                "verified=${if (authenticated == frame.meshPublicKey) 1 else 0} " +
+                "adopted=${if (adopted != null) 1 else 0} contact=${adopted?.contactId ?: 0L}",
+            )
+            if (adopted != null) {
+              PopopxMessageRouter.shared.requestFlushForContact(adopted.contactId, "mesh_identity_ingress")
+            }
             true
           }
           else -> false
