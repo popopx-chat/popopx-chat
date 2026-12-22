@@ -811,7 +811,8 @@ class PopopxBlindRelayProductionHost(
   private val backend: PopopxBlindRelayHostBackend,
   private val nowMillis: () -> Long = { System.currentTimeMillis() },
   deliveryTtlMillis: Long = 60_000L,
-  private val contactReadyTimeoutMillis: Long = 30_000L,
+  // Slow SMP handshakes have been observed near 30 s; keep anonymous delivery from failing early.
+  private val contactReadyTimeoutMillis: Long = 60_000L,
   private val scope: CoroutineScope = CoroutineScope(
     SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, error ->
       Log.w("POPOPX_MESH", "bridge_anonymous_scope_failed reason=${error::class.simpleName}")

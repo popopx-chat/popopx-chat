@@ -386,13 +386,20 @@ class PopopxReverseMeshRuntime(
       if (beacon != null) {
         if (beacon.isUnexpired(now)) {
           val observed = observeReplyBeacon(target, beacon, now)
-          if (observed && standalone) {
+          if (observed) {
             if (relayContactId > 0L) {
               recordBridgeRelayContact(beacon.beaconId, relayContactId)
             }
             PopopxBridgeIncomingChats.recordReplyBeacon(target, beacon.expiresAt)
             if (relayContactId > 0L) {
               PopopxBridgeIncomingChats.recordRelayContact(target, relayContactId, beacon.beaconId)
+            }
+            if (relayContactId > 0L) {
+              Log.i(
+                "POPOPX_MESH",
+                "reverse_reply_route_mapped contact=$target relay=$relayContactId " +
+                  "beacon=${beacon.beaconId} standalone=${if (standalone) 1 else 0}",
+              )
             }
           }
           if (observed) observedBeacon = beacon

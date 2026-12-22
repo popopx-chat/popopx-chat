@@ -3043,6 +3043,99 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun knownFriendBridgeReplyUsesDeliveringRelayContact() = runBlocking {
+    val now = 1_800_000_000_000L
+    val relayLink = "https://relay.example/c#" + "G".repeat(43)
+    val relayAddress = assertNotNull(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(relayLink))
+    val responderEngine = newEngine(fixedSecrets("c5".repeat(32)), DuplexMeshWire(mtu = 1024), { now })
+    val peerAEngine = newEngine(fixedSecrets("d6".repeat(32)), DuplexMeshWire(mtu = 1024), { now })
+    val peerAHex = peerAEngine.localMeshPublicKeyHex
+    val peerAPub = peerAEngine.reverseIslandPublicKey()
+    val beacon = replyBeacon(
+      beaconId = "beacon-known-friend-1",
+      islandPub = peerAPub,
+      expiresAt = now + 10_000L,
+      relayAddress = relayAddress,
+      queueId = relayLink,
+    )
+    val messageId = "bridge-known-friend-1"
+    val plaintext = assertNotNull(
+      PopopxReverseMeshBridgeCodec.encodeBridgePayload(
+        PopopxReverseBridgePayload(
+          text = "known friend text",
+          replyBeacon = beacon,
+          senderMeshPubKey = peerAHex,
+          islandMeshPubKey = peerAHex,
+        )
+      )
+    )
+    val ciphertext = assertNotNull(
+      peerAEngine.bridgeCiphertext(messageId, plaintext, responderEngine.localMeshPublicKeyHex)
+    )
+    val opened = assertNotNull(responderEngine.openBridgeEnvelope(ciphertext, messageId))
+    val payload = assertNotNull(PopopxReverseMeshBridgeCodec.decodeBridgePayload(opened.text))
+
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val delivered = CopyOnWriteArrayList<Pair<Long, ChatItem>>()
+    val attempts = CopyOnWriteArrayList<Pair<Long, String>>()
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = { listOf(PopopxMeshBridgeContact(9L, relayLink)) },
+      directContactIds = { setOf(9L, 5L) },
+      resolveBridgeSender = { hex -> if (hex == peerAHex) 5L else null },
+      deliverInbound = { contactId, item ->
+        delivered += contactId to item
+        true
+      },
+      sendSmpText = { contactId, carrierText ->
+        attempts += contactId to carrierText
+        if (contactId == 9L) listOf(902L) else emptyList()
+      },
+      deleteInternal = { _, _ -> true },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+      relayContactsStore = PopopxMeshRelayContactsStore.inMemory(),
+    )
+    PopopxBridgeIncomingChats.reset()
+    try {
+      val outcome = assertNotNull(
+        runtime.receiveBridgeMessage(
+          relayContactId = 9L,
+          messageId = messageId,
+          opened = opened,
+          payload = payload,
+          now = now,
+        )
+      )
+      assertTrue(outcome.delivered)
+      assertFalse(outcome.standalone)
+      assertEquals(5L, outcome.targetContactId)
+      val routed = assertNotNull(delivered.singleOrNull())
+      assertEquals(5L, routed.first, "known friend merge must keep the main chat target")
+      assertEquals("known friend text", routed.second.meta.itemText)
+      assertTrue(runtime.hasActiveReplyBeacon(5L, now))
+      assertEquals(9L, PopopxBridgeIncomingChats.relayContact(5L))
+      assertTrue(runtime.deliverReverseReply(5L, "reverse-reply-known-1", "known friend reply"))
+      val sentPair = assertNotNull(attempts.singleOrNull())
+      assertEquals(9L, sentPair.first, "known friend reply must use the relay that delivered the carrier")
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(sentPair.second))
+      assertEquals("reverse-reply-known-1", carrier.messageId)
+      assertEquals(beacon.beaconId, carrier.beaconId)
+    } finally {
+      PopopxBridgeIncomingChats.reset()
+      peerAEngine.shutdown()
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
   fun bridgeIncomingChatsKeepSyntheticHistory() {
     val sender = "e7".repeat(32)
     val otherSender = "e8".repeat(32)
