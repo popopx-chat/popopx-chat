@@ -513,6 +513,11 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
             try? await Task.sleep(for: .seconds(limit))
             guard !Task.isCancelled, let self else { return }
             guard self.phase == .searching else { return }
+            // Tear the MC objects down together with the failed phase. Left running, a peer that
+            // arrives after the window still connects at the MC level, but `linkReady` refuses the
+            // connect (phase is `.failed`) so the handshake never goes out: measured 2026-12-22 with
+            // a simulator whose window had expired 71 s before the phone's sheet opened.
+            await self.shutdownLink()
             self.failure = .nobodyFound
             self.phase = .failed
             PopopxMeshLog.offline.notice("⏱ proximity discovery timed out — UI should offer the fallback path")

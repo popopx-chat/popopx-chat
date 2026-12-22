@@ -45,7 +45,7 @@ final class PopopxProximitySheetModel: ObservableObject {
     @Published private(set) var tapDropError: String?
 
     /// `lazy` is there so the yield closure can capture `self`: inside `init`, while `self.engine` is not yet initialised, capturing self is not allowed.
-    /// The first access happens when the view `init` takes the engine out (see `PopopxProximityAddContactView.init`), still on the main thread.
+    /// The first access happens when the page body takes the engine out (see `PopopxProximityAddContactView.body`), still on the main thread.
     lazy var engine: PopopxProximityEngine = PopopxProximityEngine(
         bridge: PopopxMeshRuntime.shared.bridge,
         radio: PopopxProximityRadioHooks(
@@ -138,20 +138,31 @@ final class PopopxProximitySheetModel: ObservableObject {
 /// The face-to-face add-friend page. Presented as sheet content, and the close button is its own responsibility.
 @available(iOS 17.0, *)
 struct PopopxProximityAddContactView: View {
+    @StateObject private var model: PopopxProximitySheetModel
+
+    init(nickname: String?) {
+        _model = StateObject(wrappedValue: PopopxProximitySheetModel(nickname: nickname))
+    }
+
+    var body: some View {
+        // The engine is taken from the state object here, inside `body`. The sheet closure re-creates
+        // the struct (and calls `init`) on every parent update while SwiftUI keeps only the
+        // `@StateObject`; initialising `@ObservedObject(wrappedValue: created.engine)` in `init`
+        // therefore swapped in a fresh idle engine and the page sat on "Getting ready" while the
+        // engine owned by the model was already searching or failed (measured on device, 2026-12-22).
+        PopopxProximitySheetContent(model: model, engine: model.engine)
+    }
+}
+
+@available(iOS 17.0, *)
+private struct PopopxProximitySheetContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @StateObject private var model: PopopxProximitySheetModel
-    /// The engine itself is an ObservableObject: only model is observed by SwiftUI, so both have to be held.
-    @ObservedObject private var engine: PopopxProximityEngine
+    @ObservedObject var model: PopopxProximitySheetModel
+    @ObservedObject var engine: PopopxProximityEngine
     @State private var toast = PopopxToastModel()
     @State private var dismissTask: Task<Void, Never>?
-
-    init(nickname: String?) {
-        let created = PopopxProximitySheetModel(nickname: nickname)
-        _model = StateObject(wrappedValue: created)
-        _engine = ObservedObject(wrappedValue: created.engine)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: PopopxMetrics.spaceXL) {
