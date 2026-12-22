@@ -33,14 +33,32 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         String(format: "%.0f,%.0f %.0fx%.0f", frame.origin.x, frame.origin.y, frame.size.width, frame.size.height)
     }
 
+    /// Taps the allow button of a system TCC permission alert (Bluetooth, local network, paste).
+    /// SpringBoard names these buttons by identifier (`kTCCServiceBluetoothAlways-allow-button`) and
+    /// the plain `buttons["Allow"]` lookup misses them — the Round-6 onb-a5 Bluetooth alert stayed
+    /// up through every dismissal and blocked the rest of the round.
+    private func tapSystemPermissionAllowButton() -> Bool {
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let predicate = NSPredicate(format: "identifier ENDSWITH %@", "-allow-button")
+        for candidate in sb.buttons.matching(predicate).allElementsBoundByIndex {
+            if candidate.exists && candidate.isHittable {
+                NSLog("POPREG[live] tap system permission button id=%@", candidate.identifier)
+                candidate.tap()
+                usleep(500_000)
+                return true
+            }
+        }
+        return false
+    }
+
     private func dismissSpringboardAlerts() {
         let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         // The wireless-data consent prompt a fresh install shows before any network use offers
         // "WLAN & Cellular" / "WLAN Only" / "Don't Allow" — grant the first option.
         let labels = ["Allow", "允许", "OK", "好", "Continue", "继续", "Allow Paste", "允许粘贴",
                       "WLAN & Cellular", "无线局域网与蜂窝网络", "WLAN Only", "仅限无线局域网"]
-        for _ in 0..<2 {
-            var tapped = false
+        for _ in 0..<3 {
+            var tapped = tapSystemPermissionAllowButton()
             for label in labels {
                 let b = sb.buttons[label]
                 if b.exists {
@@ -68,6 +86,7 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for _ in 0..<3 {
             var tapped = false
+            if tapSystemPermissionAllowButton() { continue }
             for label in allow {
                 let b = sb.buttons[label]
                 if b.exists && b.isHittable {
@@ -197,11 +216,26 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         return [(step["text"] as? String) ?? ""].filter { !$0.isEmpty }
     }
 
+    /// Elements whose label carries `needle` (and `also`, when given): plain `staticTexts` plus the
+    /// merged bubble accessibility elements (`Other`) whose single spoken sentence carries the
+    /// receipt words ("…, 5:53, Delivered, SMP online encryption") that never appear in
+    /// `staticTexts` (Round-6 §10 measured `POPCOUNT[Delivered]=0` on a bubble showing the tick).
+    private func labelHits(_ needle: String, in target: XCUIApplication, also: String = "") -> [XCUIElement] {
+        var format = "label CONTAINS %@"
+        var args: [Any] = [needle]
+        if !also.isEmpty {
+            format += " AND label CONTAINS %@"
+            args.append(also)
+        }
+        let predicate = NSPredicate(format: format, argumentArray: args)
+        let texts = target.staticTexts.matching(predicate).allElementsBoundByIndex.filter { onScreen($0) }
+        let merged = target.otherElements.matching(predicate).allElementsBoundByIndex.filter { onScreen($0) }
+        return texts + merged
+    }
+
     private func presentNeedle(in target: XCUIApplication, _ needles: [String]) -> String? {
         for needle in needles {
-            let hits = target.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", needle))
-                .allElementsBoundByIndex.filter { onScreen($0) }
-            if !hits.isEmpty { return needle }
+            if !labelHits(needle, in: target).isEmpty { return needle }
         }
         return nil
     }
@@ -405,6 +439,60 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                         XCTFail("POPASSERT FAIL step=\(index): no control labelled \(texts)")
                     }
                 }
+            case "tapSwitch":
+                var labels: [String] = []
+                if let list = step["labels"] as? [String], !list.isEmpty { labels = list }
+                if let one = step["label"] as? String, !one.isEmpty { labels.append(one) }
+                let label = labels.first ?? ""
+                let want = step["value"] as? String
+                // A SwiftUI Toggle exposes the labelled row as a switch whose text area can answer
+                // a tap without flipping the control, and the real toggle as an unlabelled switch
+                // at the row's right edge; a tap during the list's settle animation is also lost.
+                // So: tap, re-read, and retry through both handles until the value actually moves.
+                func rowEl() -> XCUIElement {
+                    for l in labels {
+                        let sw = app.switches.matching(NSPredicate(format: "label CONTAINS %@", l)).firstMatch
+                        if sw.exists { return sw }
+                    }
+                    return app.switches.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+                }
+                func switchNearRow() -> XCUIElement? {
+                    let row = rowEl()
+                    guard row.exists else { return nil }
+                    let midY = row.frame.midY
+                    return app.switches.allElementsBoundByIndex.first {
+                        $0.label.isEmpty && abs($0.frame.midY - midY) < 20 && onScreen($0)
+                    }
+                }
+                let appearDeadline = Date().addingTimeInterval((step["timeout"] as? Double) ?? 10)
+                while Date() < appearDeadline && !(rowEl().exists && rowEl().isHittable) { usleep(400_000) }
+                let initialRow = rowEl()
+                entry["before"] = initialRow.exists ? (initialRow.value as? String) ?? "" : "missing"
+                var attempts: [String] = []
+                var current = entry["before"] as? String ?? ""
+                for attempt in 0..<4 {
+                    if let want, current == want { break }
+                    if want == nil && attempt > 0 { break }
+                    let handle: XCUIElement
+                    if attempt % 2 == 0, let near = switchNearRow() { handle = near } else { handle = rowEl() }
+                    let hittable = handle.waitForExistence(timeout: 4) && handle.isHittable
+                    if hittable { handle.tap() }
+                    usleep(1_400_000)
+                    let reReadRow = rowEl()
+                    let reRead = (reReadRow.exists ? (reReadRow.value as? String) ?? "" : "missing")
+                    attempts.append("\(attempt):\(hittable ? "tap" : "miss")>\(reRead)")
+                    current = reRead
+                }
+                entry["after"] = current
+                entry["attempts"] = attempts
+                entry["reached"] = (want == nil) || (want == current)
+                print("POPSW[\(label)] \(entry["before"] ?? "?") -> \(current) \(attempts)", terminator: "\n")
+                if entry["reached"] as? Bool == false {
+                    dumpState("switch_stuck_\(index)")
+                    if step["require"] as? Bool == true {
+                        XCTFail("POPASSERT FAIL step=\(index): \(label) stuck at \(current), wanted \(want ?? "?")")
+                    }
+                }
             case "tapID":
                 let identifier = (step["id"] as? String) ?? ""
                 let el = any(identifier)
@@ -496,14 +584,16 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
             case "countText":
                 // Bubble counts go to stdout so the verdict does not depend on the runner
                 // container path (the mailbox lives in the test-runner sandbox, not the app's).
+                // `also` narrows a merged bubble label to one message ("Delivered" + its text).
                 let needle = (step["text"] as? String) ?? ""
-                let hits = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", needle))
-                    .allElementsBoundByIndex.filter { onScreen($0) }
+                let also = (step["also"] as? String) ?? ""
+                let hits = labelHits(needle, in: app, also: also)
                 let ys = hits.map { Int($0.frame.minY) }
+                let label = also.isEmpty ? needle : "\(needle)+\(also)"
                 entry["count"] = hits.count
                 entry["y"] = ys
-                print("POPCOUNT[\(needle)] count=\(hits.count) y=\(ys)", terminator: "\n")
-                NSLog("POPREG[live] count %@=%ld", needle, hits.count)
+                print("POPCOUNT[\(label)] count=\(hits.count) y=\(ys)", terminator: "\n")
+                NSLog("POPREG[live] count %@=%ld", label, hits.count)
             case "waitText":
                 // Dead waits are the difference between a six-minute round and an hour: the step
                 // returns the moment the copy is on screen and only sleeps up to the bound.

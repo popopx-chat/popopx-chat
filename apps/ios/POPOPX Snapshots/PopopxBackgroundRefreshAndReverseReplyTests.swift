@@ -93,6 +93,95 @@ final class PopopxBackgroundRefreshAndReverseReplyTests: XCTestCase {
         XCTAssertEqual(PopopxBubbleMount.receipt(of: unmarkedItem), .failed(nil))
     }
 
+    // MARK: - Round-7: optimistic single tick for the anonymous relay reply
+
+    @MainActor
+    func testOptimisticRelayMarkPromotesBubbleToSingleTickAndRevertsOnFailure() {
+        let ledger = PopopxMeshRelaySentLedger()
+        let messageId = "wire-r7-\(UUID().uuidString)"
+        defer { ledger.remove(messageId: messageId) }
+
+        var meta = CIMeta.getSample(9_005, Date(timeIntervalSince1970: 1_800_000_000), "reply", .sndNew)
+        meta.itemSharedMsgId = messageId
+        let sending = ChatItem(
+            chatDir: .directSnd,
+            meta: meta,
+            content: .sndMsgContent(msgContent: .text("reply"))
+        )
+        XCTAssertEqual(PopopxBubbleMount.receipt(of: sending), .inFlight)
+        XCTAssertFalse(ledger.contains(messageId: messageId))
+
+        let optimistic = PopopxReverseReplyOptimisticMark.advance(messageId: messageId)
+        XCTAssertTrue(optimistic.marked)
+        XCTAssertTrue(ledger.contains(messageId: messageId))
+        XCTAssertEqual(
+            PopopxBubbleMount.receipt(of: sending),
+            .delivered,
+            "the enqueue-time mark draws single-tick sent while the core row is still sndNew"
+        )
+
+        XCTAssertTrue(optimistic.revert())
+        XCTAssertFalse(ledger.contains(messageId: messageId))
+        XCTAssertEqual(
+            PopopxBubbleMount.receipt(of: sending),
+            .inFlight,
+            "a failed background delivery reverts the tick"
+        )
+    }
+
+    @MainActor
+    func testOptimisticRelayMarkCoversQueuedAndPartialButLeavesReadAndInbound() {
+        let ledger = PopopxMeshRelaySentLedger()
+        let messageId = "wire-r7-\(UUID().uuidString)"
+        defer { ledger.remove(messageId: messageId) }
+
+        func bubble(_ status: CIStatus, dir: CIDirection) -> ChatItem {
+            var meta = CIMeta.getSample(9_006, Date(timeIntervalSince1970: 1_800_000_000), "reply", status)
+            meta.itemSharedMsgId = messageId
+            return ChatItem(
+                chatDir: dir,
+                meta: meta,
+                content: dir.sent
+                    ? .sndMsgContent(msgContent: .text("reply"))
+                    : .rcvMsgContent(msgContent: .text("reply"))
+            )
+        }
+
+        let queued = bubble(.sndQueued, dir: .directSnd)
+        let partial = bubble(.sndSent(sndProgress: .partial), dir: .directSnd)
+        let read = bubble(.sndRcvd(msgRcptStatus: .ok, sndProgress: .complete), dir: .directSnd)
+        let inbound = bubble(.rcvNew, dir: .directRcv)
+        XCTAssertEqual(PopopxBubbleMount.receipt(of: queued), .queued)
+        XCTAssertEqual(PopopxBubbleMount.receipt(of: partial), .inFlight)
+        XCTAssertEqual(PopopxBubbleMount.receipt(of: read), .read)
+        XCTAssertEqual(PopopxBubbleMount.receipt(of: inbound), .received)
+
+        let optimistic = PopopxReverseReplyOptimisticMark.advance(messageId: messageId)
+        XCTAssertTrue(optimistic.marked)
+        XCTAssertEqual(PopopxBubbleMount.receipt(of: queued), .delivered)
+        XCTAssertEqual(PopopxBubbleMount.receipt(of: partial), .delivered)
+        XCTAssertEqual(PopopxBubbleMount.receipt(of: read), .read, "a far-end receipt stays double tick")
+        XCTAssertEqual(PopopxBubbleMount.receipt(of: inbound), .received, "inbound rows are never advanced")
+        XCTAssertTrue(optimistic.revert())
+    }
+
+    @MainActor
+    func testOptimisticRelayMarkLeavesAnEarlierMarkAloneAndIgnoresBlankIds() {
+        let ledger = PopopxMeshRelaySentLedger()
+        let messageId = "wire-r7-\(UUID().uuidString)"
+        defer { ledger.remove(messageId: messageId) }
+
+        XCTAssertTrue(ledger.mark(messageId: messageId))
+        let repeated = PopopxReverseReplyOptimisticMark.advance(messageId: messageId)
+        XCTAssertFalse(repeated.marked, "an id already in the ledger is not marked twice")
+        XCTAssertFalse(repeated.revert(), "a failed repeat never rolls back the earlier success")
+        XCTAssertTrue(ledger.contains(messageId: messageId))
+
+        let blank = PopopxReverseReplyOptimisticMark.advance(messageId: "  \n")
+        XCTAssertFalse(blank.marked)
+        XCTAssertFalse(blank.revert())
+    }
+
     // MARK: - Round-6 fixes (ROUND5_REPORT §9)
 
     func testRelayDirectSendTransientClassification() {

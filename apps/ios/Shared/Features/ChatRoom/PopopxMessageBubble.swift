@@ -1426,12 +1426,19 @@ enum PopopxBubbleMount {
         case .rcvNew: .received
         case .rcvRead: nil
         }
-        // A reply that rode the anonymous relay successfully keeps single-tick "sent": the core's
-        // normal-send leg can flip to a failure after that one-time connection is torn down.
-        if case .failed = receipt,
-           let sharedId = ci.meta.itemSharedMsgId,
-           PopopxMeshRelaySentLedger().contains(messageId: sharedId) {
-            return .delivered
+        // A reply that rode — or was just handed to — the anonymous relay keeps single-tick "sent":
+        // the mark is taken at enqueue time while the one-time connection setup still runs in the
+        // background, and the core's normal-send leg can flip to a failure after that connection
+        // is torn down. A far-end receipt (`.read`) and inbound rows are not touched.
+        if let current = receipt, let sharedId = ci.meta.itemSharedMsgId {
+            switch current {
+            case .inFlight, .queued, .failed:
+                if PopopxMeshRelaySentLedger().contains(messageId: sharedId) {
+                    return .delivered
+                }
+            case .delivered, .read, .received:
+                break
+            }
         }
         return receipt
     }

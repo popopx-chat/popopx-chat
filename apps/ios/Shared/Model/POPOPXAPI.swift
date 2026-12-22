@@ -7526,6 +7526,31 @@ enum PopopxReverseReplyRoute {
     }
 }
 
+/// Optimistic single-tick for a reply that rides the anonymous return link. The one-time
+/// connection setup + SMP carrier send behind a `reply_beacon` takes seconds, so the relay-sent
+/// mark (`relay_sent_marked`, the ledger `PopopxBubbleMount.receipt(of:)` reads) is taken at
+/// enqueue time and the background delivery reverts it when the carrier never leaves.
+struct PopopxReverseReplyOptimisticMark: Equatable {
+    let messageId: String
+    /// True when this call added the mark: only then does `revert` own removing it.
+    let marked: Bool
+
+    static func advance(
+        messageId: String,
+        ledger: PopopxMeshRelaySentLedger = PopopxMeshRelaySentLedger()
+    ) -> PopopxReverseReplyOptimisticMark {
+        PopopxReverseReplyOptimisticMark(messageId: messageId, marked: ledger.mark(messageId: messageId))
+    }
+
+    /// Removes only the mark this advance added; a mark that was already there is left alone.
+    /// True when the ledger changed, so the caller refreshes the bubble.
+    @discardableResult
+    func revert(ledger: PopopxMeshRelaySentLedger = PopopxMeshRelaySentLedger()) -> Bool {
+        guard marked else { return false }
+        return ledger.remove(messageId: messageId)
+    }
+}
+
 /// App-side owner of the reverse bridge roles: island beacon registry/receiver, remote reply beacon
 /// cache and dual-send planner, and trusted bridge-node beacon table/carrier forwarder. Built lazily
 /// with the fuse off; the component starts subscriptions only when the fuse turns on.
@@ -7783,25 +7808,41 @@ actor PopopxMeshReverseHost {
         // No local relay contact backs the reply beacon (a friend reply to a bridged message, or a
         // stranger bridge): the sealed carrier goes straight to the beacon's anonymous return link.
         // No chat, contact or temporary row is created on this side.
-        switch await PopopxAnonymousSMPTransport.shared.deliver(
-            plan.reverseCarrierText,
-            to: plan.reverseHeader
-        ) {
-        case let .success(relayReference):
-            let marked = PopopxMeshRelaySentLedger().mark(messageId: plan.messageId)
-            if marked {
-                await MainActor.run {
-                    NotificationCenter.default.post(name: .popopxRelaySentLedgerChanged, object: nil)
-                }
+        //
+        // The one-time connection setup + carrier send takes seconds, so the bubble advances to
+        // single-tick "sent" the moment the carrier is enqueued (`relay_sent_marked`) and the
+        // delivery runs in the background; a failed delivery reverts the mark.
+        let optimistic = PopopxReverseReplyOptimisticMark.advance(messageId: plan.messageId)
+        if optimistic.marked {
+            await MainActor.run {
+                NotificationCenter.default.post(name: .popopxRelaySentLedgerChanged, object: nil)
             }
-            PopopxMeshLog.bridge.notice(
-                "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) anonymous=1 relay_ref=\(relayReference, privacy: .public) normal_sent=false reverse_sent=true relay_sent_marked=\(marked ? 1 : 0, privacy: .public)"
-            )
-        case let .failure(error):
-            await remoteResponder.cancelOutbound(messageId: plan.messageId, beaconId: plan.beaconId)
-            PopopxMeshLog.bridge.warning(
-                "PPXREV1: remote dual-send failed msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) anonymous=1 reason=\(error.code, privacy: .public)"
-            )
+        }
+        PopopxMeshLog.bridge.notice(
+            "PPXREV1: remote dual-send queued msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) anonymous=1 relay_sent_marked=\(optimistic.marked ? 1 : 0, privacy: .public)"
+        )
+        Task {
+            switch await PopopxAnonymousSMPTransport.shared.deliver(
+                plan.reverseCarrierText,
+                to: plan.reverseHeader
+            ) {
+            case let .success(relayReference):
+                let marked = PopopxMeshRelaySentLedger().contains(messageId: plan.messageId)
+                PopopxMeshLog.bridge.notice(
+                    "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) anonymous=1 relay_ref=\(relayReference, privacy: .public) normal_sent=false reverse_sent=true relay_sent_marked=\(marked ? 1 : 0, privacy: .public)"
+                )
+            case let .failure(error):
+                await remoteResponder.cancelOutbound(messageId: plan.messageId, beaconId: plan.beaconId)
+                let reverted = optimistic.revert()
+                if reverted {
+                    await MainActor.run {
+                        NotificationCenter.default.post(name: .popopxRelaySentLedgerChanged, object: nil)
+                    }
+                }
+                PopopxMeshLog.bridge.warning(
+                    "PPXREV1: remote dual-send failed msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) anonymous=1 reason=\(error.code, privacy: .public) reverted=\(reverted ? 1 : 0, privacy: .public)"
+                )
+            }
         }
     }
 
