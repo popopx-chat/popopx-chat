@@ -2222,9 +2222,9 @@ enum PopopxMeshIdentityBeaconHost {
         )
     }
 
-    /// A scanned `mesh_fp` × the nodes the health monitor currently observes: the peer's announce
-    /// carries its full key, so its fingerprint can be matched and the direct mapping written
-    /// without waiting for a first message.
+    /// A scanned `mesh_fp` × the keys this device can vouch for (radio-observed plus the ones a
+    /// face-to-face pairing verified): the peer's announce carries its full key, so its fingerprint
+    /// can be matched and the direct mapping written without waiting for a first message.
     static func resolveFromFingerprints(
         contactId: Int64,
         nickname: String?,
@@ -2233,7 +2233,7 @@ enum PopopxMeshIdentityBeaconHost {
         let fingerprints = await store.fingerprintBindings(forContactId: contactId)
         guard !fingerprints.isEmpty else { return [] }
         let known = Set(fingerprints.map(\.meshFingerprintHex))
-        let observed = await BluetoothHealthMonitor.shared.allNodes().compactMap(\.meshPublicKeyHex)
+        let observed = await PopopxBluetoothHealthJudge().observedMeshPublicKeyHexes()
         var bound: [String] = []
         for hex in Set(observed) {
             guard let fp = PopopxMeshIdentityExchange.fingerprintHex(forMeshPublicKeyHex: hex),
@@ -4902,6 +4902,21 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
             throw PopopxMeshChatCoreError.acceptanceUnavailable(reason: "a group link is not an offline pairing")
         }
         return PopopxOfflineAcceptance(tempConnId: connection.pccConnId, kind: kind)
+    }
+
+    /// Deletes the pending connection `/_connect` opened for a pairing that never finished: the
+    /// core's own delete removes the `contactConnection` row, so the chat list cannot keep an
+    /// `invited to connect` entry nobody can resolve. A negative id is the synthetic offline token
+    /// (no core row exists) and the package already filters those out.
+    func discardPendingConnection(tempConnId: Int64) async {
+        guard tempConnId > 0 else { return }
+        do {
+            try await apiDeleteChat(type: .contactConnection, id: tempConnId, chatDeleteMode: .full(notify: false))
+        } catch {
+            PopopxMeshLog.offline.error(
+                "🧹 pending :\(tempConnId, privacy: .public) delete failed: \(String(describing: error), privacy: .public)"
+            )
+        }
     }
 
     /// Public-network fallback path: module 5 asks for a text send when the radio could not deliver. This is the app's

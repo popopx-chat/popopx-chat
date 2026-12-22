@@ -176,6 +176,13 @@ actor FakeSMPCore: PopopxSMPChatCore {
         throw FakeSMPError(description: "the router must not accept a pairing")
     }
 
+    private(set) var discardedTempConnIds: [Int64] = []
+
+    /// Module 2's discard is on the same door; the router must never ring it either.
+    func discardPendingConnection(tempConnId: Int64) async {
+        discardedTempConnIds.append(tempConnId)
+    }
+
     func sendTextOverSMP(
         _ request: PopopxSMPSendRequest,
         onSharedMessageId: @escaping @Sendable (String) -> Void

@@ -94,6 +94,13 @@ public enum PopopxMeshIdentityExchange {
                     await awaiting.cancel(contactId: existingContactId)
                 } else if isRelayContact(claim.contactId) {
                     await awaiting.cancel(contactId: claim.contactId)
+                } else if await contactAlreadyHasIdentity(claim.contactId, store: store) {
+                    // The claimed contact already knows a mesh identity of its own; a stray frame
+                    // from another neighbour must not stack a second key onto it.
+                    await awaiting.cancel(contactId: claim.contactId)
+                    PopopxMeshLog.pairing.notice(
+                        "🚫 identity exchange refused: awaiting @\(claim.contactId, privacy: .public) already bound"
+                    )
                 } else {
                     let boundAt = await existingBoundAt(
                         senderHex: senderHex,
@@ -152,6 +159,16 @@ public enum PopopxMeshIdentityExchange {
             await awaiting.cancel(contactId: contactId)
             return .noAwaitingContact
         }
+        if await contactAlreadyHasIdentity(contactId, store: store) {
+            // Same rule as the takeover branch: only a contact that still has no identity may
+            // adopt an authenticated sender key, so an unrelated BLE neighbour's `PPXID1` cannot
+            // land on a friend who is already bound.
+            await awaiting.cancel(contactId: contactId)
+            PopopxMeshLog.pairing.notice(
+                "🚫 identity exchange refused: awaiting @\(contactId, privacy: .public) already bound"
+            )
+            return .noAwaitingContact
+        }
         do {
             _ = try await store.bind(
                 contactId: contactId,
@@ -168,6 +185,16 @@ public enum PopopxMeshIdentityExchange {
             meshPublicKeyHex: senderHex,
             newlyBound: true
         )
+    }
+
+    /// True when the contact already owns a mesh key or a scanned fingerprint: an awaiting entry
+    /// left behind by a contact that has since been bound must not be handed a second identity.
+    private static func contactAlreadyHasIdentity(
+        _ contactId: Int64,
+        store: IdentityMappingStore
+    ) async -> Bool {
+        if !(await store.meshPublicKeyHexes(forContactId: contactId)).isEmpty { return true }
+        return !(await store.fingerprintBindings(forContactId: contactId)).isEmpty
     }
 
     /// When the table already places `senderHex` at a contact: the direct row's `updatedAt`, else

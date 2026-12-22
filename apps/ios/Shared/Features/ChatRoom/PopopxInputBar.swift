@@ -545,9 +545,8 @@ final class PopopxInputBarModel: ObservableObject {
         if hexes.isEmpty {
             let fingerprints = await runtime.mappingStore.fingerprintBindings(forContactId: contactId)
             if !fingerprints.isEmpty {
-                for node in await runtime.healthMonitor.allNodes() {
-                    guard let hex = node.meshPublicKeyHex,
-                          let key = Data(popopxHex: hex) else { continue }
+                for hex in await judge.observedMeshPublicKeyHexes() {
+                    guard let key = Data(popopxHex: hex) else { continue }
                     let fingerprint = PopopxMeshIdentity.fingerprintHex(publicKey: key)
                     guard let bound = fingerprints.first(where: { $0.meshFingerprintHex == fingerprint }) else { continue }
                     if (try? await runtime.mappingStore.bind(

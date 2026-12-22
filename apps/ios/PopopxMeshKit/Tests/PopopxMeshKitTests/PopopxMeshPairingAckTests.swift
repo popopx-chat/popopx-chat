@@ -47,6 +47,8 @@ private actor PairingAckCore: PopopxOfflineChatCore {
     func acceptOfflineInvite(_ inviteLink: String, incognito: Bool) async throws -> PopopxOfflineAcceptance {
         PopopxOfflineAcceptance(tempConnId: 42, kind: .confirmation)
     }
+
+    func discardPendingConnection(tempConnId: Int64) async {}
 }
 
 private actor PairingAckOutbound: PopopxMeshOutbound {

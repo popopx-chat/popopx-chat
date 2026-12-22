@@ -114,11 +114,16 @@ private actor FakeOfflineCore: PopopxOfflineChatCore {
     var refuses = false
     private(set) var createdIncognito: [Bool] = []
     private(set) var acceptedLinks: [String] = []
+    private(set) var discardedTempConnIds: [Int64] = []
 
     // An actor's stored properties cannot be assigned from outside, so the fixtures set them here.
     func setRefuses(_ flag: Bool) { refuses = flag }
     func setAcceptanceKind(_ kind: PopopxOfflineAcceptance.Kind) { acceptanceKind = kind }
     func setInviteLinkToReturn(_ link: String) { inviteLinkToReturn = link }
+
+    func discardPendingConnection(tempConnId: Int64) async {
+        discardedTempConnIds.append(tempConnId)
+    }
 
     func createOfflineInvite(incognito: Bool) async throws -> PopopxOfflineInvite {
         createdIncognito.append(incognito)
@@ -612,5 +617,68 @@ struct PopopxOfflineBridgeTests {
         }
         #expect(await core.acceptedLinks.isEmpty)
         #expect(await store.allMappings().isEmpty)
+    }
+
+    // MARK: - Cleanup: a pairing that never completed
+
+    @Test("discarding a pending connection deletes the core row and unbinds the key")
+    func discardPendingDeletesCoreRowAndUnbindsKey() async throws {
+        let sandbox = try MeshSandbox()
+        defer { sandbox.reset() }
+        let core = FakeOfflineCore()
+        let store = try sandbox.makeStore()
+        let bridge = PopopxOfflineBridge(core: core, store: store)
+        let hex = meshHex("7a01")
+
+        let invite = try await bridge.generateOfflineInviteLink(meshPublicKeyHex: hex, incognito: false)
+        #expect(invite.tempConnId == 700)
+        let bound = try #require(await store.mapping(forMeshPublicKeyHex: hex))
+        #expect(bound.tempConnId == invite.tempConnId)
+        #expect(bound.isPending)
+
+        await bridge.discardPendingConnection(tempConnId: invite.tempConnId)
+
+        #expect(await core.discardedTempConnIds == [invite.tempConnId])
+        #expect(await store.pendingMappings(forTempConnId: invite.tempConnId).isEmpty)
+        #expect(await store.mapping(forMeshPublicKeyHex: hex) == nil)
+        #expect(await store.allMappings().isEmpty)
+    }
+
+    @Test("a synthetic or absent pending id never reaches the core")
+    func discardPendingIgnoresSyntheticIds() async throws {
+        let sandbox = try MeshSandbox()
+        defer { sandbox.reset() }
+        let core = FakeOfflineCore()
+        let store = try sandbox.makeStore()
+        let bridge = PopopxOfflineBridge(core: core, store: store)
+
+        await bridge.discardPendingConnection(tempConnId: 0)
+        await bridge.discardPendingConnection(tempConnId: -41)
+
+        #expect(await core.discardedTempConnIds.isEmpty)
+        #expect(await store.allMappings().isEmpty)
+    }
+
+    @Test("discarding leaves an already upgraded binding alone")
+    func discardPendingLeavesUpgradedBindingAlone() async throws {
+        let sandbox = try MeshSandbox()
+        defer { sandbox.reset() }
+        let core = FakeOfflineCore()
+        let store = try sandbox.makeStore()
+        let bridge = PopopxOfflineBridge(core: core, store: store)
+        let hex = meshHex("7a02")
+
+        let invite = try await bridge.generateOfflineInviteLink(meshPublicKeyHex: hex)
+        let moved = try await store.upgradePendingConnection(
+            tempConnId: invite.tempConnId,
+            toFinalContactId: 31
+        )
+        #expect(moved == 1)
+
+        await bridge.discardPendingConnection(tempConnId: invite.tempConnId)
+
+        #expect(await store.mapping(forMeshPublicKeyHex: hex)?.contactId == 31)
+        #expect(await store.meshPublicKeyHexes(forContactId: 31) == [hex])
+        #expect(await core.discardedTempConnIds == [invite.tempConnId])
     }
 }

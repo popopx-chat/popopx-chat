@@ -201,6 +201,7 @@ public actor PopopxEventObserver {
     private let feed: any PopopxChatEventFeeding
     private let store: IdentityMappingStore
     private let router: PopopxMessageRouter
+    private let awaiting: PopopxMeshAwaitingIdentityStore
 
     private var observationTask: Task<Void, Never>?
     private var handled: [PopopxChatSessionEvent: PopopxSessionUpgradeResult] = [:]
@@ -212,11 +213,13 @@ public actor PopopxEventObserver {
     public init(
         feed: any PopopxChatEventFeeding,
         store: IdentityMappingStore = .shared,
-        router: PopopxMessageRouter
+        router: PopopxMessageRouter,
+        awaiting: PopopxMeshAwaitingIdentityStore = .shared
     ) {
         self.feed = feed
         self.store = store
         self.router = router
+        self.awaiting = awaiting
     }
 
     // MARK: - Lifecycle
@@ -370,6 +373,9 @@ public actor PopopxEventObserver {
         guard movedBindings > 0 else {
             return .noPendingConnection(contactId: contactId)
         }
+        // The contact has its key now: an identity-beacon entry noted before this upgrade must not
+        // stay claimable by the next neighbour that says `PPXID1`.
+        await awaiting.cancel(contactId: contactId)
         // Module 6 → module 5: the ids themselves never change, only the address they are filed under.
         let migration = await router.migrateQueuedMessages(
             fromTempConnId: tempConnId,

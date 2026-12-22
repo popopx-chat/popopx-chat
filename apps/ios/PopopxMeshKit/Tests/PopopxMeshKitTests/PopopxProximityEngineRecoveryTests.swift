@@ -58,6 +58,8 @@ private actor RecoveryFakeCore: PopopxOfflineChatCore {
     func acceptOfflineInvite(_ inviteLink: String, incognito: Bool) async throws -> PopopxOfflineAcceptance {
         PopopxOfflineAcceptance(tempConnId: 911, kind: .confirmation)
     }
+
+    func discardPendingConnection(tempConnId: Int64) async {}
 }
 
 /// `UserDefaults` is not Sendable, so it is created and handed to the store actor inside the same

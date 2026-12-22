@@ -328,6 +328,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
     private let bridge: PopopxOfflineBridge
     private let localMeshPublicKeyHex: @Sendable () async -> String
     private let radio: PopopxProximityRadioHooks
+    private let verifiedPeers: PopopxMeshVerifiedPeersStore
     public let config: PopopxProximityConfig
 
     private var session: MCSession?
@@ -344,6 +345,11 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
     private var localDisplayName = "POPOPX"
     private var radioSuspended = false
     private var didPair = false
+    /// The pending connection a pairing in flight opened and has not yet handed to `.paired`;
+    /// torn down unfinished, it is discarded so no orphan `invited to connect` row survives.
+    private var pendingTempConnId: Int64?
+    /// Test seam: replaces `MCSession.send` so the exchange can be driven without a radio.
+    var frameTransport: ((MCPeerID, Data) throws -> Void)?
     private var discoveryWatchdog: Task<Void, Never>?
     private var exchangeWatchdog: Task<Void, Never>?
     private var distanceWatchdog: Task<Void, Never>?
@@ -354,12 +360,14 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
         bridge: PopopxOfflineBridge,
         radio: PopopxProximityRadioHooks,
         localMeshPublicKeyHex: @Sendable @escaping () async -> String = { PopopxMeshEngine.shared.localMeshPublicKeyHex },
-        config: PopopxProximityConfig = PopopxProximityConfig()
+        config: PopopxProximityConfig = PopopxProximityConfig(),
+        verifiedPeers: PopopxMeshVerifiedPeersStore = .shared
     ) {
         self.bridge = bridge
         self.radio = radio
         self.localMeshPublicKeyHex = localMeshPublicKeyHex
         self.config = config
+        self.verifiedPeers = verifiedPeers
         super.init()
     }
 
@@ -369,6 +377,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
     /// when missing it degrades to an empty string: arbitration falls through to the mesh public key tier, and both users can still friend normally.
     public func start(nickname: String?) async {
         guard phase == .idle || phase == .stopped || phase == .failed else { return }
+        await abandonPendingConnection()
         reset()
         phase = .starting
         supportsPreciseDistance = NISession.deviceCapabilities.supportsPreciseDistanceMeasurement
@@ -491,6 +500,15 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
         session = nil
         invitedPeers.removeAll()
         peerMeshPublicKeyHex = nil
+        await abandonPendingConnection()
+    }
+
+    /// Drops the pending connection a pairing in flight opened: the core row is deleted and its
+    /// mesh key unbound, so a pairing that never completed leaves nothing behind in the chat list.
+    private func abandonPendingConnection() async {
+        guard let id = pendingTempConnId else { return }
+        pendingTempConnId = nil
+        await bridge.discardPendingConnection(tempConnId: id)
     }
 
     private func reset() {
@@ -534,6 +552,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
             guard self.phase == .linking || self.phase == .exchanging else { return }
             self.failure = .exchangeTimeout
             self.phase = .failed
+            await self.shutdownLink()
         }
     }
 
@@ -647,31 +666,45 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
         guard let peerKey = peerMeshPublicKeyHex else { return }
         let invite: PopopxOfflineInvite
         do {
-            // Reusing module 2: `/_connect <userId> incognito=on` generates a one-time invite link in a purely offline state and binds the
-            // pending connection to the peer's mesh public key.
-            invite = try await bridge.generateOfflineInviteLink(meshPublicKeyHex: peerKey, incognito: true)
+            // Non-incognito on purpose: the friend this pairing creates must carry a full contact
+            // link, or the blind-relay uplink has no SMP header to seal with once the peer leaves
+            // radio range. Reusing module 2: `/_connect <userId> incognito=off` generates the
+            // one-time invite link and binds the pending connection to the peer's mesh public key.
+            invite = try await bridge.generateOfflineInviteLink(meshPublicKeyHex: peerKey, incognito: false)
         } catch {
+            await discardPending(for: error)
             failure = .inviteMintFailed(reason: String(describing: error))
             phase = .failed
             PopopxMeshLog.offline.error("❌ proximity invite mint failed: \(String(describing: error), privacy: .public)")
             return
         }
+        pendingTempConnId = invite.tempConnId
         let payload = PopopxProximityExchange(
             meshPublicKeyHex: await localMeshPublicKeyHex(),
             inviteLink: invite.inviteLink,
             nickname: localDisplayName
         )
+        guard phase == .exchanging, !didPair else {
+            await abandonPendingConnection()
+            return
+        }
         guard PopopxOfflineBridge.normalizedInviteLink(payload.inviteLink) != nil else {
+            await abandonPendingConnection()
             failure = .inviteMintFailed(reason: "core returned a link that fails our own prefix rules")
             phase = .failed
             return
         }
-        send(.exchange(payload), to: peer)
+        guard send(.exchange(payload), to: peer) else {
+            await abandonPendingConnection()
+            return
+        }
         exchangeWatchdog?.cancel()
         exchangeWatchdog = nil
+        pendingTempConnId = nil
         exchange = payload
         phase = .paired
         didPair = true
+        await verifiedPeers.record(meshPublicKeyHex: peerKey)
         PopopxMeshLog.offline.notice(
             "📨 proximity invite sent to \(peerKey.prefix(8), privacy: .public) on pending :\(invite.tempConnId, privacy: .public)"
         )
@@ -698,39 +731,71 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
         do {
             // One call completes three things: `/_connect` creates the pending connection, `IdentityMappingStore.bind` writes down
             // "this mesh public key = this connection", so friending and offline identity binding are the same action, not two steps one after the other.
+            // Non-incognito, matching the sender: the friendship must carry a full contact link.
             let acceptance = try await bridge.acceptOfflineInviteLink(
                 payload.inviteLink,
                 meshPublicKeyHex: peerKey,
-                incognito: true
+                incognito: false
             )
+            pendingTempConnId = acceptance.tempConnId
+            guard phase == .linking || phase == .exchanging else {
+                await abandonPendingConnection()
+                return
+            }
+            exchangeWatchdog?.cancel()
+            exchangeWatchdog = nil
+            pendingTempConnId = nil
             exchange = payload
             phase = .paired
             didPair = true
-            exchangeWatchdog?.cancel()
-            exchangeWatchdog = nil
+            await verifiedPeers.record(meshPublicKeyHex: peerKey)
             PopopxMeshLog.offline.notice(
                 "🤝 proximity accept \(acceptance.kind.rawValue, privacy: .public) on pending :\(acceptance.tempConnId, privacy: .public)"
             )
         } catch {
+            await discardPending(for: error)
             failure = .acceptFailed(reason: String(describing: error))
             phase = .failed
             PopopxMeshLog.offline.error("❌ proximity accept failed: \(String(describing: error), privacy: .public)")
         }
     }
 
-    private func send(_ frame: PopopxProximityFrame, to peer: MCPeerID) {
-        guard let session else { return }
+    /// A bridge failure that already opened a core row reports its id; the row is deleted here so
+    /// a failed pairing cannot leave an `invited to connect` entry nobody can resolve.
+    private func discardPending(for error: PopopxOfflineBridgeError) async {
+        switch error {
+        case let .inviteUnbound(tempConnId, _), let .acceptanceUnbound(tempConnId, _):
+            await bridge.discardPendingConnection(tempConnId: tempConnId)
+        default:
+            break
+        }
+    }
+
+    @discardableResult
+    private func send(_ frame: PopopxProximityFrame, to peer: MCPeerID) -> Bool {
         guard let data = try? frame.wireData() else {
             PopopxMeshLog.offline.error("🚫 proximity frame could not be encoded")
-            return
+            failure = .linkFailed(reason: "frame could not be encoded")
+            phase = .failed
+            return false
         }
         do {
-            try session.send(data, toPeers: [peer], with: .reliable)
+            if let frameTransport {
+                try frameTransport(peer, data)
+            } else if let session {
+                try session.send(data, toPeers: [peer], with: .reliable)
+            } else {
+                failure = .linkFailed(reason: "no proximity session")
+                phase = .failed
+                return false
+            }
         } catch {
             failure = .linkFailed(reason: String(describing: error))
             phase = .failed
             PopopxMeshLog.offline.error("❌ proximity send failed: \(String(describing: error), privacy: .public)")
+            return false
         }
+        return true
     }
 
     // MARK: - UWB
@@ -790,14 +855,14 @@ extension PopopxProximityEngine: MCSessionDelegate {
     public nonisolated func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
         let box = PopopxProximityPeerBox(peer: peerID)
         Task { @MainActor [weak self] in
-            self?.sessionDidChangeState(of: box.peer, to: state)
+            await self?.sessionDidChangeState(of: box.peer, to: state)
         }
     }
 
     public nonisolated func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
         let box = PopopxProximityPeerBox(peer: peerID)
         Task { @MainActor [weak self] in
-            self?.sessionDidReceive(data, from: box.peer)
+            await self?.sessionDidReceive(data, from: box.peer)
         }
     }
 
@@ -807,7 +872,7 @@ extension PopopxProximityEngine: MCSessionDelegate {
 
     public nonisolated func session(_ session: MCSession, didFinishReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, at localURL: URL?, withError error: (any Error)?) {}
 
-    private func sessionDidChangeState(of peerID: MCPeerID, to state: MCSessionState) {
+    private func sessionDidChangeState(of peerID: MCPeerID, to state: MCSessionState) async {
         switch state {
         case .connected:
             linkReady(with: peerID)
@@ -819,6 +884,7 @@ extension PopopxProximityEngine: MCSessionDelegate {
             if phase == .linking || phase == .exchanging {
                 failure = .remoteClosed
                 phase = .failed
+                await shutdownLink()
             }
         @unknown default:
             failure = .linkFailed(reason: "unknown MC session state")
@@ -826,11 +892,12 @@ extension PopopxProximityEngine: MCSessionDelegate {
         }
     }
 
-    private func sessionDidReceive(_ data: Data, from peerID: MCPeerID) {
+    private func sessionDidReceive(_ data: Data, from peerID: MCPeerID) async {
         guard let frame = PopopxProximityFrame.parse(data) else {
             if PopopxProximityFrame.isOversized(data) {
                 failure = .unrecognizedFrame(byteCount: data.count)
                 phase = .failed
+                await shutdownLink()
             }
             return
         }

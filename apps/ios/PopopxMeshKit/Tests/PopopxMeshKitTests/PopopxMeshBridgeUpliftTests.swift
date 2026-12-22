@@ -499,6 +499,76 @@ struct PopopxMeshBridgeUpliftTests {
         #expect(routed.outcome == .queuedOffline(.peerUnreachable))
         #expect(await parts.outbound.bridgeBroadcasts.isEmpty)
     }
+
+    @Test("A verified face-to-face key resolves a fingerprint-only contact and uplifts with no radio sighting")
+    func verifiedKeyResolvesFingerprintOnlyContactAndUplifts() async throws {
+        let sandbox = try MeshTestSandbox(label: "uplift-verified")
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let sender = PopopxMeshIdentity.generate()
+        let bridge = PopopxMeshIdentity.generate()
+        let recipient = PopopxMeshIdentity.generate()
+        let hex = recipient.meshPublicKeyHex
+        try await store.bindFingerprint(
+            contactId: 903,
+            meshFingerprintHex: recipient.meshFingerprintHex,
+            nickname: "FaceToFace"
+        )
+        #expect(await store.meshPublicKeyHexes(forContactId: 903).isEmpty, "the registration left only mesh_fp")
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-uplift-verified-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let verified = PopopxMeshVerifiedPeersStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshVerifiedPeersStore.fileName)
+        )
+        let hub = PopopxMeshEventHub()
+        let monitor = BluetoothHealthMonitor(config: PopopxMeshConfig(), hub: hub)
+        await monitor.start()
+        await hub.publish(.bluetoothState(.poweredOn))
+        let radioDeadline = Date().addingTimeInterval(2)
+        while Date() < radioDeadline {
+            if await monitor.currentRadioState == .poweredOn { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(await monitor.currentRadioState == .poweredOn)
+        let judge = PopopxBluetoothHealthJudge(monitor: monitor, verifiedPeers: verified)
+        #expect(await judge.observedMeshPublicKeyHexes().isEmpty, "the radio has heard nobody")
+
+        let core = FakeSMPCore()
+        let outbound = FakeOutbound()
+        let network = FakeConnectivity()
+        await network.setConnected(false)
+        let router = PopopxMessageRouter(
+            core: core,
+            outbound: outbound,
+            network: network,
+            health: judge,
+            store: store,
+            deduplicator: PopopxMeshDeduplicator(),
+            sharedDeduplicator: .inMemory(),
+            clock: PopopxRoutingClock(date: { Date.now }, delay: { _ in })
+        )
+        let header = try #require(PopopxMeshBridgeHeaderBuilder.header(forContactLink: bridgeContactLink))
+        await core.setBridgeHeader(header, contactId: 903)
+        await outbound.setBridgeSealer(sender)
+        await outbound.setBridgeCandidatePeers([neighbour(bridge)])
+
+        // The pairing recorded the key on both sides before the radio ever hears the friend.
+        await verified.record(meshPublicKeyHex: hex)
+        #expect(await judge.observedMeshPublicKeyHexes() == [hex])
+        #expect(await router.bridgeUplinkAvailable(peerMeshPublicKeyHex: hex, contactId: 903))
+
+        let routed = await router.send(
+            PopopxOutboundMessage(messageId: "id-uplift-verified", target: .contactId(903), text: "face to face, then offline")
+        )
+        await monitor.stop()
+        #expect(routed.outcome == .meshBridgeUplifted(recipientMeshPublicKeyHex: hex, replyBeacon: false))
+        #expect(routed.bluetooth == .peerOutOfRange(peerMeshPublicKeyHex: hex))
+        #expect(await store.mapping(forMeshPublicKeyHex: hex)?.contactId == 903)
+        #expect(await store.meshPublicKeyHexes(forContactId: 903) == [hex])
+        #expect(await outbound.bridgeBroadcasts.count == 1)
+    }
 }
 
 // MARK: - Who is allowed to take the offline send

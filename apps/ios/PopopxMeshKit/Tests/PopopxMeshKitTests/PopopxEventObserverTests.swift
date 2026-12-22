@@ -498,6 +498,50 @@ struct PopopxEventObserverTests {
         #expect(await observer.observe(PopopxChatSessionEvent.other("contactDeleted"))
             == .ignored(kind: .other(name: "contactDeleted")))
     }
+
+    // MARK: - N2: an awaiting claim ends with the upgrade
+
+    @Test("upgrading a pending connection clears any awaiting identity claim for that contact")
+    func upgradeClearsAwaitingIdentity() async throws {
+        let sandbox = try MeshTestSandbox(label: "observer")
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("aa16")
+        _ = try await store.bind(tempConnId: 405, meshPublicKeyHex: hex, nickname: nil)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-observer-awaiting-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let awaiting = PopopxMeshAwaitingIdentityStore(
+            fileURL: directory.appendingPathComponent(PopopxMeshAwaitingIdentityStore.fileName)
+        )
+        await awaiting.noteAwaiting(contactId: 905)
+        #expect(await awaiting.awaitingContactIds() == [905])
+
+        let (router, parts) = await makeRouterParts(store: store, online: true, ackInTime: true)
+        defer { parts.openLatches() }
+        let observer = PopopxEventObserver(
+            feed: FakeChatFeed(),
+            store: store,
+            router: router,
+            awaiting: awaiting
+        )
+        let result = await observer.observe(
+            PopopxChatSessionEvent(
+                kind: .contactConnected,
+                contactId: 905,
+                tempConnId: 405,
+                peerMeshPublicKeyHex: hex
+            )
+        )
+        guard case let .upgraded(tempConnId, contactId, movedBindings, _, _) = result else {
+            Issue.record("expected an upgrade, got \(result)")
+            return
+        }
+        #expect(tempConnId == 405)
+        #expect(contactId == 905)
+        #expect(movedBindings == 1)
+        #expect(await awaiting.awaitingContactIds().isEmpty, "an upgraded contact must not stay claimable")
+    }
 }
 
 /// Collects the events the app's own consumer receives, so "read-only" is a measured claim.

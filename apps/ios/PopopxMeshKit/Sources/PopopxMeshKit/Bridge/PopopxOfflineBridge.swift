@@ -74,6 +74,10 @@ public struct PopopxOfflineAcceptance: Hashable, Sendable {
 public protocol PopopxOfflineChatCore: Sendable {
     func createOfflineInvite(incognito: Bool) async throws -> PopopxOfflineInvite
     func acceptOfflineInvite(_ inviteLink: String, incognito: Bool) async throws -> PopopxOfflineAcceptance
+    /// Deletes the pending connection `/_connect` already created for a pairing that never finished,
+    /// so the chat list cannot keep an `invited to connect` row no one can resolve. The bridge only
+    /// calls it with a positive id and after dropping the mesh key bound to it.
+    func discardPendingConnection(tempConnId: Int64) async
 }
 
 public enum PopopxOfflineBridgeError: Error, Hashable, Sendable {
@@ -219,6 +223,23 @@ public actor PopopxOfflineBridge {
             )
         }
         return acceptance
+    }
+
+    // MARK: - Cleanup: the pairing failed after the core opened a row
+
+    /// Deletes a pending connection whose invite never reached its peer: the core removes its
+    /// `contactConnection` row and the mesh key bound to that temporary id is unbound, so neither
+    /// the chat list nor the identity table keeps a pairing nobody can finish. A negative id is the
+    /// synthetic offline token from phase 2 — no core row exists, so there is nothing to delete.
+    public func discardPendingConnection(tempConnId: Int64) async {
+        guard tempConnId > 0 else { return }
+        for row in await store.pendingMappings(forTempConnId: tempConnId) where row.contactId == nil {
+            _ = try? await store.unbind(meshPublicKeyHex: row.meshPublicKeyHex)
+        }
+        await core.discardPendingConnection(tempConnId: tempConnId)
+        PopopxMeshLog.offline.notice(
+            "🧹 discarded pending :\(tempConnId, privacy: .public) — pairing did not complete"
+        )
     }
 
     private static func validated(meshPublicKeyHex candidate: String) throws(PopopxOfflineBridgeError) -> String {

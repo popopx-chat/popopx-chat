@@ -468,8 +468,9 @@ public protocol PopopxBluetoothJudging: Sendable {
         _ handler: (@Sendable (String, Date) async -> Void)?
     ) async
 
-    /// Mesh public keys the radio currently knows about, used to resolve a contact that was bound
-    /// by `mesh_fp` alone (invite QR scanned before the first Bluetooth sighting).
+    /// Mesh public keys this device can vouch for, used to resolve a contact that was bound by
+    /// `mesh_fp` alone (invite QR scanned before the first Bluetooth sighting): keys the radio
+    /// currently hears, plus keys a face-to-face pairing verified even while the radio is silent.
     func observedMeshPublicKeyHexes() async -> [String]
 }
 
@@ -480,12 +481,18 @@ public extension PopopxBluetoothJudging {
 
 /// The production judge: module 4's `BluetoothHealthMonitor`, reached through the three calls that
 /// already exist on it. Nothing here adds behaviour to the monitor — the module stays the only owner
-/// of radio state, node sightings and the 5-second BLE_ACK guard.
+/// of radio state, node sightings and the 5-second BLE_ACK guard. The verified-peers ledger answers
+/// the one question the radio cannot when it is silent: which keys a pairing already proved.
 public struct PopopxBluetoothHealthJudge: PopopxBluetoothJudging {
     private let monitor: BluetoothHealthMonitor
+    private let verifiedPeers: PopopxMeshVerifiedPeersStore
 
-    public init(monitor: BluetoothHealthMonitor = .shared) {
+    public init(
+        monitor: BluetoothHealthMonitor = .shared,
+        verifiedPeers: PopopxMeshVerifiedPeersStore = .shared
+    ) {
         self.monitor = monitor
+        self.verifiedPeers = verifiedPeers
     }
 
     public var radioState: PopopxBluetoothState {
@@ -511,7 +518,12 @@ public struct PopopxBluetoothHealthJudge: PopopxBluetoothJudging {
     }
 
     public func observedMeshPublicKeyHexes() async -> [String] {
-        await monitor.allNodes().compactMap(\.meshPublicKeyHex)
+        var hexes = await monitor.allNodes().compactMap(\.meshPublicKeyHex)
+        var seen = Set(hexes)
+        for hex in await verifiedPeers.all() where seen.insert(hex).inserted {
+            hexes.append(hex)
+        }
+        return hexes
     }
 }
 

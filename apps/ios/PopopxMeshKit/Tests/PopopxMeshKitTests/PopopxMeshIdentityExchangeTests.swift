@@ -402,6 +402,103 @@ struct PopopxMeshIdentityExchangeTests {
         #expect(await fixture.awaiting.awaitingContactIds(now: Date().addingTimeInterval(3)).isEmpty)
     }
 
+    // MARK: - N2: a stray neighbour must not land on a contact who is already bound
+
+    @Test("an awaiting contact that already owns a mesh key refuses a second, unrelated key")
+    func adoptRefusesAwaitingContactThatAlreadyHasAMeshKey() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let bound = try exchangeIdentity(0x59)
+        let stranger = try exchangeIdentity(0x5A)
+        try await fixture.store.bind(
+            contactId: 3,
+            meshPublicKeyHex: bound.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: bound.meshFingerprintHex
+        )
+        let now = Date(timeIntervalSince1970: 6_000)
+        await fixture.awaiting.noteAwaiting(contactId: 3, now: now)
+
+        let outcome = await PopopxMeshIdentityExchange.adopt(
+            carriedMeshPublicKeyHex: stranger.meshPublicKeyHex,
+            senderMeshPublicKeyHex: stranger.meshPublicKeyHex,
+            awaiting: fixture.awaiting,
+            store: fixture.store,
+            now: now.addingTimeInterval(1)
+        )
+        #expect(outcome == .noAwaitingContact)
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 3) == [bound.meshPublicKeyHex])
+        #expect(await fixture.store.mapping(forMeshPublicKeyHex: stranger.meshPublicKeyHex) == nil)
+        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)).isEmpty)
+    }
+
+    @Test("an awaiting contact that already owns a scanned fingerprint refuses a second key")
+    func adoptRefusesAwaitingContactThatOnlyHasAFingerprint() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let scanned = try exchangeIdentity(0x5B)
+        let stranger = try exchangeIdentity(0x5C)
+        try await fixture.store.bindFingerprint(
+            contactId: 11,
+            meshFingerprintHex: scanned.meshFingerprintHex,
+            nickname: "Scanned"
+        )
+        let now = Date(timeIntervalSince1970: 6_100)
+        await fixture.awaiting.noteAwaiting(contactId: 11, now: now)
+
+        let outcome = await PopopxMeshIdentityExchange.adopt(
+            carriedMeshPublicKeyHex: stranger.meshPublicKeyHex,
+            senderMeshPublicKeyHex: stranger.meshPublicKeyHex,
+            awaiting: fixture.awaiting,
+            store: fixture.store,
+            now: now.addingTimeInterval(1)
+        )
+        #expect(outcome == .noAwaitingContact)
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 11).isEmpty)
+        #expect(await fixture.store.fingerprintBindings(forContactId: 11).map(\.meshFingerprintHex)
+            == [scanned.meshFingerprintHex])
+        #expect(await fixture.store.mapping(forMeshPublicKeyHex: stranger.meshPublicKeyHex) == nil)
+        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)).isEmpty)
+    }
+
+    @Test("a claimed awaiting contact who already has an identity cannot take a neighbour's key over")
+    func adoptRefusesTakingAKeyOntoAnAlreadyBoundAwaitingContact() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let owner = try exchangeIdentity(0x5D)
+        let claimed = try exchangeIdentity(0x5E)
+        try await fixture.store.bind(
+            contactId: 5,
+            meshPublicKeyHex: owner.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: owner.meshFingerprintHex
+        )
+        try await fixture.store.bind(
+            contactId: 3,
+            meshPublicKeyHex: claimed.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: claimed.meshFingerprintHex
+        )
+        let now = Date().addingTimeInterval(5)
+        await fixture.awaiting.noteAwaiting(contactId: 3, now: now)
+
+        let outcome = await PopopxMeshIdentityExchange.adopt(
+            carriedMeshPublicKeyHex: owner.meshPublicKeyHex,
+            senderMeshPublicKeyHex: owner.meshPublicKeyHex,
+            awaiting: fixture.awaiting,
+            store: fixture.store,
+            now: now.addingTimeInterval(1)
+        )
+        #expect(outcome == .adopted(
+            contactId: 5,
+            meshPublicKeyHex: owner.meshPublicKeyHex,
+            newlyBound: false
+        ))
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 5) == [owner.meshPublicKeyHex])
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 3) == [claimed.meshPublicKeyHex])
+        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)).isEmpty)
+    }
+
     // MARK: - Awaiting ledger
 
     @Test("the awaiting ledger persists entries and survives a fresh instance")
