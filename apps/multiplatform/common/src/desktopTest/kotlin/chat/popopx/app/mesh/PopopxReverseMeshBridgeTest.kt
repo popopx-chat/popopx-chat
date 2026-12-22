@@ -9691,7 +9691,7 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
-  fun identityAdoptReleasesPremaskOnlyWhenFingerprintMatchesKnownFriend() {
+  fun identityAdoptReleasesPremaskOnlyForNewFriendWhileKeepingHardMasks() {
     val base = 1_800_000_000_000L
     PopopxSilentChatMask.clear()
     try {
@@ -9745,21 +9745,27 @@ class PopopxReverseMeshBridgeTest {
       assertFalse(PopopxSilentChatMask.hidesRequest(551L))
 
       assertTrue(host.premaskInboundContact(requestContact(941L, 302L, 561L)))
-      val stranger = PopopxMeshIdentity.generate()
-      val unknownAdopted = PopopxMeshIdentityExchange.adoptFromSmp(
+      val newcomer = PopopxMeshIdentity.generate()
+      val newcomerAdopted = PopopxMeshIdentityExchange.adoptFromSmp(
         contactId = 941L,
-        rawText = "PPXID1:${stranger.meshPublicKeyHex}",
+        rawText = "PPXID1:${newcomer.meshPublicKeyHex}",
         store = linkStore,
         nowMillis = base + 2_000L,
         isLiveContact = { it == friendId },
         onAdopted = { adoptedIds += it },
         releasePremasked = { host.releasePremaskedInboundContact(it, "mesh_identity") },
       )
-      assertNull(unknownAdopted)
-      assertEquals(listOf(friendId), adoptedIds)
-      assertTrue(host.isPremaskedInboundContact(941L))
-      assertTrue(PopopxSilentChatMask.isPremaskedRelayContact(941L))
-      assertTrue(PopopxSilentChatMask.hidesContact(941L))
+      assertEquals(941L, assertNotNull(newcomerAdopted).contactId)
+      assertEquals(listOf(friendId, 941L), adoptedIds)
+      assertEquals(
+        newcomer.meshFingerprintHex,
+        assertNotNull(linkStore.forContact(941L).singleOrNull()).meshFingerprint,
+      )
+      assertFalse(host.isPremaskedInboundContact(941L))
+      assertFalse(PopopxSilentChatMask.isPremaskedRelayContact(941L))
+      assertFalse(PopopxSilentChatMask.hidesContact(941L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(302L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(561L))
 
       PopopxSilentChatMask.premaskRelayIds(contactId = 4_944L)
       val fallbackAdopted = PopopxMeshIdentityExchange.adoptFromSmp(
@@ -9787,7 +9793,8 @@ class PopopxReverseMeshBridgeTest {
       )
       assertNull(hardMaskedAdopted)
       assertTrue(PopopxSilentChatMask.hidesContact(945L))
-      assertEquals(listOf(friendId, friendId), adoptedIds)
+      assertTrue(host.isPremaskedInboundContact(945L) || PopopxSilentChatMask.isPremaskedRelayContact(945L))
+      assertEquals(listOf(friendId, 941L, friendId), adoptedIds)
       assertTrue(backend.calls.isEmpty())
     } finally {
       PopopxSilentChatMask.clear()

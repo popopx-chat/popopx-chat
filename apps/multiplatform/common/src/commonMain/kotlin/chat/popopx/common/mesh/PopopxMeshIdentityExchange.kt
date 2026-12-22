@@ -244,14 +244,6 @@ object PopopxMeshIdentityExchange {
       return null
     }
     val matching = store.forFingerprint(fingerprint)
-    if (premaskOnly && matching.isEmpty()) {
-      Log.w(
-        "POPOPX_MESH",
-        "mesh_identity_recv channel=smp contact=$contactId rejected=1 " +
-          "reason=premask_unknown_fingerprint fp=${fingerprint.take(8)}",
-      )
-      return null
-    }
     val own = store.forContact(contactId)
     if (own.isNotEmpty() && own.none { it.meshFingerprint == fingerprint }) {
       Log.w(
