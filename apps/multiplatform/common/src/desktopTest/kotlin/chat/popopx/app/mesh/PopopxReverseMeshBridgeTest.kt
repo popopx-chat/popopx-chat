@@ -7595,6 +7595,55 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun identityFrameMasksPreparedLeaseWithoutMarkingReadyUntilCoreSndReady() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val link = relayFullLink("b")
+      val backend = FakeBlindRelayBackend()
+      backend.invitations.add(PopopxBlindRelayInvitation(link, null, 705L))
+      val host = PopopxBlindRelayProductionHost(backend = backend, nowMillis = { now })
+      assertNotNull(host.mintReplyQueue("beacon-identity-0001", now + 60_000L))
+
+      val baseConn = assertNotNull(Contact.sampleData.activeConn)
+      val prepared = Contact.sampleData.copy(
+        contactId = 919L,
+        localDisplayName = "PreparedLease",
+        profile = LocalProfile.sampleData.copy(
+          profileId = 919L,
+          displayName = "PreparedLease",
+          fullName = "PreparedLease",
+        ),
+        activeConn = baseConn.copy(connId = 705L, connStatus = ConnStatus.Prepared),
+        contactRequestId = 554L,
+      )
+      assertFalse(prepared.sndReady)
+      assertTrue(host.markInboundTemporaryContact(prepared))
+      val peer = PopopxMeshIdentity.generate()
+      assertNull(
+        PopopxMeshIdentityExchange.adoptFromSmp(
+          contactId = 919L,
+          rawText = "PPXID1:${peer.meshPublicKeyHex}",
+          store = PopopxMeshContactLinkStore(FakeMeshSecrets()),
+        )
+      )
+      assertTrue(host.onInboundIdentity(prepared))
+      assertTrue(PopopxSilentChatMask.hidesContact(919L))
+      assertFalse(PopopxSilentChatMask.isContactReady(919L))
+      assertEquals(1, host.activeReplyQueueCount())
+
+      val sendReady = prepared.copy(
+        activeConn = baseConn.copy(connId = 705L, connStatus = ConnStatus.SndReady),
+      )
+      assertTrue(sendReady.sndReady)
+      assertTrue(host.onInboundIdentity(sendReady))
+      assertTrue(PopopxSilentChatMask.isContactReady(919L))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
   fun preparedAnonymousRouteWaitsForReadinessThenDeliversAndCleansTemporaryContact() = runBlocking<Unit> {
     val now = 1_800_000_000_000L
     PopopxSilentChatMask.clear()

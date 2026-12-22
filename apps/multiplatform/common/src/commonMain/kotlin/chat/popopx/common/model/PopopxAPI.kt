@@ -3627,16 +3627,13 @@ object ChatController {
                 isMeshIdentity -> {
                   val adopted = PopopxMeshIdentityExchange.adoptFromSmp(directContactId, controlText)
                   if (inboundTemp && directContact != null && directContactId > 0L) {
-                    val marked = PopopxBlindRelayProductionHost.shared.onInboundContact(
-                      directContact.activeConn?.connId,
-                      directContactId,
-                      directContact.contactLink,
-                      ready = true,
-                    )
+                    val marked = PopopxBlindRelayProductionHost.shared.onInboundIdentity(directContact)
                     Log.i(
                       "POPOPX_MESH",
-                      "mesh_identity_lease_ready contact=$directContactId " +
-                        "conn=${directContact.activeConn?.connId ?: 0L} marked=${if (marked) 1 else 0}",
+                      "mesh_identity_lease_seen contact=$directContactId " +
+                        "conn=${directContact.activeConn?.connId ?: 0L} " +
+                        "ready=${if (directContact.sndReady) 1 else 0} " +
+                        "marked=${if (marked) 1 else 0}",
                     )
                   }
                   val cleaned = PopopxMeshBridgeProductionDelivery.discardInternalItem(rhId, cInfo, cItem.id)

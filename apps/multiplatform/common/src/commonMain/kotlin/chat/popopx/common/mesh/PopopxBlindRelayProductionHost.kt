@@ -1527,6 +1527,20 @@ class PopopxBlindRelayProductionHost(
     }
   }
 
+  /**
+   * A `PPXID1` frame proves only that the peer can send on its own direction; local readiness must
+   * stay tied to this side's core contact state.
+   */
+  fun onInboundIdentity(contact: Contact): Boolean {
+    if (contact.contactId <= 0L) return false
+    return onInboundContact(
+      contact.activeConn?.connId,
+      contact.contactId,
+      contact.contactLink,
+      ready = contact.sndReady,
+    )
+  }
+
   fun onInboundContact(
     connectionId: Long?,
     contactId: Long,
