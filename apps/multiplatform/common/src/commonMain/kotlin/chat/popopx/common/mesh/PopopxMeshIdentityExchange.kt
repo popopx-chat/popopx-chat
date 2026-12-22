@@ -11,9 +11,11 @@ import kotlinx.coroutines.launch
 
 /**
  * Exchanges the full static mesh public key over an already-encrypted SMP friendship channel using
- * the canonical `PPXID1:<lowercase-key>` control payload. The key is only adopted when its SHA-256
- * matches a fingerprint already bound to a contact link; the fingerprint fork case prefers the
- * active sender's contact row.
+ * the canonical `PPXID1:<lowercase-key>` control payload. A key matching an already-bound fingerprint
+ * adopts the existing contact row (preferring the authenticated sender when a fingerprint is forked).
+ * The side that created the invitation never scans the peer's link and has no `mesh_fp` yet, so a
+ * key whose fingerprint is unbound may bind to the authenticated SMP sender only when that contact
+ * has no pinned fingerprint at all; a contact that already has a binding still fails closed.
  */
 object PopopxMeshIdentityExchange {
   const val ANNOUNCE_COOLDOWN_MILLIS: Long = 15_000L
@@ -195,12 +197,43 @@ object PopopxMeshIdentityExchange {
     val fingerprint = PopopxMeshIdentity.fingerprintHex(keyBytes)
     val matching = store.forFingerprint(fingerprint)
     if (matching.isEmpty()) {
-      Log.w(
-        "POPOPX_MESH",
-        "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=unknown_fingerprint " +
-          "fp=${fingerprint.take(8)}",
+      if (store.forContact(contactId).isNotEmpty()) {
+        Log.w(
+          "POPOPX_MESH",
+          "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=unknown_fingerprint " +
+            "fp=${fingerprint.take(8)}",
+        )
+        return null
+      }
+      if (skipsContact(contactId)) {
+        Log.w(
+          "POPOPX_MESH",
+          "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=skipped_contact " +
+            "fp=${fingerprint.take(8)}",
+        )
+        return null
+      }
+      val bound = store.bind(
+        contactId = contactId,
+        meshFingerprint = fingerprint,
+        smpIdentity = null,
+        nowMillis = nowMillis,
+        meshPublicKeyHex = frame.meshPublicKey,
       )
-      return null
+      if (bound == null) {
+        Log.w(
+          "POPOPX_MESH",
+          "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=adopt_failed",
+        )
+        return null
+      }
+      Log.i(
+        "POPOPX_MESH",
+        "mesh_identity_recv channel=smp contact=$contactId adopted=1 newly_bound=1 preferred=1 " +
+          "adopted_contact=${bound.contactId} fp=${fingerprint.take(8)}",
+      )
+      onAdopted(bound.contactId)
+      return bound
     }
     val preferred = contactId.takeIf { id -> matching.any { it.contactId == id } }
     val adopted = store.adoptPublicKey(

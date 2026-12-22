@@ -165,6 +165,50 @@ class PopopxMeshIdentityExchangeTest {
   }
 
   @Test
+  fun adoptFromSmpBindsUnboundPeerToAuthenticatedSmpSenderAndKeepsPinnedFingerprintClosed() {
+    val peer = PopopxMeshIdentity.generate()
+    val other = PopopxMeshIdentity.generate()
+    val secrets = FakeMeshSecrets()
+    val store = PopopxMeshContactLinkStore(secrets)
+    val callbacks = mutableListOf<Long>()
+
+    val bound = assertNotNull(
+      PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 77L,
+        rawText = "PPXID1:${peer.meshPublicKeyHex}",
+        store = store,
+        nowMillis = 500L,
+        onAdopted = { callbacks += it },
+      )
+    )
+    assertEquals(77L, bound.contactId)
+    assertEquals(peer.meshFingerprintHex, bound.meshFingerprint)
+    assertEquals(peer.meshPublicKeyHex, bound.meshPublicKeyHex)
+    assertEquals(listOf(77L), callbacks)
+
+    val reloaded = PopopxMeshContactLinkStore(secrets)
+    val persisted = reloaded.forContact(77L).single()
+    assertEquals(peer.meshFingerprintHex, persisted.meshFingerprint)
+    assertEquals(peer.meshPublicKeyHex, persisted.meshPublicKeyHex)
+
+    assertNull(
+      PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 77L,
+        rawText = "PPXID1:${other.meshPublicKeyHex}",
+        store = reloaded,
+        nowMillis = 600L,
+        onAdopted = { callbacks += it },
+      )
+    )
+    assertEquals(listOf(77L), callbacks)
+    assertEquals(
+      listOf(peer.meshFingerprintHex),
+      reloaded.forContact(77L).map { it.meshFingerprint },
+    )
+    assertEquals(peer.meshPublicKeyHex, reloaded.forContact(77L).single().meshPublicKeyHex)
+  }
+
+  @Test
   fun adoptFromSmpRejectsUnknownFingerprintMalformedPayloadAndInvalidContact() {
     val peer = PopopxMeshIdentity.generate()
     val other = PopopxMeshIdentity.generate()
