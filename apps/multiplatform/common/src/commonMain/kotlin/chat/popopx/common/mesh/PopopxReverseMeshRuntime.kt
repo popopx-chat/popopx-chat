@@ -123,6 +123,9 @@ class PopopxReverseMeshRuntime(
   private val trustedBridgeHeader: (String) -> PopopxMeshSMPDeliveryHeader? = { null },
   private val contactForSenderKey: (ByteArray) -> Long? = { null },
   private val sendSmpText: suspend (Long, String) -> List<Long> = { _, _ -> emptyList() },
+  private val sendCarrierSmpText: suspend (Long, String) -> List<Long> = { contactId, text ->
+    sendSmpText(contactId, text)
+  },
   private val deleteInternal: suspend (Long, List<Long>) -> Boolean = { _, _ -> false },
   private val deliverInbound: suspend (Long, ChatItem) -> Boolean = { _, _ -> false },
   private val dedup: PopopxSharedMessageDeduplicator = PopopxSharedMessageDeduplicator.shared,
@@ -383,10 +386,10 @@ class PopopxReverseMeshRuntime(
       if (beacon != null) {
         if (beacon.isUnexpired(now)) {
           val observed = observeReplyBeacon(target, beacon, now)
-          if (observed && relayContactId > 0L) {
-            recordBridgeRelayContact(beacon.beaconId, relayContactId)
-          }
           if (observed && standalone) {
+            if (relayContactId > 0L) {
+              recordBridgeRelayContact(beacon.beaconId, relayContactId)
+            }
             PopopxBridgeIncomingChats.recordReplyBeacon(target, beacon.expiresAt)
             if (relayContactId > 0L) {
               PopopxBridgeIncomingChats.recordRelayContact(target, relayContactId, beacon.beaconId)
@@ -497,7 +500,7 @@ class PopopxReverseMeshRuntime(
       if (sendReverseCarrier != null) {
         sendReverseCarrier.invoke(beacon, ackText)
       } else {
-        resolveAndSendReverseCarrier(beacon, ackText, relayContactId.takeIf { it > 0L })
+        resolveAndSendReverseCarrier(beacon, ackText, incomingRelayContactId = relayContactId.takeIf { it > 0L })
       }
     } catch (e: CancellationException) {
       throw e
@@ -1987,7 +1990,9 @@ class PopopxReverseMeshRuntime(
       if (sendReverseCarrier != null) {
         sendReverseCarrier.invoke(beacon, carrierText)
       } else {
-        resolveAndSendReverseCarrier(beacon, carrierText, contactId)
+        val incomingRelay = PopopxBridgeIncomingChats.relayContact(contactId)
+          ?: PopopxBridgeIncomingChats.relayContactForBeacon(beacon.beaconId)
+        resolveAndSendReverseCarrier(beacon, carrierText, incomingRelayContactId = incomingRelay)
       }
     } catch (e: CancellationException) {
       throw e
@@ -2139,31 +2144,25 @@ class PopopxReverseMeshRuntime(
   private suspend fun resolveAndSendReverseCarrier(
     beacon: PopopxReverseReplyBeacon,
     carrierText: String,
-    fallbackContactId: Long? = null,
+    incomingRelayContactId: Long? = null,
   ): PopopxReverseSmpSendResult? {
     val now = nowMillis()
     val candidates = ArrayList<Long>()
     fun offer(contactId: Long?) {
       if (contactId != null && contactId > 0L && contactId !in candidates) candidates += contactId
     }
-    // Priority: the chat being replied to and every contact that cached this beacon — a linkless
-    // direct chat is still a live SMP channel and must never be dropped for lacking a contactLink —
-    // then the link-resolved candidates; the first one that accepts the carrier wins.
-    // A relay contact that delivered this beacon's carrier goes first so a reply from the original
-    // sender's chat travels back through the bridge instead of addressing the offline island.
-    val relayContactId = synchronized(stateLock) { bridgeRelayContacts[beacon.beaconId] }
-    relayContactId
-      ?.takeIf { knownContactId(it, now) || relayContactsStore.isRelayContact(it) }
-      ?.let { offer(it) }
-    offer(
-      fallbackContactId?.takeIf {
-        knownContactId(it, now) && !PopopxBridgeIncomingChats.isBridgeIncoming(it)
-      },
-    )
-    for (contactId in responderBeacons.contactIdsForBeacon(beacon.beaconId, now)) {
-      if (PopopxBridgeIncomingChats.isBridgeIncoming(contactId)) continue
-      if (knownContactId(contactId, now)) offer(contactId)
+    fun offerRelay(contactId: Long?) {
+      if (contactId == null || contactId <= 0L) return
+      if (knownContactId(contactId, now) || relayContactsStore.isRelayContact(contactId)) {
+        offer(contactId)
+      }
     }
+    // The chat where the reply was typed is never a carrier target: only the relay that delivered
+    // the carrier and contacts whose link matches the beacon's return header may carry it back.
+    // Everything else falls through to the anonymous return header.
+    offerRelay(incomingRelayContactId)
+    offerRelay(synchronized(stateLock) { bridgeRelayContacts[beacon.beaconId] })
+    offerRelay(PopopxBridgeIncomingChats.relayContactForBeacon(beacon.beaconId))
     for (candidate in contactIdsForBeacon(beacon)) offer(candidate)
     if (candidates.isEmpty()) return null
     Log.i(
@@ -2172,7 +2171,7 @@ class PopopxReverseMeshRuntime(
     )
     for (contactId in candidates) {
       val itemIds = try {
-        sendSmpText(contactId, carrierText)
+        sendCarrierSmpText(contactId, carrierText)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Throwable) {
@@ -2324,6 +2323,14 @@ class PopopxReverseMeshRuntime(
         contactForSenderKey = ::productionContactForSenderKey,
         sendSmpText = { contactId, text ->
           PopopxMeshBridgeProductionDelivery.sendTextToContact(contactId, text)
+        },
+        sendCarrierSmpText = { contactId, text ->
+          // Match iOS: never block a reverse carrier waiting for a relay contact to become ready.
+          PopopxMeshBridgeProductionDelivery.sendTextToContact(
+            contactId,
+            text,
+            readyTimeoutMillis = 0L,
+          )
         },
         deleteInternal = { contactId, itemIds ->
           PopopxMeshBridgeProductionDelivery.deleteInternalItems(contactId, itemIds)

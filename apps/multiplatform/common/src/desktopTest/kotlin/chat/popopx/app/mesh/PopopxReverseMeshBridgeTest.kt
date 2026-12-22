@@ -1780,7 +1780,7 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
-  fun reverseCarrierReachesLinklessDirectChatThatCachedTheBeacon() = runBlocking {
+  fun reverseCarrierNeverUsesLinklessFriendChatAndFallsBackToAnonymous() = runBlocking {
     val vector = loadVector()
     val now = 1_800_000_000_000L
     val shortLink = "https://relay.example/c#" + "C".repeat(43)
@@ -1800,6 +1800,12 @@ class PopopxReverseMeshBridgeTest {
     val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val sent = CopyOnWriteArrayList<Pair<Long, String>>()
     val deleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    val anonymousDeliveries = CopyOnWriteArrayList<Pair<String, PopopxMeshSMPDeliveryHeader>>()
+    val transport = PopopxAnonymousSMPTransport()
+    transport.register(PopopxAnonymousSMPHandler { text, header ->
+      anonymousDeliveries += text to header
+      Result.success("relay-anon-linkless")
+    })
     val runtime = PopopxReverseMeshRuntime(
       registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
       islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
@@ -1807,35 +1813,42 @@ class PopopxReverseMeshBridgeTest {
       advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
       nowMillis = { now },
       networkOnline = { true },
-      // Link-bearing contacts only: chat 12 is a live direct chat without a contactLink, so it is
+      // Link-bearing contacts only: chat 9430 is a live direct chat without a contactLink, so it is
       // absent from productionContacts() exactly like the revA15 linkless reply chat.
-      contacts = { listOf(PopopxMeshBridgeContact(13L, shortLink)) },
-      directContactIds = { setOf(12L) },
+      contacts = { listOf(PopopxMeshBridgeContact(9431L, shortLink)) },
+      directContactIds = { setOf(9430L) },
       sendSmpText = { contactId, text ->
         sent += contactId to text
-        if (contactId == 12L) listOf(701L) else emptyList()
+        if (contactId == 9430L) listOf(701L) else emptyList()
       },
       deleteInternal = { contactId, itemIds ->
         deleted += contactId to itemIds
         true
       },
+      anonymousTransport = transport,
       dedup = PopopxSharedMessageDeduplicator.inMemory(),
       engineProvider = { responderEngine },
       scope = responderScope,
+      offlineQueue = PopopxOfflineQueue.inMemory(),
     )
 
     try {
-      assertTrue(runtime.observeReplyBeacon(12L, beacon, now))
-      assertTrue(runtime.hasActiveReplyBeacon(12L, now))
-      assertTrue(runtime.deliverReverseReply(12L, "reverse-reply-linkless-1", "linkless reply"))
-      val sentPair = assertNotNull(sent.singleOrNull())
-      assertEquals(12L, sentPair.first, "the linkless reply chat must not be dropped as a candidate")
-      assertTrue(sentPair.second.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
-      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(sentPair.second))
+      assertTrue(runtime.observeReplyBeacon(9430L, beacon, now))
+      assertTrue(runtime.hasActiveReplyBeacon(9430L, now))
+      assertTrue(runtime.deliverReverseReply(9430L, "reverse-reply-linkless-1", "linkless reply"))
+      assertEquals(
+        listOf(9431L),
+        sent.map { it.first },
+        "the friend chat where the reply was typed must never be a carrier target",
+      )
+      val delivery = assertNotNull(anonymousDeliveries.singleOrNull())
+      assertEquals(beacon.deliveryHeader, delivery.second)
+      assertTrue(delivery.first.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(delivery.first))
       assertEquals("reverse-reply-linkless-1", carrier.messageId)
       assertEquals(beacon.beaconId, carrier.beaconId)
-      assertEquals(1, runtime.pendingResponderCount())
-      assertEquals(12L to listOf(701L), deleted.single())
+      assertEquals(0, runtime.pendingResponderCount())
+      assertTrue(deleted.isEmpty())
     } finally {
       responderEngine.shutdown()
       responderScope.cancel()
@@ -1843,7 +1856,7 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
-  fun reverseCarrierTriesBeaconCachedLinklessContactsBeforeLinkMatches() = runBlocking {
+  fun reverseCarrierNeverTriesBeaconCachedFriendChats() = runBlocking {
     val vector = loadVector()
     val now = 1_800_000_000_000L
     val shortLink = "https://relay.example/c#" + "D".repeat(43)
@@ -1863,6 +1876,12 @@ class PopopxReverseMeshBridgeTest {
     val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val attempts = CopyOnWriteArrayList<Pair<Long, String>>()
     val deleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    val anonymousDeliveries = CopyOnWriteArrayList<Pair<String, PopopxMeshSMPDeliveryHeader>>()
+    val transport = PopopxAnonymousSMPTransport()
+    transport.register(PopopxAnonymousSMPHandler { text, header ->
+      anonymousDeliveries += text to header
+      Result.success("relay-anon-cached")
+    })
     val runtime = PopopxReverseMeshRuntime(
       registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
       islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
@@ -1870,30 +1889,101 @@ class PopopxReverseMeshBridgeTest {
       advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
       nowMillis = { now },
       networkOnline = { true },
-      contacts = { listOf(PopopxMeshBridgeContact(13L, shortLink)) },
-      directContactIds = { setOf(12L) },
+      contacts = { listOf(PopopxMeshBridgeContact(9451L, shortLink)) },
+      directContactIds = { setOf(9450L) },
       sendSmpText = { contactId, text ->
         attempts += contactId to text
-        if (contactId == 15L) listOf(801L) else emptyList()
+        if (contactId == 9452L) listOf(801L) else emptyList()
       },
       deleteInternal = { contactId, itemIds ->
         deleted += contactId to itemIds
         true
       },
+      anonymousTransport = transport,
       dedup = PopopxSharedMessageDeduplicator.inMemory(),
       engineProvider = { responderEngine },
       scope = responderScope,
+      offlineQueue = PopopxOfflineQueue.inMemory(),
     )
 
     try {
-      assertTrue(runtime.observeReplyBeacon(12L, beacon, now))
-      assertTrue(runtime.observeReplyBeacon(15L, beacon, now))
-      assertTrue(runtime.deliverReverseReply(12L, "reverse-reply-linkless-2", "reply via cached contact"))
-      assertEquals(listOf(12L, 15L), attempts.map { it.first }, "beacon-cached contacts outrank link matches")
-      assertTrue(attempts.last().second.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
-      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(attempts.last().second))
+      assertTrue(runtime.observeReplyBeacon(9450L, beacon, now))
+      assertTrue(runtime.observeReplyBeacon(9452L, beacon, now))
+      assertTrue(runtime.deliverReverseReply(9450L, "reverse-reply-linkless-2", "reply via cached contact"))
+      assertEquals(
+        listOf(9451L),
+        attempts.map { it.first },
+        "beacon-cached friend chats must never be tried as carrier targets",
+      )
+      val delivery = assertNotNull(anonymousDeliveries.singleOrNull())
+      assertEquals(beacon.deliveryHeader, delivery.second)
+      assertTrue(delivery.first.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(delivery.first))
       assertEquals("reverse-reply-linkless-2", carrier.messageId)
-      assertEquals(15L to listOf(801L), deleted.single())
+      assertEquals(beacon.beaconId, carrier.beaconId)
+      assertEquals(0, runtime.pendingResponderCount())
+      assertTrue(deleted.isEmpty())
+    } finally {
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
+  fun reverseReplyFallsBackToAnonymousWithoutTargetingFriendChat() = runBlocking {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val beacon = replyBeacon(
+      beaconId = "beacon-friend-fallback-1",
+      islandPub = hexDecode(vector.getValue("island_pub_hex")),
+      expiresAt = now + 10_000L,
+      relayAddress = "smp://relay.popopx.test",
+      queueId = "queue-friend-fallback",
+    )
+    val responderEngine = newEngine(
+      fixedSecrets(vector.getValue("sender_priv_hex")),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val sent = CopyOnWriteArrayList<Pair<Long, String>>()
+    val anonymousDeliveries = CopyOnWriteArrayList<Pair<String, PopopxMeshSMPDeliveryHeader>>()
+    val transport = PopopxAnonymousSMPTransport()
+    transport.register(PopopxAnonymousSMPHandler { text, header ->
+      anonymousDeliveries += text to header
+      Result.success("relay-anon-friend")
+    })
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = { emptyList() },
+      directContactIds = { setOf(9460L) },
+      sendSmpText = { contactId, text ->
+        sent += contactId to text
+        listOf(811L)
+      },
+      deleteInternal = { _, _ -> true },
+      anonymousTransport = transport,
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+      offlineQueue = PopopxOfflineQueue.inMemory(),
+    )
+
+    try {
+      assertTrue(runtime.observeReplyBeacon(9460L, beacon, now))
+      assertTrue(runtime.deliverReverseReply(9460L, "reverse-reply-friend-fallback-1", "friend reply"))
+      assertTrue(sent.isEmpty(), "friend chat must never be used for the reverse carrier")
+      val delivery = assertNotNull(anonymousDeliveries.singleOrNull())
+      assertEquals(beacon.deliveryHeader, delivery.second)
+      assertTrue(delivery.first.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(delivery.first))
+      assertEquals("reverse-reply-friend-fallback-1", carrier.messageId)
+      assertEquals(0, runtime.pendingResponderCount())
     } finally {
       responderEngine.shutdown()
       responderScope.cancel()
@@ -3895,6 +3985,86 @@ class PopopxReverseMeshBridgeTest {
       assertTrue(beaconless.delivered)
       assertTrue(inbox.contains(beaconlessId))
       assertEquals(1, smpSent.size, "missing beacon must not emit an ack")
+    } finally {
+      scope.cancel()
+    }
+  }
+
+  @Test
+  fun bridgeAckSkipsFriendChatAndUsesAnonymousHeaderWhenRelayUnavailable() = runBlocking {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val targetContactId = 9470L
+    val relayContactId = 9471L
+    val islandIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(vector.getValue("island_priv_hex"))))
+    val islandHex = islandIdentity.meshPublicKeyHex
+    val inbox = PopopxSyntheticInboxStore.inMemory()
+    val smpSent = CopyOnWriteArrayList<Pair<Long, String>>()
+    val anonymousDeliveries = CopyOnWriteArrayList<Pair<String, PopopxMeshSMPDeliveryHeader>>()
+    val transport = PopopxAnonymousSMPTransport()
+    transport.register(PopopxAnonymousSMPHandler { text, header ->
+      anonymousDeliveries += text to header
+      Result.success("relay-anon-ack")
+    })
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      directContactIds = { setOf(targetContactId) },
+      sendSmpText = { contactId, text ->
+        smpSent += contactId to text
+        if (contactId == targetContactId) listOf(9102L) else emptyList()
+      },
+      deleteInternal = { _, _ -> true },
+      deliverInbound = { _, _ -> true },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      scope = scope,
+      resolveBridgeSender = { sender -> if (sender == islandHex) targetContactId else null },
+      syntheticInbox = inbox,
+      anonymousTransport = transport,
+      offlineQueue = PopopxOfflineQueue.inMemory(),
+      relayContactsStore = PopopxMeshRelayContactsStore(persists = false),
+    )
+    try {
+      val liveBeacon = replyBeacon(
+        beaconId = "beacon-ack-friend-0001",
+        islandPub = islandIdentity.publicKey,
+        expiresAt = now + 10_000L,
+        relayAddress = "smp://relay.popopx.test",
+        queueId = "queue-ack-friend",
+      )
+      val opened = PopopxMeshBridgeOpened(
+        text = "hello friend",
+        senderPublicKey = islandIdentity.publicKey,
+      )
+      val messageId = "bridge-friend-ack-0001"
+      val outcome = assertNotNull(
+        runtime.receiveBridgeMessage(
+          relayContactId = relayContactId,
+          messageId = messageId,
+          opened = opened,
+          payload = PopopxReverseBridgePayload("hello friend", liveBeacon),
+          now = now,
+        ),
+      )
+      assertTrue(outcome.delivered)
+      assertEquals(targetContactId, outcome.targetContactId)
+      assertFalse(outcome.standalone)
+      assertEquals(
+        listOf(relayContactId),
+        smpSent.map { it.first },
+        "the friend chat must never receive the bridge ack as a plain message",
+      )
+      val anonymous = assertNotNull(anonymousDeliveries.singleOrNull())
+      assertEquals(liveBeacon.deliveryHeader, anonymous.second)
+      assertTrue(anonymous.first.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX))
+      val decoded = assertNotNull(PopopxMeshBridgeAck.decode(anonymous.first))
+      assertEquals(messageId, decoded.ackedMessageId)
+      assertEquals(1, decoded.v)
     } finally {
       scope.cancel()
     }
