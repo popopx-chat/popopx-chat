@@ -32,6 +32,19 @@ object PopopxMeshBoundChatPolicy {
   fun isMeshBound(meshEnabled: Boolean, contactId: Long, links: List<PopopxMeshContactLink>): Boolean =
     meshEnabled && newestValidLink(contactId, links) != null
 
+  /**
+   * Picks the SMP identity stored beside a scanned mesh fingerprint. A contact prepared from a contact
+   * address link can arrive with a blank `contactLink`; the plan's full connection link still carries
+   * the SMP header, so whichever candidate parses wins.
+   */
+  fun meshLinkSmpIdentity(contactLink: String?, fallbackLink: String?): String? {
+    val candidates = listOfNotNull(contactLink, fallbackLink)
+      .map { it.trim() }
+      .filter { it.isNotEmpty() }
+    return candidates.firstOrNull { PopopxMeshBridgeHeaderBuilder.header(it) != null }
+      ?: candidates.firstOrNull()
+  }
+
   fun smpSendable(chatInfo: ChatInfo?): Boolean {
     val contact = (chatInfo as? ChatInfo.Direct)?.contact ?: return false
     return contact.active &&

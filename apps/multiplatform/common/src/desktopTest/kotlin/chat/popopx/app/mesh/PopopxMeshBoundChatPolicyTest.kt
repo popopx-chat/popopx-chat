@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PopopxMeshBoundChatPolicyTest {
@@ -225,5 +226,27 @@ class PopopxMeshBoundChatPolicyTest {
     assertFalse(state.meshBound)
     assertFalse(state.preferMeshTransport)
     assertFalse(state.showBleStatus)
+  }
+
+  @Test
+  fun meshLinkSmpIdentityPrefersAParsableHeaderAndFallsBackToPlanLink() {
+    val planLink =
+      "https://relay.example.invalid/contact#/?v=2-7&smp=smp%3A%2F%2Fid%40relay.example.invalid%2Fq"
+    val shortLink = "https://relay.example.invalid/a#${"A".repeat(43)}"
+    assertEquals(planLink, PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(null, planLink))
+    assertEquals(planLink, PopopxMeshBoundChatPolicy.meshLinkSmpIdentity("", planLink))
+    assertEquals(shortLink, PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(" $shortLink ", planLink))
+    assertEquals(
+      planLink,
+      PopopxMeshBoundChatPolicy.meshLinkSmpIdentity("smp://live", planLink),
+      "a raw smp URI cannot build a bridge header, so the parsable plan link wins",
+    )
+    assertEquals(
+      planLink,
+      PopopxMeshBoundChatPolicy.meshLinkSmpIdentity("https://popopx.chat/i/v1/opaque", planLink),
+      "an unparseable live link cannot build a bridge header, so the plan link wins",
+    )
+    assertNull(PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(null, "  "))
+    assertEquals("raw", PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(" raw ", null))
   }
 }

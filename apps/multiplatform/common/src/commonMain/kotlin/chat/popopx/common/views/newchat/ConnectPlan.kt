@@ -14,6 +14,7 @@ import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.invite.PopopxMeshFingerprint
 import chat.popopx.common.invite.PopopxReceivedLink
 import chat.popopx.common.invite.classifyReceivedLink
+import chat.popopx.common.mesh.PopopxMeshBoundChatPolicy
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
 import chat.popopx.common.mesh.PopopxMeshSecretStore
 import chat.popopx.common.model.*
@@ -175,7 +176,7 @@ private suspend fun planAndConnectTask(
           Log.d(TAG, "planAndConnect, .InvitationLink, .Connecting")
           val contact = connectionPlan.invitationLinkPlan.contact_
           if (contact != null) {
-            bindScannedMeshFingerprint(contact, meshFingerprint)
+            bindScannedMeshFingerprint(contact, meshFingerprint, connectionLink.connFullLink)
             if (filterKnownContact != null) {
               filterKnownContact(contact)
             } else {
@@ -194,7 +195,7 @@ private suspend fun planAndConnectTask(
         is InvitationLinkPlan.Known -> {
           Log.d(TAG, "planAndConnect, .InvitationLink, .Known")
           val contact = connectionPlan.invitationLinkPlan.contact
-          bindScannedMeshFingerprint(contact, meshFingerprint)
+          bindScannedMeshFingerprint(contact, meshFingerprint, connectionLink.connFullLink)
           if (filterKnownContact != null) {
             filterKnownContact(contact)
           } else {
@@ -259,7 +260,7 @@ private suspend fun planAndConnectTask(
         is ContactAddressPlan.ConnectingProhibit -> {
           Log.d(TAG, "planAndConnect, .ContactAddress, .ConnectingProhibit")
           val contact = connectionPlan.contactAddressPlan.contact
-          bindScannedMeshFingerprint(contact, meshFingerprint)
+          bindScannedMeshFingerprint(contact, meshFingerprint, connectionLink.connFullLink)
           if (filterKnownContact != null) {
             filterKnownContact(contact)
           } else {
@@ -270,7 +271,7 @@ private suspend fun planAndConnectTask(
         is ContactAddressPlan.Known -> {
           Log.d(TAG, "planAndConnect, .ContactAddress, .Known")
           val contact = connectionPlan.contactAddressPlan.contact
-          bindScannedMeshFingerprint(contact, meshFingerprint)
+          bindScannedMeshFingerprint(contact, meshFingerprint, connectionLink.connFullLink)
           // A name-resolved contact is prepared in the store but not yet in the
           // chat list (link-prepared chats arrive via NewPreparedChat). Surface it
           // so it's visible and openable; no-op if already present.
@@ -287,7 +288,7 @@ private suspend fun planAndConnectTask(
         is ContactAddressPlan.ContactViaAddress -> {
           Log.d(TAG, "planAndConnect, .ContactAddress, .ContactViaAddress")
           val contact = connectionPlan.contactAddressPlan.contact
-          bindScannedMeshFingerprint(contact, meshFingerprint)
+          bindScannedMeshFingerprint(contact, meshFingerprint, connectionLink.connFullLink)
           // the contact is already prepared in the store, so open the existing chat instead of sending a new
           // connection request; surface it in the chat list first if it is not there yet (as for Known above)
           if (chatModel.getContactChat(contact.contactId) == null) {
@@ -493,25 +494,33 @@ suspend fun connectViaUri(
 }
 
 /** Persists the scanned peer's SMP identity and mesh_fp under one contact record. */
-private fun bindScannedMeshFingerprint(contact: Contact, meshFingerprint: String?) {
+private fun bindScannedMeshFingerprint(
+  contact: Contact,
+  meshFingerprint: String?,
+  fallbackSmpIdentity: String? = null,
+) {
   val fingerprint = PopopxMeshFingerprint.normalize(meshFingerprint)
   if (fingerprint == null) {
     Log.i("POPOPX_MESH", "mesh_link_bind_skip contact=${contact.contactId} reason=no_fingerprint")
     return
   }
   val secrets = PopopxMeshSecretStore()
+  val liveLink = contact.contactLink?.trim().takeUnless { it.isNullOrEmpty() }
+  val smpIdentity = PopopxMeshBoundChatPolicy.meshLinkSmpIdentity(contact.contactLink, fallbackSmpIdentity)
   val stored = PopopxMeshContactLinkStore(secrets).bind(
     contactId = contact.contactId,
     meshFingerprint = fingerprint,
-    smpIdentity = contact.contactLink,
+    smpIdentity = smpIdentity,
   )
   val readback = runCatching {
     PopopxMeshContactLinkStore(secrets).forFingerprint(fingerprint).any { it.contactId == contact.contactId }
   }.getOrDefault(false)
+  val fallbackUsed = smpIdentity != null && smpIdentity != liveLink
   Log.i(
     "POPOPX_MESH",
     "mesh_link_bind contact=${contact.contactId} fp=${fingerprint.take(8)} stored=${stored != null} " +
-      "readback=$readback smp_len=${contact.contactLink?.length ?: 0}",
+      "readback=$readback smp_len=${smpIdentity?.length ?: 0} " +
+      "smp_fallback=${if (fallbackUsed) 1 else 0}",
   )
 }
 
@@ -811,7 +820,7 @@ fun showPrepareContactAlert(
         val chat = chatModel.controller.apiPrepareContact(rhId, connectionLink, contactShortLinkData, planPopopxName?.nameDomain)
         if (chat != null) {
           (chat.chatInfo as? ChatInfo.Direct)?.contact?.let { contact ->
-            bindScannedMeshFingerprint(contact, meshFingerprint)
+            bindScannedMeshFingerprint(contact, meshFingerprint, connectionLink.connFullLink)
           }
           withContext(Dispatchers.Main) {
             ChatController.chatModel.chatsContext.addChat(chat)
