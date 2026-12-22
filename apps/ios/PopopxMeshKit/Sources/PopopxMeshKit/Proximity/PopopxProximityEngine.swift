@@ -348,6 +348,13 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
     /// The pending connection a pairing in flight opened and has not yet handed to `.paired`;
     /// torn down unfinished, it is discarded so no orphan `invited to connect` row survives.
     private var pendingTempConnId: Int64?
+    /// Bumped whenever an attempt is replaced or torn down from outside (`start`, `stop`, TapDrop's
+    /// `stopProximityLinkEngine`). A mint or accept that returns after a newer attempt began belongs
+    /// to a dead attempt and discards its pending row; a link teardown inside the same attempt (peer
+    /// left the near field, exchange watchdog) does not invalidate work already in flight — the
+    /// sender's sheet closes on `.paired` and its MC link dropping must not undo the receiver's
+    /// completed accept.
+    private var attemptGeneration = 0
     /// Test seam: replaces `MCSession.send` so the exchange can be driven without a radio.
     var frameTransport: ((MCPeerID, Data) throws -> Void)?
     private var discoveryWatchdog: Task<Void, Never>?
@@ -377,6 +384,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
     /// when missing it degrades to an empty string: arbitration falls through to the mesh public key tier, and both users can still friend normally.
     public func start(nickname: String?) async {
         guard phase == .idle || phase == .stopped || phase == .failed else { return }
+        attemptGeneration &+= 1
         await abandonPendingConnection()
         reset()
         phase = .starting
@@ -427,6 +435,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
     /// Page `onDisappear`: destroy our MC/NI objects, then restore the mesh radio (whether it is restored is decided by the host's hooks).
     public func stop() async {
         guard phase != .stopped else { return }
+        attemptGeneration &+= 1
         await teardown()
         phase = .stopped
         PopopxMeshLog.offline.notice("🛑 proximity engine stopped")
@@ -436,6 +445,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
     /// The only difference from `stop()` is one thing: it does **not** return the radio, because the share panel it then brings up still needs Bluetooth,
     /// and `resumeRanging()` / `start(nickname:)` rebuild everything on their own.
     public func stopProximityLinkEngine() async {
+        attemptGeneration &+= 1
         await shutdownLink()
         phase = .stopped
         PopopxMeshLog.offline.notice("📴 proximity link engine destroyed for TapDrop")
@@ -664,6 +674,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
 
     private func mintAndSend(to peer: MCPeerID) async {
         guard let peerKey = peerMeshPublicKeyHex else { return }
+        let attempt = attemptGeneration
         let invite: PopopxOfflineInvite
         do {
             // Non-incognito on purpose: the friend this pairing creates must carry a full contact
@@ -673,6 +684,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
             invite = try await bridge.generateOfflineInviteLink(meshPublicKeyHex: peerKey, incognito: false)
         } catch {
             await discardPending(for: error)
+            guard attempt == attemptGeneration, !didPair else { return }
             failure = .inviteMintFailed(reason: String(describing: error))
             phase = .failed
             PopopxMeshLog.offline.error("❌ proximity invite mint failed: \(String(describing: error), privacy: .public)")
@@ -684,7 +696,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
             inviteLink: invite.inviteLink,
             nickname: localDisplayName
         )
-        guard phase == .exchanging, !didPair else {
+        guard attempt == attemptGeneration, phase == .exchanging, !didPair else {
             await abandonPendingConnection()
             return
         }
@@ -728,6 +740,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
             return
         }
         peerNickname = payload.nickname
+        let attempt = attemptGeneration
         do {
             // One call completes three things: `/_connect` creates the pending connection, `IdentityMappingStore.bind` writes down
             // "this mesh public key = this connection", so friending and offline identity binding are the same action, not two steps one after the other.
@@ -738,13 +751,19 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
                 incognito: false
             )
             pendingTempConnId = acceptance.tempConnId
-            guard phase == .linking || phase == .exchanging else {
+            // Judged on the attempt, not the phase: the accept can run for seconds, and meanwhile
+            // the sender has finished (its sheet auto-closes on `.paired` and the MC link drops →
+            // `.remoteClosed`) or the exchange watchdog fires. The acceptance itself succeeded and
+            // is the pairing; only a superseding attempt (`start`/`stop`/TapDrop bump the
+            // generation) discards it.
+            guard attempt == attemptGeneration, !didPair else {
                 await abandonPendingConnection()
                 return
             }
             exchangeWatchdog?.cancel()
             exchangeWatchdog = nil
             pendingTempConnId = nil
+            failure = nil
             exchange = payload
             phase = .paired
             didPair = true
@@ -754,6 +773,7 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
             )
         } catch {
             await discardPending(for: error)
+            guard attempt == attemptGeneration, !didPair else { return }
             failure = .acceptFailed(reason: String(describing: error))
             phase = .failed
             PopopxMeshLog.offline.error("❌ proximity accept failed: \(String(describing: error), privacy: .public)")

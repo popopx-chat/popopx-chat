@@ -172,6 +172,7 @@ private actor PairingFakeCore: PopopxOfflineChatCore {
     private var nextTempConnId: Int64 = 900
     private var refuses = false
     private var createDelay: Duration?
+    private var acceptDelay: Duration?
     private(set) var createdIncognito: [Bool] = []
     private(set) var acceptedIncognito: [Bool] = []
     private(set) var acceptedLinks: [String] = []
@@ -180,6 +181,7 @@ private actor PairingFakeCore: PopopxOfflineChatCore {
     func setInviteLinkToReturn(_ link: String) { inviteLinkToReturn = link }
     func setRefuses(_ flag: Bool) { refuses = flag }
     func setCreateDelay(_ delay: Duration?) { createDelay = delay }
+    func setAcceptDelay(_ delay: Duration?) { acceptDelay = delay }
 
     func createOfflineInvite(incognito: Bool) async throws -> PopopxOfflineInvite {
         createdIncognito.append(incognito)
@@ -193,6 +195,7 @@ private actor PairingFakeCore: PopopxOfflineChatCore {
     func acceptOfflineInvite(_ inviteLink: String, incognito: Bool) async throws -> PopopxOfflineAcceptance {
         acceptedLinks.append(inviteLink)
         acceptedIncognito.append(incognito)
+        if let acceptDelay { try? await Task.sleep(for: acceptDelay) }
         if refuses { throw PairingFixtureError() }
         let id = nextTempConnId
         nextTempConnId += 1
@@ -368,6 +371,24 @@ private func pairingFeedHandshake(
     delegate.session(session, didReceive: try PopopxProximityFrame.handshake(hello).wireData(), fromPeer: peer)
 }
 
+@available(iOS 17.0, *)
+@MainActor
+private func pairingFeedExchange(
+    _ delegate: any MCSessionDelegate,
+    session: MCSession,
+    peer: MCPeerID,
+    peerKeyHex: String,
+    inviteLink: String,
+    nickname: String
+) throws {
+    let payload = PopopxProximityExchange(
+        meshPublicKeyHex: peerKeyHex,
+        inviteLink: inviteLink,
+        nickname: nickname
+    )
+    delegate.session(session, didReceive: try PopopxProximityFrame.exchange(payload).wireData(), fromPeer: peer)
+}
+
 @Suite("PopopxProximityEngine pairing bridge")
 struct PopopxProximityPairingBridgeTests {
 
@@ -525,6 +546,131 @@ struct PopopxProximityPairingBridgeTests {
             #expect(discarded, "the late mint's pending connection must be discarded after the timeout")
             #expect(await fixture.store.mapping(forMeshPublicKeyHex: pairingHex(0xCC)) == nil)
             #expect(await fixture.verified.all().isEmpty)
+            #expect(fixture.engine.exchange == nil)
+        }
+    }
+
+    // Round-5 rerun (2026-12-22): the sender completes the moment the invite frame is out, its
+    // sheet auto-closes on `.paired` and its MC link drops while the receiver's accept FFI is
+    // still running. The accept succeeding is the pairing; the link teardown inside the same
+    // attempt must not discard it (observed on the simulator as `🧹 discarded pending :1` sixteen
+    // milliseconds after `offline confirmation`, leaving a one-sided friendship).
+
+    @Test("the receiver completes the pairing when the sender's link drops during the accept")
+    @MainActor
+    func receiverCompletesAcceptAfterPeerClosesLink() async throws {
+        try await withPairingFixture(localKeyByte: 0xBB) { fixture in
+            await fixture.core.setAcceptDelay(.milliseconds(700))
+            let recorder = PairingFrameRecorder()
+            await fixture.engine.start(nickname: "Amy")
+            let link = try await pairingConnect(fixture, recorder: recorder, localSessionName: "amy-mc", peerName: "Zed")
+            let peerKey = pairingHex(0xDD)
+            try pairingFeedHandshake(link.delegate, session: link.session, peer: link.peer, peerKeyHex: peerKey, nickname: "Zed")
+            let waiting = await pairingWait { fixture.engine.phase == .exchanging && fixture.engine.senderRole == .receiver }
+            #expect(waiting)
+
+            try pairingFeedExchange(
+                link.delegate,
+                session: link.session,
+                peer: link.peer,
+                peerKeyHex: peerKey,
+                inviteLink: "https://popopx.chat/contact#/?v=2&smp=smp%3A%2F%2FBBBB%40relay.example",
+                nickname: "Zed"
+            )
+            let acceptStarted = await pairingWait { await fixture.core.acceptedLinks.count == 1 }
+            #expect(acceptStarted, "the receiver is inside the accept")
+
+            link.delegate.session(link.session, peer: link.peer, didChange: .notConnected)
+            let closed = await pairingWait { fixture.engine.phase == .failed && fixture.engine.failure == .remoteClosed }
+            #expect(closed, "the link teardown lands while the accept still awaits the core")
+
+            let paired = await pairingWait { fixture.engine.phase == .paired }
+            #expect(paired, "the completed acceptance is the pairing and must not be discarded")
+            #expect(fixture.engine.failure == nil)
+            let recorded = await pairingWait { await fixture.verified.all() == [peerKey] }
+            #expect(recorded)
+            #expect(await fixture.core.discardedTempConnIds.isEmpty)
+            #expect(await fixture.core.acceptedIncognito == [false])
+            let mapping = try #require(await fixture.store.mapping(forMeshPublicKeyHex: peerKey))
+            #expect(mapping.tempConnId == 900)
+            #expect(mapping.isPending)
+            #expect(fixture.engine.exchange?.inviteLink == "https://popopx.chat/contact#/?v=2&smp=smp%3A%2F%2FBBBB%40relay.example")
+        }
+    }
+
+    @Test("the receiver completes the pairing when the exchange watchdog fires during the accept")
+    @MainActor
+    func receiverCompletesAcceptAfterExchangeTimeout() async throws {
+        try await withPairingFixture(localKeyByte: 0xBB, exchangeTimeout: 0.8) { fixture in
+            await fixture.core.setAcceptDelay(.milliseconds(1500))
+            let recorder = PairingFrameRecorder()
+            await fixture.engine.start(nickname: "Amy")
+            let link = try await pairingConnect(fixture, recorder: recorder, localSessionName: "amy-mc", peerName: "Zed")
+            let peerKey = pairingHex(0xDD)
+            try pairingFeedHandshake(link.delegate, session: link.session, peer: link.peer, peerKeyHex: peerKey, nickname: "Zed")
+            let waiting = await pairingWait { fixture.engine.phase == .exchanging && fixture.engine.senderRole == .receiver }
+            #expect(waiting)
+
+            try pairingFeedExchange(
+                link.delegate,
+                session: link.session,
+                peer: link.peer,
+                peerKeyHex: peerKey,
+                inviteLink: "https://popopx.chat/contact#/?v=2&smp=smp%3A%2F%2FBBBB%40relay.example",
+                nickname: "Zed"
+            )
+            let acceptStarted = await pairingWait { await fixture.core.acceptedLinks.count == 1 }
+            #expect(acceptStarted)
+
+            let timedOut = await pairingWait(timeout: .seconds(5)) {
+                fixture.engine.phase == .failed && fixture.engine.failure == .exchangeTimeout
+            }
+            #expect(timedOut, "the watchdog lands while the accept still awaits the core")
+
+            let paired = await pairingWait(timeout: .seconds(6)) { fixture.engine.phase == .paired }
+            #expect(paired, "a successful acceptance outlives the watchdog")
+            #expect(fixture.engine.failure == nil)
+            let recorded = await pairingWait { await fixture.verified.all() == [peerKey] }
+            #expect(recorded)
+            #expect(await fixture.core.discardedTempConnIds.isEmpty)
+            let mapping = try #require(await fixture.store.mapping(forMeshPublicKeyHex: peerKey))
+            #expect(mapping.tempConnId == 900)
+            #expect(mapping.isPending)
+        }
+    }
+
+    @Test("an accept superseded by stop discards the pending connection it opened")
+    @MainActor
+    func supersededAcceptDiscardsPendingConnection() async throws {
+        try await withPairingFixture(localKeyByte: 0xBB) { fixture in
+            await fixture.core.setAcceptDelay(.milliseconds(700))
+            let recorder = PairingFrameRecorder()
+            await fixture.engine.start(nickname: "Amy")
+            let link = try await pairingConnect(fixture, recorder: recorder, localSessionName: "amy-mc", peerName: "Zed")
+            let peerKey = pairingHex(0xDD)
+            try pairingFeedHandshake(link.delegate, session: link.session, peer: link.peer, peerKeyHex: peerKey, nickname: "Zed")
+            let waiting = await pairingWait { fixture.engine.phase == .exchanging && fixture.engine.senderRole == .receiver }
+            #expect(waiting)
+
+            try pairingFeedExchange(
+                link.delegate,
+                session: link.session,
+                peer: link.peer,
+                peerKeyHex: peerKey,
+                inviteLink: "https://popopx.chat/contact#/?v=2&smp=smp%3A%2F%2FBBBB%40relay.example",
+                nickname: "Zed"
+            )
+            let acceptStarted = await pairingWait { await fixture.core.acceptedLinks.count == 1 }
+            #expect(acceptStarted)
+
+            await fixture.engine.stop()
+            #expect(fixture.engine.phase == .stopped)
+
+            let discarded = await pairingWait { await fixture.core.discardedTempConnIds == [900] }
+            #expect(discarded, "a superseded attempt's pending connection must be discarded")
+            #expect(fixture.engine.phase == .stopped)
+            #expect(await fixture.verified.all().isEmpty)
+            #expect(await fixture.store.mapping(forMeshPublicKeyHex: peerKey) == nil)
             #expect(fixture.engine.exchange == nil)
         }
     }
