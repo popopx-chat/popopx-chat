@@ -105,6 +105,10 @@ class PopopxMeshEnvelope(
             append(",\"recipient_mesh_fp\":")
             append(jsonString(it))
           }
+          bridge.sharedMsgId?.let {
+            append(",\"shared_msg_id\":")
+            append(jsonString(it))
+          }
           append(",\"smp_header\":{")
           bridge.smpHeader.queueID?.let {
             append("\"queue_id\":")
@@ -189,11 +193,17 @@ class PopopxMeshEnvelope(
         is JsonValue.Str -> fp.text
         else -> return null
       }
+      val sharedMsgId = when (val value = fields["shared_msg_id"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Str -> value.text
+        else -> return null
+      }
       return PopopxMeshSMPBridgeAttachment(
         smpHeader = PopopxMeshSMPDeliveryHeader(relay, recipient, queue),
         ciphertext = ciphertext,
         payloadKind = payloadKind,
         recipientMeshFingerprint = recipientMeshFingerprint,
+        sharedMsgId = sharedMsgId,
       )
     }
 

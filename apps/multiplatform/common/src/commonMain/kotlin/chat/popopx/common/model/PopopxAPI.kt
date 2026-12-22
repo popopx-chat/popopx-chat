@@ -8,11 +8,14 @@ import chat.popopx.common.mesh.PopopxMeshBridgeCarrier
 import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
 import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
 import chat.popopx.common.mesh.PopopxMeshCarrierStartupScrub
+import chat.popopx.common.mesh.PopopxMeshWireBinding
 import chat.popopx.common.mesh.PopopxReverseMeshBridgeCodec
 import chat.popopx.common.mesh.PopopxReverseMeshBridgeWire
 import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
 import chat.popopx.common.mesh.PopopxSyntheticInboxReconciler
+import chat.popopx.common.mesh.PopopxSyntheticInboxStore
+import chat.popopx.common.mesh.PopopxSyntheticInboxWireBindingResult
 import SectionItemView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
@@ -3554,15 +3557,20 @@ object ChatController {
             val isReverseNack = controlText.startsWith(PopopxReverseMeshBridgeWire.NACK_PREFIX)
             val isReverseCarrier = controlText.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
             val isBridgeAck = controlText.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
+            val isBridgeWireBinding = controlText.startsWith(PopopxMeshWireBinding.WIRE_PREFIX)
             if (isReverseAck || isReverseRegistration || isReverseGrant || isReverseNack ||
-              isReverseCarrier || isBridgeAck
+              isReverseCarrier || isBridgeAck || isBridgeWireBinding
             ) {
               val directContact = (cInfo as? ChatInfo.Direct)?.contact
               val directContactId = directContact?.contactId ?: 0L
               val inboundTemp = directContact != null &&
                 PopopxBlindRelayProductionHost.shared.markInboundTemporaryContact(directContact)
               if (inboundTemp && directContact != null) cancelInboundTempNotification(directContact)
-              val discarded = PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+              val discarded = if (isBridgeWireBinding) {
+                false
+              } else {
+                PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+              }
               val runtime = PopopxReverseMeshRuntime.shared
               val fallbackBoundary = when {
                 isBridgeAck -> PopopxAckBoundaryNormalizer.normalizeBridgeAck(controlText)?.fallback == true
@@ -3578,6 +3586,32 @@ object ChatController {
                   false
                 }
                 isBridgeAck -> runtime.handleInboundSmpBridgeAck(directContactId, controlText)
+                isBridgeWireBinding -> {
+                  val binding = PopopxMeshWireBinding.decode(controlText)
+                  val result = if (binding != null) {
+                    PopopxSyntheticInboxReconciler.applyWireBinding(
+                      routerId = binding.messageId,
+                      sharedMsgId = binding.sharedMsgId,
+                    )
+                  } else {
+                    PopopxSyntheticInboxWireBindingResult(false, false, false, null, false)
+                  }
+                  if (result.dropped && result.entryId != null) {
+                    withContext(Dispatchers.Main) {
+                      PopopxSyntheticInboxReconciler.removeSyntheticInboxRows(
+                        binding?.sharedMsgId ?: "",
+                        result.entryId,
+                      )
+                    }
+                  }
+                  val cleaned = PopopxMeshBridgeProductionDelivery.discardInternalItem(rhId, cInfo, cItem.id)
+                  Log.i(
+                    "POPOPX_MESH",
+                    "PPXBRG1_BIND: wire binding item=${cItem.id} stamped=${if (result.stamped) 1 else 0} " +
+                      "dropped=${if (result.dropped) 1 else 0} cleaned=${if (cleaned) 1 else 0}",
+                  )
+                  true
+                }
                 isReverseAck -> runtime.handleInboundSmpAck(directContactId, controlText)
                 else -> runtime.handleInboundSmpCarrier(directContactId, controlText)
               }
@@ -3585,6 +3619,7 @@ object ChatController {
                 isReverseRegistration -> "registration"
                 isReverseGrant -> "grant"
                 isReverseNack -> "nack"
+                isBridgeWireBinding -> "bridge_wire_binding"
                 isBridgeAck -> "bridge_ack"
                 isReverseAck -> "ack"
                 else -> "carrier"
@@ -3637,6 +3672,7 @@ object ChatController {
               payload = payload,
               remoteHostId = rhId,
               now = runtime.currentTimeMillis(),
+              sharedMsgId = carrier.sharedMsgId,
             )
             if (inboundTemp && directContact != null) {
               val deliveredOutcome = outcome?.takeIf { it.delivered }
@@ -3661,6 +3697,8 @@ object ChatController {
             }
             if (outcome.standalone && !outcome.duplicate) {
               PopopxBridgeRelaySource.mark(carrier.messageId)
+              val wireId = carrier.sharedMsgId?.trim()?.takeIf { it.isNotEmpty() && it != carrier.messageId }
+              if (wireId != null) PopopxBridgeRelaySource.mark(wireId)
             }
             Log.i(
               "POPOPX_MESH",
@@ -3688,7 +3726,10 @@ object ChatController {
               )
               if (synthetic.shouldRemoveSyntheticRows) {
                 withContext(Dispatchers.Main) {
-                  PopopxSyntheticInboxReconciler.removeSyntheticInboxRows(sharedMsgId)
+                  PopopxSyntheticInboxReconciler.removeSyntheticInboxRows(
+                    sharedMsgId,
+                    synthetic.matchedMessageId,
+                  )
                 }
               }
               if (synthetic.suppressDuplicateInbound) {

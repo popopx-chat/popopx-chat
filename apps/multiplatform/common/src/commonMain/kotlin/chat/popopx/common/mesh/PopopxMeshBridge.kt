@@ -119,6 +119,7 @@ data class PopopxMeshBridgeEnvelope(
   val localMeshOnly: Boolean = false,
   val hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL,
   val recipientMeshFingerprint: String? = null,
+  val sharedMsgId: String? = null,
 ) {
   override fun equals(other: Any?): Boolean =
     other is PopopxMeshBridgeEnvelope &&
@@ -129,7 +130,8 @@ data class PopopxMeshBridgeEnvelope(
       other.payloadKind == payloadKind &&
       other.localMeshOnly == localMeshOnly &&
       other.hopTTL == hopTTL &&
-      other.recipientMeshFingerprint == recipientMeshFingerprint
+      other.recipientMeshFingerprint == recipientMeshFingerprint &&
+      other.sharedMsgId == sharedMsgId
 
   override fun hashCode(): Int {
     var result = messageId.hashCode()
@@ -140,6 +142,7 @@ data class PopopxMeshBridgeEnvelope(
     result = 31 * result + localMeshOnly.hashCode()
     result = 31 * result + hopTTL.hashCode()
     result = 31 * result + (recipientMeshFingerprint?.hashCode() ?: 0)
+    result = 31 * result + (sharedMsgId?.hashCode() ?: 0)
     return result
   }
 }
@@ -179,6 +182,10 @@ object PopopxMeshBridgeCodec {
       append(PopopxMeshEnvelope.jsonString(envelope.payloadKind.wire))
       envelope.recipientMeshFingerprint?.let {
         append(",\"recipient_mesh_fp\":")
+        append(PopopxMeshEnvelope.jsonString(it))
+      }
+      envelope.sharedMsgId?.let {
+        append(",\"shared_msg_id\":")
         append(PopopxMeshEnvelope.jsonString(it))
       }
       append(",\"smp_header\":")
@@ -274,6 +281,11 @@ object PopopxMeshBridgeCodec {
         is JsonPrimitive -> if (value.isString) value.content else return null
         else -> return null
       }
+      val sharedMsgId = when (val value = root["shared_msg_id"]) {
+        null, JsonNull -> null
+        is JsonPrimitive -> if (value.isString) value.content else return null
+        else -> return null
+      }
       PopopxMeshBridgeEnvelope(
         messageId = messageId,
         packetId = packetId,
@@ -283,6 +295,7 @@ object PopopxMeshBridgeCodec {
         localMeshOnly = localMeshOnly,
         hopTTL = hopTTL,
         recipientMeshFingerprint = recipientMeshFingerprint,
+        sharedMsgId = sharedMsgId,
       )
     } catch (e: Throwable) {
       null
@@ -341,6 +354,12 @@ class PopopxMeshBridgeService(
     if (!validId(envelope.messageId, PopopxMeshBridgeLimits.maxMessageIdBytes) ||
       !validId(envelope.packetId, PopopxMeshBridgeLimits.maxPacketIdBytes) ||
       !PopopxMeshHopPolicy.isValid(envelope.hopTTL)
+    ) {
+      return failure(PopopxMeshBridgeError.InvalidEnvelope)
+    }
+    val sharedMsgId = envelope.sharedMsgId
+    if (sharedMsgId != null &&
+      (!validId(sharedMsgId, PopopxMeshBridgeLimits.maxMessageIdBytes) || sharedMsgId != sharedMsgId.trim())
     ) {
       return failure(PopopxMeshBridgeError.InvalidEnvelope)
     }

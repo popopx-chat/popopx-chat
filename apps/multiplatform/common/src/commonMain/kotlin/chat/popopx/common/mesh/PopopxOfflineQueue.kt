@@ -78,6 +78,7 @@ data class PopopxOfflineQueueEntry(
   @SerialName("phase") val phase: PopopxOfflinePhase = PopopxOfflinePhase.QUEUED,
   @SerialName("ble_delivered") val bleDelivered: Boolean = phase != PopopxOfflinePhase.QUEUED,
   @SerialName("pending_smp") val pendingSmp: Boolean = phase == PopopxOfflinePhase.QUEUED,
+  @SerialName("bridged_uplift") val bridgedUplift: Boolean = false,
 ) {
   val key: String get() = PopopxOfflineQueue.normalizeKey(messageId) ?: ""
 
@@ -234,6 +235,18 @@ class PopopxOfflineQueue(
         bleDelivered = true,
         pendingSmp = false,
       )
+    }
+  }
+
+  /** Marks a message whose mesh carrier was sealed under the router id before its SMP wire id exists. */
+  fun markBridgedUplift(
+    messageId: String,
+    nowMs: Long = System.currentTimeMillis(),
+  ): Boolean = updateEntry(messageId) { current ->
+    if (current.bridgedUplift) {
+      null
+    } else {
+      current.copy(bridgedUplift = true, updatedAtMs = nowMs)
     }
   }
 
@@ -574,6 +587,7 @@ object PopopxOfflineMessaging {
     localItemId: Long = PopopxOfflineQueue.localItemIdFor(messageId),
     timestampMillis: Long = System.currentTimeMillis(),
     pendingSmp: Boolean = true,
+    bridgedUplift: Boolean = false,
     store: PopopxOfflineQueue = PopopxOfflineQueue.shared,
     activeCtx: ChatModel.ChatsContext = chatModel.chatsContext,
   ): ChatItem {
@@ -587,6 +601,7 @@ object PopopxOfflineMessaging {
       phase = PopopxOfflinePhase.QUEUED,
       bleDelivered = false,
       pendingSmp = pendingSmp,
+      bridgedUplift = bridgedUplift,
     )
     val created = withContext(Dispatchers.IO) { store.append(entry, timestampMillis) }
     val stored = withContext(Dispatchers.IO) { store.entry(messageId) } ?: entry
@@ -630,6 +645,15 @@ object PopopxOfflineMessaging {
         "changed=${if (changed) 1 else 0} ui=${if (refreshed) 1 else 0}",
     )
     return changed
+  }
+
+  suspend fun markBridgedUplift(
+    messageId: String,
+    nowMs: Long = System.currentTimeMillis(),
+    store: PopopxOfflineQueue = PopopxOfflineQueue.shared,
+  ): Boolean {
+    val existing = withContext(Dispatchers.IO) { store.entry(messageId) } ?: return false
+    return withContext(Dispatchers.IO) { store.markBridgedUplift(existing.messageId, nowMs) }
   }
 
   suspend fun markDelivered(
@@ -905,6 +929,32 @@ class PopopxMessageRouter(
               "POPOPX_MESH",
               "offline_queue_smp_sent message=${entry.messageId.take(128)} contact=${entry.contactId} items=${items.size}",
             )
+            val wireId = items.firstNotNullOfOrNull { item ->
+              item.chatItem.meta.itemSharedMsgId?.trim()?.takeIf { it.isNotEmpty() }
+            } ?: entry.messageId
+            if (entry.bridgedUplift && wireId != entry.messageId) {
+              val bound = try {
+                PopopxMeshBridgeProductionDelivery.sendRouterWireBinding(
+                  routerId = entry.messageId,
+                  wireId = wireId,
+                  contactId = entry.contactId,
+                )
+              } catch (e: CancellationException) {
+                throw e
+              } catch (e: Throwable) {
+                Log.w(
+                  "POPOPX_MESH",
+                  "route=wire_binding router_id=${entry.messageId.take(128)} wire_id=${wireId.take(128)} " +
+                    "contact=${entry.contactId} sent=0 reason=${e::class.simpleName}",
+                )
+                false
+              }
+              Log.i(
+                "POPOPX_MESH",
+                "route=wire_binding router_id=${entry.messageId.take(128)} wire_id=${wireId.take(128)} " +
+                  "contact=${entry.contactId} sent=${if (bound) 1 else 0}",
+              )
+            }
             true
           }
         }

@@ -103,6 +103,8 @@ object PopopxMeshWipe {
         .forEach { defaults.remove(it) }
     }
     runCatching { PopopxSharedMessageDeduplicator.shared.reset() }
+    runCatching { PopopxMeshRelaySentLedger.shared.reset() }
+    runCatching { PopopxMeshRelayContactsStore.shared.reset() }
     runCatching { PopopxReverseMeshRuntime.shared.clearTransient() }
     if (
       defaults.hasKey(PopopxMeshSecretStore.PAIRING_POLICY_KEY) ||

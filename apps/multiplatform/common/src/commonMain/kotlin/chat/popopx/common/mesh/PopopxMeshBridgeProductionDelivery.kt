@@ -166,13 +166,16 @@ object PopopxBridgeIncomingChats {
   ): Boolean {
     if (contactId <= 0L || !item.chatDir.sent) return false
     val hex = senderHex(contactId) ?: return false
-    val messageId = item.meta.itemSharedMsgId ?: item.meta.msgUuid ?: return false
+    val routerId = item.meta.msgUuid?.trim()?.takeIf { it.isNotEmpty() }
+      ?: item.meta.itemSharedMsgId?.trim()?.takeIf { it.isNotEmpty() }
+      ?: return false
+    val wireId = item.meta.itemSharedMsgId?.trim()?.takeIf { it.isNotEmpty() } ?: routerId
     val delivered = item.meta.itemStatus is CIStatus.SndRcvd
     val entry = PopopxSyntheticInboxMessage.outbound(
       contactId = contactId,
       senderMeshPublicKeyHex = hex,
       localItemId = item.id,
-      messageId = messageId,
+      messageId = routerId,
       text = item.meta.itemText,
       sentAtMs = item.meta.itemTs.toEpochMilliseconds(),
       status = if (delivered) {
@@ -180,15 +183,19 @@ object PopopxBridgeIncomingChats {
       } else {
         PopopxSyntheticInboxMessage.OUTBOUND_SENT
       },
+      sharedMsgId = wireId,
     ) ?: return false
+    val entryKey = entry.primaryKey ?: routerId
     val appended = runCatching { store.append(entry) }.getOrDefault(false)
     if (appended) {
       Log.i(
         "POPOPX_MESH",
-        "bridge_incoming_reply persisted contact=$contactId msg_uuid=${entry.sharedMsgId.take(8)} direction=outbound",
+        "bridge_incoming_reply persisted contact=$contactId msg_uuid=${entryKey.take(8)} direction=outbound",
       )
     }
-    return appended || runCatching { store.contains(entry.sharedMsgId) }.getOrDefault(false)
+    return appended || runCatching {
+      store.contains(entryKey) || store.containsMatching(wireId)
+    }.getOrDefault(false)
   }
 
   fun updateSentMessageStatus(contactId: Long, messageId: String, status: CIStatus): ChatItem? {
@@ -362,6 +369,12 @@ class PopopxMeshBridgeProductionDelivery(
     ) {
       return PopopxMeshBridgeError.InvalidEnvelope
     }
+    val sharedMsgId = envelope.sharedMsgId
+    if (sharedMsgId != null &&
+      (!validId(sharedMsgId, PopopxMeshBridgeLimits.maxMessageIdBytes) || sharedMsgId != sharedMsgId.trim())
+    ) {
+      return PopopxMeshBridgeError.InvalidEnvelope
+    }
     if (!envelope.smpHeader.isValid) return PopopxMeshBridgeError.InvalidDeliveryHeader
     if (envelope.ciphertext.isEmpty()) return PopopxMeshBridgeError.InvalidEnvelope
     if (envelope.ciphertext.size > PopopxMeshBridgeLimits.maxCiphertextBytes) {
@@ -413,6 +426,43 @@ class PopopxMeshBridgeProductionDelivery(
     return Result.success(
       PopopxSMPBridgeReceipt(relayReference = "smp-$contactId-${itemIds.last()}")
     )
+  }
+
+  /**
+   * Tells the receiver which SMP wire id the core minted for a bridge-uplifted message whose carrier
+   * was sealed under the router id. Sent as a small internal control row and deleted immediately;
+   * bypasses the bridge delivery gates so it can never be mistaken for a user message.
+   */
+  suspend fun sendRouterWireBinding(routerId: String, wireId: String, contactId: Long): Boolean {
+    if (contactId <= 0L) return false
+    val binding = PopopxMeshWireBinding.of(routerId, wireId) ?: return false
+    val text = binding.encodedText() ?: return false
+    val itemIds = try {
+      sendCarrier(contactId, text)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "PPXBRG1_BIND: send failed router_id=${binding.messageId.take(8)} contact=$contactId")
+      return false
+    }
+    if (itemIds.isEmpty()) {
+      Log.w("POPOPX_MESH", "PPXBRG1_BIND: send failed router_id=${binding.messageId.take(8)} contact=$contactId")
+      return false
+    }
+    val cleaned = try {
+      deleteInternal(contactId, itemIds)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "carrier_cleanup_failed contact=$contactId reason=${e::class.simpleName}")
+      false
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "PPXBRG1_BIND: sent router_id=${binding.messageId.take(8)} wire_id=${binding.sharedMsgId.take(8)} " +
+        "contact=$contactId cleaned=${if (cleaned) 1 else 0}",
+    )
+    return true
   }
 
   private fun allowDelivery(now: Long): Boolean {
@@ -467,6 +517,9 @@ class PopopxMeshBridgeProductionDelivery(
 
     suspend fun sendDirectCarrier(contactId: Long, envelope: PopopxMeshBridgeEnvelope): Result<PopopxSMPBridgeReceipt> =
       shared.deliverDirectCarrier(contactId, envelope)
+
+    suspend fun sendRouterWireBinding(routerId: String, wireId: String, contactId: Long): Boolean =
+      shared.sendRouterWireBinding(routerId, wireId, contactId)
 
     /**
      * Opens a decoded `PPXBRG1:` payload with the mounted mesh identity, falling back to the stored

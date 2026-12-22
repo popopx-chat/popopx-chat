@@ -722,6 +722,7 @@ fun ComposeView(
         allowAnonymousBridge = allowAnonymousBridge,
       )
     if (bridgeUplink) {
+      PopopxOfflineMessaging.markBridgedUplift(messageId)
       Log.i(
         "POPOPX_MESH",
         "offline_bridge_uplink contact=$contactId reverse_bridge=${if (activeReverseBridge) 1 else 0} " +
@@ -914,6 +915,7 @@ fun ComposeView(
               localItemId = localItemId,
               timestampMillis = timestampMillis,
               pendingSmp = !localMeshOnly && smpLinkAvailable,
+              bridgedUplift = bridgeUplink,
             )
           }
         }
@@ -954,6 +956,7 @@ fun ComposeView(
                 contactId = contactId,
                 messageId = sharedMsgId,
                 text = replyText,
+                sharedMsgId = sharedMsgId,
               )
             } catch (e: CancellationException) {
               throw e
@@ -989,6 +992,7 @@ fun ComposeView(
               contactId = contactId,
               messageId = messageId,
               text = replyText,
+              sharedMsgId = messageId,
             )
           } catch (e: CancellationException) {
             throw e
@@ -1057,6 +1061,7 @@ fun ComposeView(
               contactId = cInfo.contact.contactId,
               messageId = sharedMsgId,
               text = replyText,
+              sharedMsgId = sharedMsgId,
             )
           } catch (e: CancellationException) {
             throw e

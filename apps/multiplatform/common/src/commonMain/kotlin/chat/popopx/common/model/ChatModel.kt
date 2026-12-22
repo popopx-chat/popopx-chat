@@ -449,6 +449,50 @@ object ChatModel {
     val chatItems = mutableStateOf(SnapshotStateList<ChatItem>())
     // set listener here that will be notified on every add/delete of a chat item
     val chatState = ActiveChatState()
+    private val syntheticUnreadKeys = HashMap<ChatId, MutableSet<String>>()
+
+    private fun syntheticUnreadKey(item: ChatItem): String? =
+      item.meta.itemSharedMsgId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+
+    private fun trackSyntheticUnread(chatId: ChatId, item: ChatItem) {
+      if (item.id >= 0L) return
+      val key = syntheticUnreadKey(item) ?: return
+      syntheticUnreadKeys.getOrPut(chatId) { HashSet() }.add(key)
+    }
+
+    private fun dropSyntheticUnreadKey(chatId: ChatId, item: ChatItem) {
+      if (item.id >= 0L) return
+      val key = syntheticUnreadKey(item) ?: return
+      val keys = syntheticUnreadKeys[chatId] ?: return
+      keys.remove(key)
+      if (keys.isEmpty()) syntheticUnreadKeys.remove(chatId)
+    }
+
+    /**
+     * A negative-id synthetic row contributed +1 unread when it was rendered; when the main SMP copy
+     * supersedes it, or the row is removed, that stale increment leaves with the row.
+     */
+    fun removeSyntheticUnreadKeys(keys: Set<String>) {
+      if (secondaryContextFilter != null || keys.isEmpty()) return
+      for (chatId in syntheticUnreadKeys.keys.toList()) {
+        val tracked = syntheticUnreadKeys[chatId] ?: continue
+        val removed = tracked.count { it in keys }
+        if (removed == 0) continue
+        tracked.removeAll(keys)
+        if (tracked.isEmpty()) syntheticUnreadKeys.remove(chatId)
+        val chatIndex = chats.value.indexOfFirst { it.id == chatId }
+        if (chatIndex < 0) continue
+        val chat = chats.value[chatIndex]
+        val nextUnread = kotlin.math.max(chat.chatStats.unreadCount - removed, 0)
+        val delta = chat.chatStats.unreadCount - nextUnread
+        if (delta > 0) {
+          val wasUnread = chat.unreadTag
+          currentUser.value?.let { decreaseUnreadCounter(chat.remoteHostId, it, delta) }
+          chats[chatIndex] = chat.copy(chatStats = chat.chatStats.copy(unreadCount = nextUnread))
+          updateChatTagReadInPrimaryContext(chats[chatIndex], wasUnread)
+        }
+      }
+    }
 
     fun hasChat(rhId: Long?, id: String): Boolean = chats.value.firstOrNull { it.id == id && it.remoteHostId == rhId } != null
     fun getChat(id: String): Chat? = chats.value.firstOrNull { it.id == id }
@@ -554,6 +598,7 @@ object ChatModel {
       } else {
         chats.replaceAll(newChats)
       }
+      syntheticUnreadKeys.clear()
       popChatCollector.clear()
 
       val cId = chatId.value
@@ -638,6 +683,7 @@ object ChatModel {
             chatStats =
             if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null && !hiddenSysCfg) {
               increaseUnreadCounter(rhId, currentUser.value!!)
+              trackSyntheticUnread(chat.id, cItem)
               chat.chatStats.copy(unreadCount = chat.chatStats.unreadCount + 1, unreadMentions = if (cItem.meta.userMention) chat.chatStats.unreadMentions + 1 else chat.chatStats.unreadMentions)
             } else
               chat.chatStats
@@ -702,6 +748,7 @@ object ChatModel {
             if (pItem.isRcvNew && !cItem.isRcvNew) {
               // status changed from New to Read, update counter
               decreaseCounterInPrimaryContext(rhId, cInfo.id)
+              dropSyntheticUnreadKey(cInfo.id, pItem)
             }
           }
         } else {
@@ -753,6 +800,7 @@ object ChatModel {
         if (cItem.isRcvNew) {
           decreaseCounterInPrimaryContext(rhId, cInfo.id)
         }
+        dropSyntheticUnreadKey(cInfo.id, cItem)
         // update preview
         val i = getChatIndex(rhId, cInfo.id)
         val chat: Chat
@@ -845,6 +893,7 @@ object ChatModel {
     }
 
     fun clearChat(rhId: Long?, cInfo: ChatInfo) {
+      syntheticUnreadKeys.remove(cInfo.id)
       // clear preview
       val i = getChatIndex(rhId, cInfo.id)
       if (i >= 0) {
@@ -910,6 +959,9 @@ object ChatModel {
     }
 
     fun markChatItemsRead(remoteHostId: Long?, id: ChatId, itemIds: List<Long>? = null) {
+      if (itemIds == null) {
+        syntheticUnreadKeys.remove(id)
+      }
       val (markedRead, mentionsMarkedRead) = markItemsReadInCurrentChat(id, itemIds)
       // update preview
       val chatIdx = getChatIndex(remoteHostId, id)
@@ -951,6 +1003,7 @@ object ChatModel {
               )
             }
             markedReadIds.add(item.id)
+            dropSyntheticUnreadKey(id, item)
             markedRead++
             if (item.meta.userMention) {
               mentionsMarkedRead++
@@ -988,6 +1041,7 @@ object ChatModel {
     }
 
     fun removeChat(rhId: Long?, id: String) {
+      syntheticUnreadKeys.remove(id)
       var groupId: Long? = null
       val i = getChatIndex(rhId, id)
       if (i != -1) {

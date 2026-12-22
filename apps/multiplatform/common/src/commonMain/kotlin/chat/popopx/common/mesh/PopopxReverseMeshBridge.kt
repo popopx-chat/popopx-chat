@@ -271,6 +271,7 @@ data class PopopxReverseCarrier(
   val messageId: String,
   val packetId: String,
   val ciphertext: ByteArray,
+  val sharedMsgId: String? = null,
 ) {
   override fun equals(other: Any?): Boolean =
     other is PopopxReverseCarrier &&
@@ -278,7 +279,8 @@ data class PopopxReverseCarrier(
       other.beaconId == beaconId &&
       other.messageId == messageId &&
       other.packetId == packetId &&
-      other.ciphertext.contentEquals(ciphertext)
+      other.ciphertext.contentEquals(ciphertext) &&
+      other.sharedMsgId == sharedMsgId
 
   override fun hashCode(): Int {
     var result = v
@@ -286,6 +288,7 @@ data class PopopxReverseCarrier(
     result = 31 * result + messageId.hashCode()
     result = 31 * result + packetId.hashCode()
     result = 31 * result + ciphertext.contentHashCode()
+    result = 31 * result + (sharedMsgId?.hashCode() ?: 0)
     return result
   }
 }
@@ -710,6 +713,9 @@ object PopopxReverseMeshBridgeCodec {
     if (!isValidBeaconId(carrier.beaconId)) return null
     if (!isValidMessageId(carrier.messageId)) return null
     if (!isValidPacketId(carrier.packetId)) return null
+    val sharedMsgId = carrier.sharedMsgId?.let { raw ->
+      isValidMessageIdValue(raw) ?: return null
+    }
     if (carrier.ciphertext.isEmpty() ||
       carrier.ciphertext.size > PopopxReverseMeshBridgeLimits.MAX_CIPHERTEXT_BYTES
     ) return null
@@ -722,6 +728,10 @@ object PopopxReverseMeshBridgeCodec {
       append(PopopxMeshEnvelope.jsonString(carrier.messageId))
       append(",\"packet_id\":")
       append(PopopxMeshEnvelope.jsonString(carrier.packetId))
+      sharedMsgId?.let {
+        append(",\"shared_msg_id\":")
+        append(PopopxMeshEnvelope.jsonString(it))
+      }
       append(",\"v\":")
       append(carrier.v)
       append('}')
@@ -752,7 +762,12 @@ object PopopxReverseMeshBridgeCodec {
       else -> return null
     }
     if (!isValidPacketId(packetId)) return null
-    return PopopxReverseCarrier(v, beaconId, messageId, packetId, ciphertext)
+    val sharedMsgId = when (val shared = fields["shared_msg_id"]) {
+      null, is JsonValue.Null -> null
+      is JsonValue.Str -> isValidMessageIdValue(shared.text) ?: return null
+      else -> return null
+    }
+    return PopopxReverseCarrier(v, beaconId, messageId, packetId, ciphertext, sharedMsgId)
   }
 
   fun encodeAck(ack: PopopxReverseAck): String? {

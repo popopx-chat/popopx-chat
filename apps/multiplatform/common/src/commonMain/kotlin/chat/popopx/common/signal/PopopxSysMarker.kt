@@ -102,6 +102,7 @@ object PopopxSysMarker {
   private val WIRE_PREFIXES: List<String> = listOf(
     "PPXBRG1:",
     "PPXBRG1_ACK:",
+    "PPXBRG1_BIND:",
     "PPXREV1:",
     "PPXREV1_ACK:",
     "PPXREV1_REG:",

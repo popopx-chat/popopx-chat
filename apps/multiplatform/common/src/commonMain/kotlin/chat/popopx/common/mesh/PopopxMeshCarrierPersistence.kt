@@ -673,6 +673,7 @@ class PopopxMeshCarrierStore(
       PopopxReverseMeshBridgeWire.GRANT_PREFIX,
       PopopxReverseMeshBridgeWire.NACK_PREFIX,
       PopopxMeshBridgeAck.WIRE_PREFIX,
+      PopopxMeshWireBinding.WIRE_PREFIX,
     )
     private val REVERSE_PREFIX_HEXES: List<String> = listOf(
       "505058524556313A",
@@ -681,6 +682,7 @@ class PopopxMeshCarrierStore(
       "505058524556315F5245475F41434B3A",
       "505058524556315F5245475F4E41434B3A",
       "505058425247315F41434B3A",
+      "505058425247315F42494E443A",
     )
     private fun reverseHexClause(column: String): String =
       "(" + REVERSE_PREFIX_HEXES.joinToString(" OR ") { hex ->

@@ -373,9 +373,24 @@ class PopopxChatBlindRelayHostBackend(
       )
       false
     }
+    var connectionOk = true
+    if (connectionId != null && connectionId > 0L && ok) {
+      connectionOk = try {
+        ChatModel.controller.apiDeleteConnectionQuiet(rhId, connectionId)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_anonymous_prepare_cleanup_connection_failed contact=$contactId conn=$connectionId " +
+            "reason=${e::class.simpleName}",
+        )
+        false
+      }
+    }
     if (!ok && connectionId != null && connectionId > 0L) {
       try {
-        ChatModel.controller.apiDeleteConnectionQuiet(rhId, connectionId)
+        connectionOk = ChatModel.controller.apiDeleteConnectionQuiet(rhId, connectionId)
         ok = ChatModel.controller.apiDeleteContactQuiet(rhId, contactId)
       } catch (e: CancellationException) {
         throw e
@@ -387,6 +402,7 @@ class PopopxChatBlindRelayHostBackend(
         )
       }
     }
+    ok = ok && connectionOk
     if (ok) {
       if (chatInfoId != null) {
         withContext(Dispatchers.Main) {
@@ -817,6 +833,8 @@ class PopopxBlindRelayProductionHost(
     var directTarget: Boolean = false,
     var releasing: Boolean = false,
     var active: Boolean = false,
+    var awaitingAck: Boolean = false,
+    var hiddenRouteRetained: Boolean = false,
     val requestIds: MutableSet<Long> = LinkedHashSet(),
   )
 
@@ -889,10 +907,41 @@ class PopopxBlindRelayProductionHost(
       Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
     } finally {
       withContext(NonCancellable) {
-        cleanupLease(lease, "delivery_complete")
+        if (lease.awaitingAck) {
+          retainHiddenRoute(lease)
+        } else {
+          cleanupLease(lease, "delivery_complete")
+        }
       }
     }
     return outcome
+  }
+
+  private fun settleSilentDeliveryCommitted(lease: Lease, contactId: Long) {
+    synchronized(lock) { lease.awaitingAck = true }
+    Log.i(
+      "POPOPX_MESH",
+      "PopopxBlindRelay: silent delivery acked route=${lease.id} contact=$contactId " +
+        "connection=${lease.connectionId ?: 0L}",
+    )
+  }
+
+  private fun retainHiddenRoute(lease: Lease) {
+    val firstRetention = synchronized(lock) {
+      lease.awaitingAck = true
+      if (lease.kind == Kind.Delivery) lease.active = false
+      val first = !lease.hiddenRouteRetained
+      lease.hiddenRouteRetained = true
+      syncRoutesLocked()
+      first
+    }
+    if (firstRetention) {
+      Log.i(
+        "POPOPX_MESH",
+        "PopopxBlindRelay: hidden route retained route=${lease.id} " +
+          "contact=${lease.contactId ?: 0L} connection=${lease.connectionId ?: 0L} awaiting_ack=1",
+      )
+    }
   }
 
   private fun resolveRecipientHeader(
@@ -1042,6 +1091,7 @@ class PopopxBlindRelayProductionHost(
       Log.w("POPOPX_MESH", "bridge_anonymous_delivery_failed reason=send_failed contact=$contactId")
       return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
     }
+    settleSilentDeliveryCommitted(lease, contactId)
     val internalCleaned = try {
       backend.deleteInternalItems(contactId, itemIds)
     } catch (e: CancellationException) {
@@ -1056,6 +1106,7 @@ class PopopxBlindRelayProductionHost(
     if (!internalCleaned) {
       Log.w("POPOPX_MESH", "bridge_anonymous_internal_cleanup_deferred contact=$contactId items=${itemIds.size}")
     }
+    retainHiddenRoute(lease)
     Log.i(
       "POPOPX_MESH",
       "bridge_anonymous_sent conn=${connectionId ?: 0L} contact=$contactId items=${itemIds.size} " +
@@ -1122,6 +1173,7 @@ class PopopxBlindRelayProductionHost(
       Log.w("POPOPX_MESH", "bridge_anonymous_delivery_failed reason=send_failed contact=$contactId")
       return Result.failure(PopopxMeshBridgeError.DeliveryUnavailable)
     }
+    settleSilentDeliveryCommitted(lease, contactId)
     val internalCleaned = try {
       backend.deleteInternalItems(contactId, itemIds)
     } catch (e: CancellationException) {
@@ -1136,6 +1188,7 @@ class PopopxBlindRelayProductionHost(
     if (!internalCleaned) {
       Log.w("POPOPX_MESH", "bridge_anonymous_internal_cleanup_deferred contact=$contactId items=${itemIds.size}")
     }
+    retainHiddenRoute(lease)
     Log.i(
       "POPOPX_MESH",
       "bridge_anonymous_sent conn=$connectionId contact=$contactId items=${itemIds.size} " +
@@ -1526,7 +1579,15 @@ class PopopxBlindRelayProductionHost(
       }.toList()
     }
     for (lease in expiredDeliveries) {
-      if (cleanupLease(lease, if (lease.releasing) "retry" else "ttl_expired")) cleaned += 1
+      val reason = if (lease.releasing) "retry" else "ttl_expired"
+      if (cleanupLease(lease, reason)) {
+        cleaned += 1
+        Log.i(
+          "POPOPX_MESH",
+          "PopopxBlindRelay: swept expired route route=${lease.id} contact=${lease.contactId ?: 0L} " +
+            "connection=${lease.connectionId ?: 0L} reason=$reason",
+        )
+      }
     }
     val pendingInbound = synchronized(lock) {
       inboundTemps.values.filter { it.releasing }.toList()
@@ -1594,10 +1655,19 @@ class PopopxBlindRelayProductionHost(
           backend.rejectContactRequests(requestIds)
         }
         if (contactId != null && contactId > 0L) {
-          var ok = backend.deleteContact(contactId)
-          if (!ok && connectionId != null && connectionId > 0L) {
-            backend.deleteConnection(connectionId)
-            ok = backend.deleteContact(contactId)
+          var contactCleaned = backend.deleteContact(contactId)
+          var connectionCleaned = true
+          if (connectionId != null && connectionId > 0L) {
+            connectionCleaned = backend.deleteConnection(connectionId)
+          }
+          if (!contactCleaned && connectionId != null && connectionId > 0L) {
+            contactCleaned = backend.deleteContact(contactId)
+          }
+          if (!contactCleaned || !connectionCleaned) {
+            Log.w(
+              "POPOPX_MESH",
+              "bridge_anonymous_clear_cleanup_deferred contact=$contactId conn=${connectionId ?: 0L}",
+            )
           }
         } else if (connectionId != null && connectionId > 0L) {
           backend.deleteConnection(connectionId)
@@ -1633,11 +1703,16 @@ class PopopxBlindRelayProductionHost(
     }
     var coreCleaned = true
     try {
-      coreCleaned = backend.deleteContact(contactId)
-      if (!coreCleaned && connectionId != null && connectionId > 0L) {
-        backend.deleteConnection(connectionId)
-        coreCleaned = backend.deleteContact(contactId)
+      var contactCleaned = true
+      var connectionCleaned = true
+      contactCleaned = backend.deleteContact(contactId)
+      if (connectionId != null && connectionId > 0L) {
+        connectionCleaned = backend.deleteConnection(connectionId)
       }
+      if (!contactCleaned && connectionId != null && connectionId > 0L) {
+        contactCleaned = backend.deleteContact(contactId)
+      }
+      coreCleaned = contactCleaned && connectionCleaned
     } catch (e: CancellationException) {
       throw e
     } catch (e: Throwable) {
@@ -1710,9 +1785,18 @@ class PopopxBlindRelayProductionHost(
         if (temp.requestIds.isNotEmpty()) backend.rejectContactRequests(temp.requestIds.toSet())
         var ok = backend.deleteContact(temp.contactId)
         val connectionId = temp.connectionId
+        var connectionOk = true
+        if (connectionId != null && connectionId > 0L) {
+          connectionOk = backend.deleteConnection(connectionId)
+        }
         if (!ok && connectionId != null && connectionId > 0L) {
-          backend.deleteConnection(connectionId)
           ok = backend.deleteContact(temp.contactId)
+        }
+        if (!ok || !connectionOk) {
+          Log.w(
+            "POPOPX_MESH",
+            "bridge_anonymous_clear_inbound_deferred contact=${temp.contactId} conn=${connectionId ?: 0L}",
+          )
         }
       } catch (e: CancellationException) {
         throw e
@@ -1763,15 +1847,20 @@ class PopopxBlindRelayProductionHost(
     }
     var coreCleaned = true
     try {
+      var contactCleaned = true
+      var connectionCleaned = true
       if (contactId != null && contactId > 0L) {
-        coreCleaned = backend.deleteContact(contactId)
-        if (!coreCleaned && connectionId != null && connectionId > 0L) {
-          backend.deleteConnection(connectionId)
-          coreCleaned = backend.deleteContact(contactId)
-        }
-      } else if (connectionId != null && connectionId > 0L) {
-        coreCleaned = backend.deleteConnection(connectionId)
+        contactCleaned = backend.deleteContact(contactId)
       }
+      if (connectionId != null && connectionId > 0L) {
+        connectionCleaned = backend.deleteConnection(connectionId)
+      }
+      if (!contactCleaned && contactId != null && contactId > 0L &&
+        connectionId != null && connectionId > 0L
+      ) {
+        contactCleaned = backend.deleteContact(contactId)
+      }
+      coreCleaned = contactCleaned && connectionCleaned
     } catch (e: CancellationException) {
       throw e
     } catch (e: Throwable) {
@@ -1858,6 +1947,9 @@ class PopopxBlindRelayProductionHost(
   }
 
   fun activeDeliveryCount(): Int = synchronized(lock) { deliveries.size }
+
+  fun awaitingAckDeliveryCount(): Int =
+    synchronized(lock) { deliveries.values.count { it.awaitingAck && !it.releasing } }
 
   fun activeReplyQueueCount(): Int = synchronized(lock) { replyQueues.size }
 

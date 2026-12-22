@@ -723,6 +723,7 @@ class PopopxMeshBridgeCarrier private constructor(
   val ciphertext: ByteArray,
   val recipientMeshFingerprint: String? = null,
   val recipientDeliveryRoute: PopopxMeshSMPDeliveryHeader? = null,
+  val sharedMsgId: String? = null,
 ) {
   fun encodedText(): String? {
     val json = buildString {
@@ -749,6 +750,10 @@ class PopopxMeshBridgeCarrier private constructor(
         append(",\"recipient_mesh_fp\":")
         append(PopopxMeshEnvelope.jsonString(it))
       }
+      sharedMsgId?.let {
+        append(",\"shared_msg_id\":")
+        append(PopopxMeshEnvelope.jsonString(it))
+      }
       append(",\"v\":")
       append(SCHEMA_VERSION)
       append('}')
@@ -764,7 +769,8 @@ class PopopxMeshBridgeCarrier private constructor(
       other.packetId == packetId &&
       other.ciphertext.contentEquals(ciphertext) &&
       other.recipientMeshFingerprint == recipientMeshFingerprint &&
-      other.recipientDeliveryRoute == recipientDeliveryRoute
+      other.recipientDeliveryRoute == recipientDeliveryRoute &&
+      other.sharedMsgId == sharedMsgId
 
   override fun hashCode(): Int {
     var result = v
@@ -773,6 +779,7 @@ class PopopxMeshBridgeCarrier private constructor(
     result = 31 * result + ciphertext.contentHashCode()
     result = 31 * result + (recipientMeshFingerprint?.hashCode() ?: 0)
     result = 31 * result + (recipientDeliveryRoute?.hashCode() ?: 0)
+    result = 31 * result + (sharedMsgId?.hashCode() ?: 0)
     return result
   }
 
@@ -790,6 +797,7 @@ class PopopxMeshBridgeCarrier private constructor(
       ciphertext: ByteArray,
       recipientMeshFingerprint: String? = null,
       recipientDeliveryRoute: PopopxMeshSMPDeliveryHeader? = null,
+      sharedMsgId: String? = null,
     ): PopopxMeshBridgeCarrier? {
       val trimmedMessage = messageId.trim()
       val trimmedPacket = (packetId ?: messageId).trim()
@@ -797,6 +805,9 @@ class PopopxMeshBridgeCarrier private constructor(
         PopopxReverseMeshBridgeCodec.canonicalMeshPublicKeyHex(it) ?: return null
       }
       if (recipientDeliveryRoute != null && !recipientDeliveryRoute.isValid) return null
+      val validatedShared = sharedMsgId?.let {
+        PopopxReverseMeshBridgeCodec.isValidMessageIdValue(it) ?: return null
+      }
       if (trimmedMessage.isEmpty() ||
         trimmedMessage.encodeToByteArray().size > PopopxMeshBridgeLimits.maxMessageIdBytes
       ) return null
@@ -811,6 +822,7 @@ class PopopxMeshBridgeCarrier private constructor(
         ciphertext.copyOf(),
         fingerprint,
         recipientDeliveryRoute,
+        validatedShared,
       )
     }
 
@@ -821,6 +833,7 @@ class PopopxMeshBridgeCarrier private constructor(
         envelope.ciphertext,
         recipientMeshFingerprint = envelope.recipientMeshFingerprint,
         recipientDeliveryRoute = envelope.smpHeader,
+        sharedMsgId = envelope.sharedMsgId,
       )
 
     fun decode(text: String): PopopxMeshBridgeCarrier? {
@@ -849,6 +862,11 @@ class PopopxMeshBridgeCarrier private constructor(
         is JsonValue.Str -> value.text
         else -> return null
       }
+      val sharedMsgId = when (val value = fields["shared_msg_id"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Str -> value.text
+        else -> return null
+      }
       val route = when (val value = fields["recipient_delivery_route"]) {
         null, is JsonValue.Null -> null
         is JsonValue.Obj -> decodeDeliveryRoute(value.fields) ?: return null
@@ -860,6 +878,7 @@ class PopopxMeshBridgeCarrier private constructor(
         ciphertext,
         recipientMeshFingerprint = fingerprint,
         recipientDeliveryRoute = route,
+        sharedMsgId = sharedMsgId,
       )
     }
 
@@ -970,6 +989,82 @@ class PopopxMeshBridgeAck private constructor(
       if (version != SCHEMA_VERSION) return null
       val ackedMessageId = (fields["acked_message_id"] as? JsonValue.Str)?.text ?: return null
       return of(ackedMessageId)
+    }
+  }
+}
+
+/**
+ * `PPXBRG1_BIND:` + unpadded base64url of sorted-key JSON
+ * `{"message_id":"<router uuid>","shared_msg_id":"<wire id>","v":1}` (raw UTF-8 JSON payload is
+ * accepted on decode, matching iOS `PopopxMeshWireBinding`). Sent after the sender's main SMP copy
+ * settles so the receiver can stamp both ids on its synthetic entry for dual-key dedup.
+ */
+class PopopxMeshWireBinding private constructor(
+  val v: Int,
+  val messageId: String,
+  val sharedMsgId: String,
+) {
+  fun encodedText(): String? {
+    val json = buildString {
+      append("{\"message_id\":")
+      append(PopopxMeshEnvelope.jsonString(messageId))
+      append(",\"shared_msg_id\":")
+      append(PopopxMeshEnvelope.jsonString(sharedMsgId))
+      append(",\"v\":")
+      append(SCHEMA_VERSION)
+      append('}')
+    }.encodeToByteArray()
+    val text = WIRE_PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(json)
+    return if (text.encodeToByteArray().size <= MAX_ENCODED_TEXT_BYTES) text else null
+  }
+
+  override fun equals(other: Any?): Boolean =
+    other is PopopxMeshWireBinding &&
+      other.v == v &&
+      other.messageId == messageId &&
+      other.sharedMsgId == sharedMsgId
+
+  override fun hashCode(): Int {
+    var result = v
+    result = 31 * result + messageId.hashCode()
+    result = 31 * result + sharedMsgId.hashCode()
+    return result
+  }
+
+  override fun toString(): String =
+    "PopopxMeshWireBinding(v=$v, messageId=$messageId, sharedMsgId=$sharedMsgId)"
+
+  companion object {
+    const val WIRE_PREFIX: String = "PPXBRG1_BIND:"
+    const val SCHEMA_VERSION: Int = 1
+    const val MAX_ENCODED_TEXT_BYTES: Int = PopopxReverseMeshBridgeLimits.MAX_ACK_TEXT_BYTES
+
+    fun of(messageId: String, sharedMsgId: String): PopopxMeshWireBinding? {
+      val message = PopopxReverseMeshBridgeCodec.isValidMessageIdValue(messageId) ?: return null
+      val shared = PopopxReverseMeshBridgeCodec.isValidMessageIdValue(sharedMsgId) ?: return null
+      return PopopxMeshWireBinding(SCHEMA_VERSION, message, shared)
+    }
+
+    fun decode(text: String): PopopxMeshWireBinding? {
+      if (text.encodeToByteArray().size > MAX_ENCODED_TEXT_BYTES) return null
+      if (!text.startsWith(WIRE_PREFIX)) return null
+      val payload = text.substring(WIRE_PREFIX.length)
+      val json = if (payload.startsWith("{")) {
+        payload
+      } else {
+        val data = PopopxReverseMeshBridgeCodec.decodeBase64UrlStrict(payload) ?: return null
+        decodeBridgeUtf8Strict(data) ?: return null
+      }
+      val fields = JsonFlatReader(json, rejectDuplicateKeys = true).readObject() ?: return null
+      val version = when (val value = fields["v"]) {
+        null, is JsonValue.Null -> 0
+        is JsonValue.Num -> PopopxMeshEnvelope.signedInt(value.literal) ?: return null
+        else -> return null
+      }
+      if (version != SCHEMA_VERSION) return null
+      val messageId = (fields["message_id"] as? JsonValue.Str)?.text ?: return null
+      val sharedMsgId = (fields["shared_msg_id"] as? JsonValue.Str)?.text ?: return null
+      return of(messageId, sharedMsgId)
     }
   }
 }

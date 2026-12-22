@@ -155,6 +155,8 @@ class PopopxReverseMeshRuntime(
   private val bindBlindReplyContact: (Long, String) -> Unit = { _, _ -> },
   private val bindBridgeSenderKey: (Long, String) -> Unit = { _, _ -> },
   private val cleanupBridgeTempContact: suspend (Long, String) -> Boolean = { _, _ -> false },
+  private val relaySentLedger: PopopxMeshRelaySentLedger = PopopxMeshRelaySentLedger.shared,
+  private val relayContactsStore: PopopxMeshRelayContactsStore = PopopxMeshRelayContactsStore.shared,
 ) : PopopxReverseMeshEngineListener {
   private data class PendingBridge(
     val messageId: String,
@@ -285,6 +287,9 @@ class PopopxReverseMeshRuntime(
         bridgeRelayContacts.remove(oldest)
       }
     }
+    if (relayContactsStore.mark(relayContactId)) {
+      Log.i("POPOPX_MESH", "relay_contact_marked contact=$relayContactId beacon=$beaconId")
+    }
   }
 
   /**
@@ -299,9 +304,11 @@ class PopopxReverseMeshRuntime(
     payload: PopopxReverseBridgePayload,
     remoteHostId: Long? = null,
     now: Long = nowMillis(),
+    sharedMsgId: String? = null,
   ): PopopxBridgeInboundOutcome? {
     val id = messageId.trim()
     if (id.isEmpty()) return null
+    val wireId = PopopxReverseMeshBridgeCodec.isValidMessageIdValue(sharedMsgId)
     if (!PopopxReverseMeshBridgeCodec.isValidPublicKeyBytes(opened.senderPublicKey)) {
       Log.w("POPOPX_MESH", "bridge_carrier_rejected reason=invalid_sender_key channel=bridge")
       return null
@@ -320,7 +327,7 @@ class PopopxReverseMeshRuntime(
         )
       }
     }
-    if (!dedup.claim(id)) {
+    if (!dedup.claim(id, alsoId = wireId)) {
       Log.i(
         "POPOPX_MESH",
         "dedup_drop channel=bridge message=${id.take(128)} relay=$relayContactId",
@@ -368,6 +375,9 @@ class PopopxReverseMeshRuntime(
           Log.w("POPOPX_MESH", "bridge_sender_key_bind_failed reason=${e::class.simpleName}")
         }
       }
+      if (relayContactId > 0L && relayContactId != target && relayContactsStore.mark(relayContactId)) {
+        Log.i("POPOPX_MESH", "relay_contact_marked contact=$relayContactId source=bridge_inbound")
+      }
       val beacon = payload.replyBeacon
       var observedBeacon: PopopxReverseReplyBeacon? = null
       if (beacon != null) {
@@ -405,11 +415,12 @@ class PopopxReverseMeshRuntime(
       )
       val entry = PopopxSyntheticInboxMessage(
         localItemId = PopopxSyntheticInboxStore.itemIdFor(id),
-        sharedMsgId = id,
+        sharedMsgId = wireId ?: id,
         text = payload.text,
         routedContactId = target,
         receivedAtMs = now,
         senderMeshPublicKeyHex = senderHex,
+        messageId = id,
       )
       val item = entry.toChatItem()
       val delivered = try {
@@ -438,7 +449,9 @@ class PopopxReverseMeshRuntime(
             "synthetic_inbox_persisted message=${id.take(128)} contact=$target source=${entry.source}",
           )
         } else {
-          persisted = runCatching { inbox.contains(id) }.getOrDefault(false)
+          persisted = runCatching {
+            inbox.containsMatching(id) || (wireId != null && inbox.containsMatching(wireId))
+          }.getOrDefault(false)
           if (persisted) {
             Log.i(
               "POPOPX_MESH",
@@ -1207,7 +1220,8 @@ class PopopxReverseMeshRuntime(
       Log.w("POPOPX_MESH", "reverse_carrier_rejected reason=no_contact sender_key=${opened.senderPublicKey.size}B")
       return false
     }
-    if (!dedup.claim(carrier.messageId)) {
+    val wireId = PopopxReverseMeshBridgeCodec.isValidMessageIdValue(carrier.sharedMsgId)
+    if (!dedup.claim(carrier.messageId, alsoId = wireId)) {
       Log.i(
         "POPOPX_MESH",
         "dedup_drop channel=reverse_ble message=${carrier.messageId.take(128)} contact=$contactId",
@@ -1223,7 +1237,7 @@ class PopopxReverseMeshRuntime(
       messageId = carrier.messageId,
       timestampMillis = now,
     )
-    val item = baseItem.copy(meta = baseItem.meta.copy(itemSharedMsgId = carrier.messageId))
+    val item = baseItem.copy(meta = baseItem.meta.copy(itemSharedMsgId = wireId ?: carrier.messageId))
     val delivered = try {
       deliverInbound(contactId, item)
     } catch (e: CancellationException) {
@@ -1248,12 +1262,13 @@ class PopopxReverseMeshRuntime(
     syntheticInbox?.let { inbox ->
       val entry = PopopxSyntheticInboxMessage(
         localItemId = PopopxSyntheticInboxStore.itemIdFor(carrier.messageId),
-        sharedMsgId = carrier.messageId,
+        sharedMsgId = wireId ?: carrier.messageId,
         text = opened.text,
         routedContactId = contactId,
         receivedAtMs = now,
         senderMeshPublicKeyHex = opened.senderPublicKey.meshHex(),
         direction = PopopxSyntheticInboxMessage.DIRECTION_INBOUND,
+        messageId = carrier.messageId,
       )
       val appended = runCatching { inbox.append(entry) }.getOrElse { error ->
         Log.w("POPOPX_MESH", "synthetic_inbox_persist_error reason=${error::class.simpleName}")
@@ -1265,7 +1280,11 @@ class PopopxReverseMeshRuntime(
           "synthetic_inbox_persisted message=${carrier.messageId.take(128)} contact=$contactId " +
             "direction=${entry.direction} source=${entry.source}",
         )
-      } else if (runCatching { inbox.contains(carrier.messageId) }.getOrDefault(false)) {
+      } else if (runCatching {
+          inbox.containsMatching(carrier.messageId) ||
+            (wireId != null && inbox.containsMatching(wireId))
+        }.getOrDefault(false)
+      ) {
         Log.i(
           "POPOPX_MESH",
           "synthetic_inbox_persisted message=${carrier.messageId.take(128)} contact=$contactId " +
@@ -1919,12 +1938,23 @@ class PopopxReverseMeshRuntime(
     contactId: Long,
     messageId: String,
     text: String,
+    sharedMsgId: String? = null,
   ): Boolean {
     if (contactId <= 0L) return false
     val id = messageId.trim()
     if (!PopopxReverseMeshBridgeCodec.isValidMessageId(id)) {
       Log.w("POPOPX_MESH", "reverse_reply_skipped reason=invalid_message_id")
       return false
+    }
+    val wireId = if (sharedMsgId.isNullOrBlank()) {
+      id
+    } else {
+      val parsed = PopopxReverseMeshBridgeCodec.isValidMessageIdValue(sharedMsgId)
+      if (parsed == null) {
+        Log.w("POPOPX_MESH", "reverse_reply_skipped reason=invalid_shared_msg_id")
+        return false
+      }
+      parsed
     }
     if (!networkOnline()) {
       Log.i("POPOPX_MESH", "reverse_reply_skipped reason=offline message=${id.take(128)}")
@@ -1946,6 +1976,7 @@ class PopopxReverseMeshRuntime(
         messageId = id,
         packetId = id,
         ciphertext = ciphertext,
+        sharedMsgId = wireId,
       ),
     )
     if (carrierText == null) {
@@ -1977,11 +2008,7 @@ class PopopxReverseMeshRuntime(
         }
         return anonymous.fold(
           onSuccess = { relayReference ->
-            Log.i(
-              "POPOPX_MESH",
-              "reverse_carrier_sent target=$contactId contact=0 beacon=${beacon.beaconId} " +
-                "message=${id.take(128)} items=1 cleaned=true anonymous=1 relay_ref=$relayReference",
-            )
+            val relaySentMarked = markRelaySent(id, wireId)
             try {
               PopopxOfflineMessaging.markBleSent(id, viaBridge = true, store = offlineQueue)
             } catch (e: CancellationException) {
@@ -1989,6 +2016,12 @@ class PopopxReverseMeshRuntime(
             } catch (e: Throwable) {
               Log.w("POPOPX_MESH", "reverse_reply_ledger_failed reason=${e::class.simpleName}")
             }
+            Log.i(
+              "POPOPX_MESH",
+              "reverse_carrier_sent target=$contactId contact=0 beacon=${beacon.beaconId} " +
+                "message=${id.take(128)} shared=${wireId.take(128)} items=1 cleaned=true anonymous=1 " +
+                "relay_sent_marked=${if (relaySentMarked) 1 else 0} relay_ref=$relayReference",
+            )
             true
           },
           onFailure = { error ->
@@ -2029,10 +2062,12 @@ class PopopxReverseMeshRuntime(
       Log.w("POPOPX_MESH", "reverse_reply_cleanup_failed reason=${e::class.simpleName}")
       false
     }
+    val relaySentMarked = markRelaySent(id, wireId)
     Log.i(
       "POPOPX_MESH",
       "reverse_carrier_sent target=$contactId contact=${result.contactId} beacon=${beacon.beaconId} " +
-        "message=${id.take(128)} items=${result.itemIds.size} cleaned=$cleaned",
+        "message=${id.take(128)} shared=${wireId.take(128)} items=${result.itemIds.size} cleaned=$cleaned " +
+        "relay_sent_marked=${if (relaySentMarked) 1 else 0}",
     )
     try {
       PopopxOfflineMessaging.markBleSent(id, viaBridge = true, store = offlineQueue)
@@ -2044,15 +2079,28 @@ class PopopxReverseMeshRuntime(
     return true
   }
 
+  private fun markRelaySent(messageId: String, sharedMsgId: String?): Boolean {
+    val primary = relaySentLedger.mark(messageId)
+    val shared = sharedMsgId?.takeIf { it != messageId }?.let { relaySentLedger.mark(it) } ?: false
+    PopopxBridgeRelaySource.mark(messageId)
+    sharedMsgId?.takeIf { it != messageId }?.let { PopopxBridgeRelaySource.mark(it) }
+    return primary || shared
+  }
+
   /** Launch point for a normal reply that must never wait on or fail because of the reverse leg. */
-  fun onNormalReplySent(contactId: Long, messageId: String, text: String): Boolean {
+  fun onNormalReplySent(
+    contactId: Long,
+    messageId: String,
+    text: String,
+    sharedMsgId: String? = null,
+  ): Boolean {
     val id = messageId.trim()
     if (id.isEmpty()) return false
     val beacon = responderBeacons.active(contactId, nowMillis()) ?: return false
     val engine = engineProvider() ?: return false
     scope.launch {
       try {
-        sendReverseReply(engine, contactId, id, text)
+        sendReverseReply(engine, contactId, id, text, sharedMsgId)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Throwable) {
@@ -2067,14 +2115,19 @@ class PopopxReverseMeshRuntime(
    * unexpired reply beacon is cached. The carrier goes out through the trusted-bridge queue on its
    * own, with a fresh message id, so the remote island can still receive and ACK the reply.
    */
-  suspend fun deliverReverseReply(contactId: Long, messageId: String, text: String): Boolean {
+  suspend fun deliverReverseReply(
+    contactId: Long,
+    messageId: String,
+    text: String,
+    sharedMsgId: String? = null,
+  ): Boolean {
     if (contactId <= 0L) return false
     val engine = engineProvider() ?: run {
       Log.i("POPOPX_MESH", "reverse_reply_skipped reason=engine_unavailable contact=$contactId")
       return false
     }
     return try {
-      sendReverseReply(engine, contactId, messageId, text)
+      sendReverseReply(engine, contactId, messageId, text, sharedMsgId)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Throwable) {
@@ -2099,7 +2152,9 @@ class PopopxReverseMeshRuntime(
     // A relay contact that delivered this beacon's carrier goes first so a reply from the original
     // sender's chat travels back through the bridge instead of addressing the offline island.
     val relayContactId = synchronized(stateLock) { bridgeRelayContacts[beacon.beaconId] }
-    relayContactId?.takeIf { knownContactId(it, now) }?.let { offer(it) }
+    relayContactId
+      ?.takeIf { knownContactId(it, now) || relayContactsStore.isRelayContact(it) }
+      ?.let { offer(it) }
     offer(
       fallbackContactId?.takeIf {
         knownContactId(it, now) && !PopopxBridgeIncomingChats.isBridgeIncoming(it)

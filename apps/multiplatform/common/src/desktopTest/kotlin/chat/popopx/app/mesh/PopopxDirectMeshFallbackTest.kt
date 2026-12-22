@@ -634,7 +634,7 @@ class PopopxDirectMeshFallbackTest {
     val secrets = FakeMeshSecrets()
     val remote = PopopxMeshIdentity.generate()
     assertNotNull(PopopxMeshBindingStore(secrets).bind(remote.meshPublicKeyHex, "Remote iPhone", now = 100L))
-    val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("ble-relay-1", writable = true)))
+    val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("ble-relay-1", writable = true, mtu = 4096)))
     val bridge = PopopxMeshBridgeService(
       enabledProvider = { true },
       onlineProvider = { true },

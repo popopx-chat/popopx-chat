@@ -256,6 +256,7 @@ object PopopxDirectMeshChat {
           ciphertext = ciphertext,
           payloadKind = PopopxMeshBridgePayloadKind.TEXT,
           recipientMeshFingerprint = publicKeyHex,
+          sharedMsgId = messageId,
         )
       } else null
     } else {
@@ -344,6 +345,7 @@ object PopopxDirectMeshChat {
       localMeshOnly = false,
       hopTTL = hopTTL,
       recipientMeshFingerprint = publicKeyHex,
+      sharedMsgId = messageId,
     )
     smpScope.launch {
       try {
@@ -618,10 +620,18 @@ class PopopxDirectMeshIngress(
         val cm = chatModel
         val ctx = cm.chatsContext
         val chat = cm.getContactChat(contactId) ?: return@withContext false
-        val uuid = item.meta.msgUuid
-        val duplicate = uuid != null && (
-          ctx.chatItems.value.any { it.meta.msgUuid == uuid } ||
-            chat.chatItems.any { it.meta.msgUuid == uuid }
+        val keys = listOfNotNull(item.meta.msgUuid, item.meta.itemSharedMsgId)
+          .mapNotNull { it.trim().lowercase().takeIf { value -> value.isNotEmpty() } }
+          .toSet()
+        val duplicate = keys.isNotEmpty() && (
+          ctx.chatItems.value.any { existing ->
+            listOfNotNull(existing.meta.msgUuid, existing.meta.itemSharedMsgId)
+              .any { it.trim().lowercase() in keys }
+          } ||
+            chat.chatItems.any { existing ->
+              listOfNotNull(existing.meta.msgUuid, existing.meta.itemSharedMsgId)
+                .any { it.trim().lowercase() in keys }
+            }
           )
         // A copy already rendered by SMP/bridge means this BLE delivery succeeded idempotently;
         // keep the shared claim so a later duplicate cannot flip the row back to a local id.

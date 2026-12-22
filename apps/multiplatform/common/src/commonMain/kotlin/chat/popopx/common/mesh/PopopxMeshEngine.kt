@@ -453,6 +453,7 @@ class PopopxMeshEngine(
             localMeshOnly = normalized.localMeshOnly,
             hopTTL = normalized.hopTTL,
             recipientMeshFingerprint = bridge.recipientMeshFingerprint,
+            sharedMsgId = bridge.sharedMsgId,
           )
           try {
             val packet = sendBridge(bridgeEnvelope)
@@ -1741,6 +1742,7 @@ class PopopxMeshEngine(
       localMeshOnly = envelope.localMeshOnly,
       hopTTL = envelope.hopTTL,
       recipientMeshFingerprint = attachment.recipientMeshFingerprint,
+      sharedMsgId = attachment.sharedMsgId,
     )
     forwardBridge(bridgeEnvelope, sourceMeshHex, sourcePeerID)
   }
