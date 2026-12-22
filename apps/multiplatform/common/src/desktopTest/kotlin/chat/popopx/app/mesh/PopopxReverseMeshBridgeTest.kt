@@ -54,6 +54,8 @@ import chat.popopx.common.mesh.PopopxMeshCarrierStore
 import chat.popopx.common.mesh.PopopxMeshConfig
 import chat.popopx.common.mesh.PopopxMeshContactLinkStore
 import chat.popopx.common.mesh.PopopxMeshControlFrame
+import chat.popopx.common.mesh.PopopxMeshIdentityExchange
+import chat.popopx.common.mesh.PopopxMeshRelayContactsStore
 import chat.popopx.common.mesh.PopopxMeshEngine
 import chat.popopx.common.mesh.PopopxMeshBridgePayloadKind
 import chat.popopx.common.mesh.PopopxMeshHopPolicy
@@ -140,9 +142,11 @@ import java.security.MessageDigest
 import java.util.Base64
 import java.util.Properties
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -5643,6 +5647,7 @@ class PopopxReverseMeshBridgeTest {
     var cleanupLegResult: Boolean = true
     var onPublish: suspend (Long) -> Unit = {}
     var onAwait: suspend (Long, String, Long) -> Unit = { _, _, _ -> }
+    var onAwaitPrepared: suspend (Long, Long) -> Unit = { _, _ -> }
     var onSend: suspend (Long, String) -> Unit = { _, _ -> }
     var onDeleteInternal: suspend (Long, List<Long>) -> Unit = { _, _ -> }
     val calls = CopyOnWriteArrayList<String>()
@@ -5671,6 +5676,7 @@ class PopopxReverseMeshBridgeTest {
 
     override suspend fun awaitPreparedContact(contactId: Long, timeoutMillis: Long): Long? {
       awaitPreparedCalls += contactId to timeoutMillis
+      onAwaitPrepared(contactId, timeoutMillis)
       return awaitPreparedContactId
     }
 
@@ -7486,6 +7492,107 @@ class PopopxReverseMeshBridgeTest {
     }
   }
 
+
+  @Test
+  fun relayContactStoreHidesDirectChatUntilCleared() {
+    val relayContactId = 987_654_322L
+    val relayStore = PopopxMeshRelayContactsStore.shared
+    val wasMarked = relayStore.isRelayContact(relayContactId)
+    PopopxSilentChatMask.clear()
+    val direct = ChatInfo.Direct(
+      Contact.sampleData.copy(
+        contactId = relayContactId,
+        profile = LocalProfile.sampleData.copy(
+          profileId = relayContactId,
+          displayName = "ZestyRelay",
+          fullName = "ZestyRelay",
+        ),
+      ),
+    )
+    try {
+      if (!wasMarked) assertTrue(relayStore.mark(relayContactId))
+      assertTrue(popopxHidesSilentChat(direct))
+      assertTrue(PopopxMeshRelayContactsStore.shared.isRelayContact(relayContactId))
+    } finally {
+      if (!wasMarked) relayStore.remove(relayContactId)
+    }
+    assertFalse(popopxHidesSilentChat(direct))
+    assertFalse(PopopxSilentChatMask.hidesContact(relayContactId))
+  }
+
+  @Test
+  fun preparedLeaseMarksReadyOnInboundContactWhileInternalIdentityIsSkipped() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val fullLink = relayFullLink("a")
+      val header = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(fullLink))
+      val gate = CompletableDeferred<Unit>()
+      val backend = FakeBlindRelayBackend()
+      backend.preparedRoute = PopopxBlindRelayDeliveryRoute.Temporary(912L, 811L)
+      backend.awaitPreparedContactId = 912L
+      backend.onAwaitPrepared = { _, _ -> gate.await() }
+      val host = PopopxBlindRelayProductionHost(
+        backend = backend,
+        nowMillis = { now },
+        deliveryTtlMillis = 5_000L,
+        contactReadyTimeoutMillis = 1_234L,
+      )
+      val transport = PopopxAnonymousSMPTransport()
+      PopopxMeshBridgeProduction.installAnonymousHandler(transport = transport, host = host)
+      val delivery = PopopxMeshBridgeProductionDelivery(
+        enabled = { true },
+        online = { true },
+        contacts = { emptyList() },
+        sendCarrier = { _, _ -> emptyList() },
+        deleteInternal = { _, _ -> false },
+        nowMillis = { now },
+        anonymousTransport = transport,
+      )
+      val job = async {
+        delivery.deliverBridgeEnvelope(envelopeFor(header, "prepared-identity-0001"))
+      }
+      withTimeout(1_000L) {
+        while (backend.awaitPreparedCalls.isEmpty()) delay(5L)
+      }
+      assertEquals(1, host.activeDeliveryCount())
+      assertTrue(PopopxSilentChatMask.hidesContact(912L))
+      assertFalse(PopopxSilentChatMask.isContactReady(912L))
+
+      val baseConn = assertNotNull(Contact.sampleData.activeConn)
+      val leaseContact = Contact.sampleData.copy(
+        contactId = 912L,
+        activeConn = baseConn.copy(connId = 811L, connStatus = ConnStatus.SndReady),
+        profile = LocalProfile.sampleData.copy(
+          profileId = 912L,
+          displayName = "RelayLease",
+          fullName = "RelayLease",
+        ),
+      )
+      assertTrue(host.markInboundTemporaryContact(leaseContact))
+      assertEquals(0, host.activeInboundTempCount())
+      val peer = PopopxMeshIdentity.generate()
+      assertNull(
+        PopopxMeshIdentityExchange.adoptFromSmp(
+          contactId = 912L,
+          rawText = "PPXID1:${peer.meshPublicKeyHex}",
+          store = PopopxMeshContactLinkStore(FakeMeshSecrets()),
+        )
+      )
+      assertTrue(host.onInboundContact(811L, 912L, leaseContact.contactLink, ready = true))
+      assertTrue(PopopxSilentChatMask.isContactReady(912L))
+      assertEquals(1, host.activeDeliveryCount())
+
+      gate.complete(Unit)
+      val receipt = assertNotNull(job.await().getOrNull())
+      assertEquals("smp-anon-912-1202", receipt.relayReference)
+      assertEquals(listOf(912L to 1_234L), backend.awaitPreparedCalls.toList())
+      assertTrue(backend.sent.isNotEmpty())
+      assertEquals(1, host.awaitingAckDeliveryCount())
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
 
   @Test
   fun preparedAnonymousRouteWaitsForReadinessThenDeliversAndCleansTemporaryContact() = runBlocking<Unit> {

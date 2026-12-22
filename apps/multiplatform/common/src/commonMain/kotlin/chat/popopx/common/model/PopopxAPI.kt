@@ -3528,10 +3528,24 @@ object ChatController {
         }
       }
       is CR.ContactUpdated -> {
-        if (active(r.user) && chatModel.chatsContext.hasChat(rhId, r.toContact.id)) {
-          val cInfo = ChatInfo.Direct(r.toContact)
+        val updatedContact = r.toContact
+        val connectionId = updatedContact.activeConn?.connId
+        val blindRelay = PopopxBlindRelayProductionHost.shared.onInboundContact(
+          connectionId,
+          updatedContact.contactId,
+          updatedContact.contactLink,
+          ready = updatedContact.sndReady,
+        )
+        Log.i(
+          "POPOPX_MESH",
+          "contact_updated contact=${updatedContact.contactId} conn=${connectionId ?: 0L} " +
+            "status=${updatedContact.activeConn?.connStatus ?: "none"} " +
+            "snd_ready=${if (updatedContact.sndReady) 1 else 0} blind_relay=${if (blindRelay) 1 else 0} " +
+            "active_user=${if (active(r.user)) 1 else 0}",
+        )
+        if (active(r.user) && updatedContact.directOrUsed) {
           withContext(Dispatchers.Main) {
-            chatModel.chatsContext.updateChatInfo(rhId, cInfo)
+            chatModel.chatsContext.updateContact(rhId, updatedContact)
           }
         }
       }
@@ -3557,6 +3571,15 @@ object ChatController {
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateChatInfo(rhId, r.chatInfo)
+          }
+          val updatedContact = (r.chatInfo as? ChatInfo.Direct)?.contact
+          if (updatedContact != null) {
+            PopopxBlindRelayProductionHost.shared.onInboundContact(
+              updatedContact.activeConn?.connId,
+              updatedContact.contactId,
+              updatedContact.contactLink,
+              ready = updatedContact.sndReady,
+            )
           }
         }
       is CR.NewChatItems -> withBGApi {
@@ -3603,6 +3626,19 @@ object ChatController {
                 }
                 isMeshIdentity -> {
                   val adopted = PopopxMeshIdentityExchange.adoptFromSmp(directContactId, controlText)
+                  if (inboundTemp && directContact != null && directContactId > 0L) {
+                    val marked = PopopxBlindRelayProductionHost.shared.onInboundContact(
+                      directContact.activeConn?.connId,
+                      directContactId,
+                      directContact.contactLink,
+                      ready = true,
+                    )
+                    Log.i(
+                      "POPOPX_MESH",
+                      "mesh_identity_lease_ready contact=$directContactId " +
+                        "conn=${directContact.activeConn?.connId ?: 0L} marked=${if (marked) 1 else 0}",
+                    )
+                  }
                   val cleaned = PopopxMeshBridgeProductionDelivery.discardInternalItem(rhId, cInfo, cItem.id)
                   Log.i(
                     "POPOPX_MESH",
@@ -3657,8 +3693,8 @@ object ChatController {
                   "fallback=${if (fallbackBoundary) 1 else 0} discarded=$discarded handled=$handled",
               )
               if (inboundTemp && directContact != null) {
-                val deferredCarrier = isReverseCarrier && handled
-                if (!deferredCarrier) cleanupInboundTempContact(directContact.contactId, "reverse_smp_$kind")
+                val keepTemp = (isReverseCarrier && handled) || isMeshIdentity || isBridgeWireBinding
+                if (!keepTemp) cleanupInboundTempContact(directContact.contactId, "reverse_smp_$kind")
               }
               return@forEach
             }

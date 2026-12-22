@@ -5,7 +5,9 @@ import chat.popopx.common.mesh.PopopxMeshControlFrame
 import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxMeshIdentityExchange
 import chat.popopx.common.mesh.PopopxMeshMessageType
+import chat.popopx.common.mesh.PopopxMeshRelayContactsStore
 import chat.popopx.common.mesh.PopopxMeshSecretStore
+import chat.popopx.common.signal.PopopxSilentChatMask
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -251,5 +253,55 @@ class PopopxMeshIdentityExchangeTest {
     )
     assertTrue(callbacks.isEmpty())
     assertNull(store.forContact(61L).single().meshPublicKeyHex)
+  }
+
+  @Test
+  fun adoptFromSmpSkipsHiddenAndRelayContactsWithoutBinding() {
+    val peer = PopopxMeshIdentity.generate()
+    val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+    val callbacks = mutableListOf<Long>()
+    val hiddenId = 987_654_311L
+    val relayId = 987_654_312L
+    val normalId = 987_654_313L
+    val relayStore = PopopxMeshRelayContactsStore.shared
+    PopopxSilentChatMask.clear()
+    relayStore.remove(relayId)
+    try {
+      PopopxSilentChatMask.maskContact(hiddenId)
+      assertNull(
+        PopopxMeshIdentityExchange.adoptFromSmp(
+          contactId = hiddenId,
+          rawText = "PPXID1:${peer.meshPublicKeyHex}",
+          store = store,
+          onAdopted = { callbacks += it },
+        )
+      )
+      assertTrue(relayStore.mark(relayId))
+      assertFalse(PopopxSilentChatMask.hidesContact(relayId))
+      assertNull(
+        PopopxMeshIdentityExchange.adoptFromSmp(
+          contactId = relayId,
+          rawText = "PPXID1:${peer.meshPublicKeyHex}",
+          store = store,
+          onAdopted = { callbacks += it },
+        )
+      )
+      assertTrue(callbacks.isEmpty())
+      assertTrue(store.forContact(hiddenId).isEmpty())
+      assertTrue(store.forContact(relayId).isEmpty())
+      val bound = assertNotNull(
+        PopopxMeshIdentityExchange.adoptFromSmp(
+          contactId = normalId,
+          rawText = "PPXID1:${peer.meshPublicKeyHex}",
+          store = store,
+          onAdopted = { callbacks += it },
+        )
+      )
+      assertEquals(normalId, bound.contactId)
+      assertEquals(listOf(normalId), callbacks)
+    } finally {
+      relayStore.remove(relayId)
+      PopopxSilentChatMask.clear()
+    }
   }
 }

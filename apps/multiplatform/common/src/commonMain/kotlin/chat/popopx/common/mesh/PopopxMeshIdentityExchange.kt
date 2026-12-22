@@ -52,6 +52,7 @@ object PopopxMeshIdentityExchange {
     if (contactId <= 0L) return true
     if (PopopxSilentChatMask.hidesContact(contactId)) return true
     if (PopopxSilentChatMask.isBlindRelayContact(contactId)) return true
+    if (PopopxMeshRelayContactsStore.shared.isRelayContact(contactId)) return true
     if (PopopxBlindRelayProductionHost.shared.isInboundTemporaryContact(contactId)) return true
     if (PopopxMeshBridgeInboundRouting.isBridgeIncomingContactId(contactId)) return true
     if (PopopxBridgeIncomingChats.isBridgeIncoming(contactId)) return true
@@ -195,20 +196,20 @@ object PopopxMeshIdentityExchange {
       return null
     }
     val fingerprint = PopopxMeshIdentity.fingerprintHex(keyBytes)
+    if (skipsContact(contactId)) {
+      Log.w(
+        "POPOPX_MESH",
+        "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=skipped_contact " +
+          "fp=${fingerprint.take(8)}",
+      )
+      return null
+    }
     val matching = store.forFingerprint(fingerprint)
     if (matching.isEmpty()) {
       if (store.forContact(contactId).isNotEmpty()) {
         Log.w(
           "POPOPX_MESH",
           "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=unknown_fingerprint " +
-            "fp=${fingerprint.take(8)}",
-        )
-        return null
-      }
-      if (skipsContact(contactId)) {
-        Log.w(
-          "POPOPX_MESH",
-          "mesh_identity_recv channel=smp contact=$contactId rejected=1 reason=skipped_contact " +
             "fp=${fingerprint.take(8)}",
         )
         return null

@@ -1,5 +1,6 @@
 package chat.popopx.common.signal
 
+import chat.popopx.common.mesh.PopopxMeshRelayContactsStore
 import chat.popopx.common.model.ChatInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -245,6 +246,7 @@ fun popopxHidesSilentChat(cInfo: ChatInfo): Boolean = when (cInfo) {
       contactLinkMatchesBlindRoute(cInfo.contactConnection.connLinkInv?.connShortLink)
   is ChatInfo.Direct ->
     PopopxSilentChatMask.hidesContact(cInfo.contact.contactId) ||
+      PopopxMeshRelayContactsStore.shared.isRelayContact(cInfo.contact.contactId) ||
       cInfo.contact.activeConn?.connId?.let { PopopxSilentChatMask.hidesConnection(it) } == true ||
       contactLinkMatchesBlindRoute(cInfo.contact.contactLink)
   is ChatInfo.ContactRequest ->
