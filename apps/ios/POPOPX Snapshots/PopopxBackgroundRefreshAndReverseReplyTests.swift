@@ -9,7 +9,7 @@
 //
 
 import XCTest
-import POPOPXChat
+@testable import POPOPXChat
 import PopopxMeshKit
 @testable import POPOPX
 
@@ -91,5 +91,215 @@ final class PopopxBackgroundRefreshAndReverseReplyTests: XCTestCase {
             "a relay-sent reply whose core normal-send leg flipped to error must show single-tick sent"
         )
         XCTAssertEqual(PopopxBubbleMount.receipt(of: unmarkedItem), .failed(nil))
+    }
+
+    // MARK: - Round-6 fixes (ROUND5_REPORT §9)
+
+    func testRelayDirectSendTransientClassification() {
+        XCTAssertTrue(PopopxRelayDirectSend.isTransient(.error(errorType: .contactNotReady(contact: .sampleData))))
+        XCTAssertTrue(PopopxRelayDirectSend.isTransient(.error(errorType: .contactNotActive(contact: .sampleData))))
+        XCTAssertTrue(PopopxRelayDirectSend.isTransient(.error(errorType: .contactDisabled(contact: .sampleData))))
+        XCTAssertTrue(PopopxRelayDirectSend.isTransient(.errorStore(storeError: .contactNotFound(contactId: 1))))
+        XCTAssertTrue(PopopxRelayDirectSend.isTransient(.errorStore(storeError: .contactNotReady(contactName: "alice"))))
+        XCTAssertTrue(PopopxRelayDirectSend.isTransient(.errorStore(storeError: .contactRequestNotFound(contactRequestId: 1))))
+        XCTAssertTrue(PopopxRelayDirectSend.isTransient(.errorStore(storeError: .pendingConnectionNotFound(connId: 1))))
+        XCTAssertTrue(PopopxRelayDirectSend.isTransient(.invalidJSON(json: nil)))
+        XCTAssertTrue(PopopxRelayDirectSend.isTransient(.unexpectedResult(type: "x")))
+        XCTAssertFalse(PopopxRelayDirectSend.isTransient(.error(errorType: .commandError(message: "no"))))
+        XCTAssertFalse(PopopxRelayDirectSend.isTransient(.errorAgent(agentError: .INACTIVE)))
+    }
+
+    func testRelayDirectSendRetriesTransientErrorsAndAcceptsAnyResult() async {
+        var sendCalls = 0
+        var readyCalls = 0
+        let outcome = await PopopxRelayDirectSend.sendText(
+            "carrier",
+            contactId: 5,
+            logPrefix: "TEST",
+            retryDelaysMs: [0, 0, 0],
+            ensureChat: { _ in true },
+            ensureSendReady: { _ in
+                readyCalls += 1
+                return true
+            },
+            sendOnce: { _, _ in
+                sendCalls += 1
+                if sendCalls < 3 {
+                    return .error(.error(errorType: .contactNotReady(contact: .sampleData)))
+                }
+                // A non-`.newChatItems` result still confirms delivery (no item ids to clean up).
+                return .result(.chatMsgContent(
+                    user: UserRef(userId: 1, localDisplayName: "alice"),
+                    msgContent: .text("ok")
+                ))
+            }
+        )
+        XCTAssertEqual(sendCalls, 3, "transient contactNotReady is retried")
+        XCTAssertEqual(readyCalls, 3)
+        XCTAssertEqual(outcome?.sentItemIds, [])
+        XCTAssertEqual(outcome?.responseType, "chatMsgContent")
+    }
+
+    func testRelayDirectSendFailsFastOnHardErrorAndRecoversFromMissingChat() async {
+        var hardCalls = 0
+        let hard = await PopopxRelayDirectSend.sendText(
+            "carrier",
+            contactId: 5,
+            logPrefix: "TEST",
+            retryDelaysMs: [0, 0, 0],
+            ensureChat: { _ in true },
+            ensureSendReady: { _ in true },
+            sendOnce: { _, _ in
+                hardCalls += 1
+                return .error(.error(errorType: .commandError(message: "no")))
+            }
+        )
+        XCTAssertNil(hard)
+        XCTAssertEqual(hardCalls, 1, "a non-transient error is not retried")
+
+        var chatCalls = 0
+        var sendCalls = 0
+        let recovered = await PopopxRelayDirectSend.sendText(
+            "carrier",
+            contactId: 5,
+            logPrefix: "TEST",
+            retryDelaysMs: [0, 0, 0],
+            ensureChat: { _ in
+                chatCalls += 1
+                return chatCalls >= 2
+            },
+            ensureSendReady: { _ in true },
+            sendOnce: { _, _ in
+                sendCalls += 1
+                return .result(.chatMsgContent(
+                    user: UserRef(userId: 1, localDisplayName: "alice"),
+                    msgContent: .text("ok")
+                ))
+            }
+        )
+        XCTAssertNotNil(recovered, "chat_not_found is transient and recovers on the next attempt")
+        XCTAssertEqual(chatCalls, 2)
+        XCTAssertEqual(sendCalls, 1)
+
+        var exhaustedCalls = 0
+        let exhausted = await PopopxRelayDirectSend.sendText(
+            "carrier",
+            contactId: 5,
+            logPrefix: "TEST",
+            retryDelaysMs: [0, 0],
+            ensureChat: { _ in true },
+            ensureSendReady: { _ in true },
+            sendOnce: { _, _ in
+                exhaustedCalls += 1
+                return .invalid(type: "x", json: Data())
+            }
+        )
+        XCTAssertNil(exhausted)
+        XCTAssertEqual(exhaustedCalls, 3, "invalid responses are retried and give up after the budget")
+    }
+
+    func testRelayMarkedContactAndMintedConnectionAreHiddenByTheListGate() {
+        let contacts = PopopxMeshRelayContactsStore()
+        let connections = PopopxMeshRelayConnectionsStore()
+        let contactId: Int64 = 9_876_501
+        let connId: Int64 = 9_876_502
+        defer {
+            contacts.remove(contactId: contactId)
+            connections.remove(connectionId: connId)
+        }
+
+        var contact = Contact.sampleData
+        contact.contactId = contactId
+        contact.activeConn = nil
+        let direct = ChatInfo.direct(contact: contact)
+        XCTAssertFalse(PopopxSystemChatFilter.hides(direct, refs: []), "control: plain contact visible")
+
+        var pcc = PendingContactConnection.getSampleData(.requested, viaContactUri: false)
+        pcc.pccConnId = connId
+        let connection = ChatInfo.contactConnection(contactConnection: pcc)
+        XCTAssertFalse(PopopxSystemChatFilter.hides(connection, refs: []), "control: plain pending connection visible")
+
+        XCTAssertTrue(contacts.mark(contactId: contactId))
+        XCTAssertTrue(connections.mark(connectionId: connId))
+        XCTAssertTrue(PopopxSystemChatFilter.hides(direct, refs: []), "marked relay contact stays hidden")
+        XCTAssertTrue(PopopxSystemChatFilter.hides(connection, refs: []), "marked minted connection stays hidden")
+
+        // A fresh instance (cold launch) reads the same mask from disk.
+        XCTAssertTrue(PopopxMeshRelayContactsStore().isRelayContact(contactId))
+        XCTAssertTrue(PopopxMeshRelayConnectionsStore().isRelayConnection(connId))
+
+        var other = Contact.sampleData
+        other.contactId = contactId + 1
+        other.activeConn = nil
+        XCTAssertFalse(PopopxSystemChatFilter.hides(.direct(contact: other), refs: []))
+
+        contacts.remove(contactId: contactId)
+        connections.remove(connectionId: connId)
+        XCTAssertFalse(PopopxSystemChatFilter.hides(direct, refs: []))
+        XCTAssertFalse(PopopxSystemChatFilter.hides(connection, refs: []))
+    }
+
+    func testRelaySiblingHygieneRecognisesCoBornTransportSibling() {
+        func contact(_ id: Int64, requestId: Int64?) -> Contact {
+            var c = Contact.sampleData
+            c.contactId = id
+            c.activeConn = nil
+            c.contactRequestId = requestId
+            c.preparedContact = nil
+            c.viaGroup = nil
+            c.groupDirectInv = nil
+            c.contactGroupMemberId = nil
+            c.profile.contactLink = nil
+            return c
+        }
+        let ts = Date(timeIntervalSince1970: 1_800_000_000)
+        func transportItem(_ id: Int64) -> ChatItem {
+            ChatItem(
+                chatDir: .directRcv,
+                meta: CIMeta.getSample(id, ts, "", .rcvRead),
+                content: .rcvChatFeature(
+                    feature: .calls,
+                    enabled: FeatureEnabled(forUser: true, forContact: true),
+                    param: nil
+                )
+            )
+        }
+        let relay = contact(40, requestId: 7)
+        let sibling = contact(41, requestId: 6)
+        let transportItems = [transportItem(1), transportItem(2)]
+        XCTAssertTrue(PopopxRelaySiblingHygiene.isCoBornTransportSibling(sibling, chatItems: transportItems, of: relay))
+        XCTAssertTrue(PopopxRelaySiblingHygiene.isTransportOnly(transportItems[0].content))
+        XCTAssertTrue(PopopxRelaySiblingHygiene.isTransportOnly(CIContent.sndChatFeature(
+            feature: .files,
+            enabled: FeatureEnabled(forUser: true, forContact: true),
+            param: nil
+        )))
+        XCTAssertTrue(PopopxRelaySiblingHygiene.isTransportOnly(CIContent.rcvConnEvent(rcvConnEvent: .verificationCodeReset)))
+
+        // Negative controls
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(relay, chatItems: transportItems, of: relay))
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(contact(41, requestId: 5), chatItems: transportItems, of: relay))
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(contact(41, requestId: nil), chatItems: transportItems, of: relay))
+        var withConn = sibling
+        withConn.activeConn = Connection.sampleData
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(withConn, chatItems: transportItems, of: relay))
+        var withLink = sibling
+        withLink.profile.contactLink = "not-nil"
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(withLink, chatItems: transportItems, of: relay))
+        var withViaGroup = sibling
+        withViaGroup.viaGroup = 9
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(withViaGroup, chatItems: transportItems, of: relay))
+        var withGroupMember = sibling
+        withGroupMember.contactGroupMemberId = 12
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(withGroupMember, chatItems: transportItems, of: relay))
+
+        // A sibling with any real message is not transport-only residue.
+        let messageItem = ChatItem(
+            chatDir: .directRcv,
+            meta: CIMeta.getSample(3, ts, "hi", .rcvRead),
+            content: .rcvMsgContent(msgContent: .text("hi"))
+        )
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isTransportOnly(messageItem.content))
+        XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(sibling, chatItems: transportItems + [messageItem], of: relay))
     }
 }

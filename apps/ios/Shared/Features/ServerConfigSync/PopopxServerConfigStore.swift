@@ -277,6 +277,7 @@ enum PopopxSystemChatFilter {
             }
         }
         if case let .contactConnection(connection) = info {
+            if PopopxMeshRelayConnectionsStore().isRelayConnection(connection.pccConnId) { return true }
             if PopopxBlindRelayHiddenRoutes.shared.hides(connectionId: connection.pccConnId) { return true }
             // A return-link mint that timed out on the fence can surface its pending connection late,
             // with no route record naming it. The live mint window is the only witness left.

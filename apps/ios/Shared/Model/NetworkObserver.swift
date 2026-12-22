@@ -62,12 +62,14 @@ class NetworkObserver {
     /// command that actually redials (Agent.hs:753-757), so without this call a phone that moves
     /// Wi-Fi -> cellular waits for the ordinary retry timer while the UI already shows a network.
     ///
-    /// Skipped for the very first reading — a starting app connects by itself, and reconnecting then
-    /// would race its own initialisation — and for a transition to offline, where there is nothing to
-    /// reconnect to.
+    /// The first online reading of a fresh monitor is included too: a process relaunched while
+    /// the interface is already up has seen no edge, and `startChat` alone did not leave the SMP
+    /// subscription redialled (Round-5 T4: a direct send returned ok and never reached the peer).
+    /// `reconnectNow` waits for `chatRunning`, so the early reading of a cold start cannot race
+    /// the app's own initialisation.
     private func reconnectOnPathChange(from prev: UserNetworkInfo?, to info: UserNetworkInfo) {
-        guard let prev, info.online else { return }
-        guard !prev.online || prev.networkType != info.networkType else { return }
+        guard info.online else { return }
+        if let prev, prev.online, prev.networkType == info.networkType { return }
         queue.asyncAfter(deadline: .now() + Self.reconnectSettle) { [weak self] in
             self?.reconnectNow(expected: info)
         }
@@ -76,14 +78,29 @@ class NetworkObserver {
     private func reconnectNow(expected: UserNetworkInfo) {
         // The path moved again while the route settled; that edge scheduled its own reconnect.
         guard prevInfo == expected, hasChatCtrl() else { return }
+        guard DispatchQueue.main.sync(execute: { ChatModel.shared.chatRunning == true }) else {
+            PopopxMeshLog.route.notice(
+                "🌐 SMP reconnect skipped — chat not running interface=\(expected.networkType.rawValue, privacy: .public)"
+            )
+            return
+        }
+        PopopxMeshLog.route.notice(
+            "🌐 SMP reconnect requested interface=\(expected.networkType.rawValue, privacy: .public)"
+        )
         Task {
             do {
                 try await reconnectAllServers()
+                PopopxMeshLog.route.notice(
+                    "🌐 SMP reconnect ok interface=\(expected.networkType.rawValue, privacy: .public)"
+                )
             } catch let err {
                 // A failed redial is not worth an alert: the ordinary retry timer still runs. What it
                 // is worth is a line in the log, because "it did not reconnect" is the question asked
                 // of every user report about a network switch.
                 logger.error("reconnectOnPathChange error: \(responseError(err))")
+                PopopxMeshLog.route.error(
+                    "🌐 SMP reconnect failed interface=\(expected.networkType.rawValue, privacy: .public) error=\(responseError(err), privacy: .public)"
+                )
             }
         }
     }

@@ -31,8 +31,14 @@ private func _suspendChat(timeout: Int) {
     } else if ChatModel.ok {
         AppChatState.shared.set(.suspending)
         PopopxChatFlushGate.shared.storeClosed()
-        apiSuspendChat(timeoutMicroseconds: timeout * 1000000)
+        // The background task has to exist before `apiSuspendChat` starts the timeout: the core
+        // persists the store inside it, and `chatSuspended` (the flush-and-close that releases the
+        // database file lock) must run while the process is still allowed to run.
         let endTask = beginBGTask(chatSuspended)
+        PopopxMeshLog.route.notice(
+            "💤 chat suspend requested timeout=\(timeout, privacy: .public)s app=\(UIApplication.shared.applicationState == .background ? "background" : "foreground", privacy: .public)"
+        )
+        apiSuspendChat(timeoutMicroseconds: timeout * 1000000)
         DispatchQueue.global().asyncAfter(deadline: .now() + Double(timeout) + 1, execute: endTask)
     } else {
         AppChatState.shared.set(.suspended)
@@ -105,6 +111,7 @@ private func _chatSuspended() {
         ChatReceiver.shared.stop()
     }
     chatCloseStore()
+    PopopxMeshLog.route.notice("💤 chat suspended — store closed")
 }
 
 func setAppState(_ appState: AppState) {

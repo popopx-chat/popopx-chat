@@ -207,6 +207,9 @@ struct PopopxMeshSyntheticInboxTests {
         #expect(registry.relayContact(for: contactId) == relayContactId)
         #expect(registry.relayContact(forBeaconId: "beacon-standalone-0001") == relayContactId)
         #expect(registry.relayContact(forBeaconId: "beacon-unknown") == nil)
+        #expect(registry.isRelayContactInUse(relayContactId))
+        #expect(!registry.isRelayContactInUse(relayContactId + 1))
+        #expect(!registry.isRelayContactInUse(0))
         registry.recordRelayContact(contactId: contactId, relayContactId: 0)
         #expect(registry.relayContact(for: contactId) == relayContactId)
 
@@ -230,6 +233,7 @@ struct PopopxMeshSyntheticInboxTests {
         registry.reset()
         #expect(!registry.isBridgeIncoming(contactId))
         #expect(registry.relayContact(for: contactId) == nil)
+        #expect(!registry.isRelayContactInUse(relayContactId))
         #expect(registry.relayedMessageIds().isEmpty)
     }
 

@@ -615,6 +615,76 @@ struct PopopxMeshRelayContactsStoreTests {
     }
 }
 
+@Suite("PopopxMeshRelayConnectionsStore")
+struct PopopxMeshRelayConnectionsStoreTests {
+    @Test("the relay connections store marks, persists, caps and removes pending connection ids")
+    func relayConnectionsStoreMarksPersistsAndCaps() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-relay-connections-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent(PopopxMeshRelayConnectionsStore.fileName)
+        #expect(PopopxMeshRelayConnectionsStore.fileName == "relay_connections.json")
+        let store = PopopxMeshRelayConnectionsStore(fileURL: url, maxCount: 2)
+
+        #expect(store.mark(connectionId: 0) == false)
+        #expect(store.mark(connectionId: -4) == false)
+        #expect(store.isRelayConnection(0) == false)
+        #expect(store.isRelayConnection(6) == false)
+        #expect(store.mark(connectionId: 6))
+        #expect(store.mark(connectionId: 6) == false)
+        #expect(store.isRelayConnection(6))
+        #expect(store.mark(connectionId: 10))
+        #expect(store.mark(connectionId: 13))
+        // The cap keeps the newest entries.
+        #expect(store.all() == [10, 13])
+        #expect(store.isRelayConnection(6) == false)
+        #expect(store.isRelayConnection(13))
+
+        let reopened = PopopxMeshRelayConnectionsStore(fileURL: url, maxCount: 2)
+        #expect(reopened.all() == [10, 13])
+        #expect(reopened.remove(connectionId: 10))
+        #expect(reopened.remove(connectionId: 10) == false)
+        #expect(reopened.all() == [13])
+        reopened.clear()
+        #expect(reopened.all().isEmpty)
+        #expect(PopopxMeshRelayConnectionsStore(fileURL: url).all().isEmpty)
+    }
+
+    @Test("relay connections snapshots are shared across instances and load a file once per path")
+    func relayConnectionsSnapshotSharedAcrossInstances() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-relay-connections-cache-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent(PopopxMeshRelayConnectionsStore.fileName)
+        let first = PopopxMeshRelayConnectionsStore(fileURL: url, maxCount: 4)
+        let second = PopopxMeshRelayConnectionsStore(fileURL: url, maxCount: 4)
+
+        #expect(first.mark(connectionId: 31))
+        #expect(second.isRelayConnection(31))
+        #expect(second.all() == [31])
+        #expect(second.mark(connectionId: 32))
+        #expect(first.all() == [31, 32])
+        #expect(first.remove(connectionId: 31))
+        #expect(second.all() == [32])
+        #expect(second.isRelayConnection(31) == false)
+        second.clear()
+        #expect(first.all().isEmpty)
+
+        let seededURL = directory.appendingPathComponent("seeded")
+            .appendingPathComponent(PopopxMeshRelayConnectionsStore.fileName)
+        try FileManager.default.createDirectory(
+            at: seededURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try Data(#"{"schemaVersion":1,"connectionIds":[41,42]}"#.utf8).write(to: seededURL)
+        let loaded = PopopxMeshRelayConnectionsStore(fileURL: seededURL)
+        #expect(loaded.all() == [41, 42])
+        #expect(loaded.isRelayConnection(42))
+        #expect(loaded.mark(connectionId: 43))
+        #expect(PopopxMeshRelayConnectionsStore(fileURL: seededURL).all() == [41, 42, 43])
+    }
+}
+
 @Suite("PopopxMeshRelayIdentityGuard")
 struct PopopxMeshRelayIdentityGuardTests {
     private func makeAwaiting() -> (PopopxMeshAwaitingIdentityStore, URL) {

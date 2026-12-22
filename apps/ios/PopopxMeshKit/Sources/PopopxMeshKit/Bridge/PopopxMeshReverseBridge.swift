@@ -1650,23 +1650,64 @@ public actor PopopxMeshReverseIslandRegistry {
 }
 
 public actor PopopxMeshReverseReplyBeaconCache {
+    public static let fileName = "reverse_reply_beacons.json"
+    public static let schemaVersion = 1
+
     private struct Cached {
         let beacon: PopopxMeshReplyBeacon
         let senderMeshPublicKeyHex: String?
         let order: Int64
     }
 
+    private struct Persisted: Codable {
+        var contactId: Int64
+        var senderMeshPublicKeyHex: String?
+        var order: Int64
+        var beacon: PopopxMeshReplyBeacon
+    }
+
+    private struct Stored: Codable {
+        var schemaVersion: Int
+        var entries: [Persisted]
+    }
+
     private let nowProvider: @Sendable () -> Date
     private let maxEntries: Int
+    private let fileURL: URL?
     private var entries: [Int64: Cached] = [:]
     private var nextOrder: Int64 = 0
 
     public init(
         now: @escaping @Sendable () -> Date = { Date() },
-        maxEntries: Int = PopopxMeshReverseLimits.maxCachedReplyBeacons
+        maxEntries: Int = PopopxMeshReverseLimits.maxCachedReplyBeacons,
+        fileURL: URL? = nil
     ) {
         self.nowProvider = now
         self.maxEntries = max(1, maxEntries)
+        self.fileURL = fileURL
+        guard let fileURL,
+              let data = try? Data(contentsOf: fileURL),
+              let stored = try? JSONDecoder().decode(Stored.self, from: data),
+              stored.schemaVersion == Self.schemaVersion
+        else { return }
+        let nowDate = now()
+        var loaded: [Int64: Cached] = [:]
+        var order: Int64 = 0
+        for item in stored.entries.sorted(by: { $0.order < $1.order }) {
+            guard item.beacon.isValid(now: nowDate) else { continue }
+            loaded[item.contactId] = Cached(
+                beacon: item.beacon,
+                senderMeshPublicKeyHex: item.senderMeshPublicKeyHex,
+                order: item.order
+            )
+            order = max(order, item.order)
+        }
+        while loaded.count > max(1, maxEntries),
+              let oldest = loaded.min(by: { $0.value.order < $1.value.order })?.key {
+            loaded.removeValue(forKey: oldest)
+        }
+        entries = loaded
+        nextOrder = order
     }
 
     @discardableResult
@@ -1679,7 +1720,9 @@ public actor PopopxMeshReverseReplyBeaconCache {
         let nowDate = now ?? nowProvider()
         prune(now: nowDate)
         guard beacon.isValid(now: nowDate) else {
-            entries.removeValue(forKey: contactId)
+            if entries.removeValue(forKey: contactId) != nil {
+                persist()
+            }
             return false
         }
         let senderKey = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(senderMeshPublicKeyHex)
@@ -1689,6 +1732,7 @@ public actor PopopxMeshReverseReplyBeaconCache {
            let oldest = entries.min(by: { $0.value.order < $1.value.order })?.key {
             entries.removeValue(forKey: oldest)
         }
+        persist()
         return true
     }
 
@@ -1713,11 +1757,18 @@ public actor PopopxMeshReverseReplyBeaconCache {
     }
 
     public func remove(contactId: Int64) {
-        entries.removeValue(forKey: contactId)
+        if entries.removeValue(forKey: contactId) != nil {
+            persist()
+        }
     }
 
     public func removeAll() {
+        let hadEntries = !entries.isEmpty
         entries.removeAll()
+        nextOrder = 0
+        if hadEntries {
+            persist()
+        }
     }
 
     public func count(now: Date? = nil) -> Int {
@@ -1729,6 +1780,31 @@ public actor PopopxMeshReverseReplyBeaconCache {
         let expired = entries.filter { !$0.value.beacon.isValid(now: now) }.map(\.key)
         for contactId in expired {
             entries.removeValue(forKey: contactId)
+        }
+    }
+
+    private func persist() {
+        guard let fileURL else { return }
+        let items = entries
+            .map { contactId, cached in
+                Persisted(
+                    contactId: contactId,
+                    senderMeshPublicKeyHex: cached.senderMeshPublicKeyHex,
+                    order: cached.order,
+                    beacon: cached.beacon
+                )
+            }
+            .sorted { $0.order < $1.order }
+        let stored = Stored(schemaVersion: Self.schemaVersion, entries: items)
+        do {
+            try PopopxMeshFileStore.write(stored, to: fileURL)
+        } catch {
+            guard let data = try? JSONEncoder.sortedKeys.encode(stored) else { return }
+            try? FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try? data.write(to: fileURL, options: [.atomic])
         }
     }
 }

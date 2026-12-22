@@ -635,6 +635,13 @@ public final class PopopxMeshBridgeIncomingChats: @unchecked Sendable {
         return relayContactByContactId[contactId]
     }
 
+    public func isRelayContactInUse(_ relayContactId: Int64) -> Bool {
+        guard relayContactId > 0 else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        return relayContactByContactId.values.contains(relayContactId)
+    }
+
     public func relayContact(forBeaconId beaconId: String) -> Int64? {
         lock.lock()
         defer { lock.unlock() }

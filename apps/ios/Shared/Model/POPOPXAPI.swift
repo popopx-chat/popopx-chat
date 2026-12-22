@@ -784,6 +784,17 @@ private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand, silen
     let chatModel = ChatModel.shared
     let r: APIResult<ChatResponse1>
     if toChatType == .direct {
+        let traceStarted = Date()
+        let traceContactId: Int64
+        if case let .apiSendMessages(type: _, id: contactId, scope: _, sendAsGroup: _, live: _, ttl: _, sign: _, composedMessages: _) = cmd {
+            traceContactId = contactId
+        } else {
+            traceContactId = 0
+        }
+        let traceNet: String = await MainActor.run {
+            let info = ChatModel.shared.networkInfo
+            return "\(info.networkType.rawValue)/\(info.online ? 1 : 0)"
+        }
         var cItem: ChatItem? = nil
         let endTask = beginBGTask({
             if let cItem = cItem {
@@ -796,6 +807,9 @@ private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand, silen
         r = await chatApiSendCmd(cmd, bgTask: false)
         if case let .result(.newChatItems(_, aChatItems)) = r {
             let cItems = aChatItems.map { $0.chatItem }
+            PopopxMeshLog.route.notice(
+                "📡 SMP send ok contact=\(traceContactId, privacy: .public) items=\(cItems.count, privacy: .public) item=\(cItems.last?.id ?? -1, privacy: .public) ms=\(Int(Date().timeIntervalSince(traceStarted) * 1000), privacy: .public) net=\(traceNet, privacy: .public) status=\(String(describing: cItems.last?.meta.itemStatus), privacy: .public)"
+            )
             if let cItemLast = cItems.last {
                 cItem = cItemLast
                 chatModel.messageDelivery[cItemLast.id] = endTask
@@ -815,6 +829,9 @@ private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand, silen
             }
             return cItems
         }
+        PopopxMeshLog.route.error(
+            "📡 SMP send failed contact=\(traceContactId, privacy: .public) ms=\(Int(Date().timeIntervalSince(traceStarted) * 1000), privacy: .public) net=\(traceNet, privacy: .public) response=\(r.responseType, privacy: .public)"
+        )
         if PopopxQueueFlushRecovery.shouldSilenceSendFailure(
             silentRecoverableErrors: silentRecoverableErrors,
             failure: popopxQueueFlushFailure(r.unexpected)
@@ -2914,16 +2931,27 @@ func initializeChat(start: Bool, confirmStart: Bool = false, dbKey: String? = ni
     m.chatInitError = nil
     defer { m.ctrlInitInProgress = false }
     let openStarted = Date.now
+    // A launch that happens while the app is already in the background (reinstall + notification
+    // wake, a cold start from the lock screen) reaches here with the app suspended: opening and
+    // migrating the store outside a background task is what RUNNINGBOARD kills with 0xDEAD10CC in
+    // the middle of `sqlite3_step` (Round-5 A .ips 20:25:04). The task covers only the
+    // open/migrate — the part that holds the database file lock.
+    let openInBackground = UIApplication.shared.applicationState == .background
+    let openBGTask = openInBackground ? beginBGTask() : nil
     (m.chatDbEncrypted, m.chatDbStatus) = PopopxDatabaseOpenRetry.open(
         migrate: { chatMigrateInit(dbKey, confirmMigrations: confirmMigrations) },
         reset: { resetChatCtrl() }
     )
+    openBGTask?()
     if  m.chatDbStatus != .ok {
         let openMs = Int(Date.now.timeIntervalSince(openStarted) * 1000)
         logger.error("initializeChat: database open failed in \(openMs) ms, status: \(String(describing: m.chatDbStatus)), protectedDataAvailable: \(UIApplication.shared.isProtectedDataAvailable)")
         PopopxChatFlushGate.shared.storeClosed()
         return
     }
+    PopopxMeshLog.route.notice(
+        "🧵 chat store opened background=\(openInBackground ? 1 : 0, privacy: .public) ms=\(Int(Date.now.timeIntervalSince(openStarted) * 1000), privacy: .public) protected_data=\(UIApplication.shared.isProtectedDataAvailable ? 1 : 0, privacy: .public)"
+    )
     PopopxChatFlushGate.shared.storeOpened()
     NetworkObserver.shared.restartMonitor()
     // If we migrated successfully means previous re-encryption process on database level finished successfully too
@@ -3704,6 +3732,9 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     PopopxMeshLog.bridge.notice(
                         "PPXBRG1: relay contact marked contact=\(relayContactId, privacy: .public) attributed=\(attributedContactId, privacy: .public) new=\(marked ? 1 : 0, privacy: .public)"
                     )
+                    await MainActor.run {
+                        PopopxMeshBridgeProductionDelivery.hideCoBornRelaySiblings(of: relayContactId)
+                    }
                 }
                 if let replyBeacon = opened.replyBeacon {
                     let cached = await PopopxMeshReverseHost.shared.cacheReplyBeacon(
@@ -5003,24 +5034,17 @@ struct PopopxMeshChatCore: PopopxSMPChatCore {
         guard let binding = PopopxMeshWireBinding(messageId: routerId, sharedMsgId: wireId),
               let text = binding.encodedText()
         else { return false }
-        let cmd: ChatCommand = .apiSendMessages(
-            type: .direct,
-            id: contactId,
-            scope: nil,
-            sendAsGroup: false,
-            live: false,
-            ttl: nil,
-            sign: false,
-            composedMessages: [ComposedMessage(msgContent: .text(text))]
-        )
-        let response: APIResult<ChatResponse1> = await chatApiSendCmd(cmd, bgTask: false, log: false)
-        guard case let .result(.newChatItems(_, sentItems)) = response else {
+        guard let outcome = await PopopxRelayDirectSend.sendText(
+            text,
+            contactId: contactId,
+            logPrefix: "PPXBRG1_BIND"
+        ) else {
             PopopxMeshLog.bridge.warning(
                 "PPXBRG1_BIND: send failed router_id=\(routerId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public)"
             )
             return false
         }
-        let itemIds = sentItems.map(\.chatItem.id)
+        let itemIds = outcome.sentItemIds
         let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
             contactId: contactId,
             itemIds: itemIds
@@ -5566,25 +5590,16 @@ enum PopopxMeshBridgeProductionDelivery {
         PopopxMeshLog.bridge.notice(
             "PopopxMeshAppBridgeDeliverer PPXBRG1: carrier send msg=\(messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) text_bytes=\(carrierText.utf8.count, privacy: .public)"
         )
-        let composed = ComposedMessage(msgContent: .text(carrierText))
-        let command: ChatCommand = .apiSendMessages(
-            type: .direct,
-            id: contactId,
-            scope: nil,
-            sendAsGroup: false,
-            live: false,
-            ttl: nil,
-            sign: false,
-            composedMessages: [composed]
-        )
-        let response: APIResult<ChatResponse1> = await chatApiSendCmd(command, bgTask: false)
-        guard case let .result(.newChatItems(_, sentItems)) = response,
-              let item = sentItems.last?.chatItem else {
+        guard let outcome = await PopopxRelayDirectSend.sendText(
+            carrierText,
+            contactId: contactId,
+            logPrefix: "PPXBRG1"
+        ) else {
             return rejected(.deliveryRejected(code: "smp_send_failed"), messageId: messageId)
         }
-        let itemIds = sentItems.map(\.chatItem.id)
+        let itemIds = outcome.sentItemIds
         let receipt = PopopxSMPBridgeReceipt(
-            relayReference: "smp-\(contactId)-\(item.id)",
+            relayReference: "smp-\(contactId)-\(itemIds.last.map(String.init) ?? "ok")",
             acceptedAt: .now
         )
         if let islandKey = PopopxMeshBridgeCrypto.senderPublicKeyHex(in: envelope.ciphertext) {
@@ -5724,10 +5739,10 @@ enum PopopxMeshBridgeProductionDelivery {
     static func deleteInternalItems(contactId: Int64, itemIds: [Int64]) async -> Bool {
         guard !itemIds.isEmpty else { return true }
         guard let chat = await MainActor.run(body: { ChatModel.shared.getContactChat(contactId) }) else {
-            PopopxMeshLog.bridge.warning(
+            PopopxMeshLog.bridge.notice(
                 "PopopxMeshReverseBridge local carrier cleanup skipped mode=cidmInternal contact=\(contactId, privacy: .public) reason=chat_not_found"
             )
-            return false
+            return true
         }
         return await deleteInternalItems(chat.chatInfo, itemIds: itemIds)
     }
@@ -5784,6 +5799,242 @@ enum PopopxMeshBridgeProductionDelivery {
             return contact.contactId
         }
         return nil
+    }
+
+    /// A bridged delivery makes the core create two direct contacts: the transport row that holds
+    /// the carrier and a co-born contact-request row that only ever exchanges transport feature
+    /// noise. Once the carrier is attributed, the co-born row is residue: it is marked with the
+    /// same durable relay mark as the transport row (every list hides it) and swept once idle.
+    @MainActor
+    static func hideCoBornRelaySiblings(of relayContactId: Int64) {
+        let model = ChatModel.shared
+        guard case let .direct(relay)? = model.getContactChat(relayContactId)?.chatInfo else { return }
+        let store = PopopxMeshRelayContactsStore()
+        for chat in model.chats {
+            guard case let .direct(candidate) = chat.chatInfo,
+                  PopopxRelaySiblingHygiene.isCoBornTransportSibling(
+                      candidate,
+                      chatItems: chat.chatItems,
+                      of: relay
+                  )
+            else { continue }
+            let marked = store.mark(contactId: candidate.contactId)
+            PopopxMeshLog.bridge.notice(
+                "PPXBRG1: relay sibling hidden contact=\(candidate.contactId, privacy: .public) relay_contact=\(relayContactId, privacy: .public) new=\(marked ? 1 : 0, privacy: .public)"
+            )
+        }
+    }
+}
+
+/// A carrier delivered to an anonymous relay link arrives on a contact the core auto-creates
+/// together with a sibling contact-request row: one contact request per leg. Only the transport
+/// row ever carries a message; the sibling only has the transport feature exchange. This predicate
+/// recognises that residue so the relay mark can hide it too.
+enum PopopxRelaySiblingHygiene {
+    static func isCoBornTransportSibling(
+        _ candidate: Contact,
+        chatItems: [ChatItem],
+        of relay: Contact
+    ) -> Bool {
+        guard candidate.contactId != relay.contactId,
+              let candidateReq = candidate.contactRequestId,
+              let relayReq = relay.contactRequestId,
+              candidateReq == relayReq - 1,
+              candidate.activeConn == nil,
+              candidate.profile.contactLink == nil,
+              candidate.preparedContact == nil,
+              candidate.viaGroup == nil,
+              candidate.groupDirectInv == nil,
+              candidate.contactGroupMemberId == nil,
+              chatItems.allSatisfy({ isTransportOnly($0.content) })
+        else { return false }
+        return true
+    }
+
+    static func isTransportOnly(_ content: CIContent) -> Bool {
+        switch content {
+        case .rcvChatFeature, .sndChatFeature, .rcvChatPreference, .sndChatPreference,
+             .rcvConnEvent, .sndConnEvent, .rcvDirectEvent:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+/// The one direct-send seam shared by the relay seams (bridge uplink, blind-relay silent delivery,
+/// reverse-reply beacon). A relay contact is either a freshly prepared contact whose chat row has
+/// not reached `ChatModel` yet or an inbound pending contact-request contact that core refuses to
+/// send to until it is accepted (`contactNotReady`). Both are transient: refresh the chat list,
+/// accept the pending request silently (incognito first, plain second — a short-link address
+/// rejects incognito), and retry the send. Any `.result` response counts as delivered; only a
+/// `.chatCmdError`-class error (or `.invalid`) is a failure.
+enum PopopxRelayDirectSend {
+    struct Outcome: Equatable {
+        let sentItemIds: [Int64]
+        let responseType: String
+    }
+
+    private static let retryDelaysMs: [UInt64] = [200, 500, 1000]
+
+    static func sendText(
+        _ text: String,
+        contactId: Int64,
+        logPrefix: String
+    ) async -> Outcome? {
+        await sendText(
+            text,
+            contactId: contactId,
+            logPrefix: logPrefix,
+            retryDelaysMs: retryDelaysMs,
+            ensureChat: { await ensureChat(contactId: $0) },
+            ensureSendReady: { await ensureSendReady(contactId: $0, logPrefix: logPrefix) },
+            sendOnce: { text, contactId in await sendOnce(text, contactId: contactId) }
+        )
+    }
+
+    /// The retry loop with its three core calls injected, so a test can pin the transient-retry and
+    /// any-`.result` rules without the chat controller.
+    static func sendText(
+        _ text: String,
+        contactId: Int64,
+        logPrefix: String,
+        retryDelaysMs: [UInt64],
+        ensureChat: (Int64) async -> Bool,
+        ensureSendReady: (Int64) async -> Bool,
+        sendOnce: (String, Int64) async -> APIResult<ChatResponse1>
+    ) async -> Outcome? {
+        let attempts = retryDelaysMs.count + 1
+        var lastReason = "no_attempt"
+        for attempt in 0..<attempts {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: retryDelaysMs[attempt - 1] * 1_000_000)
+            }
+            if !(await ensureChat(contactId)) {
+                lastReason = "chat_not_found"
+            } else {
+                _ = await ensureSendReady(contactId)
+                let response: APIResult<ChatResponse1> = await sendOnce(text, contactId)
+                switch response {
+                case let .result(result):
+                    let itemIds: [Int64]
+                    if case let .newChatItems(_, sentItems) = result {
+                        itemIds = sentItems.map(\.chatItem.id)
+                    } else {
+                        itemIds = []
+                    }
+                    return Outcome(sentItemIds: itemIds, responseType: result.responseType)
+                case let .error(error):
+                    lastReason = "error_\(error.errorType)"
+                    guard isTransient(error) else {
+                        PopopxMeshLog.bridge.warning(
+                            "\(logPrefix, privacy: .public): send failed contact=\(contactId, privacy: .public) attempt=\(attempt + 1, privacy: .public) reason=\(lastReason, privacy: .public)"
+                        )
+                        return nil
+                    }
+                case let .invalid(type, _):
+                    lastReason = "invalid_\(type)"
+                }
+            }
+            if attempt + 1 < attempts {
+                PopopxMeshLog.bridge.notice(
+                    "\(logPrefix, privacy: .public): send retry contact=\(contactId, privacy: .public) attempt=\(attempt + 1, privacy: .public) reason=\(lastReason, privacy: .public)"
+                )
+            }
+        }
+        PopopxMeshLog.bridge.warning(
+            "\(logPrefix, privacy: .public): send failed contact=\(contactId, privacy: .public) attempts=\(attempts, privacy: .public) reason=\(lastReason, privacy: .public)"
+        )
+        return nil
+    }
+
+    private static func ensureChat(contactId: Int64) async -> Bool {
+        if await MainActor.run(body: { ChatModel.shared.getContactChat(contactId) }) != nil { return true }
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        if await MainActor.run(body: { ChatModel.shared.getContactChat(contactId) }) != nil { return true }
+        if let chats = try? await apiGetChatsAsync() {
+            await MainActor.run { ChatModel.shared.updateChats(chats) }
+        }
+        return await MainActor.run(body: { ChatModel.shared.getContactChat(contactId) }) != nil
+    }
+
+    /// Accepts a pending contact-request contact without any dialog so the core admits
+    /// `sendDirectContactMessage` (`contactNotReady` until the request is accepted).
+    private static func ensureSendReady(contactId: Int64, logPrefix: String) async -> Bool {
+        let pending: (ready: Bool, requestId: Int64?)? = await MainActor.run {
+            guard let chat = ChatModel.shared.getContactChat(contactId),
+                  case let .direct(contact) = chat.chatInfo
+            else { return nil }
+            return (contact.sndReady, contact.contactRequestId)
+        }
+        guard let pending else { return false }
+        if pending.ready { return true }
+        guard let requestId = pending.requestId else { return false }
+        for incognito in [true, false] {
+            let response: APIResult<ChatResponse1> = await chatApiSendCmd(
+                .apiAcceptContact(incognito: incognito, contactReqId: requestId),
+                bgTask: false,
+                log: false
+            )
+            if case let .result(.acceptingContactRequest(_, contact)) = response {
+                await MainActor.run {
+                    if contact.contactRequestId != nil {
+                        ChatModel.shared.updateContact(contact)
+                    } else {
+                        ChatModel.shared.replaceChat(
+                            contactRequestChatId(requestId),
+                            Chat(chatInfo: ChatInfo.direct(contact: contact), chatItems: [])
+                        )
+                    }
+                }
+                PopopxMeshLog.bridge.notice(
+                    "\(logPrefix, privacy: .public): accepted pending request contact=\(contactId, privacy: .public) request=\(requestId, privacy: .public) incognito=\(incognito ? 1 : 0, privacy: .public) snd_ready=\(contact.sndReady ? 1 : 0, privacy: .public)"
+                )
+                if contact.sndReady { return true }
+            } else {
+                PopopxMeshLog.bridge.notice(
+                    "\(logPrefix, privacy: .public): accept pending request failed contact=\(contactId, privacy: .public) request=\(requestId, privacy: .public) incognito=\(incognito ? 1 : 0, privacy: .public) response=\(response.responseType, privacy: .public)"
+                )
+            }
+        }
+        return false
+    }
+
+    private static func sendOnce(_ text: String, contactId: Int64) async -> APIResult<ChatResponse1> {
+        let command: ChatCommand = .apiSendMessages(
+            type: .direct,
+            id: contactId,
+            scope: nil,
+            sendAsGroup: false,
+            live: false,
+            ttl: nil,
+            sign: false,
+            composedMessages: [ComposedMessage(msgContent: .text(text))]
+        )
+        return await chatApiSendCmd(command, bgTask: false)
+    }
+
+    static func isTransient(_ error: ChatError) -> Bool {
+        switch error {
+        case let .error(errorType):
+            switch errorType {
+            case .contactNotReady, .contactNotActive, .contactDisabled:
+                return true
+            default:
+                return false
+            }
+        case let .errorStore(storeError):
+            switch storeError {
+            case .contactNotFound, .contactNotReady, .contactRequestNotFound, .pendingConnectionNotFound:
+                return true
+            default:
+                return false
+            }
+        case .invalidJSON, .unexpectedResult:
+            return true
+        default:
+            return false
+        }
     }
 }
 
@@ -6043,22 +6294,34 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
             )
         }
         await sweepMintedConnectionResidues()
+        await sweepRelayContactResidues()
     }
 
-    /// Deletes incognito pending connections that surfaced inside a return-link mint window without
-    /// any route record naming them (the late row a timed-out mint leaves behind).
+    /// Deletes relay-linked pending connections that are no longer owned by a live route: durably
+    /// remembered minted connections (the store outlives the one-hour tombstone, so a delete that
+    /// timed out on the fence cannot resurrect the row), tombstoned connections, and incognito
+    /// pending connections that surfaced inside a return-link mint window without any route record
+    /// naming them (the late row a timed-out mint leaves behind).
     private func sweepMintedConnectionResidues() async {
-        let candidates: [(connectionId: Int64, updatedAtMs: Int64)] = await MainActor.run {
-            ChatModel.shared.chats.compactMap { chat in
-                guard case let .contactConnection(pcc) = chat.chatInfo,
-                      pcc.incognito, pcc.initiated, !pcc.viaContactUri
-                else { return nil }
-                return (pcc.pccConnId, Int64(pcc.updatedAt.timeIntervalSince1970 * 1_000))
+        let candidates: [(connectionId: Int64, updatedAtMs: Int64, incognitoInitiated: Bool)] =
+            await MainActor.run {
+                ChatModel.shared.chats.compactMap { chat in
+                    guard case let .contactConnection(pcc) = chat.chatInfo else { return nil }
+                    return (
+                        pcc.pccConnId,
+                        Int64(pcc.updatedAt.timeIntervalSince1970 * 1_000),
+                        pcc.incognito && pcc.initiated && !pcc.viaContactUri
+                    )
+                }
             }
-        }
+        let relayConnections = PopopxMeshRelayConnectionsStore()
         for candidate in candidates {
-            guard routes.hidesMintedResidue(updatedAtMs: candidate.updatedAtMs) else { continue }
-            guard !routes.hides(connectionId: candidate.connectionId) else { continue }
+            guard routes.route(forConnectionId: candidate.connectionId) == nil else { continue }
+            let knownRelay = relayConnections.isRelayConnection(candidate.connectionId)
+            let tombstoned = routes.hides(connectionId: candidate.connectionId)
+            let mintResidue = candidate.incognitoInitiated
+                && routes.hidesMintedResidue(updatedAtMs: candidate.updatedAtMs)
+            guard knownRelay || tombstoned || mintResidue else { continue }
             do {
                 try await apiDeleteChat(
                     type: .contactConnection,
@@ -6074,9 +6337,44 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
                 }
             }
             await MainActor.run { ChatModel.shared.removeChat(":\(candidate.connectionId)") }
-            routes.hideConnection(connectionId: candidate.connectionId)
+            _ = routes.hideConnection(connectionId: candidate.connectionId)
             PopopxMeshLog.bridge.notice(
-                "PopopxBlindRelay: swept minted connection residue connection=\(candidate.connectionId, privacy: .public)"
+                "PopopxBlindRelay: swept minted connection residue connection=\(candidate.connectionId, privacy: .public) known=\(knownRelay ? 1 : 0, privacy: .public) tombstoned=\(tombstoned ? 1 : 0, privacy: .public)"
+            )
+        }
+    }
+
+    /// Silently deletes relay-marked direct contacts that are no longer needed: no active
+    /// connection, no live hidden route, not the reply fallback of any bridge-incoming chat, and
+    /// settled (not a delivery still in flight). Covers both the transport contact and the
+    /// co-born request sibling marked at attribution. The durable relay mark stays behind, so a
+    /// delete that times out can never bring the row back into a list.
+    private func sweepRelayContactResidues() async {
+        let store = PopopxMeshRelayContactsStore()
+        let candidates: [Int64] = await MainActor.run {
+            ChatModel.shared.chats.compactMap { chat in
+                guard case let .direct(contact) = chat.chatInfo,
+                      store.isRelayContact(contact.contactId),
+                      contact.activeConn == nil,
+                      Date().timeIntervalSince(chat.created) >= 120
+                else { return nil }
+                return contact.contactId
+            }
+        }
+        for contactId in candidates {
+            guard routes.route(forContactId: contactId) == nil else { continue }
+            guard !PopopxMeshBridgeIncomingChats.shared.isRelayContactInUse(contactId) else { continue }
+            do {
+                _ = try await apiDeleteContact(id: contactId, chatDeleteMode: .full(notify: false))
+            } catch {
+                PopopxMeshLog.bridge.warning(
+                    "PopopxBlindRelay: idle relay contact delete failed contact=\(contactId, privacy: .public) reason=\(String(describing: error), privacy: .public)"
+                )
+                continue
+            }
+            await MainActor.run { ChatModel.shared.removeChat("@\(contactId)") }
+            PopopxMeshLog.bridge.notice(
+                "PopopxBlindRelay: swept idle relay contact contact=\(contactId, privacy: .public)"
             )
         }
     }
@@ -6099,6 +6397,12 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
             )
             return .failure(.mintFailed)
         }
+        // The pending connection exists in the core from this point on, whether or not the link
+        // turns out usable: remember it durably and tombstone it before any failable step, so a
+        // delete that times out on the fence can never resurrect the "invited to connect" row
+        // after the one-hour route tombstone ages out.
+        PopopxMeshRelayConnectionsStore().mark(connectionId: connection.pccConnId)
+        _ = routes.hideConnection(connectionId: connection.pccConnId)
         let candidates: [String] = [connLinkInvitation.connShortLink, connLinkInvitation.connFullLink]
             .compactMap { $0 }
         guard let chosen = candidates.compactMap({ raw -> (String, PopopxMeshSMPDeliveryHeader)? in
@@ -6191,6 +6495,14 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
                 "PopopxBlindRelay: hidden route bind connection failed route=\(routeId, privacy: .public) connection=\(connectionId, privacy: .public)"
             )
         }
+        // The transport contact and its pending connection are relay objects for as long as they
+        // exist: the durable marks outlive the route tombstone, so a delete that loses its fence
+        // (timeout) can never bring either row back into a list.
+        _ = PopopxMeshRelayContactsStore().mark(contactId: contactId)
+        if let connectionId {
+            PopopxMeshRelayConnectionsStore().mark(connectionId: connectionId)
+            _ = routes.hideConnection(connectionId: connectionId)
+        }
         // The core accepted the send and the connection is live: settle the watch now. The sent
         // echo for a hidden contact is cleaned up locally and never reports a `.sndSent` status.
         noteSendCommitted(contactId: contactId)
@@ -6225,24 +6537,17 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
         contact: Contact,
         routeId: String
     ) async -> Result<PopopxBlindRelayDelivery, PopopxBlindRelaySilentError> {
-        let command: ChatCommand = .apiSendMessages(
-            type: .direct,
-            id: contact.contactId,
-            scope: nil,
-            sendAsGroup: false,
-            live: false,
-            ttl: nil,
-            sign: false,
-            composedMessages: [ComposedMessage(msgContent: .text(text))]
-        )
-        let response: APIResult<ChatResponse1> = await chatApiSendCmd(command, bgTask: false)
-        guard case let .result(.newChatItems(_, sentItems)) = response else {
+        guard let outcome = await PopopxRelayDirectSend.sendText(
+            text,
+            contactId: contact.contactId,
+            logPrefix: "PopopxBlindRelay"
+        ) else {
             PopopxMeshLog.bridge.warning(
                 "PopopxBlindRelay: direct send failed route=\(routeId, privacy: .public) contact=\(contact.contactId, privacy: .public)"
             )
             return .failure(.sendFailed)
         }
-        let itemIds = sentItems.map(\.chatItem.id)
+        let itemIds = outcome.sentItemIds
         _ = await PopopxMeshBridgeProductionDelivery.deleteInternalItems(
             contactId: contact.contactId,
             itemIds: itemIds
@@ -6259,6 +6564,8 @@ final class PopopxBlindRelaySilentHostDriver: PopopxBlindRelaySilentHost, @unche
     }
 
     private func discardMintedConnection(_ connectionId: Int64, routeId: String) async {
+        PopopxMeshRelayConnectionsStore().mark(connectionId: connectionId)
+        _ = routes.hideConnection(connectionId: connectionId)
         do {
             try await apiDeleteChat(type: .contactConnection, id: connectionId, chatDeleteMode: .full(notify: false))
         } catch {
@@ -7218,8 +7525,13 @@ actor PopopxMeshReverseHost {
         })
         let service = PopopxMeshReverseBridgeService(table: table)
         let tracker = PopopxMeshReverseDeliveryTracker()
+        let replyBeaconCache = PopopxMeshReverseReplyBeaconCache(
+            fileURL: PopopxMeshPaths.meshDirectory()
+                .appendingPathComponent(PopopxMeshReverseReplyBeaconCache.fileName)
+        )
         let responder = PopopxMeshReverseRemoteResponder(
             identityProvider: { await PopopxMeshReverseHost.mountedIdentity() },
+            cache: replyBeaconCache,
             tracker: tracker
         )
         let node = PopopxMeshReverseBridgeNode(
@@ -7337,7 +7649,6 @@ actor PopopxMeshReverseHost {
         await bridgeTable.reset()
         await bridgeService.reset()
         await deliveryTracker.clear()
-        await remoteResponder.cache.removeAll()
         await blindIsland.reset()
         await blindBridge.reset()
         // Hidden routes survive a stop: the launch path runs stop-then-start on every boot and the
@@ -7383,7 +7694,12 @@ actor PopopxMeshReverseHost {
             contactId: contactId,
             messageId: messageId,
             text: text
-        ) else { return }
+        ) else {
+            PopopxMeshLog.bridge.warning(
+                "PPXREV1: remote reply skipped msg_uuid=\(messageId.prefix(8), privacy: .public) contact=\(contactId, privacy: .public) reason=no_active_reply_beacon"
+            )
+            return
+        }
         let resolved = await MainActor.run {
             PopopxMeshBridgeProductionDelivery.resolveContactId(for: plan.reverseHeader)
         }
@@ -8190,20 +8506,12 @@ actor PopopxMeshReverseHost {
     }
 
     private static func sendSMPText(_ text: String, contactId: Int64) async -> [Int64]? {
-        let composed = ComposedMessage(msgContent: .text(text))
-        let command: ChatCommand = .apiSendMessages(
-            type: .direct,
-            id: contactId,
-            scope: nil,
-            sendAsGroup: false,
-            live: false,
-            ttl: nil,
-            sign: false,
-            composedMessages: [composed]
-        )
-        let response: APIResult<ChatResponse1> = await chatApiSendCmd(command, bgTask: false)
-        guard case let .result(.newChatItems(_, sentItems)) = response else { return nil }
-        return sentItems.map(\.chatItem.id)
+        guard let outcome = await PopopxRelayDirectSend.sendText(
+            text,
+            contactId: contactId,
+            logPrefix: "PPXBRG1"
+        ) else { return nil }
+        return outcome.sentItemIds
     }
 
     private static func persistAndRender(_ message: PopopxMeshReverseReceivedMessage) async -> Bool {

@@ -434,6 +434,14 @@ struct PopopxMessageBubble: View {
             // into the whole row, and VoiceOver could never open them again, so this is changed to `.contain`: the container stays, and the children
             // each keep their own label and action (the location card's and the business card's sentence is spoken inside the card).
             row.accessibilityElement(children: .contain)
+        case .text, .media, .withdrawn, .unavailable:
+            // A plain row is one accessibility element carrying the sentence built here (`spoken`).
+            // `.combine` leaves the label to whichever children happened to be combinable and drops
+            // the receipt words ("Delivered"/"Read") as soon as the row re-renders after a refresh
+            // (Round-5 T4: UP2/T3B rows read raw text only) — `.ignore` keeps the same sentence,
+            // receipt included, on every render pass.
+            row.accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
         default:
             row.accessibilityElement(children: .combine)
                 .accessibilityLabel(spoken)

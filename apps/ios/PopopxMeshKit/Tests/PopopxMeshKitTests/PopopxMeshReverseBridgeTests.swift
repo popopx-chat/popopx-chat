@@ -1256,6 +1256,73 @@ struct PopopxMeshReverseBridgeTests {
         #expect(await responder.activeBeaconSenderMeshPublicKeyHex(contactId: 7) == nil)
     }
 
+    @Test("a persisted reply beacon cache survives a cold start and still answers a reply")
+    func replyBeaconCachePersistsAcrossColdStart() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-reverse-reply-cache-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent(PopopxMeshReverseReplyBeaconCache.fileName)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let expires = PopopxMeshReverseClock.millis(now) + 60_000
+        func makeBeacon(_ id: String) -> PopopxMeshReplyBeacon {
+            PopopxMeshReplyBeacon(
+                beaconId: id,
+                relayAddress: "smp://relay.persist.popopx.chat",
+                queueId: "persist-queue",
+                islandPublicKey: island.publicKey,
+                expiresAt: expires
+            )!
+        }
+        let senderKey = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(sender.meshPublicKeyHex)
+
+        let first = PopopxMeshReverseReplyBeaconCache(now: { now }, maxEntries: 4, fileURL: url)
+        #expect(await first.store(
+            makeBeacon("beacon-persist-a"),
+            contactId: 5,
+            senderMeshPublicKeyHex: sender.meshPublicKeyHex,
+            now: now
+        ))
+        #expect(await first.store(makeBeacon("beacon-persist-b"), contactId: 7, now: now))
+
+        // Cold start: a brand-new cache instance loads the persisted entries, keys and order.
+        let reopened = PopopxMeshReverseReplyBeaconCache(now: { now }, maxEntries: 4, fileURL: url)
+        #expect(await reopened.count(now: now) == 2)
+        #expect(await reopened.activeBeacon(contactId: 5, now: now) == makeBeacon("beacon-persist-a"))
+        #expect(await reopened.activeBeacon(contactId: 7, now: now) == makeBeacon("beacon-persist-b"))
+        #expect(await reopened.activeSenderMeshPublicKeyHex(contactId: 5, now: now) == senderKey)
+        #expect(await reopened.activeSenderMeshPublicKeyHex(contactId: 7, now: now) == nil)
+
+        // The restored beacon still plans a reply (the Round-5 T4 cold-restart path).
+        let responder = PopopxMeshReverseRemoteResponder(
+            identityProvider: { self.sender },
+            now: { now },
+            cache: reopened
+        )
+        let plan = try #require(await responder.prepareReply(
+            contactId: 5,
+            messageId: "persisted-reply-0001",
+            text: "hello after cold start",
+            now: now
+        ))
+        #expect(plan.beaconId == "beacon-persist-a")
+        #expect(plan.messageId == "persisted-reply-0001")
+
+        // An expired entry is dropped on load.
+        let later = now.addingTimeInterval(120)
+        let expiredLoad = PopopxMeshReverseReplyBeaconCache(now: { later }, maxEntries: 4, fileURL: url)
+        #expect(await expiredLoad.count(now: later) == 0)
+        #expect(await expiredLoad.activeBeacon(contactId: 5, now: later) == nil)
+
+        // Removal persists too: a third cold start sees the removal.
+        await reopened.remove(contactId: 7)
+        let afterRemove = PopopxMeshReverseReplyBeaconCache(now: { now }, maxEntries: 4, fileURL: url)
+        #expect(await afterRemove.activeBeacon(contactId: 7, now: now) == nil)
+        #expect(await afterRemove.activeBeacon(contactId: 5, now: now) != nil)
+        await afterRemove.removeAll()
+        let afterClear = PopopxMeshReverseReplyBeaconCache(now: { now }, maxEntries: 4, fileURL: url)
+        #expect(await afterClear.count(now: now) == 0)
+    }
+
     @Test("restored beacons keep the registration trust, expiry, ownership and LRU rules after a relaunch")
     func beaconTableRestoreAfterRelaunch() async {
         let clock = ReverseTestClock(Date(timeIntervalSince1970: 1_800_000_000))
