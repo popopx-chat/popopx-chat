@@ -291,12 +291,12 @@ public struct PopopxProximityConfig: Hashable, Sendable {
 
 /// The face-to-face pairing state machine.
 ///
-/// `@MainActor` rather than an actor, and it is also the MC/NI delegate: MultipeerConnectivity has
-/// no `delegateQueue` to choose and delivers on the main queue, and `NISession.delegateQueue` is
-/// documented to default to the main queue, so the callbacks and the isolation already agree — that
-/// is a property of the frameworks, not a trick, and it is why nothing here needs a lock. The price
-/// is that a payload is decoded on the main thread; it is 200 bytes of ASCII and it buys a state
-/// machine SwiftUI can observe without a mirror.
+/// `@MainActor` rather than an actor so the state machine SwiftUI observes needs no mirror and no
+/// lock. `NISession.delegateQueue` defaults to the main queue and the advertiser/browser callbacks
+/// also arrive there, but `MCSession` calls its delegate on `com.apple.MCSession.callbackQueue` —
+/// the session delegate is therefore `nonisolated` and hops to the main actor before touching any
+/// state (see the delegate extension below). A payload is decoded on the main thread; it is 200
+/// bytes of ASCII.
 @available(iOS 17.0, *)
 @MainActor
 public final class PopopxProximityEngine: NSObject, ObservableObject {
@@ -765,12 +765,43 @@ public final class PopopxProximityEngine: NSObject, ObservableObject {
 
 // MARK: - MultipeerConnectivity delegates
 //
-// Every callback happens on main (MC has no configurable delegate queue), so `@preconcurrency` merely writes down the rule that "ObjC protocols
-// default to nonisolated" together with the runtime fact that already holds; it is not a piece of make-do code.
+// MCSession delivers its callbacks on `com.apple.MCSession.callbackQueue`, not on the main queue
+// (measured on iOS 27.3, 2026-12-22: a @MainActor-isolated `session(_:peer:didChange:)` traps in
+// `_checkExpectedExecutor` on that queue). The session delegate is therefore `nonisolated` and hops
+// to the main actor before touching engine state. Advertiser and browser callbacks do arrive on
+// the main queue, so those two conformances keep @preconcurrency as before.
+
+/// Carries `MCPeerID` across the hop to the main actor. It is an immutable identity — `MCSession`
+/// compares and addresses peers by this very instance — so the box hands the same object over
+/// rather than a copy.
+@available(iOS 17.0, *)
+private struct PopopxProximityPeerBox: @unchecked Sendable {
+    let peer: MCPeerID
+}
 
 @available(iOS 17.0, *)
-extension PopopxProximityEngine: @preconcurrency MCSessionDelegate {
-    public func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
+extension PopopxProximityEngine: MCSessionDelegate {
+    public nonisolated func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
+        let box = PopopxProximityPeerBox(peer: peerID)
+        Task { @MainActor [weak self] in
+            self?.sessionDidChangeState(of: box.peer, to: state)
+        }
+    }
+
+    public nonisolated func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
+        let box = PopopxProximityPeerBox(peer: peerID)
+        Task { @MainActor [weak self] in
+            self?.sessionDidReceive(data, from: box.peer)
+        }
+    }
+
+    public nonisolated func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}
+
+    public nonisolated func session(_ session: MCSession, didStartReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, with progress: Progress) {}
+
+    public nonisolated func session(_ session: MCSession, didFinishReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, at localURL: URL?, withError error: (any Error)?) {}
+
+    private func sessionDidChangeState(of peerID: MCPeerID, to state: MCSessionState) {
         switch state {
         case .connected:
             linkReady(with: peerID)
@@ -789,7 +820,7 @@ extension PopopxProximityEngine: @preconcurrency MCSessionDelegate {
         }
     }
 
-    public func session(_ session: MCSession, didReceive data: Data, fromPeer peerID: MCPeerID) {
+    private func sessionDidReceive(_ data: Data, from peerID: MCPeerID) {
         guard let frame = PopopxProximityFrame.parse(data) else {
             if PopopxProximityFrame.isOversized(data) {
                 failure = .unrecognizedFrame(byteCount: data.count)
@@ -799,12 +830,6 @@ extension PopopxProximityEngine: @preconcurrency MCSessionDelegate {
         }
         handle(frame, from: peerID)
     }
-
-    public func session(_ session: MCSession, didReceive stream: InputStream, withName streamName: String, fromPeer peerID: MCPeerID) {}
-
-    public func session(_ session: MCSession, didStartReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, with progress: Progress) {}
-
-    public func session(_ session: MCSession, didFinishReceivingResourceWithName resourceName: String, fromPeer peerID: MCPeerID, at localURL: URL?, withError error: (any Error)?) {}
 }
 
 @available(iOS 17.0, *)
