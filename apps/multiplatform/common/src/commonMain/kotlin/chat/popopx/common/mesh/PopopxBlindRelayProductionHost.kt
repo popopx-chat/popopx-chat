@@ -1451,6 +1451,23 @@ class PopopxBlindRelayProductionHost(
   fun isInboundTemporaryContact(contactId: Long): Boolean =
     synchronized(lock) { inboundTemps.containsKey(contactId) }
 
+  fun isActiveReplyContact(contactId: Long): Boolean =
+    contactId > 0L && synchronized(lock) {
+      replyQueues.values.any { !it.releasing && it.contactId == contactId }
+    }
+
+  suspend fun cleanupBridgeControlContact(contactId: Long, reason: String): Boolean {
+    if (contactId <= 0L) return false
+    if (reason == "bridge_ack_forwarded" && isActiveReplyContact(contactId)) {
+      Log.i(
+        "POPOPX_MESH",
+        "bridge_anonymous_temp_cleanup_kept contact=$contactId reason=$reason reply_queue=1",
+      )
+      return false
+    }
+    return cleanupInboundContact(contactId, reason)
+  }
+
   suspend fun cleanupInboundContact(contactId: Long, reason: String = "inbound"): Boolean {
     if (contactId <= 0L) return false
     return lifecycleMutex.withLock {

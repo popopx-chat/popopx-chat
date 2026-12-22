@@ -2373,7 +2373,7 @@ class PopopxReverseMeshRuntime(
           Unit
         },
         cleanupBridgeTempContact = { contactId, reason ->
-          PopopxBlindRelayProductionHost.shared.cleanupInboundContact(contactId, reason)
+          PopopxBlindRelayProductionHost.shared.cleanupBridgeControlContact(contactId, reason)
         },
       )
     }

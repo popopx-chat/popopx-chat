@@ -8097,6 +8097,58 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun blindRelayControlAckCleanupKeepsActiveReplyQueueUntilReplyCompletes() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val link = relayFullLink("b")
+      val backend = FakeBlindRelayBackend()
+      backend.invitations.add(PopopxBlindRelayInvitation(link, null, 706L))
+      val host = PopopxBlindRelayProductionHost(backend = backend, nowMillis = { now })
+      assertNotNull(host.mintReplyQueue("beacon-keep-0001", now + 60_000L))
+      host.bindInboundReply(941L, "beacon-keep-0001")
+      assertTrue(host.isActiveReplyContact(941L))
+      assertFalse(host.isActiveReplyContact(942L))
+      assertTrue(PopopxSilentChatMask.hidesContact(941L))
+      assertTrue(PopopxSilentChatMask.hidesConnection(706L))
+
+      val baseConn = assertNotNull(Contact.sampleData.activeConn)
+      val contact = Contact.sampleData.copy(
+        contactId = 941L,
+        localDisplayName = "BrillOffspring",
+        profile = LocalProfile.sampleData.copy(
+          profileId = 941L,
+          displayName = "BrillOffspring",
+          fullName = "BrillOffspring",
+        ),
+        activeConn = baseConn.copy(connId = 706L, connStatus = ConnStatus.Prepared),
+        contactRequestId = 556L,
+      )
+      assertTrue(host.markInboundTemporaryContact(contact))
+
+      assertFalse(host.cleanupBridgeControlContact(941L, "bridge_ack_forwarded"))
+      assertEquals(1, host.activeReplyQueueCount())
+      assertTrue(host.isActiveReplyContact(941L))
+      assertTrue(PopopxSilentChatMask.hidesContact(941L))
+      assertTrue(PopopxSilentChatMask.hidesConnection(706L))
+      assertTrue(PopopxSilentChatMask.hidesRequest(556L))
+      assertTrue(backend.cleanedLegs.isEmpty())
+
+      assertTrue(host.cleanupBridgeControlContact(941L, "bridge_carrier_routed"))
+      assertEquals(0, host.activeReplyQueueCount())
+      assertFalse(host.isActiveReplyContact(941L))
+      assertFalse(host.isInboundTemporaryContact(941L))
+      assertEquals(listOf(941L), backend.deletedContacts.toList())
+      assertEquals(listOf(BlindLegCleanup(link, null, 706L, 941L)), backend.cleanedLegs.toList())
+      assertFalse(PopopxSilentChatMask.hidesContact(941L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(706L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(556L))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
   fun carrierSendWaitsForAnonymousContactReadinessBeforeSending() = runBlocking<Unit> {
     PopopxSilentChatMask.clear()
     try {
