@@ -179,6 +179,12 @@ class PopopxReverseMeshRuntime(
     val itemIds: List<Long>,
   )
 
+  private data class PendingBridgeAck(
+    val beacon: PopopxReverseReplyBeacon,
+    val relayContactId: Long,
+    val targetContactId: Long,
+  )
+
   private data class RegistrationStamp(
     val beaconId: String,
     val nonce: ByteArray,
@@ -189,6 +195,7 @@ class PopopxReverseMeshRuntime(
   private val stateLock = Any()
   private val pendingBridge = LinkedHashMap<String, PendingBridge>()
   private val pendingResponder = LinkedHashMap<String, PendingResponder>()
+  private val pendingBridgeAcks = LinkedHashMap<String, PendingBridgeAck>()
   private val deliveredAckIds = LinkedHashSet<String>()
   private val deliveredAckState = MutableStateFlow<Set<String>>(emptySet())
   private val lastRegistration = LinkedHashMap<String, RegistrationStamp>()
@@ -247,6 +254,7 @@ class PopopxReverseMeshRuntime(
     synchronized(stateLock) {
       pendingBridge.clear()
       pendingResponder.clear()
+      pendingBridgeAcks.clear()
       deliveredAckIds.clear()
       lastRegistration.clear()
       bridgeRelayContacts.clear()
@@ -336,6 +344,7 @@ class PopopxReverseMeshRuntime(
         "POPOPX_MESH",
         "dedup_drop channel=bridge message=${id.take(128)} relay=$relayContactId",
       )
+      retryPendingBridgeAck(id, relayContactId, payload.replyBeacon, now)
       return PopopxBridgeInboundOutcome(
         delivered = true,
         duplicate = true,
@@ -475,7 +484,11 @@ class PopopxReverseMeshRuntime(
       }
       val ackBeacon = observedBeacon
       if (persisted && ackBeacon != null) {
-        sendBridgeAck(ackBeacon, id, relayContactId, target)
+        if (sendBridgeAck(ackBeacon, id, relayContactId, target)) {
+          forgetPendingBridgeAck(id)
+        } else {
+          rememberPendingBridgeAck(id, PendingBridgeAck(ackBeacon, relayContactId, target))
+        }
       }
       Log.i(
         "POPOPX_MESH",
@@ -488,6 +501,60 @@ class PopopxReverseMeshRuntime(
     }
   }
 
+  private fun rememberPendingBridgeAck(messageId: String, entry: PendingBridgeAck) {
+    synchronized(stateLock) {
+      pendingBridgeAcks.remove(messageId)
+      pendingBridgeAcks[messageId] = entry
+      while (pendingBridgeAcks.size > PopopxReverseMeshBridgeLimits.MAX_REPLAY_ENTRIES) {
+        val oldest = pendingBridgeAcks.keys.firstOrNull() ?: break
+        pendingBridgeAcks.remove(oldest)
+      }
+    }
+  }
+
+  private fun forgetPendingBridgeAck(messageId: String) {
+    synchronized(stateLock) { pendingBridgeAcks.remove(messageId) }
+  }
+
+  /**
+   * A duplicate carrier is the only proof that the relay connection is now writable: the first
+   * copy can arrive before the anonymous inbound contact is send-ready, and its ACK attempt then
+   * fails. Retrying here lets the offline island advance from single to double check.
+   */
+  private suspend fun retryPendingBridgeAck(
+    messageId: String,
+    relayContactId: Long,
+    freshBeacon: PopopxReverseReplyBeacon?,
+    now: Long,
+  ) {
+    val pending = synchronized(stateLock) { pendingBridgeAcks[messageId] } ?: return
+    val relay = relayContactId.takeIf { it > 0L } ?: pending.relayContactId
+    val beacon = freshBeacon?.takeIf { it.isUnexpired(now) } ?: pending.beacon
+    val updated = pending.copy(beacon = beacon, relayContactId = relay)
+    if (relay <= 0L || !isCarrierContactUsable(relay)) {
+      rememberPendingBridgeAck(messageId, updated)
+      Log.i(
+        "POPOPX_MESH",
+        "bridge_ack_retry_deferred message=${messageId.take(128)} relay=$relay " +
+          "target=${pending.targetContactId}",
+      )
+      return
+    }
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_ack_retry message=${messageId.take(128)} relay=$relay target=${pending.targetContactId}",
+    )
+    if (sendBridgeAck(beacon, messageId, relay, pending.targetContactId)) {
+      forgetPendingBridgeAck(messageId)
+      if (freshBeacon != null && freshBeacon.beaconId == beacon.beaconId) {
+        recordBridgeRelayContact(beacon.beaconId, relay)
+        PopopxBridgeIncomingChats.recordRelayContact(pending.targetContactId, relay, beacon.beaconId)
+      }
+      return
+    }
+    rememberPendingBridgeAck(messageId, updated)
+  }
+
   /**
    * Sends the lightweight `PPXBRG1_ACK:` back to the relay that delivered the bridge carrier so the
    * offline island can advance its optimistic bubble from single check to double check.
@@ -497,12 +564,12 @@ class PopopxReverseMeshRuntime(
     messageId: String,
     relayContactId: Long,
     targetContactId: Long,
-  ) {
+  ): Boolean {
     val ack = PopopxMeshBridgeAck.of(messageId)
     val ackText = ack?.encodedText()
     if (ackText == null) {
       Log.w("POPOPX_MESH", "bridge_ack_encode_failed message=${messageId.take(128)} beacon=${beacon.beaconId}")
-      return
+      return false
     }
     val result = try {
       if (sendReverseCarrier != null) {
@@ -547,14 +614,14 @@ class PopopxReverseMeshRuntime(
             )
           },
         )
-        return
+        return anonymous.isSuccess
       }
       Log.i(
         "POPOPX_MESH",
         "bridge_ack_delivery_unavailable relay=$relayContactId target=$targetContactId " +
           "beacon=${beacon.beaconId} message=${messageId.take(128)}",
       )
-      return
+      return false
     }
     val cleaned = try {
       deleteInternal(result.contactId, result.itemIds)
@@ -569,6 +636,7 @@ class PopopxReverseMeshRuntime(
       "bridge_ack_sent target=$targetContactId relay=${result.contactId} beacon=${beacon.beaconId} " +
         "message=${messageId.take(128)} items=${result.itemIds.size} cleaned=$cleaned",
     )
+    return true
   }
 
   /** Returns the currently registered beacon of a trusted bridge while this node is offline. */
