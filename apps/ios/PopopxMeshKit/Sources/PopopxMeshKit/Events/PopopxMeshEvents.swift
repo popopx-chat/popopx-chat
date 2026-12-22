@@ -63,24 +63,30 @@ public struct PopopxMeshSMPBridgeAttachment: Codable, Hashable, Sendable {
     /// Canonical hex mesh fingerprint of the intended recipient, when known. Lets a bridge that has
     /// never added the recipient forward it without resolving a friend contact first.
     public let recipientMeshFingerprint: String?
+    /// Sender-minted wire message id. The remote side stores it next to its own copy so the later
+    /// SMP main-copy reconcile is a keyed lookup instead of a body match.
+    public let sharedMsgId: String?
 
     enum CodingKeys: String, CodingKey {
         case smpHeader = "smp_header"
         case ciphertext
         case payloadKind = "payload_kind"
         case recipientMeshFingerprint = "recipient_mesh_fp"
+        case sharedMsgId = "shared_msg_id"
     }
 
     public init(
         smpHeader: PopopxMeshSMPDeliveryHeader,
         ciphertext: Data,
         payloadKind: PopopxMeshBridgePayloadKind = .text,
-        recipientMeshFingerprint: String? = nil
+        recipientMeshFingerprint: String? = nil,
+        sharedMsgId: String? = nil
     ) {
         self.smpHeader = smpHeader
         self.ciphertext = ciphertext
         self.payloadKind = payloadKind
         self.recipientMeshFingerprint = recipientMeshFingerprint
+        self.sharedMsgId = sharedMsgId
     }
 }
 

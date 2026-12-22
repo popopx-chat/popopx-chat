@@ -1254,6 +1254,12 @@ struct ChatView: View {
                 mergedItems.boxedValue = MergedItems.create(im, revealed)
                 scrollView.updateItems(mergedItems.boxedValue.items)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .popopxRelaySentLedgerChanged)) { _ in
+                // The anonymous-relay sent ledger is not a chat item, so a failed row that just became
+                // "sent" would keep its old receipt until the next poll. Force-reload visible rows so
+                // `receipt(of:)` re-reads the ledger at once.
+                scrollView.updateItems(mergedItems.boxedValue.items, true)
+            }
             .onChange(of: terminal) { _, _ in
                 scrollView.updateItems(mergedItems.boxedValue.items, true)
             }

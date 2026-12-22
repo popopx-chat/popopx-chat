@@ -336,7 +336,8 @@ public actor PopopxMeshEngine {
             payloadKind: attachment.payloadKind,
             localMeshOnly: normalized.localMeshOnly,
             hopTTL: normalized.hopTTL,
-            recipientMeshFingerprint: attachment.recipientMeshFingerprint
+            recipientMeshFingerprint: attachment.recipientMeshFingerprint,
+            sharedMsgId: attachment.sharedMsgId
         )
         do {
             let bridgePacketID = try await sendBridge(envelope: bridgeEnvelope, toMeshPublicKeyHex: nil)
@@ -1332,7 +1333,8 @@ public actor PopopxMeshEngine {
             payloadKind: attachment.payloadKind,
             localMeshOnly: envelope.localMeshOnly,
             hopTTL: envelope.hopTTL,
-            recipientMeshFingerprint: attachment.recipientMeshFingerprint
+            recipientMeshFingerprint: attachment.recipientMeshFingerprint,
+            sharedMsgId: attachment.sharedMsgId
         )
         await forwardBridge(bridgeEnvelope, sourceMeshHex: sourceMeshHex, sourcePeerID: sourcePeerID)
     }

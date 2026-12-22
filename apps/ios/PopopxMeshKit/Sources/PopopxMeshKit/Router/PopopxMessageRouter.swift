@@ -674,6 +674,10 @@ public actor PopopxMessageRouter {
     /// router runs without the bus and the host delivers receipts by calling `recordBridgedAck`.
     private let eventHub: PopopxMeshEventHub?
     private var eventTask: Task<Void, Never>?
+    /// Keeps the relay's `PPXBRG1_ACK:` reverse carrier alive across a transient BLE ack timeout:
+    /// the id is a reverse-carrier `ack-…` the router never journaled, so its failure re-sends the
+    /// same frame instead of reporting "nothing to re-route". nil leaves the router's old behaviour.
+    private let bridgeAckRetrier: PopopxMeshBridgeAckRetrier?
     /// Fired after the optimistic ledger has moved forward, so the host can repaint the bubble in
     /// place. The ledger is already written when this runs.
     private let onOptimisticPhase: (@Sendable (String, PopopxMeshOptimisticPhase) -> Void)?
@@ -708,7 +712,8 @@ public actor PopopxMessageRouter {
         optimisticOutbox: PopopxMeshOptimisticOutbox? = nil,
         eventHub: PopopxMeshEventHub? = nil,
         onOptimisticPhase: (@Sendable (String, PopopxMeshOptimisticPhase) -> Void)? = nil,
-        canFlushOutboundQueue: @escaping @Sendable () -> Bool = { true }
+        canFlushOutboundQueue: @escaping @Sendable () -> Bool = { true },
+        bridgeAckRetrier: PopopxMeshBridgeAckRetrier? = nil
     ) {
         self.core = core
         self.outbound = outbound
@@ -725,6 +730,7 @@ public actor PopopxMessageRouter {
         self.optimisticOutbox = optimisticOutbox
         self.eventHub = eventHub
         self.onOptimisticPhase = onOptimisticPhase
+        self.bridgeAckRetrier = bridgeAckRetrier
     }
 
     // MARK: - Lifecycle
@@ -1079,6 +1085,9 @@ public actor PopopxMessageRouter {
     @discardableResult
     public func onBluetoothDeliveryFailed(messageId: String, peerMeshKey: String?) async -> PopopxRouteOutcome {
         guard var attempt = attempts[messageId] else {
+            if let bridgeAckRetrier, await bridgeAckRetrier.deliveryFailed(messageId: messageId) {
+                return .nothingToReroute(messageId: messageId)
+            }
             PopopxMeshLog.route.warning(
                 "🤷 delivery failure for an id this router never journaled=\(messageId.prefix(8), privacy: .public)"
             )
@@ -1232,9 +1241,12 @@ public actor PopopxMessageRouter {
     /// The direct-link ACK is also the end-to-end receipt for the send, so the optimistic ledger
     /// advances to `delivered` (double tick) and any lingering queue entry is dropped.
     @discardableResult
-    public func recordBLEPeerAck(wireId: String, at: Date? = nil) -> Bool {
+    public func recordBLEPeerAck(wireId: String, at: Date? = nil) async -> Bool {
         let trimmed = wireId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
+        if let bridgeAckRetrier {
+            await bridgeAckRetrier.acknowledged(messageId: trimmed)
+        }
         var fields = ensureSendPipeline(wireId: trimmed)
         var recorded = false
         if fields.blePeerAckAt == nil {
@@ -2010,7 +2022,8 @@ public actor PopopxMessageRouter {
                         smpHeader: header,
                         ciphertext: ciphertext,
                         payloadKind: .text,
-                        recipientMeshFingerprint: peerMeshPublicKeyHex
+                        recipientMeshFingerprint: peerMeshPublicKeyHex,
+                        sharedMsgId: wireId
                     )
                     PopopxMeshLog.route.notice(
                         "PopopxMessageRouter smpBridge attached id=\(wireId.prefix(8), privacy: .public) hop_ttl=\(hopTTL, privacy: .public) ciphertext_bytes=\(ciphertext.count, privacy: .public) reply_beacon=\(replyBeacon == nil ? 0 : 1, privacy: .public) beacon=\(replyBeacon?.beaconId.prefix(8) ?? "-", privacy: .public)"
@@ -2226,7 +2239,8 @@ public actor PopopxMessageRouter {
                 smpHeader: header,
                 ciphertext: ciphertext,
                 payloadKind: .text,
-                recipientMeshFingerprint: targetHex
+                recipientMeshFingerprint: targetHex,
+                sharedMsgId: messageId
             )
         )
         guard await outbound.broadcastBridge(envelope: envelope) else {

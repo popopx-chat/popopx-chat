@@ -467,7 +467,8 @@ public struct PopopxMeshBridgeCarrier: Codable, Hashable, Sendable {
             packetId: envelope.packetId,
             ciphertext: envelope.ciphertext,
             recipientMeshFingerprint: envelope.recipientMeshFingerprint,
-            recipientDeliveryRoute: envelope.smpHeader
+            recipientDeliveryRoute: envelope.smpHeader,
+            sharedMsgId: envelope.sharedMsgId
         )
     }
 

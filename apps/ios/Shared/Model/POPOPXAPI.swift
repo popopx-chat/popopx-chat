@@ -2450,6 +2450,9 @@ func apiCallStatus(_ contact: Contact, _ status: String) async throws {
 extension Notification.Name {
     /// Posted on the main queue when a disappearing message in the open chat is destroyed by its timer.
     static let popopxTimedMessageDestroyed = Notification.Name("chat.popopx.timedMessageDestroyed")
+    /// Posted on the main queue when the anonymous-relay sent ledger admits a message id, so the open
+    /// chat re-reads its bubbles' receipts instead of waiting for the next poll.
+    static let popopxRelaySentLedgerChanged = Notification.Name("chat.popopx.relaySentLedgerChanged")
 }
 
 func markChatRead(_ im: ItemsModel, _ chat: Chat) async {
@@ -3680,6 +3683,12 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     PopopxMeshBridgeProductionDelivery.discardInboundCarrier(cInfo, itemId: cItem.id)
                     continue
                 }
+                // A later identity-beacon takeover can leave this sender's key mapped to a
+                // random-name duplicate row; re-point it at the real friend chat before routing,
+                // so the carrier merges into the main conversation instead of a new split chat.
+                if let senderHex = opened.senderMeshPublicKeyHex {
+                    await popopxRebindStaleBridgeSender(senderMeshPublicKeyHex: senderHex)
+                }
                 let relayContactId = cInfo.apiId
                 let target = await PopopxMeshBridgeInboundRouting.target(
                     opened: opened,
@@ -3763,7 +3772,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     await MainActor.run {
                         PopopxDuplicateInboundFilter.shared.note(
                             owner: attributedContactId,
-                            messageId: carrier.messageId
+                            messageId: carrier.messageId,
+                            also: carrier.sharedMsgId
                         )
                     }
                     let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
@@ -3833,7 +3843,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
                         await MainActor.run {
                             PopopxDuplicateInboundFilter.shared.note(
                                 owner: attributedContactId,
-                                messageId: carrier.messageId
+                                messageId: carrier.messageId,
+                                also: carrier.sharedMsgId
                             )
                         }
                         let cleaned = await PopopxMeshBridgeProductionDelivery.deleteInternalItem(
@@ -6301,6 +6312,108 @@ private func popopxDirectContactIds() -> Set<Int64> {
     return ids
 }
 
+/// One direct chat's facts for the bridge-sender rebind decision, read on the main actor.
+private struct PopopxBridgeFriendChatFact: Sendable {
+    let contactId: Int64
+    let isActiveFriend: Bool
+    let displayName: String
+    let alternativeNames: [String]
+    let linkMeshFingerprints: [String]
+}
+
+/// F7: re-points a stale `mesh_fp` mapping before a `PPXBRG1:` carrier is routed. An identity
+/// beacon takeover can move a friend's mesh key onto a random-name duplicate contact row; left
+/// as-is, the carrier lands in yet another split chat instead of the friend's main conversation.
+/// The key is re-bound to the active friend chat that owns this sender (same nickname, invite
+/// `mesh_fp`, or the chat that first received the sender's bridged messages).
+private func popopxRebindStaleBridgeSender(senderMeshPublicKeyHex rawHex: String) async {
+    let trimmed = rawHex.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let senderHex = IdentityMappingStore.canonicalMeshPublicKeyHex(trimmed) else { return }
+    let store = IdentityMappingStore.shared
+    let currentMapping = await store.mapping(forMeshPublicKeyHex: senderHex)
+    let currentContactId: Int64?
+    if let mapped = currentMapping?.contactId {
+        currentContactId = mapped
+    } else {
+        currentContactId = await store.resolveContactId(forMeshPublicKeyHex: senderHex)
+    }
+    let facts = await MainActor.run { () -> [PopopxBridgeFriendChatFact] in
+        var facts: [PopopxBridgeFriendChatFact] = []
+        for chat in ChatModel.shared.chats {
+            guard case let .direct(contact) = chat.chatInfo else { continue }
+            let contactId = contact.contactId
+            let excluded = PopopxMeshRelayContactsStore().isRelayContact(contactId)
+                || PopopxBlindRelayHiddenRoutes.shared.hides(contactId: contactId)
+                || PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contactId)
+            let isActiveFriend = contact.active && contact.ready && !contact.chatDeleted && !excluded
+            var linkFingerprints: [String] = []
+            for link in [contact.contactLink, contact.profile.contactLink].compactMap({ $0 }) {
+                if let fp = PopopxInviteMeshFingerprint.extract(from: link).meshFingerprintHex {
+                    linkFingerprints.append(fp)
+                }
+            }
+            facts.append(PopopxBridgeFriendChatFact(
+                contactId: contactId,
+                isActiveFriend: isActiveFriend,
+                displayName: chat.chatInfo.localDisplayName,
+                alternativeNames: [
+                    contact.profile.displayName,
+                    contact.fullName,
+                    contact.profile.localAlias,
+                    contact.displayName,
+                ],
+                linkMeshFingerprints: linkFingerprints
+            ))
+        }
+        return facts
+    }
+    let history = (try? PopopxMeshSyntheticInboxStore().messages()) ?? []
+    let historyTarget = PopopxMeshBridgeFriendRebind.earliestBridgeTargetContactId(
+        senderMeshPublicKeyHex: senderHex,
+        messages: history
+    )
+    var candidates: [PopopxMeshBridgeFriendCandidate] = []
+    for fact in facts {
+        let keyHexes = await store.meshPublicKeyHexes(forContactId: fact.contactId)
+        let fingerprints = await store.fingerprintBindings(forContactId: fact.contactId)
+            .map(\.meshFingerprintHex)
+        candidates.append(PopopxMeshBridgeFriendCandidate(
+            contactId: fact.contactId,
+            isActiveFriend: fact.isActiveFriend,
+            displayName: fact.displayName,
+            alternativeNames: fact.alternativeNames,
+            meshPublicKeyHexes: keyHexes,
+            meshFingerprints: fingerprints,
+            linkMeshFingerprints: fact.linkMeshFingerprints,
+            wasBridgeTarget: fact.contactId == historyTarget
+        ))
+    }
+    let decision = PopopxMeshBridgeFriendRebind.decide(
+        senderMeshPublicKeyHex: senderHex,
+        currentContactId: currentContactId,
+        nickname: currentMapping?.nickname,
+        candidates: candidates
+    )
+    guard case let .rebind(from, to) = decision else { return }
+    let fingerprint = PopopxMeshIdentityExchange.fingerprintHex(forMeshPublicKeyHex: senderHex)
+    let fromLabel = from.map(String.init) ?? "none"
+    do {
+        _ = try await store.bind(
+            contactId: to,
+            meshPublicKeyHex: senderHex,
+            nickname: currentMapping?.nickname,
+            meshFingerprintHex: fingerprint
+        )
+        PopopxMeshLog.bridge.notice(
+            "PPXBRG1: mesh_fp rebound key=\(senderHex.prefix(8), privacy: .public) from=\(fromLabel, privacy: .public) to=\(to, privacy: .public) bound=1"
+        )
+    } catch {
+        PopopxMeshLog.bridge.warning(
+            "PPXBRG1: mesh_fp rebound key=\(senderHex.prefix(8), privacy: .public) from=\(fromLabel, privacy: .public) to=\(to, privacy: .public) bound=0 error=\(String(describing: error), privacy: .public)"
+        )
+    }
+}
+
 /// The app's owner rule: what the ledger says, limited to the chats the user still has.
 ///
 /// An entry whose chat was deleted suppresses nothing, because after that deletion the duplicate contact
@@ -7006,6 +7119,14 @@ enum PopopxReverseReplyRoute {
 actor PopopxMeshReverseHost {
     static let shared = PopopxMeshReverseHost()
 
+    /// Keeps a relayed `PPXBRG1_ACK:` reverse carrier alive when the island's BLE ack deadline
+    /// expires during a radio reset: same wire id, up to three timed retries, plus an immediate
+    /// re-send when the island's session comes back on `.peerAppeared`.
+    static let bridgeAckRetrier = PopopxMeshBridgeAckRetrier { carrierText, islandMeshPublicKeyHex in
+        let backend = await PopopxMeshReverseHost.mountedBackend()
+        return await backend.sendReverseCarrier(text: carrierText, to: islandMeshPublicKeyHex)
+    }
+
     private let islandRegistry: PopopxMeshReverseIslandRegistry
     private let bridgeTable: PopopxMeshReverseBeaconTable
     private let bridgeService: PopopxMeshReverseBridgeService
@@ -7177,6 +7298,11 @@ actor PopopxMeshReverseHost {
                 itemIds: sentIds
             )
             let marked = PopopxMeshRelaySentLedger().mark(messageId: plan.messageId)
+            if marked {
+                await MainActor.run {
+                    NotificationCenter.default.post(name: .popopxRelaySentLedgerChanged, object: nil)
+                }
+            }
             PopopxMeshLog.bridge.notice(
                 "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) contact=\(targetContactId, privacy: .public) header_resolved=\(resolved == nil ? 0 : 1, privacy: .public) incoming_relay=\(incomingRelay == nil ? 0 : 1, privacy: .public) normal_sent=true reverse_sent=true relay_sent_marked=\(marked ? 1 : 0, privacy: .public)"
             )
@@ -7191,6 +7317,11 @@ actor PopopxMeshReverseHost {
         ) {
         case let .success(relayReference):
             let marked = PopopxMeshRelaySentLedger().mark(messageId: plan.messageId)
+            if marked {
+                await MainActor.run {
+                    NotificationCenter.default.post(name: .popopxRelaySentLedgerChanged, object: nil)
+                }
+            }
             PopopxMeshLog.bridge.notice(
                 "PPXREV1: remote dual-send msg_uuid=\(plan.messageId.prefix(8), privacy: .public) beacon=\(plan.beaconId.prefix(8), privacy: .public) anonymous=1 relay_ref=\(relayReference, privacy: .public) normal_sent=false reverse_sent=true relay_sent_marked=\(marked ? 1 : 0, privacy: .public)"
             )
@@ -7356,6 +7487,9 @@ actor PopopxMeshReverseHost {
     private func handleEvent(_ event: PopopxMeshEvent) async {
         switch event {
         case let .peerAppeared(peer):
+            if let hex = peer.meshPublicKey?.popopxHex {
+                await PopopxMeshReverseHost.bridgeAckRetrier.peerAppeared(meshPublicKeyHex: hex)
+            }
             await handlePeerAppeared(peer)
         case let .inbound(inbound):
             guard let senderHex = inbound.senderMeshPublicKey?.popopxHex else { return }
@@ -7894,10 +8028,17 @@ actor PopopxMeshReverseHost {
         _ plan: PopopxMeshBridgeAckForwardPlan
     ) async -> Bool {
         let backend = await mountedBackend()
-        return await backend.sendReverseCarrier(
+        let sent = await backend.sendReverseCarrier(
             text: plan.carrierText,
             to: plan.islandMeshPublicKeyHex
         )
+        if sent {
+            await bridgeAckRetrier.track(
+                carrierText: plan.carrierText,
+                islandMeshPublicKeyHex: plan.islandMeshPublicKeyHex
+            )
+        }
+        return sent
     }
 
     private static func cleanupInternalRow(
@@ -8136,7 +8277,8 @@ final class PopopxMeshRuntime: ObservableObject {
                     PopopxOptimisticOutbound.applyRouterPhase(messageId: messageId, phase: phase)
                 }
             },
-            canFlushOutboundQueue: { PopopxChatFlushGate.shared.canFlush }
+            canFlushOutboundQueue: { PopopxChatFlushGate.shared.canFlush },
+            bridgeAckRetrier: PopopxMeshReverseHost.bridgeAckRetrier
         )
         let observer = PopopxEventObserver(feed: feed, store: store, router: router)
         let stateSource = PopopxMeshStateSource.shared

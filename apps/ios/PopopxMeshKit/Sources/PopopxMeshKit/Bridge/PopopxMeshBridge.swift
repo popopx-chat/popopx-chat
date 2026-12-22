@@ -113,6 +113,9 @@ public struct PopopxMeshBridgeEnvelope: Codable, Hashable, Sendable {
     /// Canonical hex mesh fingerprint of the intended recipient, carried end-to-end so a stranger
     /// bridge can forward without a local friend contact. Nil for legacy peers.
     public let recipientMeshFingerprint: String?
+    /// Sender-minted wire message id, carried end-to-end so the remote side can persist it next to
+    /// its copy. Nil for legacy peers.
+    public let sharedMsgId: String?
 
     enum CodingKeys: String, CodingKey {
         case messageId = "message_id"
@@ -123,6 +126,7 @@ public struct PopopxMeshBridgeEnvelope: Codable, Hashable, Sendable {
         case localMeshOnly = "local_mesh_only"
         case hopTTL = "hop_ttl"
         case recipientMeshFingerprint = "recipient_mesh_fp"
+        case sharedMsgId = "shared_msg_id"
     }
 
     public init(
@@ -133,7 +137,8 @@ public struct PopopxMeshBridgeEnvelope: Codable, Hashable, Sendable {
         payloadKind: PopopxMeshBridgePayloadKind = .text,
         localMeshOnly: Bool = false,
         hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL,
-        recipientMeshFingerprint: String? = nil
+        recipientMeshFingerprint: String? = nil,
+        sharedMsgId: String? = nil
     ) {
         self.messageId = messageId
         self.packetId = packetId
@@ -143,6 +148,7 @@ public struct PopopxMeshBridgeEnvelope: Codable, Hashable, Sendable {
         self.localMeshOnly = localMeshOnly
         self.hopTTL = hopTTL
         self.recipientMeshFingerprint = recipientMeshFingerprint
+        self.sharedMsgId = sharedMsgId
     }
 
     public init(from decoder: Decoder) throws {
@@ -155,6 +161,7 @@ public struct PopopxMeshBridgeEnvelope: Codable, Hashable, Sendable {
         localMeshOnly = try container.decodeIfPresent(Bool.self, forKey: .localMeshOnly) ?? false
         hopTTL = try container.decodeIfPresent(Int.self, forKey: .hopTTL) ?? PopopxMeshHopPolicy.defaultHopTTL
         recipientMeshFingerprint = try container.decodeIfPresent(String.self, forKey: .recipientMeshFingerprint)
+        sharedMsgId = try container.decodeIfPresent(String.self, forKey: .sharedMsgId)
     }
 }
 
