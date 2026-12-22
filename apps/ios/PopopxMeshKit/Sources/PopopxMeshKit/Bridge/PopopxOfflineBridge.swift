@@ -95,9 +95,11 @@ public actor PopopxOfflineBridge {
     /// The shared form `popopxChatLink` produces (`POPOPXChat/APITypes.swift:194`) — its inverse.
     public static let sharePrefix = "https://popopx.chat/"
 
-    /// A link this long is not a link. The bound is generous enough for a full contact invitation
-    /// and low enough that a flood cannot grow an FFI command line.
-    public static let maxInviteLinkCharacters = 2_048
+    /// A link this long is not a link. The bound is generous enough for a full contact invitation —
+    /// the core's own PQ invitation from `apiAddContact(incognito: true)` measured 2090 characters on
+    /// device 2026-12-22, which the old 2048 refused — and low enough that a flood cannot grow an
+    /// FFI command line.
+    public static let maxInviteLinkCharacters = 4_096
 
     /// Quoting and expansion metacharacters: they would break the JSON envelope the command
     /// travels in even where the byte itself is printable.

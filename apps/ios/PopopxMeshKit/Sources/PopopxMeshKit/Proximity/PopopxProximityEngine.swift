@@ -108,8 +108,9 @@ public enum PopopxProximityFrame: Codable, Hashable, Sendable {
     /// it decodes nothing.
     public static let prefix = "POPOPX_PROXIMITY:"
 
-    /// A full contact invitation is ~200 bytes; a frame that needs more than this is a flood or a
-    /// different protocol, and it is dropped before `JSONDecoder` allocates for it.
+    /// A full contact invitation carries PQ keys and measured 2090 characters on device 2026-12-22;
+    /// a frame that needs more than this is a flood or a different protocol, and it is dropped
+    /// before `JSONDecoder` allocates for it.
     public static let maxWireBytes = 8_192
 
     public func wireData() throws -> Data {

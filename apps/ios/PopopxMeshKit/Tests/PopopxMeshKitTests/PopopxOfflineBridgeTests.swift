@@ -118,6 +118,7 @@ private actor FakeOfflineCore: PopopxOfflineChatCore {
     // An actor's stored properties cannot be assigned from outside, so the fixtures set them here.
     func setRefuses(_ flag: Bool) { refuses = flag }
     func setAcceptanceKind(_ kind: PopopxOfflineAcceptance.Kind) { acceptanceKind = kind }
+    func setInviteLinkToReturn(_ link: String) { inviteLinkToReturn = link }
 
     func createOfflineInvite(incognito: Bool) async throws -> PopopxOfflineInvite {
         createdIncognito.append(incognito)
@@ -460,6 +461,38 @@ struct PopopxOfflineBridgeTests {
         #expect(mapping.tempConnId == invite.tempConnId)
         #expect(mapping.contactId == nil)
         #expect(mapping.isPending)
+    }
+
+    @Test("a PQ invitation at the measured 2090 characters is minted and bound")
+    func measuredLengthPQInviteIsAccepted() async throws {
+        let sandbox = try MeshSandbox()
+        defer { sandbox.reset() }
+        let core = FakeOfflineCore()
+        // Measured on device 2026-12-22: `apiAddContact(incognito: true)` returned a 2090-character
+        // invitation link (PQ keys), and the old 2048 cap refused it as if it were not a link.
+        let prefix = "popopx:/contact#/?v=6-8&smp="
+        let longLink = prefix + String(repeating: "A", count: 2_090 - prefix.count)
+        #expect(longLink.count == 2_090)
+        await core.setInviteLinkToReturn(longLink)
+        let store = try sandbox.makeStore()
+        let bridge = PopopxOfflineBridge(core: core, store: store)
+        let hex = meshHex("6a09")
+
+        let invite = try await bridge.generateOfflineInviteLink(meshPublicKeyHex: hex, incognito: true)
+        #expect(invite.inviteLink == longLink)
+        #expect(await core.createdIncognito == [true])
+        let mapping = try #require(await store.mapping(forMeshPublicKeyHex: hex))
+        #expect(mapping.tempConnId == invite.tempConnId)
+        #expect(mapping.isPending)
+    }
+
+    @Test("the link cap admits the measured invitation and still refuses one character more")
+    func linkCapMatchesTheCoresOwnInvitations() {
+        let prefix = "popopx:/contact#/?v=6-8&smp="
+        let atCap = prefix + String(repeating: "A", count: PopopxOfflineBridge.maxInviteLinkCharacters - prefix.count)
+        #expect(atCap.count == PopopxOfflineBridge.maxInviteLinkCharacters)
+        #expect(PopopxOfflineBridge.normalizedInviteLink(atCap) == atCap)
+        #expect(PopopxOfflineBridge.normalizedInviteLink(atCap + "A") == nil)
     }
 
     @Test("a malformed mesh key is refused before the chat core is touched")
