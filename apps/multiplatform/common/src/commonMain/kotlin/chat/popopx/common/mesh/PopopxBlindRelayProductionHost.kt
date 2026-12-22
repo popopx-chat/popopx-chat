@@ -1474,20 +1474,8 @@ class PopopxBlindRelayProductionHost(
       replyQueues.values.any { !it.releasing && it.contactId == contactId }
     }
 
-  suspend fun cleanupBridgeControlContact(contactId: Long, reason: String): Boolean {
-    if (contactId <= 0L) return false
-    if (reason == "bridge_ack_forwarded") {
-      val kept = synchronized(lock) { retainReplyChannelLocked(contactId, nowMillis()) }
-      if (kept) {
-        Log.i(
-          "POPOPX_MESH",
-          "bridge_anonymous_temp_cleanup_kept contact=$contactId reason=$reason reply_queue=1",
-        )
-        return false
-      }
-    }
-    return cleanupInboundContact(contactId, reason)
-  }
+  suspend fun cleanupBridgeControlContact(contactId: Long, reason: String): Boolean =
+    cleanupInboundContact(contactId, reason)
 
   private fun retainReplyChannelLocked(contactId: Long, now: Long): Boolean {
     val activeReplies = replyQueues.values.filter { !it.releasing && it.expiresAtMillis > now }
@@ -1537,6 +1525,16 @@ class PopopxBlindRelayProductionHost(
   suspend fun cleanupInboundContact(contactId: Long, reason: String = "inbound"): Boolean {
     if (contactId <= 0L) return false
     return lifecycleMutex.withLock {
+      if (reason == "bridge_ack_forwarded" || reason == "reverse_smp_bridge_ack") {
+        val kept = synchronized(lock) { retainReplyChannelLocked(contactId, nowMillis()) }
+        if (kept) {
+          Log.i(
+            "POPOPX_MESH",
+            "bridge_anonymous_temp_cleanup_kept contact=$contactId reason=$reason reply_queue=1",
+          )
+          return@withLock false
+        }
+      }
       val lease = synchronized(lock) {
         (deliveries.values + replyQueues.values).firstOrNull {
           !it.releasing && !it.directTarget && it.contactId == contactId

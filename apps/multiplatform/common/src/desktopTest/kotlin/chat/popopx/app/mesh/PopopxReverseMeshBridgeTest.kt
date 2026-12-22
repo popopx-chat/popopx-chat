@@ -6675,6 +6675,61 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun reverseSmpBridgeAckCleanupKeepsRetainedDeliveryUntilReplyReleased() = runBlocking<Unit> {
+    val base = 1_800_000_000_000L
+    var now = base
+    PopopxSilentChatMask.clear()
+    try {
+      val fullLink = relayFullLink("a")
+      val header = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(fullLink))
+      val backend = FakeBlindRelayBackend()
+      backend.invitations.add(PopopxBlindRelayInvitation(fullLink, null, 721L))
+      val host = PopopxBlindRelayProductionHost(
+        backend = backend,
+        nowMillis = { now },
+        deliveryTtlMillis = 5_000L,
+        contactReadyTimeoutMillis = 1_000L,
+      )
+      val transport = PopopxAnonymousSMPTransport()
+      PopopxMeshBridgeProduction.installAnonymousHandler(transport = transport, host = host)
+      val delivery = PopopxMeshBridgeProductionDelivery(
+        enabled = { true },
+        online = { true },
+        contacts = { emptyList() },
+        sendCarrier = { _, _ -> emptyList() },
+        deleteInternal = { _, _ -> false },
+        nowMillis = { now },
+        anonymousTransport = transport,
+      )
+      val beaconId = "beacon-reverse-ack-0001"
+      assertNotNull(host.mintReplyQueue(beaconId, base + 60_000L))
+      assertNotNull(delivery.deliverBridgeEnvelope(envelopeFor(header, "anon-reverse-ack-0001")).getOrNull())
+      assertFalse(host.cleanupBridgeControlContact(912L, "bridge_ack_forwarded"))
+      assertFalse(host.cleanupInboundContact(912L, "reverse_smp_bridge_ack"))
+      assertFalse(host.cleanupBridgeControlContact(912L, "reverse_smp_bridge_ack"))
+      assertEquals(1, host.activeDeliveryCount())
+      assertEquals(1, host.awaitingAckDeliveryCount())
+      assertEquals(1, host.activeReplyQueueCount())
+      assertTrue(backend.deletedContacts.isEmpty())
+      assertTrue(backend.cleanedLegs.isEmpty())
+      assertTrue(PopopxSilentChatMask.hidesContact(912L))
+      assertTrue(PopopxSilentChatMask.hidesConnection(811L))
+      assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(fullLink))
+
+      assertTrue(host.releaseReplyQueue(beaconId))
+      assertEquals(0, host.activeDeliveryCount())
+      assertEquals(0, host.awaitingAckDeliveryCount())
+      assertEquals(0, host.activeReplyQueueCount())
+      assertEquals(listOf(912L), backend.deletedContacts.toList())
+      assertFalse(PopopxSilentChatMask.hidesContact(912L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(811L))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(fullLink))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
   fun bridgeAckCleanupRemovesAnonymousDeliveryWithoutReplyQueue() = runBlocking<Unit> {
     val now = 1_800_000_000_000L
     PopopxSilentChatMask.clear()
