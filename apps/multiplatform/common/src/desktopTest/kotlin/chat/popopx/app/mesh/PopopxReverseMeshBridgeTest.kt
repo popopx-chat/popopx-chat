@@ -1856,6 +1856,77 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun reverseCarrierSkipsUnwritableRelayContactAndFallsBackToAnonymous() = runBlocking {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val relayLink = relayFullLink("d")
+    val header = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(relayLink))
+    val beacon = replyBeacon(
+      beaconId = "beacon-dead-relay-1",
+      islandPub = hexDecode(vector.getValue("island_pub_hex")),
+      expiresAt = now + 10_000L,
+      relayAddress = header.relayAddress,
+      queueId = assertNotNull(header.queueID),
+      fullInvitationLink = relayLink,
+    )
+    val responderEngine = newEngine(
+      fixedSecrets(vector.getValue("sender_priv_hex")),
+      DuplexMeshWire(mtu = 1024),
+      { now },
+    )
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val attempts = CopyOnWriteArrayList<Pair<Long, String>>()
+    val deleted = CopyOnWriteArrayList<Pair<Long, List<Long>>>()
+    val anonymousDeliveries = CopyOnWriteArrayList<Pair<String, PopopxMeshSMPDeliveryHeader>>()
+    val transport = PopopxAnonymousSMPTransport()
+    transport.register(PopopxAnonymousSMPHandler { text, deliveryHeader ->
+      anonymousDeliveries += text to deliveryHeader
+      Result.success("relay-anon-dead-relay")
+    })
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = { listOf(PopopxMeshBridgeContact(9471L, relayLink)) },
+      directContactIds = { setOf(9470L, 9471L) },
+      sendSmpText = { contactId, text ->
+        attempts += contactId to text
+        listOf(861L)
+      },
+      isCarrierContactUsable = { false },
+      deleteInternal = { contactId, itemIds ->
+        deleted += contactId to itemIds
+        true
+      },
+      anonymousTransport = transport,
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+      offlineQueue = PopopxOfflineQueue.inMemory(),
+    )
+
+    try {
+      assertTrue(runtime.observeReplyBeacon(9470L, beacon, now))
+      assertTrue(runtime.deliverReverseReply(9470L, "reverse-dead-relay-1", "reply via anonymous"))
+      assertTrue(attempts.isEmpty(), "unwritable relay contact must not report an optimistic send")
+      val delivery = assertNotNull(anonymousDeliveries.singleOrNull())
+      assertEquals(beacon.deliveryHeader, delivery.second)
+      assertTrue(delivery.first.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(delivery.first))
+      assertEquals("reverse-dead-relay-1", carrier.messageId)
+      assertEquals(beacon.beaconId, carrier.beaconId)
+      assertEquals(0, runtime.pendingResponderCount())
+      assertTrue(deleted.isEmpty())
+    } finally {
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
   fun reverseCarrierNeverTriesBeaconCachedFriendChats() = runBlocking {
     val vector = loadVector()
     val now = 1_800_000_000_000L
@@ -4883,6 +4954,65 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun blindIslandPrefersNewestAcceptedGrantAcrossBridges() {
+    val bridgeOne = identitySeed(201)
+    val bridgeTwo = identitySeed(251)
+    val island = identitySeed(101)
+    val now = 1_800_000_000_000L
+    val beaconIds = ArrayDeque(listOf("beacon-order-0001", "beacon-order-0002"))
+    val ledger = PopopxMeshBlindRelayIsland(
+      admissionProvider = { true },
+      nowMillis = { now },
+      beaconIDProvider = { beaconIds.removeFirst() },
+      nonceProvider = { ByteArray(16) { 0x41 } },
+    )
+    val bundleOne = assertNotNull(
+      ledger.prepareAnonymousRegistration(bridgeOne.meshPublicKeyHex, island, 600, now).getOrNull(),
+    )
+    val bundleTwo = assertNotNull(
+      ledger.prepareAnonymousRegistration(bridgeTwo.meshPublicKeyHex, island, 600, now).getOrNull(),
+    )
+    val beaconOne = replyBeacon(
+      beaconId = bundleOne.beaconId,
+      islandPub = island.publicKey,
+      expiresAt = now + 590_000L,
+      relayAddress = "smp://bridge-one.relay.invalid/queue-one",
+      queueId = "queue-one",
+    )
+    val beaconTwo = replyBeacon(
+      beaconId = bundleTwo.beaconId,
+      islandPub = island.publicKey,
+      expiresAt = now + 589_000L,
+      relayAddress = "smp://bridge-two.relay.invalid/queue-two",
+      queueId = "queue-two",
+    )
+    val grantOne = assertNotNull(
+      PopopxMeshReverseBeaconGrant.of(bundleOne.beaconId, island.publicKey, beaconOne, now),
+    )
+    val grantTwo = assertNotNull(
+      PopopxMeshReverseBeaconGrant.of(bundleTwo.beaconId, island.publicKey, beaconTwo, now + 1L),
+    )
+    assertNotNull(
+      ledger.acceptGrant(assertNotNull(grantOne.encodedText()), bridgeOne.meshPublicKeyHex, now + 1L).getOrNull(),
+    )
+    assertNotNull(
+      ledger.acceptGrant(assertNotNull(grantTwo.encodedText()), bridgeTwo.meshPublicKeyHex, now + 2L).getOrNull(),
+    )
+    assertEquals(beaconTwo, ledger.replyBeacon(forBridgeMeshPublicKeyHex = null, now = now + 3L))
+    assertEquals(beaconOne, ledger.replyBeacon(bridgeOne.meshPublicKeyHex, now + 3L))
+    assertEquals(beaconTwo, ledger.replyBeacon(bridgeTwo.meshPublicKeyHex, now + 3L))
+    assertEquals(beaconTwo, ledger.latestReplyBeacon(now + 3L))
+
+    val regrantOne = assertNotNull(
+      PopopxMeshReverseBeaconGrant.of(bundleOne.beaconId, island.publicKey, beaconOne, now + 3L),
+    )
+    assertNotNull(
+      ledger.acceptGrant(assertNotNull(regrantOne.encodedText()), bridgeOne.meshPublicKeyHex, now + 4L).getOrNull(),
+    )
+    assertEquals(beaconOne, ledger.replyBeacon(forBridgeMeshPublicKeyHex = null, now = now + 5L))
+  }
+
+  @Test
   fun blindBridgeAdmitsUnknownIslandGrantsOwnReturnHeaderAndSharesTable() {
     val bridge = identitySeed(201)
     val island = identitySeed(101)
@@ -6462,6 +6592,202 @@ class PopopxReverseMeshBridgeTest {
       assertFalse(PopopxSilentChatMask.hidesContact(912L))
       assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(fullLink))
       assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute("reply-a"))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun replyQueueRetainsAnonymousDeliveryAcrossTtlAndCleansOnRelease() = runBlocking<Unit> {
+    val base = 1_800_000_000_000L
+    var now = base
+    PopopxSilentChatMask.clear()
+    try {
+      val fullLink = relayFullLink("a")
+      val header = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(fullLink))
+      val backend = FakeBlindRelayBackend()
+      backend.invitations.add(PopopxBlindRelayInvitation(fullLink, null, 721L))
+      val host = PopopxBlindRelayProductionHost(
+        backend = backend,
+        nowMillis = { now },
+        deliveryTtlMillis = 5_000L,
+        contactReadyTimeoutMillis = 1_000L,
+      )
+      val transport = PopopxAnonymousSMPTransport()
+      PopopxMeshBridgeProduction.installAnonymousHandler(transport = transport, host = host)
+      val delivery = PopopxMeshBridgeProductionDelivery(
+        enabled = { true },
+        online = { true },
+        contacts = { emptyList() },
+        sendCarrier = { _, _ -> emptyList() },
+        deleteInternal = { _, _ -> false },
+        nowMillis = { now },
+        anonymousTransport = transport,
+      )
+      val beaconId = "beacon-retain-0001"
+      assertNotNull(host.mintReplyQueue(beaconId, base + 60_000L))
+      assertNotNull(delivery.deliverBridgeEnvelope(envelopeFor(header, "anon-retain-0001")).getOrNull())
+      assertEquals(1, host.activeDeliveryCount())
+      assertEquals(1, host.awaitingAckDeliveryCount())
+      assertEquals(1, host.activeReplyQueueCount())
+
+      assertFalse(host.cleanupBridgeControlContact(912L, "bridge_ack_forwarded"))
+      assertTrue(backend.deletedContacts.isEmpty())
+      assertTrue(backend.cleanedLegs.isEmpty())
+      assertTrue(PopopxSilentChatMask.hidesContact(912L))
+      assertTrue(PopopxSilentChatMask.hidesConnection(811L))
+      assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(fullLink))
+
+      now = base + 5_000L
+      assertEquals(0, host.prune(now))
+      assertEquals(1, host.activeDeliveryCount())
+      assertEquals(1, host.activeReplyQueueCount())
+      assertTrue(PopopxSilentChatMask.hidesContact(912L))
+
+      val renewed = assertNotNull(host.mintReplyQueue(beaconId, base + 120_000L))
+      assertTrue(renewed.reused)
+      assertEquals(base + 120_000L, renewed.expiresAtMillis)
+      now = base + 60_000L
+      assertEquals(0, host.prune(now))
+      assertEquals(1, host.activeDeliveryCount())
+      assertEquals(1, host.activeReplyQueueCount())
+
+      assertTrue(host.releaseReplyQueue(beaconId))
+      assertEquals(0, host.activeDeliveryCount())
+      assertEquals(0, host.awaitingAckDeliveryCount())
+      assertEquals(0, host.activeReplyQueueCount())
+      assertEquals(listOf(912L), backend.deletedContacts.toList())
+      assertEquals(listOf(721L, 811L), backend.deletedConnections.toList())
+      assertEquals(
+        listOf(
+          BlindLegCleanup(fullLink, null, 721L, null),
+          BlindLegCleanup(fullLink, null, 811L, 912L),
+        ),
+        backend.cleanedLegs.toList(),
+      )
+      assertFalse(PopopxSilentChatMask.hidesConnection(811L))
+      assertFalse(PopopxSilentChatMask.hidesContact(912L))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(fullLink))
+      assertFalse(host.releaseReplyQueue(beaconId))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun bridgeAckCleanupRemovesAnonymousDeliveryWithoutReplyQueue() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val fullLink = relayFullLink("a")
+      val header = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(fullLink))
+      val backend = FakeBlindRelayBackend()
+      val host = PopopxBlindRelayProductionHost(
+        backend = backend,
+        nowMillis = { now },
+        deliveryTtlMillis = 5_000L,
+        contactReadyTimeoutMillis = 1_000L,
+      )
+      val transport = PopopxAnonymousSMPTransport()
+      PopopxMeshBridgeProduction.installAnonymousHandler(transport = transport, host = host)
+      val delivery = PopopxMeshBridgeProductionDelivery(
+        enabled = { true },
+        online = { true },
+        contacts = { emptyList() },
+        sendCarrier = { _, _ -> emptyList() },
+        deleteInternal = { _, _ -> false },
+        nowMillis = { now },
+        anonymousTransport = transport,
+      )
+      assertNotNull(delivery.deliverBridgeEnvelope(envelopeFor(header, "anon-no-reply-0001")).getOrNull())
+      assertEquals(0, host.activeReplyQueueCount())
+      assertTrue(host.cleanupBridgeControlContact(912L, "bridge_ack_forwarded"))
+      assertEquals(0, host.activeDeliveryCount())
+      assertEquals(listOf(912L), backend.deletedContacts.toList())
+      assertEquals(listOf(811L), backend.deletedConnections.toList())
+      assertFalse(PopopxSilentChatMask.hidesConnection(811L))
+      assertFalse(PopopxSilentChatMask.hidesContact(912L))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(fullLink))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun retainedDeliveryFollowsBoundReplyBeaconAndPruneSweepsBoth() = runBlocking<Unit> {
+    val base = 1_800_000_000_000L
+    var now = base
+    PopopxSilentChatMask.clear()
+    try {
+      val deliveryLink = relayFullLink("a")
+      val replyLinkA = relayFullLink("b")
+      val replyLinkB = relayFullLink("c")
+      val header = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(deliveryLink))
+      val backend = FakeBlindRelayBackend()
+      backend.invitations.add(PopopxBlindRelayInvitation(replyLinkA, null, 721L))
+      backend.invitations.add(PopopxBlindRelayInvitation(replyLinkB, null, 722L))
+      val host = PopopxBlindRelayProductionHost(
+        backend = backend,
+        nowMillis = { now },
+        deliveryTtlMillis = 5_000L,
+        contactReadyTimeoutMillis = 1_000L,
+      )
+      val transport = PopopxAnonymousSMPTransport()
+      PopopxMeshBridgeProduction.installAnonymousHandler(transport = transport, host = host)
+      val delivery = PopopxMeshBridgeProductionDelivery(
+        enabled = { true },
+        online = { true },
+        contacts = { emptyList() },
+        sendCarrier = { _, _ -> emptyList() },
+        deleteInternal = { _, _ -> false },
+        nowMillis = { now },
+        anonymousTransport = transport,
+      )
+      val beaconA = "beacon-bound-0001"
+      val beaconB = "beacon-bound-0002"
+      assertNotNull(host.mintReplyQueue(beaconA, base + 40_000L))
+      assertNotNull(host.mintReplyQueue(beaconB, base + 90_000L))
+      assertNotNull(delivery.deliverBridgeEnvelope(envelopeFor(header, "anon-retain-multi-0001")).getOrNull())
+      assertEquals(2, host.activeReplyQueueCount())
+      assertFalse(host.cleanupBridgeControlContact(912L, "bridge_ack_forwarded"))
+      assertTrue(backend.deletedContacts.isEmpty())
+
+      host.bindInboundReply(912L, beaconB)
+      assertTrue(host.isActiveReplyContact(912L))
+      assertTrue(host.releaseReplyQueue(beaconA))
+      assertEquals(1, host.activeReplyQueueCount())
+      assertEquals(1, host.activeDeliveryCount())
+      assertTrue(backend.cleanedLegs.any { it.fullLink == replyLinkA })
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(replyLinkA))
+      assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(replyLinkB))
+      assertTrue(PopopxSilentChatMask.hidesBlindRelayRoute(deliveryLink))
+      assertTrue(PopopxSilentChatMask.hidesContact(912L))
+      assertTrue(PopopxSilentChatMask.hidesConnection(811L))
+
+      now = base + 90_000L
+      assertEquals(2, host.prune(now))
+      assertEquals(0, host.activeReplyQueueCount())
+      assertEquals(0, host.activeDeliveryCount())
+      assertEquals(0, host.awaitingAckDeliveryCount())
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(replyLinkA))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(replyLinkB))
+      assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(deliveryLink))
+      assertFalse(PopopxSilentChatMask.hidesContact(912L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(811L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(722L))
+      assertTrue(
+        backend.cleanedLegs.any {
+          it.fullLink == deliveryLink && it.connectionId == 811L && it.contactId == 912L
+        },
+      )
+      assertTrue(
+        backend.cleanedLegs.any {
+          it.fullLink == replyLinkB && it.connectionId == 722L && it.contactId == 912L
+        },
+      )
+      assertTrue(backend.deletedConnections.containsAll(listOf(721L, 811L, 722L)))
+      assertTrue(backend.deletedContacts.contains(912L))
+      assertEquals(0, host.prune(now + 1_000L))
     } finally {
       PopopxSilentChatMask.clear()
     }

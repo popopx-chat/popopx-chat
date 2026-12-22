@@ -411,12 +411,14 @@ class PopopxMeshBlindRelayIsland(
     val issuedAtMs: Long,
     var expiresAtMs: Long,
     var replyBeacon: PopopxReverseReplyBeacon?,
+    var grantOrder: Long = 0L,
   )
 
   private val lock = Any()
   private val maxEntries: Int = maxOf(1, maxEntries)
   private val entries = LinkedHashMap<String, Entry>()
   private val latestByBridge = HashMap<String, String>()
+  private var grantSequence: Long = 0L
 
   fun prepareAnonymousRegistration(
     bridgeMeshPublicKeyHex: String,
@@ -546,6 +548,7 @@ class PopopxMeshBlindRelayIsland(
       val maxExpiry = nowMs + PopopxReverseMeshBridgeLimits.MAX_TTL_SEC.toLong() * 1_000L
       entry.expiresAtMs = minOf(maxOf(entry.expiresAtMs, grant.replyBeacon.expiresAt), maxExpiry)
       entry.replyBeacon = grant.replyBeacon.copy(islandPub = grant.replyBeacon.islandPub.copyOf())
+      entry.grantOrder = ++grantSequence
       pruneLocked(nowMs)
       return Result.success(grant.replyBeacon)
     }
@@ -629,10 +632,18 @@ class PopopxMeshBlindRelayIsland(
           ) {
             null
           } else {
-            beacon.copy(islandPub = beacon.islandPub.copyOf())
+            entry to beacon
           }
         }
-        .maxWithOrNull(compareBy<PopopxReverseReplyBeacon>({ it.expiresAt }, { it.beaconId }))
+        .maxWithOrNull(
+          compareBy<Pair<Entry, PopopxReverseReplyBeacon>>(
+            { it.first.grantOrder },
+            { it.second.expiresAt },
+            { it.second.beaconId },
+          ),
+        )
+        ?.second
+        ?.let { it.copy(islandPub = it.islandPub.copyOf()) }
     }
   }
 
@@ -707,6 +718,7 @@ class PopopxMeshBlindRelayIsland(
     synchronized(lock) {
       entries.clear()
       latestByBridge.clear()
+      grantSequence = 0L
     }
   }
 

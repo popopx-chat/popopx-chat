@@ -126,6 +126,7 @@ class PopopxReverseMeshRuntime(
   private val sendCarrierSmpText: suspend (Long, String) -> List<Long> = { contactId, text ->
     sendSmpText(contactId, text)
   },
+  private val isCarrierContactUsable: (Long) -> Boolean = { true },
   private val deleteInternal: suspend (Long, List<Long>) -> Boolean = { _, _ -> false },
   private val deliverInbound: suspend (Long, ChatItem) -> Boolean = { _, _ -> false },
   private val dedup: PopopxSharedMessageDeduplicator = PopopxSharedMessageDeduplicator.shared,
@@ -2177,6 +2178,13 @@ class PopopxReverseMeshRuntime(
       "reverse_carrier_resolve beacon=${beacon.beaconId} candidates=${candidates.joinToString(",")}",
     )
     for (contactId in candidates) {
+      if (!isCarrierContactUsable(contactId)) {
+        Log.i(
+          "POPOPX_MESH",
+          "reverse_carrier_candidate_unavailable contact=$contactId beacon=${beacon.beaconId} reason=not_writable",
+        )
+        continue
+      }
       val itemIds = try {
         sendCarrierSmpText(contactId, carrierText)
       } catch (e: CancellationException) {
@@ -2337,6 +2345,9 @@ class PopopxReverseMeshRuntime(
             text,
             readyTimeoutMillis = 0L,
           )
+        },
+        isCarrierContactUsable = { contactId ->
+          PopopxMeshBridgeProductionDelivery.isCarrierContactUsable(contactId)
         },
         deleteInternal = { contactId, itemIds ->
           PopopxMeshBridgeProductionDelivery.deleteInternalItems(contactId, itemIds)

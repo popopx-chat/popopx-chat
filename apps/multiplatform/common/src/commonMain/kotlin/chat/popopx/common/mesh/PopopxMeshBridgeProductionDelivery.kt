@@ -1001,6 +1001,14 @@ class PopopxMeshBridgeProductionDelivery(
       }
     }
 
+    /** A relay contact needs a live writable direct connection; stale mask readiness alone is not enough. */
+    fun isCarrierContactUsable(contactId: Long): Boolean {
+      if (contactId <= 0L) return false
+      val chat = runCatching { ChatModel.getContactChat(contactId) }.getOrNull() ?: return false
+      val contact = (chat.chatInfo as? ChatInfo.Direct)?.contact ?: return false
+      return contact.sndReady
+    }
+
     suspend fun deleteInternalItems(contactId: Long, itemIds: List<Long>): Boolean {
       if (contactId <= 0L) return true
       val chat = ChatModel.getContactChat(contactId)

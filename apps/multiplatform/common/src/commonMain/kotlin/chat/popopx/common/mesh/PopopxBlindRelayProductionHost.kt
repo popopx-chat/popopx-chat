@@ -838,6 +838,8 @@ class PopopxBlindRelayProductionHost(
     var active: Boolean = false,
     var awaitingAck: Boolean = false,
     var hiddenRouteRetained: Boolean = false,
+    var replyRetention: Boolean = false,
+    var retainedForBeaconId: String? = null,
     val requestIds: MutableSet<Long> = LinkedHashSet(),
   )
 
@@ -1225,7 +1227,15 @@ class PopopxBlindRelayProductionHost(
       val existing = synchronized(lock) { replyQueues[id] }
       if (existing != null && !existing.releasing && existing.expiresAtMillis > now) {
         synchronized(lock) {
-          if (expiresAtMillis > existing.expiresAtMillis) existing.expiresAtMillis = expiresAtMillis
+          if (expiresAtMillis > existing.expiresAtMillis) {
+            existing.expiresAtMillis = expiresAtMillis
+            for (delivery in deliveries.values) {
+              if (!delivery.replyRetention || delivery.releasing) continue
+              if (delivery.retainedForBeaconId == id || delivery.retainedForBeaconId == null) {
+                if (delivery.expiresAtMillis < expiresAtMillis) delivery.expiresAtMillis = expiresAtMillis
+              }
+            }
+          }
         }
         return@withLock PopopxBlindRelayMintedQueue(
           beaconId = id,
@@ -1357,7 +1367,11 @@ class PopopxBlindRelayProductionHost(
     val lease = synchronized(lock) { replyQueues[id] } ?: return@withLock false
     val cleaned = cleanupLease(lease, "released")
     if (cleaned) {
-      Log.i("POPOPX_MESH", "bridge_anonymous_released beacon=$id cleaned=1")
+      val retainedCleaned = cleanupRetainedDeliveries("reply_released")
+      Log.i(
+        "POPOPX_MESH",
+        "bridge_anonymous_released beacon=$id cleaned=1 retained_cleaned=$retainedCleaned",
+      )
     }
     cleaned
   }
@@ -1462,14 +1476,62 @@ class PopopxBlindRelayProductionHost(
 
   suspend fun cleanupBridgeControlContact(contactId: Long, reason: String): Boolean {
     if (contactId <= 0L) return false
-    if (reason == "bridge_ack_forwarded" && isActiveReplyContact(contactId)) {
-      Log.i(
-        "POPOPX_MESH",
-        "bridge_anonymous_temp_cleanup_kept contact=$contactId reason=$reason reply_queue=1",
-      )
-      return false
+    if (reason == "bridge_ack_forwarded") {
+      val kept = synchronized(lock) { retainReplyChannelLocked(contactId, nowMillis()) }
+      if (kept) {
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_anonymous_temp_cleanup_kept contact=$contactId reason=$reason reply_queue=1",
+        )
+        return false
+      }
     }
     return cleanupInboundContact(contactId, reason)
+  }
+
+  private fun retainReplyChannelLocked(contactId: Long, now: Long): Boolean {
+    val activeReplies = replyQueues.values.filter { !it.releasing && it.expiresAtMillis > now }
+    if (activeReplies.isEmpty()) return false
+    val boundReply = activeReplies.firstOrNull { it.contactId == contactId }
+    val ownerBeacon = boundReply?.beaconId ?: activeReplies.singleOrNull()?.beaconId
+    val activeExpiry = activeReplies.maxOf { it.expiresAtMillis }
+    var keptDelivery = false
+    for (delivery in deliveries.values) {
+      if (delivery.directTarget || delivery.releasing || delivery.contactId != contactId) continue
+      if (!delivery.replyRetention && !delivery.hiddenRouteRetained && !delivery.awaitingAck && !delivery.active) continue
+      delivery.replyRetention = true
+      if (ownerBeacon != null && delivery.retainedForBeaconId == null) {
+        delivery.retainedForBeaconId = ownerBeacon
+      }
+      if (delivery.expiresAtMillis < activeExpiry) delivery.expiresAtMillis = activeExpiry
+      keptDelivery = true
+    }
+    return boundReply != null || keptDelivery
+  }
+
+  private suspend fun cleanupRetainedDeliveries(reason: String): Int {
+    val retainedTargets = synchronized(lock) {
+      val remainingBeacons = replyQueues.values.mapNotNull { it.beaconId }.toSet()
+      deliveries.values.filter { lease ->
+        if (lease.releasing || lease.directTarget || lease.active || !lease.replyRetention) {
+          return@filter false
+        }
+        val owner = lease.retainedForBeaconId
+        if (owner != null) owner !in remainingBeacons else remainingBeacons.isEmpty()
+      }.toList()
+    }
+    var cleaned = 0
+    for (lease in retainedTargets) {
+      if (cleanupLease(lease, reason)) {
+        cleaned += 1
+        Log.i(
+          "POPOPX_MESH",
+          "PopopxBlindRelay: swept retained route route=${lease.id} contact=${lease.contactId ?: 0L} " +
+            "connection=${lease.connectionId ?: 0L} reason=$reason",
+        )
+      }
+    }
+    return cleaned
   }
 
   suspend fun cleanupInboundContact(contactId: Long, reason: String = "inbound"): Boolean {
@@ -1483,6 +1545,7 @@ class PopopxBlindRelayProductionHost(
       if (lease != null) {
         val cleaned = cleanupLease(lease, reason)
         if (cleaned) {
+          if (lease.kind == Kind.Reply) cleanupRetainedDeliveries(reason)
           val temp = synchronized(lock) { inboundTemps.remove(contactId) }
           temp?.requestIds?.forEach { requestId ->
             val stillRequested = synchronized(lock) {
@@ -1529,6 +1592,13 @@ class PopopxBlindRelayProductionHost(
       temp?.let { entry ->
         if (lease.connectionId == null && entry.connectionId != null) lease.connectionId = entry.connectionId
         lease.requestIds.addAll(entry.requestIds)
+      }
+      for (delivery in deliveries.values) {
+        if (delivery.releasing || delivery.directTarget || delivery.contactId != contactId) continue
+        if (!delivery.replyRetention && !delivery.hiddenRouteRetained && !delivery.awaitingAck && !delivery.active) continue
+        delivery.replyRetention = true
+        delivery.retainedForBeaconId = id
+        if (delivery.expiresAtMillis < lease.expiresAtMillis) delivery.expiresAtMillis = lease.expiresAtMillis
       }
       connectionId = lease.connectionId
       true
@@ -1631,8 +1701,13 @@ class PopopxBlindRelayProductionHost(
       replyQueues.values.filter { it.releasing || it.expiresAtMillis <= nowMillis }.toList()
     }
     for (lease in expiredReplies) {
-      if (cleanupLease(lease, if (lease.releasing) "retry" else "ttl_expired")) cleaned += 1
+      val reason = if (lease.releasing) "retry" else "ttl_expired"
+      if (cleanupLease(lease, reason)) {
+        cleaned += 1
+        cleaned += cleanupRetainedDeliveries(reason)
+      }
     }
+    cleaned += cleanupRetainedDeliveries("reply_retired")
     val expiredDeliveries = synchronized(lock) {
       deliveries.values.filter {
         !it.directTarget && !it.active && (it.releasing || it.expiresAtMillis <= nowMillis)
