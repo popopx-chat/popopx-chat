@@ -74,14 +74,14 @@ object PopopxMeshBoundChatPolicy {
         suppressConnectPrompt = false,
       )
     }
-    val bound = isMeshBound(meshEnabled, contact.contactId, links)
+    val connectFlow =
+      (contact.nextConnectPrepared && contact.preparedContact != null) || contact.nextAcceptContactRequest
+    val bound = isMeshBound(meshEnabled, contact.contactId, links) && !connectFlow
     val smpSendable = smpSendable(chatInfo)
     val preferMesh = bound && (!smpSendable || route != PopopxChatTransport.ONLINE || peerInRange)
-    val replacedByConnectFlow =
-      (contact.nextConnectPrepared && contact.preparedContact != null) || contact.nextAcceptContactRequest
     return PopopxMeshBoundChatState(
       meshBound = bound,
-      composerVisible = bound || !replacedByConnectFlow,
+      composerVisible = bound || !connectFlow,
       composerEnabled = bound || smpSendable,
       preferMeshTransport = preferMesh,
       showBleStatus = bound && preferMesh,

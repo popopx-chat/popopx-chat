@@ -59,7 +59,7 @@ class PopopxMeshBoundChatPolicyTest {
   }
 
   @Test
-  fun deletedSmpLinkWithPreparedOrAcceptingPromptStillShowsBoundComposer() {
+  fun preparedOrAcceptingContactKeepsConnectFlowEvenWithMeshBinding() {
     val prepared =
       Contact.sampleData.copy(
         contactId = 7L,
@@ -77,11 +77,35 @@ class PopopxMeshBoundChatPolicyTest {
         links = listOf(link()),
         route = PopopxChatTransport.ONLINE,
       )
-    assertTrue(preparedState.composerVisible)
-    assertTrue(preparedState.composerEnabled)
-    assertTrue(preparedState.preferMeshTransport)
-    assertTrue(preparedState.suppressConnectPrompt)
+    assertFalse(preparedState.meshBound, "a prepared contact must surface the SMP connect flow, not mesh")
+    assertFalse(preparedState.composerVisible)
+    assertFalse(preparedState.composerEnabled)
+    assertFalse(preparedState.preferMeshTransport)
+    assertFalse(preparedState.showBleStatus)
+    assertFalse(preparedState.suppressConnectPrompt)
 
+    val accepting =
+      Contact.sampleData.copy(
+        contactId = 7L,
+        activeConn = null,
+        contactStatus = ContactStatus.Active,
+        contactRequestId = 42L,
+      )
+    val acceptingState =
+      PopopxMeshBoundChatPolicy.stateFor(
+        chatInfo = chat(accepting),
+        meshEnabled = true,
+        links = listOf(link()),
+        route = PopopxChatTransport.ONLINE,
+      )
+    assertFalse(acceptingState.meshBound, "a pending incoming request must surface the accept flow, not mesh")
+    assertFalse(acceptingState.composerVisible)
+    assertFalse(acceptingState.preferMeshTransport)
+    assertFalse(acceptingState.suppressConnectPrompt)
+  }
+
+  @Test
+  fun deletedSmpLinkWithMeshBindingStillShowsBoundComposer() {
     val deleted =
       Contact.sampleData.copy(
         contactId = 7L,
