@@ -193,40 +193,40 @@ private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath:
 struct PopopxOfflineBridgeTests {
     // MARK: - Module 1: switches
 
-    @Test("pairing policy persists and the mesh fuse defaults on while remembering an explicit off")
+    @Test("pairing policy and mesh fuse persist for the next instance")
     func switchesRoundTrip() async throws {
         let sandbox = try MeshSandbox()
         defer { sandbox.reset() }
         let first = try sandbox.makeStore()
         #expect(await first.pairingPolicy == .manualConfirm)
-        #expect(await first.meshEnabled == true, "the fuse is on by default")
+        #expect(await first.meshEnabled == false)
 
         await first.updatePairingPolicy(.autoSilent)
-        await first.updateMeshEnabled(false)
+        await first.updateMeshEnabled(true)
 
         let second = try sandbox.makeStore()
         #expect(await second.pairingPolicy == .autoSilent)
-        #expect(await second.meshEnabled == false)
+        #expect(await second.meshEnabled == true)
 
-        await second.updateMeshEnabled(true)
-        #expect(try await sandbox.makeStore().meshEnabled == true)
+        await second.updateMeshEnabled(false)
+        #expect(try await sandbox.makeStore().meshEnabled == false)
     }
 
-    @Test("seeding pins the fuse default once and never overrides an explicit off")
-    func seedMeshEnabledDefaultRespectsExplicitChoice() throws {
+    @Test("the mesh fuse defaults off on a fresh suite until the owner turns it on")
+    func meshEnabledDefaultsOffUntilTurnedOn() throws {
         let sandbox = try MeshSandbox()
         defer { sandbox.reset() }
         let defaults = try #require(UserDefaults(suiteName: sandbox.suiteName))
 
-        #expect(IdentityMappingStore.meshEnabledIsOn(defaults: defaults), "an absent key reads as on")
-        #expect(IdentityMappingStore.seedMeshEnabledDefaultIfUnset(defaults: defaults))
-        #expect(defaults.object(forKey: IdentityMappingStore.meshEnabledDefaultsKey) as? Bool == true)
-        #expect(!IdentityMappingStore.seedMeshEnabledDefaultIfUnset(defaults: defaults), "seeding is one-shot")
+        #expect(!IdentityMappingStore.meshEnabledIsOn(defaults: defaults), "an absent key reads as off")
+        #expect(defaults.object(forKey: IdentityMappingStore.meshEnabledDefaultsKey) == nil,
+                "nothing seeds the fuse key into a fresh suite")
+
+        defaults.set(true, forKey: IdentityMappingStore.meshEnabledDefaultsKey)
+        #expect(IdentityMappingStore.meshEnabledIsOn(defaults: defaults))
 
         defaults.set(false, forKey: IdentityMappingStore.meshEnabledDefaultsKey)
-        #expect(!IdentityMappingStore.meshEnabledIsOn(defaults: defaults))
-        #expect(!IdentityMappingStore.seedMeshEnabledDefaultIfUnset(defaults: defaults))
-        #expect(defaults.object(forKey: IdentityMappingStore.meshEnabledDefaultsKey) as? Bool == false,
+        #expect(!IdentityMappingStore.meshEnabledIsOn(defaults: defaults),
                 "an explicit off survives every later launch")
     }
 
@@ -373,8 +373,8 @@ struct PopopxOfflineBridgeTests {
         #expect(await next.pairingPolicy == .manualConfirm)
         #expect(await next.meshEnabled == false)
         let wipedDefaults = try #require(UserDefaults(suiteName: sandbox.suiteName))
-        #expect(wipedDefaults.object(forKey: IdentityMappingStore.meshEnabledDefaultsKey) as? Bool == false,
-                "the wipe writes an explicit off so the next launch stays down")
+        #expect(wipedDefaults.object(forKey: IdentityMappingStore.meshEnabledDefaultsKey) == nil,
+                "the wipe removes the fuse key so the next launch stays off")
         #expect(await next.allMappings().isEmpty)
         try FileManager.default.removeItem(at: documents)
     }
@@ -402,8 +402,8 @@ struct PopopxOfflineBridgeTests {
         #expect(await next.pairingPolicy == .manualConfirm)
         #expect(await next.meshEnabled == false)
         let wipedDefaults = try #require(UserDefaults(suiteName: sandbox.suiteName))
-        #expect(wipedDefaults.object(forKey: IdentityMappingStore.meshEnabledDefaultsKey) as? Bool == false,
-                "the switch step still leaves an explicit off after the Keychain failure")
+        #expect(wipedDefaults.object(forKey: IdentityMappingStore.meshEnabledDefaultsKey) == nil,
+                "the switch step still removes the fuse key after the Keychain failure")
         try FileManager.default.removeItem(at: documents)
     }
 

@@ -7147,7 +7147,7 @@ server test failure */
 "Sent via a nearby online relay" = "Lähetetty läheisen verkkoyhteydessä olevan välittäjän kautta";
 "Default hop limit" = "Oletushyppyraja";
 "Allow anonymous Internet bridge for nearby offline devices" = "Salli anonyymi internetsilta lähellä oleville offline-laitteille";
-"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "Kun Bluetooth on päällä, tämä laite auttaa oletuksena lähellä olevia offline-laitteita välittämään päästä päähän salattuja viestejä. Välityssolmut eivät voi purkaa minkään viestin sisältöä.";
+"When Bluetooth mesh is on, encrypted blind relay is enabled by default to help nearby offline devices communicate. Relay nodes cannot decrypt any message content." = "Kun Bluetooth-mesh on päällä, salattu sokeavälitys on oletuksena käytössä, jotta lähellä olevat offline-laitteet voivat viestiä. Välityssolmut eivät voi purkaa minkään viestin sisältöä.";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Oletushyppyraja määrittää, kuinka monta Bluetooth-välityshyppyä uusi viesti voi kulkea (1...7, oletus 5; kova yläraja 7). Anonyymi silta välittää vain pieniä teksti-/ohjauskuoria, joissa on jo kelvollinen SMP-toimitusalainde, eikä koskaan vain paikallisen meshin paketteja.";
 "Advanced" = "Lisäasetukset";
 "Sending offline" = "Lähetetään offline-tilassa";

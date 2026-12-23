@@ -5822,7 +5822,7 @@
 "Sent via a nearby online relay" = "근처 온라인 중계 노드를 통해 전송됨";
 "Default hop limit" = "기본 홉 제한";
 "Allow anonymous Internet bridge for nearby offline devices" = "근처 오프라인 기기를 위한 익명 인터넷 브리지 허용";
-"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "Bluetooth가 켜져 있으면 이 기기는 기본적으로 근처 오프라인 기기를 대신해 종단 간 암호화된 메시지를 중계합니다. 중계 노드는 어떤 메시지 내용도 복호화할 수 없습니다.";
+"When Bluetooth mesh is on, encrypted blind relay is enabled by default to help nearby offline devices communicate. Relay nodes cannot decrypt any message content." = "Bluetooth 메시가 켜져 있으면 근처 오프라인 기기의 통신을 돕기 위해 암호화된 블라인드 중계가 기본적으로 활성화됩니다. 중계 노드는 어떤 메시지 내용도 복호화할 수 없습니다.";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "기본 홉 제한은 새 메시지가 거칠 수 있는 Bluetooth 중계 홉 수를 제어합니다(1...7, 기본값 5, 최대 7). 익명 브리지는 유효한 SMP 전달 헤더가 있는 작은 텍스트/제어 봉투만 전달하며 로컬 메시 전용 패킷은 절대 전달하지 않습니다.";
 "Advanced" = "고급";
 "Sending offline" = "오프라인으로 보내는 중";

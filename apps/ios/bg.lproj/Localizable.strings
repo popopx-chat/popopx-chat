@@ -8160,7 +8160,7 @@ server test failure */
 "Sent via a nearby online relay" = "Изпратено през близък онлайн релей";
 "Default hop limit" = "Лимит по подразбиране за хопове";
 "Allow anonymous Internet bridge for nearby offline devices" = "Разрешаване на анонимен интернет мост за близки офлайн устройства";
-"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "Когато Bluetooth е включен, това устройство по подразбиране помага на близки офлайн устройства да препращат съобщения, криптирани от край до край. Възлите за препращане не могат да дешифрират никакво съдържание на съобщения.";
+"When Bluetooth mesh is on, encrypted blind relay is enabled by default to help nearby offline devices communicate. Relay nodes cannot decrypt any message content." = "Когато Bluetooth mesh мрежата е включена, криптираното сляпо препращане е включено по подразбиране, за да помага на близки офлайн устройства да комуникират. Възлите за препращане не могат да дешифрират никакво съдържание на съобщения.";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Лимитът по подразбиране за хопове контролира колко Bluetooth релейни хопа може да поеме ново съобщение (1...7, по подразбиране 5; твърд таван 7). Анонимният мост препраща само малки текстови/контролни пликове с валиден SMP заглавен ред за доставка и никога пакети само за локалната мрежа.";
 "Advanced" = "Разширени";
 "Sending offline" = "Изпраща се офлайн";

@@ -10048,7 +10048,7 @@ alert title */
 "Sent via a nearby online relay" = "Надіслано через найближчий онлайн-ретранслятор";
 "Default hop limit" = "Типове обмеження переходів";
 "Allow anonymous Internet bridge for nearby offline devices" = "Дозволити анонімний інтернет-шлюз для найближчих офлайн-пристроїв";
-"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "Коли Bluetooth увімкнено, цей пристрій за замовчуванням допомагає найближчим офлайн-пристроям пересилати повідомлення з наскрізним шифруванням. Вузли ретрансляції не можуть розшифрувати жодного вмісту повідомлень.";
+"When Bluetooth mesh is on, encrypted blind relay is enabled by default to help nearby offline devices communicate. Relay nodes cannot decrypt any message content." = "Коли Bluetooth mesh-мережа ввімкнена, зашифровану сліпу ретрансляцію ввімкнено за замовчуванням, щоб допомагати найближчим офлайн-пристроям спілкуватися. Вузли ретрансляції не можуть розшифрувати жодного вмісту повідомлень.";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Типове обмеження переходів визначає, скільки Bluetooth-переходів може пройти нове повідомлення (1...7, типово 5; жорстка межа 7). Анонімний шлюз пересилає лише невеликі текстові/керівні конверти з чинним заголовком доставки SMP і ніколи — пакети лише локальної сітки.";
 "Advanced" = "Додатково";
 "Sending offline" = "Надсилання поза мережею";

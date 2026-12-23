@@ -49,11 +49,11 @@ public enum PopopxMeshAdvancedSettings {
         defaults.set(PopopxMeshHopPolicy.clamped(value), forKey: defaultHopTTLKey)
     }
 
-    /// Anonymous Internet bridge is on by default, matching the blind relay: an online device whose
-    /// mesh fuse is on forwards opaque bridge envelopes unless its owner explicitly turned it off.
+    /// Anonymous Internet bridge is off until the Bluetooth mesh is turned on: enabling the mesh
+    /// links the anonymous relay on (`enableAnonymousRelayWhenMeshTurnsOn`), and an explicit off
+    /// from the settings switch persists across mesh toggles and launches.
     public static func allowAnonymousBridge(defaults: UserDefaults = .standard) -> Bool {
-        guard defaults.object(forKey: allowAnonymousBridgeKey) != nil else { return true }
-        return defaults.bool(forKey: allowAnonymousBridgeKey)
+        defaults.bool(forKey: allowAnonymousBridgeKey)
     }
 
     public static func setAllowAnonymousBridge(_ enabled: Bool, defaults: UserDefaults = .standard) {

@@ -242,13 +242,18 @@ struct PopopxMeshBlindRelayTests {
         queueID: "queue-remote"
     )
 
-    @Test("anonymous blind relay and anonymous bridge default on, refuse when either is off, and admit with a per-peer grant")
-    func blindRelaySettingsDefaultOnAndAdmissionTruthTable() throws {
+    @Test("anonymous blind relay and anonymous bridge default off, link on with the mesh, and admit strangers only with both on or a per-peer grant")
+    func blindRelaySettingsDefaultOffLinkWithMeshAndAdmissionTruthTable() throws {
         let suite = "popopx.blindrelay.tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let stranger = island.meshPublicKeyHex
 
+        #expect(!PopopxMeshAdvancedSettings.allowAnonymousBlindRelay(defaults: defaults))
+        #expect(!PopopxMeshAdvancedSettings.allowAnonymousBridge(defaults: defaults))
+        #expect(!PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger, defaults: defaults))
+
+        PopopxMeshAdvancedSettings.enableAnonymousRelayWhenMeshTurnsOn(defaults: defaults)
         #expect(PopopxMeshAdvancedSettings.allowAnonymousBlindRelay(defaults: defaults))
         #expect(PopopxMeshAdvancedSettings.allowAnonymousBridge(defaults: defaults))
         #expect(PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger, defaults: defaults))
@@ -275,8 +280,36 @@ struct PopopxMeshBlindRelayTests {
         #expect(!PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant("zz", defaults: defaults))
     }
 
-    @Test("blind island admits a stranger on a fresh defaults suite with no toggle touched")
-    func islandAdmitsByDefault() async throws {
+    @Test("turning the mesh on links the anonymous relay on unless the owner explicitly switched it off")
+    func meshEnableLinksAnonymousRelayUnlessExplicitlyOff() throws {
+        let suite = "popopx.blindrelay.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let stranger = island.meshPublicKeyHex
+
+        PopopxMeshAdvancedSettings.enableAnonymousRelayWhenMeshTurnsOn(defaults: defaults)
+        #expect(PopopxMeshAdvancedSettings.allowAnonymousBridge(defaults: defaults))
+        #expect(PopopxMeshAdvancedSettings.allowAnonymousBlindRelay(defaults: defaults))
+        #expect(PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger, defaults: defaults))
+
+        // An explicit off on the bridge toggle survives the next mesh turn-on and stays remembered.
+        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(false, defaults: defaults)
+        PopopxMeshAdvancedSettings.enableAnonymousRelayWhenMeshTurnsOn(defaults: defaults)
+        #expect(!PopopxMeshAdvancedSettings.allowAnonymousBridge(defaults: defaults))
+        #expect(!PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger, defaults: defaults))
+        #expect(defaults.object(forKey: PopopxMeshAdvancedSettings.allowAnonymousBridgeKey) as? Bool == false)
+
+        // An explicit off on the blind relay key survives the link too.
+        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(true, defaults: defaults)
+        PopopxMeshAdvancedSettings.setAllowAnonymousBlindRelay(false, defaults: defaults)
+        PopopxMeshAdvancedSettings.enableAnonymousRelayWhenMeshTurnsOn(defaults: defaults)
+        #expect(!PopopxMeshAdvancedSettings.allowAnonymousBlindRelay(defaults: defaults))
+        #expect(!PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger, defaults: defaults))
+        #expect(defaults.object(forKey: PopopxMeshAdvancedSettings.allowAnonymousBlindRelayKey) as? Bool == false)
+    }
+
+    @Test("blind island refuses strangers on a fresh defaults suite until the mesh links the relay on")
+    func islandAdmissionWaitsForMeshLinkedRelay() async throws {
         let suite = "popopx.blindrelay.tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -291,6 +324,17 @@ struct PopopxMeshBlindRelayTests {
             nonceProvider: { Data(repeating: 0x51, count: 16) }
         )
 
+        let refused = await ledger.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            islandIdentity: island,
+            ttlSec: 600,
+            now: now
+        )
+        #expect(failureError(refused) == .unauthorizedSender)
+        let refusedCount = await ledger.count(now: now)
+        #expect(refusedCount == 0)
+
+        PopopxMeshAdvancedSettings.enableAnonymousRelayWhenMeshTurnsOn(defaults: defaults)
         let admitted = try await ledger.prepareAnonymousRegistration(
             bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
             islandIdentity: island,
@@ -302,7 +346,7 @@ struct PopopxMeshBlindRelayTests {
         #expect(admittedCount == 1)
     }
 
-    @Test("blind island refuses strangers when anonymous bridge is off and admits them once it is on")
+    @Test("blind island refuses strangers until the mesh links the anonymous relay on")
     func islandAdmissionFollowsSettings() async throws {
         let suite = "popopx.blindrelay.tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -318,7 +362,7 @@ struct PopopxMeshBlindRelayTests {
             nonceProvider: { Data(repeating: 0x51, count: 16) }
         )
 
-        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(false, defaults: defaults)
+        // Fresh defaults: the relay is untouched and not linked yet, so strangers are refused.
         let refused = await ledger.prepareAnonymousRegistration(
             bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
             islandIdentity: island,
@@ -334,7 +378,7 @@ struct PopopxMeshBlindRelayTests {
         let refusedCount = await ledger.count(now: now)
         #expect(refusedCount == 0)
 
-        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(true, defaults: defaults)
+        PopopxMeshAdvancedSettings.enableAnonymousRelayWhenMeshTurnsOn(defaults: defaults)
         let admitted = try await ledger.prepareAnonymousRegistration(
             bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
             islandIdentity: island,

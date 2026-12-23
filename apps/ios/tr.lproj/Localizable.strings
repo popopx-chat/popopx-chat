@@ -10039,7 +10039,7 @@ alert title */
 "Sent via a nearby online relay" = "Yakındaki çevrimiçi aktarıcı üzerinden gönderildi";
 "Default hop limit" = "Varsayılan atlama sınırı";
 "Allow anonymous Internet bridge for nearby offline devices" = "Yakındaki çevrimdışı cihazlar için anonim İnternet köprüsüne izin ver";
-"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "Bluetooth açıkken bu cihaz, yakındaki çevrimdışı cihazların uçtan uca şifreli mesajları iletmesine varsayılan olarak yardımcı olur. Aktarma düğümleri hiçbir mesaj içeriğini çözemez.";
+"When Bluetooth mesh is on, encrypted blind relay is enabled by default to help nearby offline devices communicate. Relay nodes cannot decrypt any message content." = "Bluetooth örgü ağı açıkken, yakındaki çevrimdışı cihazların iletişim kurmasına yardımcı olmak için şifreli kör aktarma varsayılan olarak etkinleştirilir. Aktarma düğümleri hiçbir mesaj içeriğini çözemez.";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Varsayılan atlama sınırı, yeni bir iletinin kaç Bluetooth aktarıcı atlaması yapabileceğini denetler (1...7, varsayılan 5; kesin üst sınır 7). Anonim köprü yalnızca geçerli bir SMP teslim başlığı taşıyan küçük metin/denetim zarflarını iletir ve asla yalnızca yerel mesh paketlerini iletmez.";
 "Advanced" = "Gelişmiş";
 "Sending offline" = "Çevrimdışı gönderiliyor";

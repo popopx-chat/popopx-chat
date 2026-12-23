@@ -7414,7 +7414,7 @@ server test failure */
 "Sent via a nearby online relay" = "近くのオンライン中継ノード経由で送信";
 "Default hop limit" = "デフォルトのホップ上限";
 "Allow anonymous Internet bridge for nearby offline devices" = "近くのオフライン端末のために匿名の中継を許可";
-"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "Bluetooth がオンのとき、このデバイスは近くのオフライン端末に代わってエンドツーエンド暗号化メッセージの中継を既定で行います。中継ノードはメッセージの内容を一切復号できません。";
+"When Bluetooth mesh is on, encrypted blind relay is enabled by default to help nearby offline devices communicate. Relay nodes cannot decrypt any message content." = "Bluetooth メッシュがオンのとき、近くのオフライン端末の通信を助けるため、暗号化されたブラインド中継が既定で有効になります。中継ノードはメッセージの内容を一切復号できません。";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "デフォルトのホップ上限は、新しいメッセージが経由できる Bluetooth 中継ホップ数を制御します（1...7、デフォルト 5、上限 7）。匿名中継は、有効な SMP 配送ヘッダーを含む小さなテキスト／制御エンベロープのみを転送し、ローカルメッシュ専用パケットは決して転送しません。";
 "Advanced" = "詳細設定";
 "Sending offline" = "オフラインで送信中";

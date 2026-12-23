@@ -4879,8 +4879,8 @@ private func showClientNotice(_ server: String, _ preset: Bool, _ expiresAt: Dat
 enum PopopxMeshFuse {
     /// The key, written by `IdentityMappingStore.meshEnabled` and read by the package's
     /// `PopopxMeshKillSwitch.enabledDefaultsKey` — the same string, which is
-    /// `chat.popopx.mesh.enabled`. On by default: the app seeds an absent key with true at launch,
-    /// and only an explicit false (the user's switch or a panic wipe) keeps the mesh off.
+    /// `chat.popopx.mesh.enabled`. Off by default, because `UserDefaults.bool` on an absent key is
+    /// false and a fuse must not be on just because nobody decided yet.
     ///
     /// The literal is the app's own copy on purpose: the receive pump reads this switch
     /// *synchronously* on every `contactConnected` (see `PopopxMeshRuntime.feedSessionEvent`), and the
@@ -4891,7 +4891,7 @@ enum PopopxMeshFuse {
 
     /// Thread-safe, non-isolated, and cheap: `UserDefaults` is documented for exactly this.
     static var isOn: Bool {
-        IdentityMappingStore.meshEnabledIsOn()
+        UserDefaults.standard.bool(forKey: defaultsKey)
     }
 }
 
@@ -9083,10 +9083,6 @@ final class PopopxMeshRuntime: ObservableObject {
         let profileName: @MainActor () -> String? = {
             ChatModel.shared.currentUser?.profile.displayName
         }
-        // The fuse is on by default: pin that default before the kill switch reads the key, so an
-        // explicit off from the user (or a panic wipe) is the only way the mesh stays down. The seed
-        // is a no-op once the key exists.
-        IdentityMappingStore.seedMeshEnabledDefaultIfUnset()
         let killSwitch = PopopxMeshKillSwitch(
             engine: backend,
             healthMonitor: healthMonitor,
@@ -9262,6 +9258,11 @@ final class PopopxMeshRuntime: ObservableObject {
         pairingPolicy = await mappingStore.pairingPolicy
         await killSwitch.restoreOnLaunch()
         isFuseOn = killSwitch.isEnabled
+        if isFuseOn {
+            // The mesh was already on when this launch restored it: keep the anonymous blind relay
+            // linked on with it unless the owner explicitly switched the relay off.
+            PopopxMeshAdvancedSettings.enableAnonymousRelayWhenMeshTurnsOn()
+        }
         // A hidden blind-relay route persisted before a relaunch may already be past its TTL; sweep
         // it before anything else so the temporary contact it opened is deleted, not only hidden.
         await PopopxBlindRelaySilentHostDriver.shared.sweepExpiredRoutes()
@@ -9282,7 +9283,11 @@ final class PopopxMeshRuntime: ObservableObject {
     }
 
     /// Turn it on or off directly. ON takes a clean start; OFF takes a complete stop, and it can be done over again.
+    /// Turning it on also links the anonymous blind relay on, unless the owner already switched it off.
     func setFuse(_ enabled: Bool) async {
+        if enabled {
+            PopopxMeshAdvancedSettings.enableAnonymousRelayWhenMeshTurnsOn()
+        }
         await killSwitch.setEnabled(enabled)
         isFuseOn = killSwitch.isEnabled
     }

@@ -18,15 +18,29 @@ import Foundation
 public extension PopopxMeshAdvancedSettings {
     static let allowAnonymousBlindRelayKey = "chat.popopx.mesh.advanced.allowAnonymousBlindRelay"
 
-    /// Anonymous blind relay is on by default: an online device that already forwards bridge traffic
-    /// accepts unfamiliar island registrations and hands back its one-time return header.
+    /// Anonymous blind relay is off until the Bluetooth mesh is turned on: enabling the mesh links
+    /// it on together with the anonymous bridge, and an explicit off on either key survives.
     static func allowAnonymousBlindRelay(defaults: UserDefaults = .standard) -> Bool {
-        guard defaults.object(forKey: allowAnonymousBlindRelayKey) != nil else { return true }
-        return defaults.bool(forKey: allowAnonymousBlindRelayKey)
+        defaults.bool(forKey: allowAnonymousBlindRelayKey)
     }
 
     static func setAllowAnonymousBlindRelay(_ enabled: Bool, defaults: UserDefaults = .standard) {
         defaults.set(enabled, forKey: allowAnonymousBlindRelayKey)
+    }
+
+    /// Links the anonymous blind relay to the mesh fuse: turning the mesh on turns the anonymous
+    /// bridge and the blind relay on with it, unless the owner already switched the relay off — an
+    /// explicit `false` on either key is remembered and is never overwritten here.
+    public static func enableAnonymousRelayWhenMeshTurnsOn(defaults: UserDefaults = .standard) {
+        let explicitlyOff = defaults.object(forKey: allowAnonymousBridgeKey) as? Bool == false
+            || defaults.object(forKey: allowAnonymousBlindRelayKey) as? Bool == false
+        guard !explicitlyOff else {
+            PopopxMeshLog.route.info("⚙️ anonymous relay stays off: the owner switched it off")
+            return
+        }
+        setAllowAnonymousBridge(true, defaults: defaults)
+        setAllowAnonymousBlindRelay(true, defaults: defaults)
+        PopopxMeshLog.route.notice("⚙️ anonymous blind relay linked on with the mesh")
     }
 
     /// Whether this mesh key may register a reverse beacon without a bound friend: either the

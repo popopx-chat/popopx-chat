@@ -224,7 +224,12 @@ public final class PopopxMeshSettingsModel: ObservableObject {
     }
 
     /// Global kill switch, through the fuse — the only component allowed to start or stop a radio.
+    /// Turning the mesh on also links the anonymous blind relay on, unless the owner already turned
+    /// that relay off; the relay keys are written before the fuse starts anything.
     public func setFuseEnabled(_ enabled: Bool) async {
+        if enabled, killSwitch != nil {
+            PopopxMeshAdvancedSettings.enableAnonymousRelayWhenMeshTurnsOn(defaults: defaults)
+        }
         await killSwitch?.setEnabled(enabled)
         await refresh()
     }
@@ -294,9 +299,9 @@ public final class PopopxMeshSettingsModel: ObservableObject {
 
 @MainActor
 public struct MeshPrivacySettingsView: View {
-    /// The fuse's key, spelled once: `chat.popopx.mesh.enabled`. On by default: the host seeds an
-    /// absent key with true before the fuse starts, and only an explicit false keeps the radio off.
-    @AppStorage(PopopxMeshKillSwitch.enabledDefaultsKey) private var fuseEnabled = true
+    /// The fuse's key, spelled once: `chat.popopx.mesh.enabled`. Off by default, which is what
+    /// `UserDefaults.bool` on an absent key already answers.
+    @AppStorage(PopopxMeshKillSwitch.enabledDefaultsKey) private var fuseEnabled = false
 
     @ObservedObject private var model: PopopxMeshSettingsModel
 
@@ -337,7 +342,7 @@ public struct MeshPrivacySettingsView: View {
                 )
                 + Text("\n")
                 + Text(
-                    "When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content."
+                    "When Bluetooth mesh is on, encrypted blind relay is enabled by default to help nearby offline devices communicate. Relay nodes cannot decrypt any message content."
                 )
                 + Text("\nCurrently: ")
                 + Text(verbatim: MeshPrivacySettingsView.words(for: model.activity))

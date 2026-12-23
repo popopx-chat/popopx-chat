@@ -5822,7 +5822,7 @@
 "Sent via a nearby online relay" = "Enviado por um relé online próximo";
 "Default hop limit" = "Limite de saltos padrão";
 "Allow anonymous Internet bridge for nearby offline devices" = "Permitir ponte anônima à Internet para dispositivos offline próximos";
-"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "Com o Bluetooth ligado, este dispositivo ajuda por padrão os dispositivos offline próximos a retransmitir mensagens criptografadas de ponta a ponta. Nós de retransmissão não conseguem descriptografar o conteúdo de nenhuma mensagem.";
+"When Bluetooth mesh is on, encrypted blind relay is enabled by default to help nearby offline devices communicate. Relay nodes cannot decrypt any message content." = "Com a malha Bluetooth ativada, a retransmissão cega criptografada é ativada por padrão para ajudar os dispositivos offline próximos a se comunicarem. Nós de retransmissão não conseguem descriptografar o conteúdo de nenhuma mensagem.";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "O limite de saltos padrão controla quantos saltos de relé Bluetooth uma nova mensagem pode percorrer (1...7, padrão 5; teto rígido 7). A ponte anônima só encaminha pequenos envelopes de texto/controle que já carregam um cabeçalho de entrega SMP válido e nunca pacotes somente mesh local.";
 "Advanced" = "Avançado";
 "Sending offline" = "Enviando offline";

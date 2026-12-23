@@ -5824,7 +5824,7 @@
 "Sent via a nearby online relay" = "أُرسلت عبر عقدة ترحيل قريبة متصلة بالإنترنت";
 "Default hop limit" = "الحد الافتراضي للقفزات";
 "Allow anonymous Internet bridge for nearby offline devices" = "السماح بعبور إنترنت مجهول للأجهزة القريبة غير المتصلة";
-"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "عند تشغيل Bluetooth، يساعد هذا الجهاز افتراضيًا الأجهزة القريبة غير المتصلة على ترحيل رسائل مشفّرة من الطرف إلى الطرف. لا يمكن لعُقد الترحيل فك تشفير أي محتوى من الرسائل.";
+"When Bluetooth mesh is on, encrypted blind relay is enabled by default to help nearby offline devices communicate. Relay nodes cannot decrypt any message content." = "عند تشغيل شبكة Bluetooth Mesh، يتم تفعيل الترحيل الأعمى المشفّر افتراضيًا لمساعدة الأجهزة القريبة غير المتصلة على التواصل. لا يمكن لعُقد الترحيل فك تشفير أي محتوى من الرسائل.";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "يتحكم الحد الافتراضي للقفزات في عدد قفزات ترحيل Bluetooth التي قد تأخذها رسالة جديدة (1...7، الافتراضي 5؛ الحد الأقصى الثابت 7). لا يعبر المجهول سوى مغلفات نصية/تحكم صغيرة تحمل بالفعل ترويسة تسليم SMP صالحة، ولا يعبر أبدًا الحزم المحلية فقط.";
 "Advanced" = "متقدم";
 "Sending offline" = "جارٍ الإرسال دون اتصال";
