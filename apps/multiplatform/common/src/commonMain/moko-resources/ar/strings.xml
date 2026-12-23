@@ -5407,4 +5407,21 @@
   <string name="popopx_invite_card_summary_format">رمز الدعوة %1$s</string>
   <string name="popopx_invite_card_connect">اتصال</string>
   <string name="popopx_invite_card_chat_preview">دعوة اتصال مشفّرة · اضغط للاتصال</string>
+  <string name="channels_filter_all">الكل</string>
+  <string name="channels_directory_title">قنوات موصى بها</string>
+  <string name="channels_category_official">رسمي</string>
+  <string name="channels_category_privacy">الخصوصية والأمان</string>
+  <string name="channels_category_mesh">الشبكة دون اتصال</string>
+  <string name="channels_category_creators">المبدعون</string>
+  <string name="channels_default_official_updates_title">تحديثات POPOPX الرسمية</string>
+  <string name="channels_default_official_updates_description">الإصدارات والتنبيهات الأمنية وتحديثات المنتج مباشرة من الفريق.</string>
+  <string name="channels_default_security_notes_title">ملاحظات الأمان</string>
+  <string name="channels_default_security_notes_description">عادات عملية لمراسلة أكثر أماناً، من قفل الجهاز إلى اكتشاف التصيّد.</string>
+  <string name="channels_default_privacy_basics_title">أساسيات الخصوصية والتشفير</string>
+  <string name="channels_default_privacy_basics_description">أدلة مبسطة حول التشفير من الطرف إلى الطرف ومفاتيح الهوية والتخزين المحلي.</string>
+  <string name="channels_default_mesh_handbook_title">دليل الشبكة دون اتصال</string>
+  <string name="channels_default_mesh_handbook_description">كيف تعمل مرحّلات البلوتوث والرسائل دون اتصال واقتران الأجهزة المجاورة عملياً.</string>
+  <string name="channels_default_creator_journal_title">يوميات المبدعين</string>
+  <string name="channels_default_creator_journal_description">يشارك المبدعون المستقلون عملياتهم وإلهامهم وقصصهم خلف قنوات الفيديو المشفّرة.</string>
+  <string name="channels_tip_qr_unavailable">تعذّر ترميز رابط الدفع هذا كرمز QR.</string>
 </resources>

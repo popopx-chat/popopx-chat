@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import boofcv.alg.fiducial.qrcode.QrCode
 import chat.popopx.common.channels.PopopxChannelVideo
+import chat.popopx.common.channels.popopxChannelLocalizedTitle
 import chat.popopx.common.discover.PopopxSubscriptionEngine
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.tips.PopopxComputeTipBlocker
@@ -78,6 +79,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
+import java.util.Locale
 
 // The dual-track tip sheet. Currency track: the routes come from the creator's verified `manifest.json`,
 // never re-quoted; the payer sees one reference id next to the address and the "I have paid" button sends
@@ -122,6 +124,8 @@ private fun PopopxChannelTipSheet(video: PopopxChannelVideo, close: () -> Unit) 
   val sentText = stringResource(MR.strings.tips_sent_toast)
   val failedText = stringResource(MR.strings.tips_send_failed)
   val qrSide = PopopxSpace.xxl * 4 + PopopxSpace.m
+  val localeTag = Locale.getDefault().toLanguageTag()
+  val localizedTitle = popopxChannelLocalizedTitle(video.id, video.title, localeTag)
 
   ModalView(close = close, cardScreen = true) {
     Column(
@@ -133,7 +137,7 @@ private fun PopopxChannelTipSheet(video: PopopxChannelVideo, close: () -> Unit) 
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
     ) {
       AppBarTitle(stringResource(MR.strings.tips_sheet_title), withPadding = false, bottomPadding = PopopxSpace.xs)
-      Text(video.title, style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground, maxLines = 2)
+      Text(localizedTitle, style = PopopxTypeScale.headline, color = MaterialTheme.colors.onBackground, maxLines = 2)
       Text(video.creator, style = PopopxTypeScale.caption, color = PopopxLabelHint)
 
       if (manifest == null) {
@@ -158,7 +162,11 @@ private fun PopopxChannelTipSheet(video: PopopxChannelVideo, close: () -> Unit) 
         // Amount presets: the receipt and the BIP21 link both read this one selection.
         Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
           TIP_PRESETS.forEach { preset ->
-            AmountChip(selected = amountSats == preset, text = "$preset sats", modifier = Modifier.weight(1f)) {
+            AmountChip(
+              selected = amountSats == preset,
+              text = stringResource(MR.strings.commerce_bot_pay_sats, preset.toString()),
+              modifier = Modifier.weight(1f),
+            ) {
               amountSats = preset
             }
           }
@@ -364,7 +372,7 @@ private fun TipQrPlate(uri: String, side: androidx.compose.ui.unit.Dp) {
       )
     } else {
       Text(
-        stringResource(MR.strings.channels_locked_body),
+        stringResource(MR.strings.channels_tip_qr_unavailable),
         style = PopopxTypeScale.caption,
         color = PopopxLabelHint,
         textAlign = TextAlign.Center,

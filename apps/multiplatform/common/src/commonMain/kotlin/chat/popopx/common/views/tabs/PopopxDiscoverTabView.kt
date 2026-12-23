@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
 import chat.popopx.common.channels.PopopxChannelsFeedView
+import chat.popopx.common.views.channels.PopopxDiscoverChannelsSection
 import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.copilot.PopopxEcoAssistantHost
@@ -1504,45 +1505,11 @@ private fun SheetDone(close: () -> Unit) {
 @Composable
 private fun PopopxDiscoverChannelsRow() {
   if (!appPlatform.isAndroid) return
-  PopopxCard(
-    modifier = Modifier.padding(horizontal = PopopxSpace.gutter, vertical = PopopxSpace.xs),
-    contentPadding = PaddingValues(0.dp),
-  ) {
-    Row(
-      Modifier
-        .fillMaxWidth()
-        .clickable {
-          ModalManager.fullscreen.showCustomModal { close -> PopopxChannelsFeedView(close) }
-        }
-        .padding(PopopxSpace.s),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)
-    ) {
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-          .size(38.dp)
-          .clip(RoundedCornerShape(PopopxRadiusControl))
-          .background(PopopxBrand.copy(alpha = PopopxAlpha.wash))
-      ) {
-        Icon(painterResource(MR.images.ic_videocam_filled), null, Modifier.size(18.dp), tint = PopopxBrand)
-      }
-      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-          stringResource(MR.strings.cabin_channels_title),
-          style = PopopxTypeScale.headline,
-          color = MaterialTheme.colors.onBackground,
-          maxLines = 1
-        )
-        Text(
-          stringResource(MR.strings.channels_entry_subtitle),
-          style = PopopxTypeScale.subheadline,
-          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-          maxLines = 2
-        )
-      }
+  PopopxDiscoverChannelsSection(
+    onOpenChannel = {
+      ModalManager.fullscreen.showCustomModal { close -> PopopxChannelsFeedView(close) }
     }
-  }
+  )
 }
 
 @Composable

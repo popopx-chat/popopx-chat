@@ -5407,4 +5407,21 @@
   <string name="popopx_invite_card_summary_format">邀请码 %1$s</string>
   <string name="popopx_invite_card_connect">点击添加</string>
   <string name="popopx_invite_card_chat_preview">加密连接邀请 · 点击连接</string>
+  <string name="channels_filter_all">全部</string>
+  <string name="channels_directory_title">推荐频道</string>
+  <string name="channels_category_official">官方</string>
+  <string name="channels_category_privacy">隐私与安全</string>
+  <string name="channels_category_mesh">离线网络</string>
+  <string name="channels_category_creators">创作者</string>
+  <string name="channels_default_official_updates_title">POPOPX 官方动态</string>
+  <string name="channels_default_official_updates_description">版本发布、安全公告与产品更新，来自官方团队的一手消息。</string>
+  <string name="channels_default_security_notes_title">安全通讯手记</string>
+  <string name="channels_default_security_notes_description">从设备锁到识别钓鱼，分享守护日常沟通的实用安全习惯。</string>
+  <string name="channels_default_privacy_basics_title">隐私与加密基础</string>
+  <string name="channels_default_privacy_basics_description">用通俗的语言讲清端到端加密、身份密钥与本地存储。</string>
+  <string name="channels_default_mesh_handbook_title">离线网状网络手册</string>
+  <string name="channels_default_mesh_handbook_description">详解蓝牙中继、断网通信与邻居设备配对的实际用法。</string>
+  <string name="channels_default_creator_journal_title">创作者手记</string>
+  <string name="channels_default_creator_journal_description">独立创作者分享制作过程、灵感来源与加密视频频道背后的故事。</string>
+  <string name="channels_tip_qr_unavailable">无法将此付款链接编码为二维码。</string>
 </resources>

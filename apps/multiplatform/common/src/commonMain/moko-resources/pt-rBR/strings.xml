@@ -5407,4 +5407,21 @@
   <string name="popopx_invite_card_summary_format">Código do convite %1$s</string>
   <string name="popopx_invite_card_connect">Conectar</string>
   <string name="popopx_invite_card_chat_preview">Convite de conexão criptografada · Toque para conectar</string>
+  <string name="channels_filter_all">Todos</string>
+  <string name="channels_directory_title">Canais recomendados</string>
+  <string name="channels_category_official">Oficial</string>
+  <string name="channels_category_privacy">Privacidade e segurança</string>
+  <string name="channels_category_mesh">Malha offline</string>
+  <string name="channels_category_creators">Criadores</string>
+  <string name="channels_default_official_updates_title">Atualizações oficiais da POPOPX</string>
+  <string name="channels_default_official_updates_description">Lançamentos, avisos de segurança e novidades do produto direto da equipe.</string>
+  <string name="channels_default_security_notes_title">Notas de segurança</string>
+  <string name="channels_default_security_notes_description">Hábitos práticos para conversas mais seguras, de bloqueio de aparelho a como identificar phishing.</string>
+  <string name="channels_default_privacy_basics_title">Noções de privacidade e criptografia</string>
+  <string name="channels_default_privacy_basics_description">Guias em linguagem simples sobre criptografia de ponta a ponta, chaves de identidade e armazenamento local.</string>
+  <string name="channels_default_mesh_handbook_title">Manual da malha offline</string>
+  <string name="channels_default_mesh_handbook_description">Como retransmissões Bluetooth, mensagens offline e pareamento de aparelhos próximos funcionam na prática.</string>
+  <string name="channels_default_creator_journal_title">Diário dos criadores</string>
+  <string name="channels_default_creator_journal_description">Criadores independentes compartilham processos, inspiração e histórias por trás dos canais de vídeo criptografados.</string>
+  <string name="channels_tip_qr_unavailable">Não foi possível codificar este link de pagamento como um QR code.</string>
 </resources>

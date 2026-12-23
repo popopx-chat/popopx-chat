@@ -52,6 +52,7 @@ import com.google.android.exoplayer2.ui.AspectRatioFrameLayout
 import com.google.android.exoplayer2.ui.StyledPlayerView
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
+import java.util.Locale
 
 /**
  * The full-screen Channels feed: one video per page, vertical swipe, playback fed by
@@ -69,6 +70,7 @@ actual fun PopopxChannelsFeedView(close: () -> Unit) {
     EmptyChannelsPage(close)
     return
   }
+  val localeTag = Locale.getDefault().toLanguageTag()
   val pagerState = rememberPagerState(pageCount = { videos.size })
   var muted by remember { mutableStateOf(false) }
 
@@ -83,7 +85,7 @@ actual fun PopopxChannelsFeedView(close: () -> Unit) {
     VerticalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
       val video = videos[page]
       if (video.locked) {
-        LockedChannelPage(video)
+        LockedChannelPage(video, popopxChannelLocalizedTitle(video.id, video.title, localeTag))
       } else {
         val active = pagerState.currentPage == page && !pagerState.isScrollInProgress
         ChannelVideoPage(video, active = active, muted = muted)
@@ -132,7 +134,7 @@ actual fun PopopxChannelsFeedView(close: () -> Unit) {
           .padding(horizontal = PopopxSpace.m, vertical = PopopxSpace.l),
       ) {
         Text(
-          current.title,
+          popopxChannelLocalizedTitle(current.id, current.title, localeTag),
           style = PopopxTypeScale.title2,
           color = Color.White,
           maxLines = 2,
@@ -227,7 +229,7 @@ private fun ChannelVideoPage(video: PopopxChannelVideo, active: Boolean, muted: 
 }
 
 @Composable
-private fun LockedChannelPage(video: PopopxChannelVideo) {
+private fun LockedChannelPage(video: PopopxChannelVideo, title: String) {
   Column(
     Modifier.fillMaxSize().padding(horizontal = PopopxSpace.l),
     verticalArrangement = Arrangement.Center,
@@ -236,7 +238,7 @@ private fun LockedChannelPage(video: PopopxChannelVideo) {
     Icon(painterResource(MR.images.ic_lock_filled), null, Modifier.size(36.dp), tint = Color.White.copy(alpha = 0.8f))
     Spacer(Modifier.height(PopopxSpace.m))
     Text(
-      video.title,
+      title,
       style = PopopxTypeScale.title2,
       color = Color.White,
       textAlign = TextAlign.Center,

@@ -15,6 +15,8 @@ expect fun font(name: String, res: String, weight: FontWeight = FontWeight.Norma
 
 expect fun StringResource.localized(): String
 
+expect fun StringResource.localizedForLocale(localeTag: String): String
+
 // Non-@Composable implementation
 expect fun isInNightMode(): Boolean
 

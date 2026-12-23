@@ -5752,4 +5752,21 @@
   <string name="popopx_invite_card_summary_format">Invitation code %1$s</string>
   <string name="popopx_invite_card_connect">Connect</string>
   <string name="popopx_invite_card_chat_preview">Encrypted connection invitation · Tap to connect</string>
+  <string name="channels_filter_all">All</string>
+  <string name="channels_directory_title">Recommended channels</string>
+  <string name="channels_category_official">Official</string>
+  <string name="channels_category_privacy">Privacy &amp; security</string>
+  <string name="channels_category_mesh">Offline mesh</string>
+  <string name="channels_category_creators">Creators</string>
+  <string name="channels_default_official_updates_title">POPOPX Official Updates</string>
+  <string name="channels_default_official_updates_description">Releases, security advisories, and product updates straight from the team.</string>
+  <string name="channels_default_security_notes_title">Security Notes</string>
+  <string name="channels_default_security_notes_description">Practical habits for safer messaging, from device locks to spotting phishing.</string>
+  <string name="channels_default_privacy_basics_title">Privacy &amp; Encryption Basics</string>
+  <string name="channels_default_privacy_basics_description">Plain-language guides to end-to-end encryption, identity keys, and local storage.</string>
+  <string name="channels_default_mesh_handbook_title">Offline Mesh Handbook</string>
+  <string name="channels_default_mesh_handbook_description">How Bluetooth relays, offline messaging, and neighbour pairing work in practice.</string>
+  <string name="channels_default_creator_journal_title">Creator Journal</string>
+  <string name="channels_default_creator_journal_description">Independent creators share their process, inspiration, and stories behind encrypted video channels.</string>
+  <string name="channels_tip_qr_unavailable">Could not encode this payment link as a QR code.</string>
 </resources>

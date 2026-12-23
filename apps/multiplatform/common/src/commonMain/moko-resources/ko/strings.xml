@@ -5407,4 +5407,21 @@
   <string name="popopx_invite_card_summary_format">초대 코드 %1$s</string>
   <string name="popopx_invite_card_connect">연결</string>
   <string name="popopx_invite_card_chat_preview">암호화된 연결 초대 · 탭하여 연결</string>
+  <string name="channels_filter_all">전체</string>
+  <string name="channels_directory_title">추천 채널</string>
+  <string name="channels_category_official">공식</string>
+  <string name="channels_category_privacy">개인정보 및 보안</string>
+  <string name="channels_category_mesh">오프라인 메시</string>
+  <string name="channels_category_creators">크리에이터</string>
+  <string name="channels_default_official_updates_title">POPOPX 공식 업데이트</string>
+  <string name="channels_default_official_updates_description">팀이 직접 전하는 릴리스, 보안 권고, 제품 업데이트.</string>
+  <string name="channels_default_security_notes_title">보안 노트</string>
+  <string name="channels_default_security_notes_description">기기 잠금부터 피싱 구별까지, 더 안전한 소통을 위한 실용 습관.</string>
+  <string name="channels_default_privacy_basics_title">개인정보 및 암호화 기초</string>
+  <string name="channels_default_privacy_basics_description">종단간 암호화, 신원 키, 로컬 저장소를 쉬운 말로 설명하는 안내.</string>
+  <string name="channels_default_mesh_handbook_title">오프라인 메시 핸드북</string>
+  <string name="channels_default_mesh_handbook_description">블루투스 중계, 오프라인 메시징, 이웃 기기 페어링의 실제 동작 방식.</string>
+  <string name="channels_default_creator_journal_title">크리에이터 저널</string>
+  <string name="channels_default_creator_journal_description">독립 크리에이터가 전하는 제작 과정과 영감, 암호화 영상 채널 뒤의 이야기.</string>
+  <string name="channels_tip_qr_unavailable">이 결제 링크를 QR 코드로 만들 수 없어요.</string>
 </resources>
