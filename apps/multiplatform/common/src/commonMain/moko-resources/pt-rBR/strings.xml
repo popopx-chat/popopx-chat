@@ -3325,7 +3325,7 @@
     <string name="server_config_status_never">nenhuma configuração recebida ainda</string>
     <string name="cabin_title">Cabin</string>
     <string name="cabin_switch">Malha Bluetooth offline</string>
-    <string name="cabin_switch_note">Quando isto está desativado, o aplicativo não usa Bluetooth de forma alguma: sem varredura, sem anúncio, sem conexões, e a chave da malha não é usada.</string>
+    <string name="cabin_switch_note">Ativado por padrão: com o Bluetooth do sistema ligado, este aparelho ajuda a retransmitir mensagens offline nas proximidades por retransmissão criptografada segura, sem expor nenhum conteúdo. Quando isto está desativado, o aplicativo não usa Bluetooth de forma alguma: sem varredura, sem anúncio, sem conexões, e a chave da malha não é usada.</string>
     <string name="cabin_switch_on">Ativado</string>
     <string name="cabin_switch_off">Desativado</string>
     <string name="cabin_switch_busy">Alterando…</string>
@@ -3372,14 +3372,14 @@
     <string name="cabin_delivery_bridge_relayed">Retransmitida por um nó de retransmissão Bluetooth</string>
     <string name="cabin_delivery_reverse_delivered">delivered</string>
     <string name="cabin_settings_card_advanced">Saltos da malha e ponte</string>
-    <string name="cabin_settings_advanced_footnote">O encaminhamento multi-salto retransmite apenas textos pequenos e quadros de sinalização. Mídia e envelopes somente locais nunca são enviados à internet.</string>
+    <string name="cabin_settings_advanced_footnote">Com o Bluetooth do sistema ligado, o encaminhamento multi-salto e a retransmissão cega anônima ficam ativados por padrão. Apenas envelopes pequenos criptografados e quadros de sinalização são retransmitidos, sem expor nenhum conteúdo; mídia e envelopes somente locais nunca são enviados à internet.</string>
     <string name="cabin_settings_hop_row">TTL de saltos padrão</string>
     <string name="cabin_settings_hop_note">Faixa 1–7, padrão 5. Pacotes recebidos com TTL de saltos acima de 7 são descartados e contados como risco.</string>
     <string name="cabin_settings_hop_value">%1$d / %2$d</string>
     <string name="cabin_settings_hop_saved_toast">TTL de saltos padrão salvo</string>
     <string name="cabin_settings_hop_failed_toast">Não foi possível salvar o TTL de saltos</string>
-    <string name="cabin_settings_bridge_row">Permitir ponte anônima de Bluetooth para a internet</string>
-    <string name="cabin_settings_bridge_note">Quando online, este dispositivo encaminha envelopes pequenos e cifrados da malha ao relay SMP de destino e devolve um recibo de ponte. Mídia e envelopes somente locais nunca são encaminhados.</string>
+    <string name="cabin_settings_bridge_row">Permitir retransmissão cega anônima via Bluetooth (ativado por padrão)</string>
+    <string name="cabin_settings_bridge_note">Ativado por padrão: com Bluetooth e internet ligados, este dispositivo encaminha envelopes pequenos e criptografados da malha ao relay SMP de destino e devolve um recibo de ponte. Nunca expõe o conteúdo das mensagens; mídia e envelopes somente locais nunca são encaminhados.</string>
     <string name="cabin_settings_bridge_saved_toast">Preferência de ponte salva</string>
     <string name="cabin_settings_bridge_failed_toast">Não foi possível salvar a preferência de ponte</string>
     <string name="cabin_settings_risk_row">Contadores de risco</string>
@@ -3496,7 +3496,7 @@
     <string name="cabin_page_title">Cabin · Bluetooth local</string>
     <string name="cabin_page_explainer">Tudo nesta página está dentro do alcance Bluetooth deste aparelho: as transmissões se espalham sem criptografia pelo salão do Cabin, enquanto o chat privado corre pelo link Noise criptografado com um vizinho. Uma transmissão viaja no máximo %2$d saltos, o repasse é limitado a %1$d saltos, e nada disso cruza a internet pública.</string>
     <string name="cabin_status_title">Interruptor geral e rádio</string>
-    <string name="cabin_fuse_note_on">Quando está aberto este aparelho escaneia, anuncia a si mesmo e repassa para outros aparelhos</string>
+    <string name="cabin_fuse_note_on">Ativado por padrão: enquanto o Bluetooth do sistema estiver ligado, este aparelho escaneia, anuncia a si mesmo e retransmite com segurança mensagens offline nas proximidades para outros aparelhos, sem expor nenhum conteúdo</string>
     <string name="cabin_fuse_note_off">Quando está fechado não há escaneamento, anúncio nem repasse, e todos os números abaixo ficam vazios</string>
     <string name="cabin_fuse_off_footnote">O interruptor geral está fechado: este aparelho não enviou um único byte por Bluetooth.</string>
     <string name="cabin_fuse_off_radio_note">Enquanto o interruptor geral está fechado o rádio nunca é iniciado, então esta linha não tem leitura.</string>
@@ -3592,7 +3592,7 @@
     <string name="cabin_settings_capsule">Configurações</string>
     <string name="cabin_settings_subtitle">O interruptor, a política de emparelhamento, a identidade mesh deste aparelho e os dados que ele guarda, num só lugar.</string>
     <string name="cabin_settings_card_switch">Interruptor da malha e emparelhamento</string>
-    <string name="cabin_settings_switch_footnote">Fechar o interruptor geral para o escaneamento, o anúncio e o repasse Bluetooth de uma vez; as outras linhas desta página continuam legíveis mas não iniciam nenhum objeto Bluetooth.</string>
+    <string name="cabin_settings_switch_footnote">O interruptor geral vem ativado por padrão; fechá-lo para o escaneamento, o anúncio e o repasse Bluetooth de uma vez; as outras linhas desta página continuam legíveis mas não iniciam nenhum objeto Bluetooth.</string>
     <string name="cabin_settings_pairing">Política de emparelhamento por proximidade</string>
     <string name="cabin_settings_policy_subtitle">Decide se o emparelhamento Bluetooth de um aparelho próximo precisa da sua confirmação.</string>
     <string name="cabin_settings_policy_manual">Perguntar antes de emparelhar</string>
@@ -3736,8 +3736,8 @@
   <string name="onboarding_v2_mode_selected">Selected</string>
   <string name="onboarding_v2_push_footnote">The push service carries only the signal that new data is waiting, never the content.</string>
   <string name="onboarding_v2_offline_mesh">Cabin offline mesh</string>
-  <string name="onboarding_v2_offline_mesh_note">When the internet is down, messages hop over nearby devices, up to 7 hops, with no server. Pair face to face with UWB or a tap.</string>
-  <string name="onboarding_v2_bluetooth_permission_note">Bluetooth permission is requested the first time the mesh starts.</string>
+  <string name="onboarding_v2_offline_mesh_note">Ativado por padrão: com o Bluetooth do sistema ligado, este aparelho ajuda a retransmitir mensagens offline nas proximidades em até 7 saltos com criptografia de ponta a ponta e sem expor nenhum conteúdo. Pare presencialmente com UWB ou um toque.</string>
+  <string name="onboarding_v2_bluetooth_permission_note">A permissão de Bluetooth é solicitada quando a malha ativada por padrão inicia pela primeira vez.</string>
   <string name="onboarding_v2_relay_nodes">Dynamic SMP relay nodes</string>
   <string name="onboarding_v2_relay_ready_title">Default cluster is ready</string>
   <string name="onboarding_v2_relay_auto_routing">Automatic routing</string>
@@ -5391,7 +5391,7 @@
   <string name="cabin_queue_target">To: %1$s</string>
   <string name="cabin_queue_meta">%1$d attempt(s) · %2$d bytes</string>
   <string name="cabin_settings_privacy_title">Offline mesh privacy</string>
-  <string name="cabin_settings_privacy_detail">Cabin uses Bluetooth only: no server, no contact upload and no background collection. Pairing binds a neighbour\'s Noise key on this device; unbinding removes that record and drops its session.</string>
+  <string name="cabin_settings_privacy_detail">O Cabin usa apenas Bluetooth: nenhum servidor, nenhum envio de contatos e nenhuma coleta em segundo plano. A malha Bluetooth e a retransmissão cega anônima vêm ativadas por padrão: com o Bluetooth do sistema ligado, este aparelho retransmite com segurança mensagens offline nas proximidades sem expor nenhum conteúdo. O emparelhamento vincula a chave Noise de um vizinho neste dispositivo; desvincular remove esse registro e encerra a sessão.</string>
   <string name="cabin_settings_policy_saved_toast">Nearby pairing policy saved</string>
   <string name="cabin_settings_policy_failed_toast">Could not save the nearby pairing policy</string>
   <string name="cabin_settings_bindings_value">%1$d</string>

@@ -3635,8 +3635,8 @@
   <string name="cabin_page_explainer">此页面的一切都处于本设备的蓝牙可达范围内：广播在 Cabin 大厅中不加密地扩散，而私聊通过与本邻居的加密 Noise 链路进行。广播最多传播 %2$d 跳，中继上限为 %1$d 跳，且均不经过公共互联网。</string>
   <string name="cabin_status_title">总开关与射频</string>
   <string name="cabin_switch">厢语离线组网</string>
-  <string name="cabin_switch_note">关闭后应用完全不使用蓝牙：不扫描、不广播、不建立链路，网状网络密钥也不会被使用。</string>
-  <string name="cabin_fuse_note_on">开启时本机会扫描、对外广播，并为其他设备中继</string>
+  <string name="cabin_switch_note">默认开启：系统蓝牙开启后，本机将协助周边离线消息通过安全加密中继传递，且不泄露任何内容。关闭后应用完全不使用蓝牙：不扫描、不广播、不建立链路，网状网络密钥也不会被使用。</string>
+  <string name="cabin_fuse_note_on">默认开启：系统蓝牙开启时，本机自动扫描、对外广播，并为其他设备安全加密中继周边离线消息，不泄露任何内容</string>
   <string name="cabin_fuse_note_off">关闭时不扫描、不广播、不中继，下面每个数字都是空的</string>
   <string name="cabin_switch_on">开启</string>
   <string name="cabin_switch_off">关闭</string>
@@ -3710,14 +3710,14 @@
   <string name="cabin_delivery_bridge_relayed">经由蓝牙中继节点转达</string>
   <string name="cabin_delivery_reverse_delivered">接收成功</string>
   <string name="cabin_settings_card_advanced">Mesh 多跳与联网摆渡</string>
-  <string name="cabin_settings_advanced_footnote">多跳转发只中继小型文本与信令帧；媒体与仅限本地信封永不发往互联网。</string>
+  <string name="cabin_settings_advanced_footnote">系统蓝牙开启时，多跳转发与匿名盲中继默认启用。只中继小型加密信封与信令帧，绝不泄露任何消息内容；媒体与仅限本地信封永不发往互联网。</string>
   <string name="cabin_settings_hop_row">默认跳数（Hop TTL）</string>
   <string name="cabin_settings_hop_note">范围 1–7，默认 5。收到跳数大于 7 的外来数据包将直接丢弃并计入风控计数。</string>
   <string name="cabin_settings_hop_value">%1$d / %2$d</string>
   <string name="cabin_settings_hop_saved_toast">默认跳数已保存</string>
   <string name="cabin_settings_hop_failed_toast">无法保存默认跳数</string>
-  <string name="cabin_settings_bridge_row">允许匿名蓝牙联网摆渡</string>
-  <string name="cabin_settings_bridge_note">有网时自动将小型加密 Mesh 信封代投至目标 SMP 中继并回传摆渡回执；媒体与仅限本地信封永不外发。</string>
+  <string name="cabin_settings_bridge_row">允许匿名蓝牙盲中继（默认开启）</string>
+  <string name="cabin_settings_bridge_note">默认开启：蓝牙与网络开启时，本机自动将小型加密 Mesh 信封代投至目标 SMP 中继并回传盲中继回执；绝不泄露消息内容，媒体与仅限本地信封永不外发。</string>
   <string name="cabin_settings_bridge_saved_toast">摆渡设置已保存</string>
   <string name="cabin_settings_bridge_failed_toast">无法保存摆渡设置</string>
   <string name="cabin_settings_risk_row">风控计数</string>
@@ -3791,7 +3791,7 @@
   <string name="cabin_settings_capsule">设置</string>
   <string name="cabin_settings_subtitle">开关、配对策略、本机组网身份与它保存的数据，集中在这里。</string>
   <string name="cabin_settings_card_switch">组网开关与配对</string>
-  <string name="cabin_settings_switch_footnote">总开关一关，蓝牙扫描、广播与中继全部停；本页其余行仍可查看，但不会启动任何蓝牙对象。</string>
+  <string name="cabin_settings_switch_footnote">总开关默认开启；一关，蓝牙扫描、广播与中继全部停；本页其余行仍可查看，但不会启动任何蓝牙对象。</string>
   <string name="cabin_settings_pairing">附近配对策略</string>
   <string name="cabin_settings_policy_subtitle">决定附近设备的蓝牙配对是否需要你确认。</string>
   <string name="cabin_settings_policy_manual">配对前询问我</string>
@@ -3945,8 +3945,8 @@
   <string name="onboarding_v2_mode_selected">已选</string>
   <string name="onboarding_v2_push_footnote">推送服务只承载「有新数据待取」的信号，从不承载内容。</string>
   <string name="onboarding_v2_offline_mesh">厢语离线组网</string>
-  <string name="onboarding_v2_offline_mesh_note">断网时消息经附近设备中继，最多 7 跳、不经服务器；面对面可用 UWB 或轻触配对。</string>
-  <string name="onboarding_v2_bluetooth_permission_note">首次启动 Mesh 时会请求蓝牙权限。</string>
+  <string name="onboarding_v2_offline_mesh_note">默认开启：系统蓝牙开启时，本机协助周边离线消息经最多 7 跳安全加密中继传递，不经服务器、不泄露任何内容；面对面可用 UWB 或轻触配对。</string>
+  <string name="onboarding_v2_bluetooth_permission_note">默认开启的 Mesh 首次启动时会请求蓝牙权限。</string>
   <string name="onboarding_v2_relay_nodes">动态 SMP 中继节点集群</string>
   <string name="onboarding_v2_relay_ready_title">默认集群已就绪</string>
   <string name="onboarding_v2_relay_auto_routing">自动路由</string>
@@ -5391,7 +5391,7 @@
   <string name="cabin_queue_target">目标：%1$s</string>
   <string name="cabin_queue_meta">%1$d 次尝试 · %2$d 字节</string>
   <string name="cabin_settings_privacy_title">离线网格隐私</string>
-  <string name="cabin_settings_privacy_detail">厢语只使用蓝牙：不经过服务器、不上传联系人，也不做后台采集。配对会在本机绑定邻居的 Noise 密钥；解除绑定会移除该记录并断开其会话。</string>
+  <string name="cabin_settings_privacy_detail">厢语只使用蓝牙：不经过服务器、不上传联系人，也不做后台采集。蓝牙 Mesh 与匿名盲中继默认开启：系统蓝牙开启后，本机会为周边离线消息提供安全加密中继，且不泄露任何内容。配对会在本机绑定邻居的 Noise 密钥；解除绑定会移除该记录并断开其会话。</string>
   <string name="cabin_settings_policy_saved_toast">附近配对策略已保存</string>
   <string name="cabin_settings_policy_failed_toast">无法保存附近配对策略</string>
   <string name="cabin_settings_bindings_value">%1$d</string>

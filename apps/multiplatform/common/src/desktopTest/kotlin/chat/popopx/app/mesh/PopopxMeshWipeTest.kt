@@ -194,16 +194,20 @@ class PopopxMeshKillSwitchTest {
   }
 
   @Test
-  fun anUnsetKeyRestoresToOffAndBuildsNothing() = runBlocking {
+  fun anUnsetKeyRestoresToOnByDefaultAndMountsTheMesh() = runBlocking {
     val harness = Harness()
     try {
+      assertTrue(harness.fuse.isEnabled.value, "an absent key starts the switch on")
       harness.fuse.restore()
-      assertEquals(0, harness.built)
-      assertEquals(PopopxMeshFusePhase.OFF, harness.fuse.phase.value)
-      assertEquals(null, harness.fuse.engine())
-      assertFalse(harness.fuse.persistedIsEnabled())
+      assertEquals(1, harness.built)
+      assertEquals(PopopxMeshFusePhase.ON, harness.fuse.phase.value)
+      assertTrue(harness.fuse.engine() != null)
+      assertEquals(1, harness.transports.single().startCount)
+      assertTrue(harness.fuse.persistedIsEnabled())
     } finally {
-      harness.fuse.engine()?.shutdown()
+      val engine = harness.fuse.engine()
+      harness.fuse.setEnabled(false)
+      engine?.shutdown()
     }
   }
 
@@ -237,6 +241,10 @@ class PopopxMeshKillSwitchTest {
       assertFalse(engine.isRunning)
       assertFalse(harness.fuse.persistedIsEnabled())
       assertEquals(null, PopopxMeshEngine.current)
+      val relaunched = PopopxMeshKillSwitch(defaults = harness.defaults, makeEngine = { error("off switch must not build an engine") })
+      assertFalse(relaunched.isEnabled.value, "an explicit off survives relaunch")
+      relaunched.restore()
+      assertEquals(PopopxMeshFusePhase.OFF, relaunched.phase.value)
     } finally {
       engine.shutdown()
     }
@@ -263,7 +271,7 @@ class PopopxMeshKillSwitchTest {
     harness.fuse.setEnabled(true)
     val engine = harness.fuse.engine()!!
     try {
-      harness.defaults.remove(meshEnabledKey())
+      harness.defaults.putBoolean(meshEnabledKey(), false)
       harness.fuse.restore()
       assertEquals(PopopxMeshFusePhase.OFF, harness.fuse.phase.value)
       assertEquals(1, harness.transports.single().stopCount)

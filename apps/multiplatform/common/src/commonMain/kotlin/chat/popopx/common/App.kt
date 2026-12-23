@@ -24,6 +24,7 @@ import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxPhoneSync
 import chat.popopx.common.mesh.PopopxDirectMeshChat
 import chat.popopx.common.mesh.PopopxDirectMeshIngress
+import chat.popopx.common.mesh.PopopxMeshAutoEnableEffect
 import chat.popopx.common.mesh.PopopxMeshBridgeProduction
 import chat.popopx.common.mesh.PopopxMessageRouter
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
@@ -222,6 +223,9 @@ fun MainScreen() {
   Box {
     val unauthorized = remember { derivedStateOf { AppLock.userAuthorized.value != true } }
     val onboarding by remember { chatModel.controller.appPrefs.onboardingStage.state }
+    PopopxMeshAutoEnableEffect(
+      enabled = onboarding == OnboardingStage.OnboardingComplete && !unauthorized.value,
+    )
     val localUserCreated = chatModel.localUserCreated.value
     var showInitializationView by remember { mutableStateOf(false) }
     when {

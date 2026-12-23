@@ -1,6 +1,7 @@
 package chat.popopx.common.mesh
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import chat.popopx.common.views.helpers.PopopxGuidanceKind
@@ -76,5 +77,33 @@ fun rememberPopopxMeshTurnOn(fuse: PopopxMeshKillSwitch = PopopxMeshKillSwitch.s
         }
       }
     }
+  }
+}
+
+/**
+ * Brings the default-on mesh up once onboarding is finished. An absent switch key means the fuse is on,
+ * but the transport reads permissions only in `start`, so an engine that mounted while a grant was
+ * missing stays blind with no adapter receiver. Ask for the missing grants once, then re-mount the
+ * engine so the receiver is registered and the radio follows the system Bluetooth switch. An explicit
+ * user-off is left alone.
+ */
+@Composable
+fun PopopxMeshAutoEnableEffect(
+  enabled: Boolean,
+  fuse: PopopxMeshKillSwitch = PopopxMeshKillSwitch.shared,
+) {
+  val gate = rememberPopopxMeshRadioGate()
+  LaunchedEffect(enabled, gate, fuse) {
+    if (!enabled || !fuse.isEnabled.value) return@LaunchedEffect
+    if (gate.ensureReady() == PopopxRadioReadiness.PERMISSIONS_MISSING) return@LaunchedEffect
+    if (!fuse.isEnabled.value) return@LaunchedEffect
+    val engine = fuse.engine()
+    if (engine != null &&
+      engine.bluetoothState != PopopxBluetoothState.UNAUTHORIZED &&
+      engine.bluetoothState != PopopxBluetoothState.UNKNOWN
+    ) {
+      return@LaunchedEffect
+    }
+    fuse.enableRequested()
   }
 }

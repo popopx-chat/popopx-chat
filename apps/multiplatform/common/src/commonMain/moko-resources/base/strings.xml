@@ -3648,8 +3648,8 @@
   <string name="cabin_page_explainer">Everything on this page is inside this device\'s Bluetooth reach: broadcasts spread unencrypted through the Cabin hall, while private chat runs over the encrypted Noise link with a neighbour. A broadcast travels at most %2$d hops, relaying caps at %1$d hops, and none of it crosses the public internet.</string>
   <string name="cabin_status_title">Master switch and radio</string>
   <string name="cabin_switch">Cabin offline mesh</string>
-  <string name="cabin_switch_note">When this is off the app uses no Bluetooth at all: no scanning, no advertising, no links, and the mesh key is not in use.</string>
-  <string name="cabin_fuse_note_on">When it is open this device scans, advertises itself and relays for other devices</string>
+  <string name="cabin_switch_note">On by default: with system Bluetooth on, this device helps carry nearby offline messages over an encrypted relay without exposing any content. When this is off the app uses no Bluetooth at all: no scanning, no advertising, no links, and the mesh key is not in use.</string>
+  <string name="cabin_fuse_note_on">On by default: while system Bluetooth is on, this device scans, advertises itself and securely relays nearby offline messages for other devices without exposing any content</string>
   <string name="cabin_fuse_note_off">When it is closed there is no scanning, no advertising and no relaying, and every number below is empty</string>
   <string name="cabin_switch_on">On</string>
   <string name="cabin_switch_off">Off</string>
@@ -3723,14 +3723,14 @@
   <string name="cabin_delivery_bridge_relayed">Relayed via a Bluetooth relay node</string>
   <string name="cabin_delivery_reverse_delivered">delivered</string>
   <string name="cabin_settings_card_advanced">Mesh relay and bridge</string>
-  <string name="cabin_settings_advanced_footnote">Multi-hop forwarding relays only small text and signaling frames. Media and local-only frames are never forwarded to the internet.</string>
+  <string name="cabin_settings_advanced_footnote">Multi-hop forwarding and anonymous blind relay are on by default when system Bluetooth is on. Only small encrypted envelopes and signaling frames are relayed; content is never exposed, and media or local-only frames are never forwarded to the internet.</string>
   <string name="cabin_settings_hop_row">Default hop TTL</string>
   <string name="cabin_settings_hop_note">Range 1–7, default 5. Incoming packets with a hop TTL above 7 are dropped and counted as risk.</string>
   <string name="cabin_settings_hop_value">%1$d / %2$d</string>
   <string name="cabin_settings_hop_saved_toast">Default hop TTL saved</string>
   <string name="cabin_settings_hop_failed_toast">Could not save the hop TTL</string>
-  <string name="cabin_settings_bridge_row">Allow anonymous Bluetooth internet bridging</string>
-  <string name="cabin_settings_bridge_note">When online, this device forwards small encrypted mesh envelopes to their SMP relay and returns a bridged receipt. Media and local-only envelopes are never forwarded.</string>
+  <string name="cabin_settings_bridge_row">Allow anonymous Bluetooth blind relay (on by default)</string>
+  <string name="cabin_settings_bridge_note">On by default: when Bluetooth and the internet are on, this device forwards small encrypted mesh envelopes to their SMP relay and returns a bridged receipt. It never exposes message content; media and local-only envelopes are never forwarded.</string>
   <string name="cabin_settings_bridge_saved_toast">Bridging preference saved</string>
   <string name="cabin_settings_bridge_failed_toast">Could not save the bridging preference</string>
   <string name="cabin_settings_risk_row">Risk counters</string>
@@ -3810,7 +3810,7 @@
   <string name="cabin_settings_capsule">Settings</string>
   <string name="cabin_settings_subtitle">The switch, the pairing policy, this device\'s mesh identity and the data it keeps, in one place.</string>
   <string name="cabin_settings_card_switch">Mesh switch and pairing</string>
-  <string name="cabin_settings_switch_footnote">Closing the master switch stops Bluetooth scanning, advertising and relaying all at once; the other rows on this page stay readable but start no Bluetooth object.</string>
+  <string name="cabin_settings_switch_footnote">The master switch is on by default; closing it stops Bluetooth scanning, advertising and relaying all at once; the other rows on this page stay readable but start no Bluetooth object.</string>
   <string name="cabin_settings_pairing">Nearby pairing policy</string>
   <string name="cabin_settings_policy_subtitle">Decides whether a nearby device\'s Bluetooth pairing needs your confirmation.</string>
   <string name="cabin_settings_policy_manual">Ask me before pairing</string>
@@ -4200,8 +4200,8 @@
   <string name="onboarding_v2_mode_selected">Selected</string>
   <string name="onboarding_v2_push_footnote">The push service carries only the signal that new data is waiting, never the content.</string>
   <string name="onboarding_v2_offline_mesh">Cabin offline mesh</string>
-  <string name="onboarding_v2_offline_mesh_note">When the internet is down, messages hop over nearby devices, up to 7 hops, with no server. Pair face to face with UWB or a tap.</string>
-  <string name="onboarding_v2_bluetooth_permission_note">Bluetooth permission is requested the first time the mesh starts.</string>
+  <string name="onboarding_v2_offline_mesh_note">On by default: when system Bluetooth is on, this device helps relay nearby offline messages over up to 7 hops with end-to-end encryption and no content exposure. Pair face to face with UWB or a tap.</string>
+  <string name="onboarding_v2_bluetooth_permission_note">Bluetooth permission is requested when the default-on mesh first starts.</string>
   <string name="onboarding_v2_relay_nodes">Dynamic SMP relay nodes</string>
   <string name="onboarding_v2_relay_ready_title">Default cluster is ready</string>
   <string name="onboarding_v2_relay_auto_routing">Automatic routing</string>
@@ -5736,7 +5736,7 @@
   <string name="cabin_queue_target">To: %1$s</string>
   <string name="cabin_queue_meta">%1$d attempt(s) · %2$d bytes</string>
   <string name="cabin_settings_privacy_title">Offline mesh privacy</string>
-  <string name="cabin_settings_privacy_detail">Cabin uses Bluetooth only: no server, no contact upload and no background collection. Pairing binds a neighbour\'s Noise key on this device; unbinding removes that record and drops its session.</string>
+  <string name="cabin_settings_privacy_detail">Cabin uses Bluetooth only: no server, no contact upload and no background collection. Bluetooth mesh and anonymous blind relay are on by default: while system Bluetooth is on, this device securely relays nearby offline messages without exposing any content. Pairing binds a neighbour\'s Noise key on this device; unbinding removes that record and drops its session.</string>
   <string name="cabin_settings_policy_saved_toast">Nearby pairing policy saved</string>
   <string name="cabin_settings_policy_failed_toast">Could not save the nearby pairing policy</string>
   <string name="cabin_settings_bindings_value">%1$d</string>

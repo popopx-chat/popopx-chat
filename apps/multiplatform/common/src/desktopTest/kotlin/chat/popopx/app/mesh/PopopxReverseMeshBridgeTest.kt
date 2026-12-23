@@ -4783,24 +4783,36 @@ class PopopxReverseMeshBridgeTest {
     val island = identitySeed(101)
     val stranger = island.meshPublicKeyHex
     assertTrue(advanced.allowAnonymousBlindRelay())
-    assertFalse(advanced.allowAnonymousBridge())
-    assertFalse(advanced.admitsReverseBeaconRegistrant(stranger))
-    advanced.setAllowAnonymousBridge(true)
-    assertTrue(advanced.admitsReverseBeaconRegistrant(stranger))
+    assertTrue(advanced.allowAnonymousBridge(), "anonymous bridge defaults on with Bluetooth")
+    assertTrue(advanced.admitsReverseBeaconRegistrant(stranger), "default-on bridge admits an anonymous island")
     assertTrue(advanced.admitsReverseBeaconRegistrant(stranger.uppercase()))
+    advanced.setAllowAnonymousBlindRelay(false)
+    assertFalse(advanced.allowAnonymousBlindRelay())
+    assertTrue(advanced.allowAnonymousBridge(), "bridge switch stays independently on")
+    assertFalse(advanced.admitsReverseBeaconRegistrant(stranger), "explicit blind-relay opt-out refuses anonymous islands")
+    advanced.setAllowAnonymousBlindRelay(true)
+    assertTrue(advanced.admitsReverseBeaconRegistrant(stranger))
+    advanced.setAllowAnonymousBridge(false)
+    assertFalse(advanced.allowAnonymousBridge())
+    assertFalse(advanced.admitsReverseBeaconRegistrant(stranger), "explicit bridge opt-out refuses anonymous islands")
     advanced.setAllowAnonymousBlindRelay(false)
     assertFalse(advanced.allowAnonymousBlindRelay())
     assertFalse(advanced.admitsReverseBeaconRegistrant(stranger))
     advanced.setAllowReverseBridgeForPeer(stranger, true)
-    assertTrue(advanced.admitsReverseBeaconRegistrant(stranger))
+    assertTrue(advanced.admitsReverseBeaconRegistrant(stranger), "an explicit per-peer grant still wins")
     assertFalse(advanced.admitsReverseBeaconRegistrant(null))
     assertFalse(advanced.admitsReverseBeaconRegistrant(""))
     assertFalse(advanced.admitsReverseBeaconRegistrant("zz"))
     assertTrue(PopopxMeshAdvancedSettings.allowAnonymousBlindRelay(PropertiesSettings(Properties())))
+    assertTrue(PopopxMeshAdvancedSettings.allowAnonymousBridge(PropertiesSettings(Properties())))
     assertTrue(PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(
       stranger,
+      PropertiesSettings(Properties()),
+    ))
+    assertFalse(PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(
+      stranger,
       PropertiesSettings(Properties()).also {
-        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(true, it)
+        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(false, it)
       },
     ))
 

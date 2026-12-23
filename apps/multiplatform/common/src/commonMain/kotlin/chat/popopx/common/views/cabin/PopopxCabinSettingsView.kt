@@ -448,6 +448,11 @@ private suspend fun runOfflineWipe(fuse: PopopxMeshKillSwitch, store: PopopxCabi
       reasons.add("offline groups and bindings: ${it.message ?: it.javaClass.simpleName}")
     }
     reasons += PopopxMeshWipe.eraseMappings()
+    // Erasing mappings drops the switch key too; re-persist the explicit off so a panic wipe cannot let the
+    // default-on mesh start again on the next launch.
+    runCatching { fuse.setEnabled(false) }.onFailure {
+      reasons.add("mesh switch after erase: ${it.message ?: it.javaClass.simpleName}")
+    }
     val cache = PopopxMeshWipe.sandboxDirectory(tmpDir)
     if (cache.exists() && !cache.deleteRecursively()) {
       reasons.add("mesh cache: ${cache.name} was not fully removed")

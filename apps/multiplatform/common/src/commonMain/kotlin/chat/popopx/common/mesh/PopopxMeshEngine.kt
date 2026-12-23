@@ -86,7 +86,8 @@ class PopopxMeshEngine(
     defaultHopTTL ?: PopopxMeshAdvancedSettings().defaultHopTTL(),
   )
   private val effectiveBridgeService: PopopxMeshBridgeService =
-    bridgeService ?: PopopxMeshBridgeService(onlineProvider = { false })
+    // No injected service means this node never bridges, regardless of the default-on privacy switch.
+    bridgeService ?: PopopxMeshBridgeService(enabledProvider = { false }, onlineProvider = { false })
 
   /**
    * Everything about one peer that is not the public key. iOS keeps this in a struct and writes the whole

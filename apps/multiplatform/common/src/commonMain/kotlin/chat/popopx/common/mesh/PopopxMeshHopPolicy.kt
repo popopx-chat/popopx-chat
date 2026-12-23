@@ -43,7 +43,7 @@ class PopopxMeshAdvancedSettings(
   fun allowAnonymousBridge(): Boolean =
     runCatching { defaults.getBooleanOrNull(ALLOW_ANONYMOUS_BRIDGE_KEY) }.getOrNull()
       ?: runCatching { defaults.getBooleanOrNull(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY) }.getOrNull()
-      ?: false
+      ?: true
 
   fun setAllowAnonymousBridge(enabled: Boolean) {
     runCatching { defaults.putBoolean(ALLOW_ANONYMOUS_BRIDGE_KEY, enabled) }

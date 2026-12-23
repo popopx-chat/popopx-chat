@@ -120,15 +120,20 @@ class PopopxMeshRelayBridgeTest {
     assertEquals(1, settings.defaultHopTtl())
 
     val bridge = PopopxMeshBridgeSettings(defaults)
-    assertFalse(bridge.isEnabled())
-    assertTrue(bridge.save(true))
-    assertTrue(bridge.isEnabled())
+    assertTrue(bridge.isEnabled(), "anonymous bridge is on by default when no key was chosen")
     assertTrue(PopopxMeshAdvancedSettings(defaults).allowAnonymousBridge())
-    assertTrue(bridge.save(false))
+    assertTrue(bridge.save(false), "an explicit opt-out persists")
     assertFalse(bridge.isEnabled())
+    assertFalse(PopopxMeshBridgeSettings(defaults).isEnabled())
+    assertFalse(PopopxMeshAdvancedSettings(defaults).allowAnonymousBridge())
     defaults.remove(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY)
     defaults.putBoolean(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY, true)
+    assertTrue(bridge.isEnabled(), "legacy key wins only when the canonical key is absent")
+    assertTrue(bridge.save(true))
     assertTrue(bridge.isEnabled())
+    defaults.remove(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY)
+    defaults.putBoolean(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY, false)
+    assertFalse(bridge.isEnabled(), "legacy opt-out is honored when the canonical key is absent")
   }
 
   @Test
