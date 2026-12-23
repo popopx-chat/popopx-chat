@@ -79,6 +79,7 @@ fun FramedItemView(
 ) {
   val chatInfo = chat.chatInfo
   val sent = ci.chatDir.sent
+  val linkedDisplayName = (chatInfo as? ChatInfo.Direct)?.contact?.displayName
   val chatTTL = chatInfo.timedMessagesTTL
   val terminal = LocalTerminalLayout.current
   val cardTop = terminalCardTop(ci).toDp()
@@ -475,7 +476,7 @@ fun FramedItemView(
                   }
                 is MsgContent.MCLink -> {
                   Box(Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID).then(if (terminal) cardModifier.padding(bottom = 8.dp) else Modifier)) {
-                    ChatItemLinkView(mc.preview, showMenu, onLongClick = { showMenu.value = true })
+                    ChatItemLinkView(mc.preview, showMenu, linkedDisplayName = linkedDisplayName, onLongClick = { showMenu.value = true })
                   }
                   Box(if (terminal) Modifier else Modifier.widthIn(max = DEFAULT_MAX_IMAGE_WIDTH)) {
                     CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
@@ -541,6 +542,7 @@ fun CIMarkdownText(
   stripLink: String? = null
 ) {
   val chatInfo = chat.chatInfo
+  val linkedDisplayName = (chatInfo as? ChatInfo.Direct)?.contact?.displayName
   val text = if (ci.meta.isLive) ci.content.msgContent?.text ?: ci.text else ci.text
   val bases = remember(ci, linkMode) { itemDisplay(ci, linkMode)?.bases ?: listOf(0) }
   val selection = setupItemSelection(LocalSelectionManager.current, LocalItemContext.current.selectionIndex, ci.meta.isLive == true, bases)
@@ -614,7 +616,7 @@ fun CIMarkdownText(
   // without hardcoding any relay host. Both directions render: the sender sees what they sent,
   // and tapping their own link runs the normal OwnLink confirmation instead of missing the card.
   val inviteCard = if (appPlatform.isAndroid)
-    remember(text) { PopopxInviteCard.detect(text) } else null
+    remember(text, linkedDisplayName) { PopopxInviteCard.detect(text, linkedDisplayName) } else null
 
   // The location card is the FIRST takeover in iOS's `msgBody` order (location → secure → commerce…), and the only
   // one that also covers groups and channels (`groupBody` parses it before its group-only guards); rendered for the

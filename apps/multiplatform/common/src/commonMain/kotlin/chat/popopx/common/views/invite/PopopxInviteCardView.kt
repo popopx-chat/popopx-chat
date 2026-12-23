@@ -43,7 +43,6 @@ import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSnappySpring
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxTypeScale
-import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -118,7 +117,7 @@ fun PopopxInviteCardView(
             overflow = TextOverflow.Ellipsis
           )
           Text(
-            String.format(generalGetString(MR.strings.popopx_invite_card_summary_format), card.summary),
+            card.displayName ?: stringResource(MR.strings.popopx_invite_card_chat_preview),
             style = PopopxTypeScale.subheadline,
             color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
             maxLines = 1,

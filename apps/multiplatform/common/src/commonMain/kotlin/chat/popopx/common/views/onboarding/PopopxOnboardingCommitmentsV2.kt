@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,6 +65,16 @@ fun PopopxOnboardingCommitments(chatModel: ChatModel) {
 
     val commitmentsMet = relayCommitted && routingCommitted && wipeCommitted
     val canEnter = commitmentsMet && agreed
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(commitmentsMet) {
+      val target = popopxOnboardingCommitmentsAutoScrollTarget(
+        commitmentsMet = commitmentsMet,
+        maxScroll = scrollState.maxValue,
+        currentScroll = scrollState.value
+      )
+      if (target != null) scrollState.animateScrollTo(target)
+    }
 
     val finishAfterToasts: () -> Unit = {
       scope.launch {
@@ -97,6 +108,7 @@ fun PopopxOnboardingCommitments(chatModel: ChatModel) {
           PopopxOnboardingScrollColumn(
             Modifier.weight(1f),
             topPadding = if (compact) PopopxSpace.m else PopopxSpace.l,
+            scrollState = scrollState,
             horizontalAlignment = Alignment.Start
           ) {
             Column(
@@ -117,17 +129,20 @@ fun PopopxOnboardingCommitments(chatModel: ChatModel) {
                 CommitmentRow(
                   title = stringResource(MR.strings.onboarding_v2_commitment_relay),
                   checked = relayCommitted,
-                  compact = compact
+                  compact = compact,
+                  showGuide = !relayCommitted
                 ) { relayCommitted = !relayCommitted }
                 CommitmentRow(
                   title = stringResource(MR.strings.onboarding_v2_commitment_routing),
                   checked = routingCommitted,
-                  compact = compact
+                  compact = compact,
+                  showGuide = !routingCommitted
                 ) { routingCommitted = !routingCommitted }
                 CommitmentRow(
                   title = stringResource(MR.strings.onboarding_v2_commitment_wipe),
                   checked = wipeCommitted,
-                  compact = compact
+                  compact = compact,
+                  showGuide = !wipeCommitted
                 ) { wipeCommitted = !wipeCommitted }
               }
 
@@ -186,51 +201,63 @@ fun PopopxOnboardingCommitments(chatModel: ChatModel) {
                 color = popopxOnboardingSecondary()
               )
             }
-            PopopxOnboardingPrimaryButton(
-              text = stringResource(MR.strings.onboarding_v2_agree_and_enter),
-              icon = MR.images.ic_shield,
-              enabled = canEnter,
-              loading = accepting,
-              loadingText = stringResource(MR.strings.loading_entering),
-            ) {
-              if (accepting) return@PopopxOnboardingPrimaryButton
-              accepting = true
-              val ids = selectedOperatorIds.value.ifEmpty { serverOperators.value.map { it.operatorId }.toSet() }
-              acceptConditions(
-                ids,
-                onComplete = {
-                  scope.launch {
-                    if (biometricOn) {
-                      appPrefs.laMode.set(LAMode.SYSTEM)
-                      authenticate(
-                        generalGetString(MR.strings.auth_enable_popopx_lock),
-                        generalGetString(MR.strings.auth_confirm_credential),
-                        selfDestruct = false,
-                        oneTime = true,
-                        completed = { result ->
-                          if (result is LAResult.Success) {
-                            appPrefs.performLA.set(true)
-                            AppLock.userAuthorized.value = true
-                          } else {
-                            appPrefs.performLA.set(false)
+            Box(Modifier.fillMaxWidth()) {
+              PopopxOnboardingPrimaryButton(
+                text = stringResource(MR.strings.onboarding_v2_agree_and_enter),
+                icon = MR.images.ic_shield,
+                enabled = canEnter,
+                loading = accepting,
+                loadingText = stringResource(MR.strings.loading_entering),
+              ) {
+                if (accepting) return@PopopxOnboardingPrimaryButton
+                accepting = true
+                val ids = selectedOperatorIds.value.ifEmpty { serverOperators.value.map { it.operatorId }.toSet() }
+                acceptConditions(
+                  ids,
+                  onComplete = {
+                    scope.launch {
+                      if (biometricOn) {
+                        appPrefs.laMode.set(LAMode.SYSTEM)
+                        authenticate(
+                          generalGetString(MR.strings.auth_enable_popopx_lock),
+                          generalGetString(MR.strings.auth_confirm_credential),
+                          selfDestruct = false,
+                          oneTime = true,
+                          completed = { result ->
+                            if (result is LAResult.Success) {
+                              appPrefs.performLA.set(true)
+                              AppLock.userAuthorized.value = true
+                            } else {
+                              appPrefs.performLA.set(false)
+                            }
+                            scope.launch { finishAfterToasts() }
                           }
-                          scope.launch { finishAfterToasts() }
-                        }
+                        )
+                      } else {
+                        finishAfterToasts()
+                      }
+                    }
+                  },
+                  onError = {
+                    scope.launch {
+                      accepting = false
+                      AlertManager.shared.showAlertMsg(
+                        title = generalGetString(MR.strings.onboarding_v2_error_accepting_conditions)
                       )
-                    } else {
-                      finishAfterToasts()
                     }
                   }
-                },
-                onError = {
-                  scope.launch {
-                    accepting = false
-                    AlertManager.shared.showAlertMsg(
-                      title = generalGetString(MR.strings.onboarding_v2_error_accepting_conditions)
-                    )
-                  }
-                }
-              )
+                )
+              }
+              if (commitmentsMet && !accepting) {
+                OnboardingHandGuide(
+                  mode = OnboardingHandGuideMode.TAP,
+                  modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = PopopxSpace.m)
+                    .size(28.dp),
+                  tint = PopopxOnBrand
+                )
+              }
             }
           }
         }
@@ -241,7 +268,7 @@ fun PopopxOnboardingCommitments(chatModel: ChatModel) {
 
 /** The three promise rows: whole-row toggle, brand wash + stroke + filled square + white check when on. */
 @Composable
-private fun CommitmentRow(title: String, checked: Boolean, compact: Boolean, onToggle: () -> Unit) {
+private fun CommitmentRow(title: String, checked: Boolean, compact: Boolean, showGuide: Boolean, onToggle: () -> Unit) {
   Row(
     Modifier
       .fillMaxWidth()
@@ -269,10 +296,27 @@ private fun CommitmentRow(title: String, checked: Boolean, compact: Boolean, onT
       color = if (checked) PopopxBrand else popopxOnboardingLabel(),
       modifier = Modifier.weight(1f)
     )
+    if (showGuide) {
+      OnboardingHandGuide(
+        mode = OnboardingHandGuideMode.TAP,
+        modifier = Modifier.size(24.dp).align(Alignment.CenterVertically)
+      )
+    }
     Spacer(Modifier.width(PopopxSpace.xs))
     PopopxOnboardingCheckSquare(checked)
   }
 }
+
+internal fun popopxOnboardingCommitmentsAutoScrollTarget(
+  commitmentsMet: Boolean,
+  maxScroll: Int,
+  currentScroll: Int,
+): Int? = if (
+  commitmentsMet &&
+  maxScroll > 0 &&
+  maxScroll != Int.MAX_VALUE &&
+  maxScroll > currentScroll
+) maxScroll else null
 
 /** One document capsule: 10% brand wash, 0.5dp brand-35% stroke, brand icon, caption title up to two lines. */
 @Composable

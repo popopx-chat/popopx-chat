@@ -17,7 +17,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import chat.popopx.common.invite.PopopxInviteCard
+import chat.popopx.common.invite.PopopxLinkCardInfo
 import chat.popopx.common.invite.PopopxOpaqueInviteCodec
+import chat.popopx.common.invite.popopxLinkCardInfo
+import chat.popopx.common.invite.popopxLinkCardSecondLine
 import chat.popopx.common.views.invite.PopopxInviteCardView
 import com.popopxchat.popopx.Placed
 import com.popopxchat.popopx.record
@@ -80,6 +83,30 @@ private fun repoFile(relative: String): File {
 private fun stripKotlinComments(text: String): String = text
   .replace(Regex("/\\*[\\s\\S]*?\\*/"), " ")
   .replace(Regex("//[^\n]*"), " ")
+
+private fun percentEncode(value: String): String {
+  val allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+  val hex = "0123456789ABCDEF"
+  return buildString {
+    for (byte in value.encodeToByteArray()) {
+      val code = byte.toInt() and 0xFF
+      val char = code.toChar()
+      if (char in allowed) {
+        append(char)
+      } else {
+        append('%').append(hex[code shr 4]).append(hex[code and 0x0F])
+      }
+    }
+  }
+}
+
+private fun fullInvitationWithData(json: String): String =
+  "https://relay.example.invalid/invitation#/?v=2-7&smp=smp%3A%2F%2Fid%40relay.example.invalid%2Fq" +
+    "&e2e=v%3D2-7%26x3dh%3DAA%2CBB&data=${percentEncode(json)}"
+
+private fun fullContactWithData(json: String): String =
+  "https://relay.example.invalid/contact#/?v=2-7&smp=smp%3A%2F%2Fid%40relay.example.invalid%2Fq" +
+    "&data=${percentEncode(json)}"
 
 class PopopxInviteCardTest {
   @Test
@@ -220,10 +247,70 @@ class PopopxInviteCardTest {
   }
 
   @Test
+  fun extractsEmbeddedNicknameFromLinkDataAndPrefersItOverTheLinkedContact() {
+    val invitation = fullInvitationWithData(
+      """{"profile":{"displayName":"Alice Smith","fullName":"Alice S"}}"""
+    )
+    val card = assertNotNull(PopopxInviteCard.detect(invitation, "Linked Contact"))
+    assertEquals("Alice Smith", card.displayName)
+
+    val sealedCard = assertNotNull(PopopxInviteCard.detect(sealed(invitation), "Linked Contact"))
+    assertEquals("Alice Smith", sealedCard.displayName)
+
+    assertEquals(
+      PopopxLinkCardInfo(isConnectLink = true, displayName = "Alice Smith"),
+      popopxLinkCardInfo(invitation, "Linked Contact"),
+    )
+
+    val contact = fullContactWithData("""{"profile":{"displayName":"Bob 中村"}}""")
+    assertEquals(PopopxLinkCardInfo(isConnectLink = true, displayName = "Bob 中村"), popopxLinkCardInfo(contact))
+    assertNull(PopopxInviteCard.detect(contact), "a contact link is still not an invitation card")
+
+    val relay = fullInvitationWithData("""{"relayProfile":{"displayName":"Relay Alice"}}""")
+    assertEquals("Relay Alice", popopxLinkCardInfo(relay).displayName)
+
+    val group = fullInvitationWithData("""{"groupProfile":{"displayName":"Team"}}""")
+    assertEquals("Team", popopxLinkCardInfo(group).displayName)
+  }
+
+  @Test
+  fun fallsBackToLinkedContactNameOrFriendlyHintAndKeepsOrdinaryUrls() {
+    val friendly = "Encrypted connection invitation · Tap to connect"
+    val shortInfo = popopxLinkCardInfo(INVITATION_SHORT, "Alex")
+    assertEquals(PopopxLinkCardInfo(isConnectLink = true, displayName = "Alex"), shortInfo)
+    assertNull(PopopxInviteCard.detect(INVITATION_SHORT)?.displayName)
+    assertEquals("Alex", PopopxInviteCard.detect(INVITATION_SHORT, "Alex")?.displayName)
+
+    val sealedShort = sealed(INVITATION_SHORT)
+    assertEquals(PopopxLinkCardInfo(isConnectLink = true, displayName = "Alex"), popopxLinkCardInfo(sealedShort, "Alex"))
+
+    val contactShort = "https://relay.example.invalid/c#$INVITATION_SHORT_KEY"
+    assertEquals(PopopxLinkCardInfo(isConnectLink = true, displayName = "Alex"), popopxLinkCardInfo(contactShort, "Alex"))
+    assertEquals(PopopxLinkCardInfo(isConnectLink = false, displayName = null), popopxLinkCardInfo("https://example.com/notes", "Alex"))
+
+    assertEquals("Alex", popopxLinkCardSecondLine(INVITATION_SHORT, "Alex", friendly))
+    assertEquals(friendly, popopxLinkCardSecondLine(INVITATION_SHORT, null, friendly))
+    assertEquals(friendly, popopxLinkCardSecondLine(INVITATION_SHORT, "   ", friendly))
+    assertEquals(friendly, popopxLinkCardSecondLine(CONTACT_FULL, null, friendly))
+    assertEquals("https://example.com/notes", popopxLinkCardSecondLine("https://example.com/notes", "Alex", friendly))
+    assertEquals("Alex", popopxLinkCardSecondLine(CONTACT_FULL, "Alex", friendly))
+
+    val malformed = fullInvitationWithData("{not json")
+    val malformedCard = assertNotNull(PopopxInviteCard.detect(malformed))
+    assertNull(malformedCard.displayName)
+    assertEquals("Fallback", popopxLinkCardSecondLine(malformed, "Fallback", friendly))
+    assertEquals(friendly, popopxLinkCardSecondLine(malformed, null, friendly))
+
+    val blankName = fullInvitationWithData("""{"profile":{"displayName":"   "}}""")
+    assertNull(assertNotNull(PopopxInviteCard.detect(blankName)).displayName)
+  }
+
+  @Test
   fun chatRowAndListPreviewAreWiredToTheInviteCard() {
     fun stripped(relative: String): String = stripKotlinComments(repoFile(relative).readText())
     val framed = stripped("common/src/commonMain/kotlin/chat/popopx/common/views/chat/item/FramedItemView.kt")
-    assertNotNull(Regex("val inviteCard = if \\(appPlatform\\.isAndroid\\)\\s*remember\\(text\\) \\{ PopopxInviteCard\\.detect\\(text\\) \\} else null").find(framed))
+    assertNotNull(Regex("val linkedDisplayName = \\(chatInfo as\\? ChatInfo\\.Direct\\)\\?\\.contact\\?\\.displayName").find(framed))
+    assertNotNull(Regex("val inviteCard = if \\(appPlatform\\.isAndroid\\)\\s*remember\\(text, linkedDisplayName\\) \\{ PopopxInviteCard\\.detect\\(text, linkedDisplayName\\) \\} else null").find(framed))
     assertNotNull(
       Regex("PopopxInviteCardView\\(inviteCard\\) \\{ link ->\\s*withBGApi \\{ planAndConnect\\(chat\\.remoteHostId, link, close = null\\) \\}").find(framed),
       "the invite card tap must route through the existing connect confirmation funnel",
@@ -233,5 +320,14 @@ class PopopxInviteCardTest {
     val preview = stripped("common/src/commonMain/kotlin/chat/popopx/common/views/chatlist/ChatPreviewView.kt")
     assertTrue("PopopxInviteCard.detect(it)" in preview)
     assertTrue("MR.strings.popopx_invite_card_chat_preview" in preview)
+
+    val linkPreviews = stripped("common/src/commonMain/kotlin/chat/popopx/common/views/helpers/LinkPreviews.kt")
+    assertTrue("popopxLinkCardSecondLine(linkPreview.uri, linkedDisplayName, connectHint)" in linkPreviews)
+    assertTrue("MR.strings.popopx_invite_card_chat_preview" in linkPreviews)
+    assertFalse(
+      Regex("Text\\(\\s*linkPreview\\.uri").containsMatchIn(linkPreviews),
+      "the link preview cards must never render the raw URI as their second line",
+    )
+    assertTrue("ChatItemLinkView(mc.preview, showMenu, linkedDisplayName = linkedDisplayName" in framed)
   }
 }

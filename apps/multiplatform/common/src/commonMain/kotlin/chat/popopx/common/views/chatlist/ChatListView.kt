@@ -269,7 +269,7 @@ private fun ToolbarSegment(
 
 // Spec: spec/client/chat-list.md#ChatListView
 @Composable
-fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<AnimatedViewState>, setPerformLA: (Boolean) -> Unit, stopped: Boolean) {
+fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<AnimatedViewState>, setPerformLA: (Boolean) -> Unit, stopped: Boolean, chatsTabClickSignal: Int = 0) {
   val oneHandUI = remember { appPrefs.oneHandUI.state }
   // The header's brand mark is iOS's second entry point into the panic wipe; the confirmation sheet it
   // arms is mounted below, over the list, because the Me page's copy is not on screen here.
@@ -311,7 +311,7 @@ fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<Animate
   val topBarLayout = appPlatform.isAndroid || !oneHandUI.value
   Box(Modifier.fillMaxSize()) {
     if (!topBarLayout) {
-      ChatListWithLoadingScreen(searchText, listState)
+      ChatListWithLoadingScreen(searchText, listState, chatsTabClickSignal)
       Column(Modifier.align(Alignment.BottomCenter)) {
         ChatListToolbar(
           userPickerState,
@@ -322,7 +322,7 @@ fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<Animate
         )
       }
     } else {
-      ChatListWithLoadingScreen(searchText, listState)
+      ChatListWithLoadingScreen(searchText, listState, chatsTabClickSignal)
       Column {
         ChatListToolbar(
           userPickerState,
@@ -525,12 +525,12 @@ private fun ConnectBannerCard() {
 }
 
 @Composable
-private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFieldValue>, listState: LazyListState) {
+private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFieldValue>, listState: LazyListState, chatsTabClickSignal: Int = 0) {
   if (chatModel.chatRunning.value == null) {
     Text(stringResource(MR.strings.loading_chats), Modifier.align(Alignment.Center), color = MaterialTheme.colors.secondary)
   } else {
     if (!chatModel.desktopNoUserNoRemote) {
-      ChatList(searchText = searchText, listState)
+      ChatList(searchText = searchText, listState = listState, chatsTabClickSignal = chatsTabClickSignal)
     }
     if (chatModel.chats.value.isEmpty() && !chatModel.switchingUsersAndHosts.value && !chatModel.desktopNoUserNoRemote) {
       if (!appPlatform.isAndroid) {
@@ -1212,7 +1212,7 @@ fun BoxScope.NavigationBarBackground(modifier: Modifier, color: Color = PopopxCa
 }
 
 @Composable
-private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listState: LazyListState) {
+private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listState: LazyListState, chatsTabClickSignal: Int = 0) {
   var scrollDirection by remember { mutableStateOf(ScrollDirection.Idle) }
   var previousIndex by remember { mutableStateOf(0) }
   var previousScrollOffset by remember { mutableStateOf(0) }
@@ -1311,6 +1311,47 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   // Read outside the LazyColumn DSL: the phase needs Compose state, the list lambda is not @Composable.
   val membershipPhase = rememberPopopxMembershipPhase()
   val membershipExpiredBannerVisible = popopxExpiredHomeBadgeVisible(membershipPhase)
+  val agentIndex = PopopxAgentTaskStore.index(chats)
+  val searchingNow = searchText.value.text.isNotBlank()
+  val hasConversationChats = popopxHasConversationChats(entries)
+  val icebreakerDismissed = appPrefs.popopxIcebreakerDismissedProfiles.state
+  val showsIcebreaker = popopxShowsIcebreaker(
+    isAndroid = appPlatform.isAndroid,
+    searching = searchingNow,
+    hasConversationChats = hasConversationChats,
+    filtered = activeFilter.value != null,
+    dismissed = popopxIcebreakerDismissedFor(icebreakerDismissed.value, chatModel.currentUser.value?.userId),
+  )
+  var lastUnreadTargetChatId by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(chatsTabClickSignal) {
+    if (chatsTabClickSignal <= 0) return@LaunchedEffect
+    val unreadIndex = popopxNextUnreadChatIndex(chats, lastUnreadTargetChatId)
+    if (unreadIndex == null) {
+      lastUnreadTargetChatId = null
+      try {
+        listState.animateScrollToItem(0)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "chats tab scroll to top failed: ${e.message}")
+      }
+    } else {
+      lastUnreadTargetChatId = chats[unreadIndex].id
+      val target = popopxChatRowLazyIndex(
+        chatIndex = unreadIndex,
+        membershipExpiredBannerVisible = membershipExpiredBannerVisible,
+        hasAgentBar = !agentIndex.isEmpty,
+        showsIcebreaker = showsIcebreaker,
+      )
+      try {
+        listState.animateScrollToItem(target)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "chats tab scroll to unread failed: ${e.message}")
+      }
+    }
+  }
   LazyColumnWithScrollBar(
     if (topBarLayout) Modifier.imePadding() else Modifier,
     listState,
@@ -1469,7 +1510,6 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     // banners. Its index covers every running, awaiting and completed task — the bar is the task centre
     // now, so completed receipts keep the entry mounted; only a fully settled index hides it. Tapping a
     // row opens that conversation, where the card holds the buttons.
-    val agentIndex = PopopxAgentTaskStore.index(chats)
     if (!agentIndex.isEmpty) {
       item(key = "popopxActiveAgentBar") {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
@@ -1490,16 +1530,6 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     // the guide for every account on the device, new profiles included. The pre-upgrade flag is
     // deliberately not read — it cannot be attributed to a profile, and honouring it would keep the
     // reported state (no guide, ever) for exactly the installs that hit it.
-    val searchingNow = searchText.value.text.isNotBlank()
-    val hasConversationChats = popopxHasConversationChats(entries)
-    val icebreakerDismissed = appPrefs.popopxIcebreakerDismissedProfiles.state
-    val showsIcebreaker = popopxShowsIcebreaker(
-      isAndroid = appPlatform.isAndroid,
-      searching = searchingNow,
-      hasConversationChats = hasConversationChats,
-      filtered = activeFilter.value != null,
-      dismissed = popopxIcebreakerDismissedFor(icebreakerDismissed.value, chatModel.currentUser.value?.userId),
-    )
     if (showsIcebreaker) {
       item(key = "popopxIcebreaker") {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -1579,6 +1609,28 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     searchText.value = TextFieldValue("")
   }
 }
+
+internal fun popopxChatHasUnread(chat: Chat): Boolean =
+  chat.chatStats.unreadCount > 0 || chat.unreadTag
+
+internal fun popopxNextUnreadChatIndex(chats: List<Chat>, lastScrolledChatId: String?): Int? {
+  val unreadIndices = chats.indices.filter { popopxChatHasUnread(chats[it]) }
+  if (unreadIndices.isEmpty()) return null
+  if (lastScrolledChatId == null) return unreadIndices.first()
+  val previous = unreadIndices.indexOfFirst { chats[it].id == lastScrolledChatId }
+  if (previous < 0) return unreadIndices.first()
+  return unreadIndices[(previous + 1) % unreadIndices.size]
+}
+
+internal fun popopxChatRowLazyIndex(
+  chatIndex: Int,
+  membershipExpiredBannerVisible: Boolean,
+  hasAgentBar: Boolean,
+  showsIcebreaker: Boolean,
+): Int = chatIndex + 2 +
+  (if (membershipExpiredBannerVisible) 1 else 0) +
+  (if (hasAgentBar) 1 else 0) +
+  (if (showsIcebreaker) 1 else 0)
 
 // Default top-level part used to complete a bare name typed in the search field (search field only;
 // the message parser and the wire format are unchanged).

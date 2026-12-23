@@ -287,7 +287,7 @@ fun ChatPreviewView(
       // and token) is never previewed there.
       val invite = (ci.content.msgContent as? MsgContent.MCText)?.text?.let { PopopxInviteCard.detect(it) }
       if (invite != null) {
-        Text(generalGetString(MR.strings.popopx_invite_card_chat_preview), color = previewColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(invite.displayName ?: generalGetString(MR.strings.popopx_invite_card_chat_preview), color = previewColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         return
       }
     }

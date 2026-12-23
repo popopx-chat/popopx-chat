@@ -507,7 +507,7 @@ fun AndroidScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
 }
 
 @Composable
-fun StartPartOfScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
+fun StartPartOfScreen(userPickerState: MutableStateFlow<AnimatedViewState>, chatsTabClickSignal: Int = 0) {
   if (chatModel.setDeliveryReceipts.value) {
     CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
       SetDeliveryReceiptsView(chatModel)
@@ -516,7 +516,7 @@ fun StartPartOfScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
     val stopped = chatModel.chatRunning.value == false
     if (chatModel.sharedContent.value == null) {
       CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
-        ChatListView(chatModel, userPickerState, AppLock::setPerformLA, stopped)
+        ChatListView(chatModel, userPickerState, AppLock::setPerformLA, stopped, chatsTabClickSignal)
       }
     } else {
       // LALAL initial load of view doesn't show blur. Focusing text field shows it

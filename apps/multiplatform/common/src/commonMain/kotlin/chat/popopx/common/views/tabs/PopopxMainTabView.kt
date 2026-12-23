@@ -132,6 +132,7 @@ private val PopopxTabBarReserve = 76.dp
 fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
   val selected = rememberSaveable { mutableStateOf(PopopxTab.CHATS.ordinal) }
   val tab = PopopxTab.fromOrdinal(selected.value)
+  var chatsTabClickSignal by remember { mutableStateOf(0) }
 
   LaunchedEffect(Unit) {
     snapshotFlow { chatModel.chatId.value }
@@ -194,7 +195,7 @@ fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
         // through the tab bar as a tappable sliver of the last page row.
         Box(Modifier.fillMaxSize().clipToBounds()) {
           when (tab) {
-            PopopxTab.CHATS -> StartPartOfScreen(userPickerState)
+            PopopxTab.CHATS -> StartPartOfScreen(userPickerState, chatsTabClickSignal = chatsTabClickSignal)
             PopopxTab.CONTACTS -> WithAppBar { PopopxContactsTabView() }
             PopopxTab.CABIN -> WithAppBar { PopopxCabinView(onBack = { selected.value = PopopxTab.CHATS.ordinal }) }
             PopopxTab.DISCOVER -> WithAppBar { PopopxDiscoverTabView() }
@@ -212,7 +213,10 @@ fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
         backdrop = if (appPlatform.isAndroid) backdropLayer else null,
         backdropOrigin = backdropOrigin,
         modifier = Modifier.align(Alignment.BottomCenter),
-      ) { selected.value = it.ordinal }
+      ) {
+        if (it == PopopxTab.CHATS) chatsTabClickSignal++
+        selected.value = it.ordinal
+      }
     }
   }
 }

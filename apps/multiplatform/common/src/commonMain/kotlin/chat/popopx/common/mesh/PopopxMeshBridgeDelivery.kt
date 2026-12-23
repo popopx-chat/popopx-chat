@@ -293,7 +293,7 @@ object PopopxMeshFullInvitationLink {
   private val smpFragmentKeys: Set<String> = setOf("v", "dh", "q", "k", "srv")
   private val e2eKeys: Set<String> = setOf("v", "x3dh", "kem_key", "kem_ct")
 
-  data class Parsed(val relayAddress: String, val queueId: String)
+  data class Parsed(val relayAddress: String, val queueId: String, val userData: String? = null)
 
   fun looksLikeLink(link: String): Boolean {
     val trimmed = link.trim()
@@ -363,7 +363,7 @@ object PopopxMeshFullInvitationLink {
     if (e2e != null && !isValidE2e(e2e)) return null
     values["rk"]?.let { if (!isBase64UrlToken(it, PopopxMeshBridgeLimits.maxHeaderFieldBytes)) return null }
     values["data"]?.let { if (!isValidData(it)) return null }
-    return smp
+    return smp.copy(userData = values["data"])
   }
 
   private fun isValidHttpsAuthority(authority: String): Boolean {
@@ -566,6 +566,10 @@ object PopopxMeshBridgeHeaderBuilder {
   /** True only for Core invitation short links (`.../i#<linkId>/<key>`). */
   fun isInvitationShortLink(forContactLink: String?): Boolean =
     parseShortLink(forContactLink)?.type == SHORT_INVITATION_TYPE
+
+  /** True for any strict Core short link (`/i#...`, `/c#...`, `/a#...`, `/g#...`, `/r#...`). */
+  fun isShortLink(forContactLink: String?): Boolean =
+    parseShortLink(forContactLink) != null
 
   private data class ParsedShortLink(val host: String, val type: Char, val query: String?)
 
