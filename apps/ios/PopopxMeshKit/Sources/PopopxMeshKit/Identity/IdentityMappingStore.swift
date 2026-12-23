@@ -177,10 +177,27 @@ public actor IdentityMappingStore {
         }
     }
 
-    /// Global fuse, off by default: with this false the upper layers never start a radio at all,
-    /// so the mesh cannot become reachable on a device whose owner has not said yes.
+    /// Global fuse, on by default: an absent key means the owner never turned it off, so the upper
+    /// layers may start the radio as soon as Bluetooth is available. An explicit false — the
+    /// settings switch or a panic wipe — always stops every radio.
+    public static func meshEnabledIsOn(defaults: UserDefaults = .standard) -> Bool {
+        guard defaults.object(forKey: meshEnabledDefaultsKey) != nil else { return true }
+        return defaults.bool(forKey: meshEnabledDefaultsKey)
+    }
+
+    /// Persists the default-on answer before the first kill switch reads the key. Once the key
+    /// exists — including an explicit `false` — this is a no-op.
+    @discardableResult
+    public static func seedMeshEnabledDefaultIfUnset(defaults: UserDefaults = .standard) -> Bool {
+        guard defaults.object(forKey: meshEnabledDefaultsKey) == nil else { return false }
+        defaults.set(true, forKey: meshEnabledDefaultsKey)
+        PopopxMeshLog.store.notice("⚙️ mesh enabled seeded on by default")
+        return true
+    }
+
+    /// Global fuse, backed by `meshEnabledIsOn` / `updateMeshEnabled` below.
     public var meshEnabled: Bool {
-        get { defaults.bool(forKey: Self.meshEnabledDefaultsKey) }
+        get { Self.meshEnabledIsOn(defaults: defaults) }
         set {
             defaults.set(newValue, forKey: Self.meshEnabledDefaultsKey)
             PopopxMeshLog.store.info("⚙️ mesh enabled = \(newValue, privacy: .public)")
@@ -475,11 +492,13 @@ public actor IdentityMappingStore {
         }
 
         defaults.removeObject(forKey: Self.pairingPolicyDefaultsKey)
-        defaults.removeObject(forKey: Self.meshEnabledDefaultsKey)
+        // Explicit false, not removeObject: with the fuse default-on, an absent key would read as
+        // on again at the next launch, and a panic wipe must leave the radio off.
+        defaults.set(false, forKey: Self.meshEnabledDefaultsKey)
         if defaults.object(forKey: Self.pairingPolicyDefaultsKey) != nil
-            || defaults.object(forKey: Self.meshEnabledDefaultsKey) != nil
+            || defaults.object(forKey: Self.meshEnabledDefaultsKey) as? Bool != false
         {
-            failures.append(.preferences(reason: "mesh switches survived removeObject"))
+            failures.append(.preferences(reason: "mesh switches survived wipe"))
         }
 
         do {

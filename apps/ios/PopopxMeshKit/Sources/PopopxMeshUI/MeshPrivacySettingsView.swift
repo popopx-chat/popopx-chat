@@ -136,6 +136,7 @@ public final class PopopxMeshSettingsModel: ObservableObject {
     private let store: any PopopxMeshBindingObserving
     private let pairing: (any PopopxMeshPairingForgetting)?
     private let killSwitch: PopopxMeshKillSwitch?
+    private let defaults: UserDefaults
 
     /// - Parameters:
     ///   - pairing: when the host built a module 3 manager, clearing goes through its `forget`, which also
@@ -143,17 +144,20 @@ public final class PopopxMeshSettingsModel: ObservableObject {
     ///     that is the half that survives a restart.
     ///   - killSwitch: the fuse the master switch writes through. nil is only useful in tests that never
     ///     touch the switch.
+    ///   - defaults: the domain the fuse and bridge fallbacks read when no kill switch is wired.
     public init(
         store: any PopopxMeshBindingObserving,
         pairing: (any PopopxMeshPairingForgetting)? = nil,
-        killSwitch: PopopxMeshKillSwitch? = nil
+        killSwitch: PopopxMeshKillSwitch? = nil,
+        defaults: UserDefaults = .standard
     ) {
         self.store = store
         self.pairing = pairing
         self.killSwitch = killSwitch
+        self.defaults = defaults
         self.pairingPolicy = .manualConfirm
-        self.defaultHopTTL = PopopxMeshAdvancedSettings.defaultHopTTL()
-        self.allowAnonymousBridge = PopopxMeshAdvancedSettings.allowAnonymousBridge()
+        self.defaultHopTTL = PopopxMeshAdvancedSettings.defaultHopTTL(defaults: defaults)
+        self.allowAnonymousBridge = PopopxMeshAdvancedSettings.allowAnonymousBridge(defaults: defaults)
         self.activity = PopopxMeshActivitySnapshot(
             phase: .off,
             persistedSwitch: false,
@@ -171,7 +175,7 @@ public final class PopopxMeshSettingsModel: ObservableObject {
     /// Same key, read straight from disk — the value a model without a fuse can still answer.
     public var persistedFuseEnabled: Bool {
         killSwitch?.persistedIsEnabled
-            ?? UserDefaults.standard.bool(forKey: PopopxMeshKillSwitch.enabledDefaultsKey)
+            ?? IdentityMappingStore.meshEnabledIsOn(defaults: defaults)
     }
 
     /// The same module 3 object, for the private-chat screen's live pairing header. `nil` when the
@@ -183,8 +187,8 @@ public final class PopopxMeshSettingsModel: ObservableObject {
     /// Pulls what the store owns. Called on appear and after every write, so the page cannot drift.
     public func refresh() async {
         pairingPolicy = await store.pairingPolicy()
-        defaultHopTTL = PopopxMeshAdvancedSettings.defaultHopTTL()
-        allowAnonymousBridge = PopopxMeshAdvancedSettings.allowAnonymousBridge()
+        defaultHopTTL = PopopxMeshAdvancedSettings.defaultHopTTL(defaults: defaults)
+        allowAnonymousBridge = PopopxMeshAdvancedSettings.allowAnonymousBridge(defaults: defaults)
         bindings = await store.allMappings().map(PopopxMeshBindingSummary.init)
         if let killSwitch {
             activity = await killSwitch.verifiedActivitySnapshot()
@@ -208,13 +212,13 @@ public final class PopopxMeshSettingsModel: ObservableObject {
 
     public func updateDefaultHopTTL(_ value: Int) async {
         let clamped = PopopxMeshHopPolicy.clamped(value)
-        PopopxMeshAdvancedSettings.setDefaultHopTTL(clamped)
+        PopopxMeshAdvancedSettings.setDefaultHopTTL(clamped, defaults: defaults)
         defaultHopTTL = clamped
         await PopopxMeshEngine.shared.setDefaultHopTTL(clamped)
     }
 
     public func updateAllowAnonymousBridge(_ enabled: Bool) async {
-        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(enabled)
+        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(enabled, defaults: defaults)
         allowAnonymousBridge = enabled
         PopopxMeshLog.route.info("⚙️ mesh settings: anonymous bridge = \(enabled, privacy: .public)")
     }
@@ -290,9 +294,9 @@ public final class PopopxMeshSettingsModel: ObservableObject {
 
 @MainActor
 public struct MeshPrivacySettingsView: View {
-    /// The fuse's key, spelled once: `chat.popopx.mesh.enabled`. Off by default, which is what
-    /// `UserDefaults.bool` on an absent key already answers.
-    @AppStorage(PopopxMeshKillSwitch.enabledDefaultsKey) private var fuseEnabled = false
+    /// The fuse's key, spelled once: `chat.popopx.mesh.enabled`. On by default: the host seeds an
+    /// absent key with true before the fuse starts, and only an explicit false keeps the radio off.
+    @AppStorage(PopopxMeshKillSwitch.enabledDefaultsKey) private var fuseEnabled = true
 
     @ObservedObject private var model: PopopxMeshSettingsModel
 
@@ -330,6 +334,10 @@ public struct MeshPrivacySettingsView: View {
             } footer: {
                 Text(
                     "Off stops Bluetooth completely: no scanning, no advertising, no timers. Nothing mesh-related starts at launch while this is off, and the app behaves like the stock build."
+                )
+                + Text("\n")
+                + Text(
+                    "When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content."
                 )
                 + Text("\nCurrently: ")
                 + Text(verbatim: MeshPrivacySettingsView.words(for: model.activity))

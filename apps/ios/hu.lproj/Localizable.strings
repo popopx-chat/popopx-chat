@@ -10907,6 +10907,7 @@ alert title */
 "Sent via a nearby online relay" = "Közeli online relén keresztül elküldve";
 "Default hop limit" = "Alapértelmezett ugrási korlát";
 "Allow anonymous Internet bridge for nearby offline devices" = "Anonim internetes átjáró engedélyezése közeli offline eszközöknek";
+"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "Ha a Bluetooth be van kapcsolva, ez az eszköz alapértelmezés szerint segít a közeli offline eszközöknek végpontok közötti titkosított üzenetek továbbításában. A továbbító csomópontok egyetlen üzenet tartalmát sem tudják visszafejteni.";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Az alapértelmezett ugrási korlát szabályozza, hány Bluetooth reléugrást tehet meg egy új üzenet (1...7, alapértelmezett 5; kemény felső határ 7). Az anonim átjáró csak olyan kis szöveges/vezérlő borítékokat továbbít, amelyek már érvényes SMP kézbesítési fejléccel rendelkeznek, és soha nem csak helyi mesh csomagokat.";
 "Advanced" = "Speciális";
 "Sending offline" = "Küldés offline módban";

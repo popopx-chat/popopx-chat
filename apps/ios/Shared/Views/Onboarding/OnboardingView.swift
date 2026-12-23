@@ -157,6 +157,9 @@ enum PopopxOnboardingCopy {
         "When the internet is down, messages hop over nearby devices, up to 7 hops, with no server. Pair face to face with UWB or a tap."
     )
     static let bluetoothPermissionNote = key("Bluetooth permission is requested the first time the mesh starts.")
+    static let relayDefaultNote = key(
+        "When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content."
+    )
     static let relayNodes = key("Dynamic SMP relay nodes")
     /// When there is only 1 available operator (or none yet), a "1 / 1" picker makes people think they must go and choose one,
     /// so at that count the card on screen 3 turns into a status display while the entry to the detail sheet is kept.

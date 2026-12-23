@@ -290,7 +290,7 @@ public final class PopopxMeshPrivateChatModel: ObservableObject {
             ?? (profileName ?? killSwitch?.profileName)?().flatMap(PopopxMeshNicknameStore.clamped)
             ?? PopopxMeshNicknameStore.defaultNickname
         self.meshIsEnabled = killSwitch?.isEnabled
-            ?? UserDefaults.standard.bool(forKey: PopopxMeshKillSwitch.enabledDefaultsKey)
+            ?? IdentityMappingStore.meshEnabledIsOn()
         // With a fuse present its own `@Published` is the only writer of `meshIsEnabled`, so
         // `assign(to:)` rather than a `sink`: no closure has to claim a hop onto the main actor, and
         // the operator manages the subscription itself — the same data flow `PopopxMeshTimelineModel`

@@ -10101,6 +10101,7 @@ alert title */
 "Sent via a nearby online relay" = "Wysłano przez pobliską przekaźnię online";
 "Default hop limit" = "Domyślny limit skoków";
 "Allow anonymous Internet bridge for nearby offline devices" = "Zezwalaj na anonimowy most internetowy dla pobliskich urządzeń offline";
+"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "Gdy Bluetooth jest włączony, to urządzenie domyślnie pomaga pobliskim urządzeniom offline przesyłać wiadomości szyfrowane od końca do końca. Węzły przekaźnikowe nie mogą odszyfrować żadnej treści wiadomości.";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "Domyślny limit skoków określa, ile skoków przekaźnika Bluetooth może pokonać nowa wiadomość (1...7, domyślnie 5; twardy limit 7). Anonimowy most przekazuje tylko małe koperty tekstowe/sterujące z ważnym nagłówkiem dostarczenia SMP i nigdy pakietów tylko lokalnego mesha.";
 "Advanced" = "Zaawansowane";
 "Sending offline" = "Wysyłanie w trybie offline";

@@ -10845,6 +10845,7 @@ alert title */
 "Sent via a nearby online relay" = "已透過近場聯網節點中繼發出";
 "Default hop limit" = "預設跳數上限";
 "Allow anonymous Internet bridge for nearby offline devices" = "允許為近場離線裝置提供匿名網路擺渡";
+"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "開啟藍牙時，本裝置預設會協助周邊離線裝置中繼端對端加密的訊息；中繼節點無法解密任何訊息內容。";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "預設跳數上限控制新訊息可經過的藍牙中繼跳數（1...7，預設 5；硬上限 7）。匿名擺渡僅轉發已攜帶合法 SMP 投遞標頭的小型文字／控制信封，絕不轉發僅限本機 Mesh 的封包。";
 "Advanced" = "進階";
 "Sending offline" = "離線傳送中";

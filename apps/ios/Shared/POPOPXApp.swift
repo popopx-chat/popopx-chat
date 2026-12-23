@@ -9,6 +9,7 @@
 import SwiftUI
 import OSLog
 import POPOPXChat
+import PopopxMeshKit
 
 let logger = Logger()
 
@@ -44,6 +45,9 @@ struct POPOPXApp: App {
         // task; the first DB open arrives on the main thread ~150 ms later).
         POPOPXChat.popopxRTSPreflight = { HaskellFFIExecutor.shared.ensureInitializedSync() }
         UserDefaults.standard.register(defaults: appDefaults)
+        // The Cabin mesh fuse and the anonymous bridge are on by default this build. Pin the fuse
+        // default before any view or kill switch reads the key; an existing true/false is untouched.
+        IdentityMappingStore.seedMeshEnabledDefaultIfUnset()
         setGroupDefaults()
         registerGroupDefaults()
         setDbContainer()

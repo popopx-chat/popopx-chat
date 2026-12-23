@@ -7064,6 +7064,7 @@ server test failure */
 "Sent via a nearby online relay" = "ส่งผ่านโหนดรีเลย์ออนไลน์ใกล้เคียงแล้ว";
 "Default hop limit" = "ขีดจำกัดฮอปเริ่มต้น";
 "Allow anonymous Internet bridge for nearby offline devices" = "อนุญาตให้สะพานอินเทอร์เน็ตแบบไม่ระบุตัวตนสำหรับอุปกรณ์ออฟไลน์ใกล้เคียง";
+"When Bluetooth is on, this device helps nearby offline devices relay end-to-end encrypted messages by default. Relay nodes cannot decrypt any message content." = "เมื่อเปิด Bluetooth อุปกรณ์นี้จะช่วยอุปกรณ์ออฟไลน์ใกล้เคียงในการส่งต่อข้อความที่เข้ารหัสแบบต้นทางถึงปลายทางโดยค่าเริ่มต้น โหนดส่งต่อไม่สามารถถอดรหัสเนื้อหาข้อความใด ๆ ได้";
 "Default hop limit controls how many Bluetooth relay hops a new message may take (1...7, default 5; hard ceiling 7). The anonymous bridge only forwards small text/control envelopes that already carry a valid SMP delivery header and never local-only packets." = "ขีดจำกัดฮอปเริ่มต้นควบคุมจำนวนฮอปบลูทูธรีเลย์ที่ข้อความใหม่สามารถผ่านได้ (1...7 ค่าเริ่มต้น 5 เพดานสูงสุด 7) สะพานแบบไม่ระบุตัวตนจะส่งต่อเฉพาะซองข้อความ/ควบคุมขนาดเล็กที่มีหัวการส่งมอบ SMP ที่ถูกต้องเท่านั้น และจะไม่ส่งต่อแพ็กเก็ตเฉพาะเมชในเครื่อง";
 "Advanced" = "ขั้นสูง";
 "Sending offline" = "กำลังส่งแบบออฟไลน์";

@@ -192,7 +192,7 @@ struct YourNetworkView: View {
     }
 
     private var meshCard: some View {
-        PopopxSectionCard(footnote: PopopxOnboardingCopy.bluetoothPermissionNote) {
+        PopopxSectionCard(footnote: PopopxOnboardingCopy.bluetoothPermissionNote + "\n" + PopopxOnboardingCopy.relayDefaultNote) {
             PopopxToggleRow(
                 PopopxOnboardingCopy.offlineMesh,
                 note: PopopxOnboardingCopy.offlineMeshNote,

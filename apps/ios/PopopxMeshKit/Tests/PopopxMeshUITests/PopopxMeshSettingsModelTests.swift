@@ -48,7 +48,7 @@ struct PopopxMeshSettingsModelTests {
             defaults: defaults,
             nicknameStore: PopopxMeshNicknameStore(directory: FileManager.default.temporaryDirectory)
         )
-        let model = PopopxMeshSettingsModel(store: store, pairing: pairing, killSwitch: fuse)
+        let model = PopopxMeshSettingsModel(store: store, pairing: pairing, killSwitch: fuse, defaults: defaults)
         return Harness(
             model: model, store: store, pairing: pairing, fuse: fuse,
             engine: engine, interface: interface, journal: journal, defaults: defaults
@@ -194,16 +194,75 @@ struct PopopxMeshSettingsModelTests {
         #expect(MeshPrivacySettingsView.words(for: .autoSilent) == "Silent pairing")
     }
 
-    @Test("A model without a fuse still answers the switch, from the same key")
+    @Test("A model without a fuse answers the switch from the same key, on by default until an explicit off")
     func fuselessModelReadsTheKey() async throws {
         let journal = PopopxMeshJournal()
         let store = PopopxMeshFakeBindingStore(policy: .manualConfirm, journal: journal)
-        let model = PopopxMeshSettingsModel(store: store)
-        // Nothing to turn on, and the page must not pretend otherwise.
+        let defaults = try popopxMeshTestDefaults("settings-fuseless")
+        let model = PopopxMeshSettingsModel(store: store, defaults: defaults)
+        // The key is absent: the page reads the default-on fuse, and there is no fuse to turn on.
+        #expect(model.fuseEnabled)
         await model.setFuseEnabled(true)
-        #expect(model.fuseEnabled == false)
+        #expect(model.fuseEnabled)
+        #expect(defaults.object(forKey: PopopxMeshKillSwitch.enabledDefaultsKey) == nil)
         await model.refresh()
+        #expect(model.activity.phase == .on)
+        #expect(model.activity.persistedSwitch)
+
+        defaults.set(false, forKey: PopopxMeshKillSwitch.enabledDefaultsKey)
+        await model.refresh()
+        #expect(model.fuseEnabled == false)
+        #expect(model.activity.phase == .off)
         #expect(model.activity.isFullyIdle)
+        await model.setFuseEnabled(true)
+        #expect(defaults.object(forKey: PopopxMeshKillSwitch.enabledDefaultsKey) as? Bool == false,
+                "without a fuse the page must not write the switch")
+    }
+
+    @Test("Seeding before the kill switch is built starts a fresh install with the fuse on")
+    func seededDefaultsStartTheKillSwitchOn() async throws {
+        let journal = PopopxMeshJournal()
+        let store = PopopxMeshFakeBindingStore(policy: .manualConfirm, journal: journal)
+        let pairing = PopopxMeshFakePairing(journal: journal, bindingStore: store)
+        let engine = PopopxMeshFakeComponent(name: "engine", journal: journal)
+        let interface = PopopxMeshFakeComponent(name: "interface", journal: journal)
+        let defaults = try popopxMeshTestDefaults("settings-seeded")
+        #expect(IdentityMappingStore.seedMeshEnabledDefaultIfUnset(defaults: defaults))
+
+        let fuse = PopopxMeshKillSwitch(
+            engine: engine,
+            healthMonitor: PopopxMeshFakeComponent(name: "health", journal: journal),
+            pairing: nil,
+            interface: interface,
+            hub: PopopxMeshEventHub(),
+            defaults: defaults,
+            nicknameStore: PopopxMeshNicknameStore(directory: FileManager.default.temporaryDirectory)
+        )
+        #expect(fuse.isEnabled)
+        #expect(fuse.persistedIsEnabled)
+
+        let model = PopopxMeshSettingsModel(store: store, pairing: pairing, killSwitch: fuse, defaults: defaults)
+        await model.refresh()
+        #expect(model.fuseEnabled)
+        #expect(model.activity.persistedSwitch)
+    }
+
+    @Test("The bridge toggle is on by default and an explicit off persists across models")
+    func bridgeToggleDefaultsOnAndRemembersOff() async throws {
+        let made = try makeHarness(label: "settings-bridge")
+        await made.model.refresh()
+        #expect(made.model.allowAnonymousBridge)
+
+        await made.model.updateAllowAnonymousBridge(false)
+        #expect(!made.model.allowAnonymousBridge)
+        #expect(made.defaults.object(forKey: PopopxMeshAdvancedSettings.allowAnonymousBridgeKey) as? Bool == false)
+
+        let reloaded = PopopxMeshSettingsModel(
+            store: PopopxMeshFakeBindingStore(policy: .manualConfirm, journal: PopopxMeshJournal()),
+            defaults: made.defaults
+        )
+        await reloaded.refresh()
+        #expect(!reloaded.allowAnonymousBridge)
     }
 }
 

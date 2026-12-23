@@ -242,7 +242,7 @@ struct PopopxMeshBlindRelayTests {
         queueID: "queue-remote"
     )
 
-    @Test("anonymous blind relay defaults on and admits strangers only with anonymous bridge plus blind relay or a per-peer grant")
+    @Test("anonymous blind relay and anonymous bridge default on, refuse when either is off, and admit with a per-peer grant")
     func blindRelaySettingsDefaultOnAndAdmissionTruthTable() throws {
         let suite = "popopx.blindrelay.tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -250,13 +250,15 @@ struct PopopxMeshBlindRelayTests {
         let stranger = island.meshPublicKeyHex
 
         #expect(PopopxMeshAdvancedSettings.allowAnonymousBlindRelay(defaults: defaults))
+        #expect(PopopxMeshAdvancedSettings.allowAnonymousBridge(defaults: defaults))
+        #expect(PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger, defaults: defaults))
+        #expect(PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger.uppercased(), defaults: defaults))
+
+        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(false, defaults: defaults)
         #expect(!PopopxMeshAdvancedSettings.allowAnonymousBridge(defaults: defaults))
         #expect(!PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger, defaults: defaults))
 
         PopopxMeshAdvancedSettings.setAllowAnonymousBridge(true, defaults: defaults)
-        #expect(PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger, defaults: defaults))
-        #expect(PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger.uppercased(), defaults: defaults))
-
         PopopxMeshAdvancedSettings.setAllowAnonymousBlindRelay(false, defaults: defaults)
         #expect(!PopopxMeshAdvancedSettings.allowAnonymousBlindRelay(defaults: defaults))
         #expect(!PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(stranger, defaults: defaults))
@@ -273,7 +275,34 @@ struct PopopxMeshBlindRelayTests {
         #expect(!PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant("zz", defaults: defaults))
     }
 
-    @Test("blind island refuses strangers until anonymous bridge and blind relay are both on")
+    @Test("blind island admits a stranger on a fresh defaults suite with no toggle touched")
+    func islandAdmitsByDefault() async throws {
+        let suite = "popopx.blindrelay.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let ledger = PopopxMeshBlindRelayIsland(
+            admissionProvider: { key in
+                let scoped = UserDefaults(suiteName: suite) ?? .standard
+                return PopopxMeshAdvancedSettings.admitsReverseBeaconRegistrant(key, defaults: scoped)
+            },
+            now: { now },
+            beaconIDProvider: { "beacon-blind-0001" },
+            nonceProvider: { Data(repeating: 0x51, count: 16) }
+        )
+
+        let admitted = try await ledger.prepareAnonymousRegistration(
+            bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
+            islandIdentity: island,
+            ttlSec: 600,
+            now: now
+        ).get()
+        #expect(admitted.beaconId == "beacon-blind-0001")
+        let admittedCount = await ledger.count(now: now)
+        #expect(admittedCount == 1)
+    }
+
+    @Test("blind island refuses strangers when anonymous bridge is off and admits them once it is on")
     func islandAdmissionFollowsSettings() async throws {
         let suite = "popopx.blindrelay.tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -289,6 +318,7 @@ struct PopopxMeshBlindRelayTests {
             nonceProvider: { Data(repeating: 0x51, count: 16) }
         )
 
+        PopopxMeshAdvancedSettings.setAllowAnonymousBridge(false, defaults: defaults)
         let refused = await ledger.prepareAnonymousRegistration(
             bridgeMeshPublicKeyHex: bridge.meshPublicKeyHex,
             islandIdentity: island,
