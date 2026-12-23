@@ -1693,6 +1693,57 @@ class PopopxBlindRelayProductionHost(
     }
   }
 
+  /**
+   * Deletes a premasked auto-accepted inbound bridge contact whose carrier routed to another
+   * contact (or failed). The premask alone only hides the row; without deleting it the accepted
+   * temp contact surfaces as a ghost row once the premask is released.
+   */
+  suspend fun cleanupPremaskedInboundContact(
+    contactId: Long,
+    connectionId: Long? = null,
+    requestId: Long? = null,
+    reason: String = "premask_routed",
+  ): Boolean {
+    if (contactId <= 0L) return false
+    var created = false
+    val entry = synchronized(lock) {
+      val premasked = premaskedInbound[contactId] ?: return@synchronized null
+      if (premasked.connectionId == null && connectionId != null && connectionId > 0L) {
+        premasked.connectionId = connectionId
+      }
+      if (requestId != null && requestId > 0L) premasked.requestIds.add(requestId)
+      val existing = inboundTemps[contactId]
+      if (existing != null) {
+        if (existing.connectionId == null && premasked.connectionId != null) {
+          existing.connectionId = premasked.connectionId
+        }
+        if (requestId != null && requestId > 0L) existing.requestIds.add(requestId)
+        existing
+      } else {
+        created = true
+        InboundTempContact(contactId, premasked.connectionId).also { temp ->
+          premasked.requestIds.forEach { temp.requestIds.add(it) }
+          inboundTemps[contactId] = temp
+        }
+      }
+    } ?: return false
+    if (created) {
+      entry.connectionId?.let { PopopxSilentChatMask.maskConnection(it) }
+      PopopxSilentChatMask.maskContact(contactId)
+    }
+    return lifecycleMutex.withLock {
+      val cleaned = cleanupInboundTemp(entry, reason)
+      if (created) {
+        Log.i(
+          "POPOPX_MESH",
+          "bridge_anonymous_inbound_cleanup contact=$contactId reason=$reason matched=1 " +
+            "cleaned=${if (cleaned) 1 else 0} kind=inbound",
+        )
+      }
+      cleaned
+    }
+  }
+
   fun bindInboundReply(contactId: Long, beaconId: String) {
     val id = beaconId.trim()
     if (contactId <= 0L || id.isEmpty()) return
@@ -2002,6 +2053,7 @@ class PopopxBlindRelayProductionHost(
     }
     val cleaned = coreCleaned && requestsCleaned
     if (!cleaned) {
+      if (coreCleaned) releasePremaskedInboundContact(contactId, "inbound_temp_cleaned")
       requestIds.forEach { PopopxSilentChatMask.maskRequest(it) }
       Log.w(
         "POPOPX_MESH",
@@ -2013,6 +2065,7 @@ class PopopxBlindRelayProductionHost(
     synchronized(lock) {
       if (inboundTemps[contactId] === temp) inboundTemps.remove(contactId)
     }
+    releasePremaskedInboundContact(contactId, "inbound_temp_cleaned")
     val stillLeased = synchronized(lock) {
       (deliveries.values + replyQueues.values).any { !it.releasing && it.contactId == contactId }
     }

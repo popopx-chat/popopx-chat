@@ -8897,6 +8897,70 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun blindRelayHostCleansPremaskedInboundContactWhenCarrierRoutesElsewhereOrFails() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    PopopxSilentChatMask.clear()
+    try {
+      val backend = FakeBlindRelayBackend()
+      val host = PopopxBlindRelayProductionHost(backend = backend, nowMillis = { now })
+      val baseConn = assertNotNull(Contact.sampleData.activeConn)
+      fun requestContact(contactId: Long, connId: Long, requestId: Long): Contact =
+        Contact.sampleData.copy(
+          contactId = contactId,
+          localDisplayName = "ZanyPremask",
+          profile = LocalProfile.sampleData.copy(
+            profileId = contactId,
+            displayName = "ZanyPremask",
+            fullName = "ZanyPremask",
+          ),
+          activeConn = baseConn.copy(connId = connId, connStatus = ConnStatus.Prepared),
+          contactRequestId = requestId,
+        )
+
+      val premasked = requestContact(946L, 306L, 586L)
+      assertTrue(host.premaskInboundContact(premasked))
+      assertFalse(host.isInboundTemporaryContact(946L))
+      assertTrue(host.isPremaskedInboundContact(946L))
+      assertTrue(PopopxSilentChatMask.hidesContact(946L))
+      assertTrue(PopopxSilentChatMask.hidesConnection(306L))
+      assertTrue(PopopxSilentChatMask.hidesRequest(586L))
+
+      backend.deleteContactResult = false
+      assertFalse(host.cleanupPremaskedInboundContact(946L, 306L, 586L, "bridge_carrier_routed"))
+      assertTrue(host.isPremaskedInboundContact(946L))
+      assertTrue(host.isInboundTemporaryContact(946L))
+      assertTrue(PopopxSilentChatMask.hidesContact(946L))
+      assertTrue(PopopxSilentChatMask.hidesConnection(306L))
+      assertTrue(backend.deletedConnections.contains(306L))
+      assertTrue(backend.rejectedRequests.contains(setOf(586L)))
+
+      backend.deleteContactResult = true
+      assertEquals(1, host.prune(now))
+      assertFalse(host.isPremaskedInboundContact(946L))
+      assertFalse(host.isInboundTemporaryContact(946L))
+      assertFalse(PopopxSilentChatMask.hidesContact(946L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(306L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(586L))
+
+      val routedAway = requestContact(947L, 307L, 587L)
+      assertTrue(host.premaskInboundContact(routedAway))
+      assertFalse(host.markInboundTemporaryContact(routedAway))
+      assertTrue(host.cleanupPremaskedInboundContact(947L, 307L, 587L, "bridge_carrier_routed"))
+      assertEquals(listOf(946L, 946L, 946L, 947L), backend.deletedContacts.toList())
+      assertTrue(backend.rejectedRequests.contains(setOf(587L)))
+      assertFalse(host.isPremaskedInboundContact(947L))
+      assertFalse(host.isInboundTemporaryContact(947L))
+      assertFalse(PopopxSilentChatMask.hidesContact(947L))
+      assertFalse(PopopxSilentChatMask.hidesConnection(307L))
+      assertFalse(PopopxSilentChatMask.hidesRequest(587L))
+
+      assertFalse(host.cleanupPremaskedInboundContact(948L, 308L, 588L, "bridge_carrier_routed"))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
   fun blindRelayHostRoutesBoundReplyContactThroughLeaseCleanupInsteadOfInboundTemp() = runBlocking<Unit> {
     val now = 1_800_000_000_000L
     PopopxSilentChatMask.clear()
