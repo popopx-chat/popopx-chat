@@ -7121,23 +7121,7 @@ func popopxReloadSyntheticInbox(
         _ = try? snapshot.reverseStore.setRead(matchingId: entry.messageId, read: true)
         _ = try? snapshot.bridgeStore.setRead(matchingId: entry.messageId, read: true)
     }
-    let restored = pending.map { entry in
-        let createdAt = Date(timeIntervalSince1970: Double(entry.receivedAtMs) / 1_000)
-        var meta = CIMeta.getSample(
-            entry.localItemId,
-            createdAt,
-            entry.text,
-            .rcvRead,
-            deletable: false,
-            editable: false
-        )
-        meta.itemSharedMsgId = entry.messageId
-        return ChatItem(
-            chatDir: .directRcv,
-            meta: meta,
-            content: .rcvMsgContent(msgContent: .text(entry.text))
-        )
-    }
+    let restored = pending.map { popopxSyntheticInboxRow($0) }
     return PopopxDirectChatReload(restored: restored, duplicates: duplicates, ledgerOwners: owners)
 }
 
@@ -7158,6 +7142,92 @@ func popopxMergeRestoredChatItems(_ restored: [ChatItem], into reversedItems: [C
         if let sharedKey { existingSharedIds.insert(sharedKey) }
     }
     return merged
+}
+
+/// The row a synthetic inbox ledger entry renders as, shared by the timeline reload and the list
+/// preview overlay so both show the same bubble.
+private func popopxSyntheticInboxRow(_ entry: PopopxMeshSyntheticInboxMessage) -> ChatItem {
+    let createdAt = Date(timeIntervalSince1970: Double(entry.receivedAtMs) / 1_000)
+    var meta = CIMeta.getSample(
+        entry.localItemId,
+        createdAt,
+        entry.text,
+        .rcvRead,
+        deletable: false,
+        editable: false
+    )
+    meta.itemSharedMsgId = entry.messageId
+    return ChatItem(
+        chatDir: .directRcv,
+        meta: meta,
+        content: .rcvMsgContent(msgContent: .text(entry.text))
+    )
+}
+
+// MARK: - Synthetic list previews
+
+/// `ChatModel.updateChats` rebuilds every list row from the core store, which has no rows for the
+/// synthetic ledgers (offline replies and unsettled optimistic sends). After a cold restart the
+/// row therefore showed the last core row — its text and its clock — until the chat was opened.
+/// Recompute the newest ledger row that is newer than the core preview row and overlay it.
+func popopxApplySyntheticListPreviews() {
+    Task { @MainActor in
+        let snapshot = await popopxSyntheticInboxSnapshot()
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+        let optimistic = (try? PopopxMeshRuntime.shared.optimisticOutbox.entries(nowMs: nowMs)) ?? []
+        let previews = popopxSyntheticListPreviews(
+            chats: ChatModel.shared.chats,
+            syntheticMessages: snapshot.entries,
+            resolveSenderContactId: { snapshot.resolved[$0] },
+            optimisticEntries: optimistic
+        )
+        ChatModel.shared.applySyntheticListPreviews(previews)
+    }
+}
+
+/// Per direct chat, the newest synthetic ledger row (inbound reply or unsettled optimistic send)
+/// when its timestamp is newer than the core preview row's (`max(coreLastTs, syntheticLastTs)`).
+/// A chat whose newest ledger row is older or equal keeps its core preview.
+func popopxSyntheticListPreviews(
+    chats: [Chat],
+    syntheticMessages: [PopopxMeshSyntheticInboxMessage],
+    resolveSenderContactId: (String) -> Int64?,
+    optimisticEntries: [PopopxMeshOptimisticEntry]
+) -> [ChatId: ChatItem] {
+    var previews: [ChatId: ChatItem] = [:]
+    for chat in chats {
+        guard case let .direct(contact) = chat.chatInfo else { continue }
+        let existing = Set(chat.chatItems.compactMap { normalizedSharedMessageId($0.meta.itemSharedMsgId) })
+        var winnerTs = chat.chatItems.last?.meta.itemTs ?? chat.chatInfo.chatTs
+        var winner: ChatItem?
+        let pendingInbound = PopopxMeshSyntheticInboxReconciler.pendingRestore(
+            messages: syntheticMessages,
+            contactId: contact.contactId,
+            resolveSenderContactId: resolveSenderContactId,
+            existingSharedMessageIds: existing
+        )
+        if let entry = pendingInbound.last {
+            let ts = Date(timeIntervalSince1970: Double(entry.receivedAtMs) / 1_000)
+            if ts > winnerTs {
+                winnerTs = ts
+                winner = popopxSyntheticInboxRow(entry)
+            }
+        }
+        let pendingOutbound = PopopxMeshOptimisticOutboxReconciler.pendingRestore(
+            entries: optimisticEntries,
+            contactId: contact.contactId,
+            existingSharedMessageIds: existing
+        )
+        if let entry = pendingOutbound.last {
+            let ts = Date(timeIntervalSince1970: Double(entry.createdAtMs) / 1_000)
+            if ts > winnerTs {
+                winnerTs = ts
+                winner = PopopxOptimisticOutbound.restoredItem(entry)
+            }
+        }
+        if let winner { previews[chat.chatInfo.id] = winner }
+    }
+    return previews
 }
 
 // MARK: - Bridge-incoming standalone chats
@@ -7584,7 +7654,7 @@ enum PopopxOptimisticOutbound {
         }
     }
 
-    private static func status(for phase: PopopxMeshOptimisticPhase) -> CIStatus {
+    private nonisolated static func status(for phase: PopopxMeshOptimisticPhase) -> CIStatus {
         switch phase {
         case .queued: return .sndQueued
         case .sent: return .sndSent(sndProgress: .complete)
@@ -7629,23 +7699,27 @@ enum PopopxOptimisticOutbound {
             contactId: contactId,
             existingSharedMessageIds: existing
         )
-        return pending.map { entry in
-            let createdAt = Date(timeIntervalSince1970: Double(entry.createdAtMs) / 1_000)
-            var meta = CIMeta.getSample(
-                entry.localItemId,
-                createdAt,
-                entry.text,
-                status(for: entry.phase),
-                deletable: false,
-                editable: false
-            )
-            meta.itemSharedMsgId = entry.messageId
-            return ChatItem(
-                chatDir: .directSnd,
-                meta: meta,
-                content: .sndMsgContent(msgContent: .text(entry.text))
-            )
-        }
+        return pending.map { restoredItem($0) }
+    }
+
+    /// The bubble an unsettled optimistic outbox entry renders as, shared by the timeline reload
+    /// and the list preview overlay.
+    nonisolated static func restoredItem(_ entry: PopopxMeshOptimisticEntry) -> ChatItem {
+        let createdAt = Date(timeIntervalSince1970: Double(entry.createdAtMs) / 1_000)
+        var meta = CIMeta.getSample(
+            entry.localItemId,
+            createdAt,
+            entry.text,
+            status(for: entry.phase),
+            deletable: false,
+            editable: false
+        )
+        meta.itemSharedMsgId = entry.messageId
+        return ChatItem(
+            chatDir: .directSnd,
+            meta: meta,
+            content: .sndMsgContent(msgContent: .text(entry.text))
+        )
     }
 }
 

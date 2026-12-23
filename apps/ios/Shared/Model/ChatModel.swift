@@ -699,7 +699,45 @@ final class ChatModel: ObservableObject {
         // The same rebuild drops the standalone bridge-incoming chats: the core store has no rows for
         // them, so they are re-added from the synthetic ledger right after the list is replaced.
         popopxReattachBridgeIncomingChats()
+        // And it drops the preview rows the synthetic ledgers own (offline replies and unsettled
+        // optimistic sends), leaving the row on the last core item until the chat is opened.
+        popopxApplySyntheticListPreviews()
         syntheticUnreadKeys.removeAll()
+    }
+
+    /// Overlays the newest synthetic-ledger row of each chat onto the list model's preview item and
+    /// moves the chat to its timestamp position, so the list agrees with the conversation timeline.
+    /// The row is appended rather than replacing the core preview item, which stays in place for
+    /// `unreadIdsExcludingTimed`.
+    func applySyntheticListPreviews(_ previews: [ChatId: ChatItem]) {
+        var moved: [ChatId: ChatItem] = [:]
+        for (chatId, item) in previews {
+            guard let chat = getChat(chatId),
+                  item.meta.itemTs > Self.previewTs(chat)
+            else { continue }
+            chat.chatItems.append(item)
+            moved[chatId] = item
+        }
+        guard !moved.isEmpty else { return }
+        let winners = chats.enumerated()
+            .filter { moved[$0.element.id] != nil }
+            .sorted { lhs, rhs in
+                let left = Self.previewTs(lhs.element)
+                let right = Self.previewTs(rhs.element)
+                return left != right ? left > right : lhs.offset < rhs.offset
+            }
+            .map(\.element)
+        var ordered = chats.filter { moved[$0.id] == nil }
+        for winner in winners {
+            let ts = Self.previewTs(winner)
+            let at = ordered.firstIndex(where: { Self.previewTs($0) < ts }) ?? ordered.endIndex
+            ordered.insert(winner, at: at)
+        }
+        chats = ordered
+    }
+
+    private static func previewTs(_ chat: Chat) -> Date {
+        chat.chatItems.last?.meta.itemTs ?? chat.chatInfo.chatTs
     }
 
 //    func addGroup(_ group: POPOPXChat.Group) {

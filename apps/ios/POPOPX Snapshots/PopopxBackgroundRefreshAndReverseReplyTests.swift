@@ -429,4 +429,109 @@ final class PopopxBackgroundRefreshAndReverseReplyTests: XCTestCase {
         XCTAssertFalse(PopopxRelaySiblingHygiene.isTransportOnly(messageItem.content))
         XCTAssertFalse(PopopxRelaySiblingHygiene.isCoBornTransportSibling(sibling, chatItems: transportItems + [messageItem], of: relay))
     }
+
+    // MARK: - Round-8 closeout (O-R8-1): cold-start list preview follows the synthetic ledger
+
+    @MainActor
+    func testSyntheticLedgerNewestEntryDrivesColdStartListPreviewAndSortClock() {
+        func contact(_ id: Int64) -> Contact {
+            var c = Contact.sampleData
+            c.contactId = id
+            c.activeConn = nil
+            return c
+        }
+        func coreItem(_ id: Int64, _ ts: Date, _ text: String) -> ChatItem {
+            ChatItem(
+                chatDir: .directRcv,
+                meta: CIMeta.getSample(id, ts, text, .rcvRead),
+                content: .rcvMsgContent(msgContent: .text(text))
+            )
+        }
+        func ms(_ date: Date) -> Int64 { Int64(date.timeIntervalSince1970 * 1_000) }
+
+        let model = ChatModel()
+        let a = contact(9_877_101)
+        let b = contact(9_877_102)
+        let c = contact(9_877_103)
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let ts = { (offset: TimeInterval) in base.addingTimeInterval(offset) }
+
+        // Core list order after a cold restart: B (15:00) > C (14:00) > A (12:32).
+        model.addChat_(Chat(chatInfo: .direct(contact: b), chatItems: [coreItem(1, ts(0), "B-core")]), at: 0)
+        model.addChat_(Chat(chatInfo: .direct(contact: c), chatItems: [coreItem(2, ts(-3_600), "C-core")]), at: 1)
+        model.addChat_(Chat(chatInfo: .direct(contact: a), chatItems: [coreItem(3, ts(-8_880), "R8R-UP3-A2C-1223")]), at: 2)
+        let aId = model.chats[2].id
+        let bId = model.chats[0].id
+        let cId = model.chats[1].id
+
+        let legacyKey = Data(repeating: 0xAB, count: 32)
+        let legacyHex = legacyKey.map { String(format: "%02x", $0) }.joined()
+        let synthetic: [PopopxMeshSyntheticInboxMessage] = [
+            PopopxMeshSyntheticInboxMessage(
+                localItemId: -9_877_001,
+                messageId: "older-\(UUID().uuidString)",
+                text: "R8R-OLDER",
+                senderPublicKey: legacyKey,
+                receivedAtMs: ms(ts(-4_000)),
+                targetContactId: nil
+            ),
+            PopopxMeshSyntheticInboxMessage(
+                localItemId: -9_877_002,
+                messageId: "down4-\(UUID().uuidString)",
+                text: "R8R-DOWN4-C2A-1223",
+                senderPublicKey: Data(repeating: 0x11, count: 32),
+                receivedAtMs: ms(ts(1_140)),
+                targetContactId: a.contactId
+            ),
+            PopopxMeshSyntheticInboxMessage(
+                localItemId: -9_877_003,
+                messageId: "stale-\(UUID().uuidString)",
+                text: "C-stale-ledger",
+                senderPublicKey: Data(repeating: 0x22, count: 32),
+                receivedAtMs: ms(ts(-5_000)),
+                targetContactId: c.contactId
+            ),
+        ]
+        let outbound = PopopxMeshOptimisticEntry(
+            messageId: "up5-\(UUID().uuidString)",
+            contactId: b.contactId,
+            text: "R8R-UP5-A2C-1223",
+            localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: ms(ts(1_020)), tail: 7),
+            createdAtMs: ms(ts(1_020)),
+            updatedAtMs: ms(ts(1_020))
+        )
+
+        let previews = popopxSyntheticListPreviews(
+            chats: model.chats,
+            syntheticMessages: synthetic,
+            resolveSenderContactId: { hex in hex == legacyHex ? a.contactId : nil },
+            optimisticEntries: [outbound]
+        )
+        XCTAssertEqual(Set(previews.keys), Set([aId, bId]), "only chats with a newer ledger row get an overlay")
+        XCTAssertNil(previews[cId], "a ledger row older than the core row never overrides it")
+
+        model.applySyntheticListPreviews(previews)
+
+        let chatA = model.getContactChat(a.contactId)
+        XCTAssertEqual(chatA?.chatItems.last?.text, "R8R-DOWN4-C2A-1223", "cold list preview shows the newest offline reply")
+        XCTAssertEqual(chatA?.chatItems.last?.meta.itemTs, ts(1_140))
+        XCTAssertEqual(chatA?.chatItems.count, 2, "the core preview row stays in place under the appended synthetic row")
+
+        let chatB = model.getContactChat(b.contactId)
+        XCTAssertEqual(chatB?.chatItems.last?.text, "R8R-UP5-A2C-1223", "an unsettled optimistic send drives the preview too")
+        XCTAssertEqual(chatB?.chatItems.last?.meta.itemTs, ts(1_020))
+        XCTAssertEqual(chatB?.chatItems.last?.chatDir.sent, true)
+        XCTAssertEqual(chatB?.chatItems.last?.meta.itemStatus, .sndQueued)
+
+        let chatC = model.getContactChat(c.contactId)
+        XCTAssertEqual(chatC?.chatItems.last?.text, "C-core")
+        XCTAssertEqual(chatC?.chatItems.count, 1)
+
+        XCTAssertEqual(model.chats.map(\.id), [aId, bId, cId], "rows move to the order of their newest preview clock")
+
+        // A second apply with the same previews is a no-op: the row is not appended twice.
+        model.applySyntheticListPreviews(previews)
+        XCTAssertEqual(chatA?.chatItems.count, 2)
+        XCTAssertEqual(model.chats.map(\.id), [aId, bId, cId])
+    }
 }
