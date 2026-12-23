@@ -5,10 +5,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 const val POPOPX_UPDATE_PRIMARY_URL = "https://popopx.chat/android/version.json"
 const val POPOPX_UPDATE_DEFAULT_APK_URL = "https://popopx.chat/android/popopx-arm64-v8a.apk"
 const val POPOPX_UPDATE_GITHUB_LATEST_URL = "https://api.github.com/repos/popopx-chat/popopx-chat/releases/latest"
+const val POPOPX_UPDATE_RATE_LIMIT_DEFAULT_COOLDOWN_SECONDS = 60
 
 private val updateJson = Json { ignoreUnknownKeys = true; isLenient = true }
 private val sha256Regex = Regex("(?i)sha256:\\s*([0-9a-fA-F]{64})")
@@ -30,6 +34,54 @@ sealed class PopopxUpdateCheckResult {
   object UpToDate : PopopxUpdateCheckResult()
   data class Available(val candidate: PopopxUpdateCandidate) : PopopxUpdateCheckResult()
   data class Failed(val reason: String) : PopopxUpdateCheckResult()
+  data class RateLimited(val retryAfterSeconds: Int) : PopopxUpdateCheckResult()
+}
+
+data class PopopxUpdateHttpResponse(
+  val statusCode: Int,
+  val body: String = "",
+  val headers: Map<String, String> = emptyMap(),
+) {
+  val isSuccessful: Boolean get() = statusCode in 200..299
+
+  fun header(name: String): String? =
+    headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+}
+
+class PopopxUpdateRateLimitCooldown(
+  private val clock: () -> Long = { System.currentTimeMillis() },
+  private val loadDeadlineMillis: () -> Long = { 0L },
+  private val saveDeadlineMillis: (Long) -> Unit = {},
+) {
+  private var loaded = false
+  private var deadlineMillis = 0L
+
+  private fun ensureLoaded() {
+    if (loaded) return
+    deadlineMillis = runCatching { loadDeadlineMillis() }.getOrDefault(0L)
+    loaded = true
+  }
+
+  fun remainingSeconds(nowMillis: Long = clock()): Int? {
+    ensureLoaded()
+    if (deadlineMillis <= nowMillis) return null
+    return popopxMillisToCeilSeconds(deadlineMillis - nowMillis)
+  }
+
+  fun recordCooldown(delaySeconds: Int, nowMillis: Long = clock()): Int {
+    ensureLoaded()
+    val seconds = delaySeconds.coerceAtLeast(1)
+    val deadline = nowMillis + seconds.toLong() * 1000L
+    deadlineMillis = deadline
+    runCatching { saveDeadlineMillis(deadline) }
+    return seconds
+  }
+
+  fun clear() {
+    ensureLoaded()
+    deadlineMillis = 0L
+    runCatching { saveDeadlineMillis(0L) }
+  }
 }
 
 @Serializable
@@ -110,11 +162,30 @@ fun popopxCheckForUpdate(
   currentVersionCode: Int,
   currentVersionName: String,
   fetch: (String) -> String?,
+): PopopxUpdateCheckResult =
+  popopxCheckForUpdateHttp(
+    currentVersionCode = currentVersionCode,
+    currentVersionName = currentVersionName,
+    fetch = { url ->
+      val body = runCatching { fetch(url) }.getOrNull()
+      if (body == null) PopopxUpdateHttpResponse(statusCode = 0) else PopopxUpdateHttpResponse(statusCode = 200, body = body)
+    },
+  )
+
+fun popopxCheckForUpdateHttp(
+  currentVersionCode: Int,
+  currentVersionName: String,
+  fetch: (String) -> PopopxUpdateHttpResponse,
+  cooldown: PopopxUpdateRateLimitCooldown = PopopxUpdateRateLimitCooldown(),
+  nowMillis: () -> Long = { System.currentTimeMillis() },
 ): PopopxUpdateCheckResult {
-  val primaryText = runCatching { fetch(POPOPX_UPDATE_PRIMARY_URL) }.getOrNull()
-  if (!primaryText.isNullOrBlank()) {
+  val now = nowMillis()
+  val primaryResponse = runCatching { fetch(POPOPX_UPDATE_PRIMARY_URL) }.getOrNull()
+  val primaryText = primaryResponse?.takeIf { it.isSuccessful }?.body?.takeIf { it.isNotBlank() }
+  if (primaryText != null) {
     val primary = parsePopopxPrimaryManifest(primaryText)
     if (primary != null) {
+      cooldown.clear()
       return if ((primary.versionCode ?: currentVersionCode) > currentVersionCode) {
         PopopxUpdateCheckResult.Available(primary)
       } else {
@@ -122,11 +193,69 @@ fun popopxCheckForUpdate(
       }
     }
   }
-  val gitHubText = runCatching { fetch(POPOPX_UPDATE_GITHUB_LATEST_URL) }.getOrNull()
-  if (gitHubText.isNullOrBlank()) return PopopxUpdateCheckResult.Failed("network")
+  cooldown.remainingSeconds(now)?.let { return PopopxUpdateCheckResult.RateLimited(it) }
+  val gitHubResponse = runCatching { fetch(POPOPX_UPDATE_GITHUB_LATEST_URL) }.getOrNull()
+    ?: return PopopxUpdateCheckResult.Failed("network")
+  if (popopxIsGitHubRateLimited(gitHubResponse)) {
+    val recorded = cooldown.recordCooldown(popopxRateLimitCooldownSeconds(gitHubResponse, now), now)
+    return PopopxUpdateCheckResult.RateLimited(recorded)
+  }
+  if (!gitHubResponse.isSuccessful) {
+    return PopopxUpdateCheckResult.Failed(
+      if (gitHubResponse.statusCode <= 0) "network" else "http_${gitHubResponse.statusCode}",
+    )
+  }
+  val gitHubText = gitHubResponse.body
+  if (gitHubText.isBlank()) return PopopxUpdateCheckResult.Failed("network")
   val gitHub = parsePopopxGitHubRelease(gitHubText) ?: return PopopxUpdateCheckResult.Failed("parse")
+  cooldown.clear()
   val newer = popopxIsNewerCandidate(gitHub, currentVersionCode, currentVersionName)
   return if (newer) PopopxUpdateCheckResult.Available(gitHub) else PopopxUpdateCheckResult.UpToDate
+}
+
+private fun popopxIsGitHubRateLimited(response: PopopxUpdateHttpResponse): Boolean {
+  if (response.statusCode == 429) return true
+  if (response.statusCode != 403) return false
+  if (response.header("X-RateLimit-Remaining")?.trim()?.toLongOrNull() == 0L) return true
+  val body = response.body
+  if (body.contains("rate limit exceeded", ignoreCase = true)) return true
+  if (body.contains("secondary rate limit", ignoreCase = true)) return true
+  return !response.header("Retry-After").isNullOrBlank()
+}
+
+private fun popopxRateLimitCooldownSeconds(response: PopopxUpdateHttpResponse, nowMillis: Long): Int {
+  val retryAfter = popopxParseRetryAfterSeconds(response.header("Retry-After"), nowMillis)
+  val reset = popopxParseRateLimitResetSeconds(response.header("X-RateLimit-Reset"), nowMillis)
+  return listOfNotNull(retryAfter, reset).maxOrNull() ?: POPOPX_UPDATE_RATE_LIMIT_DEFAULT_COOLDOWN_SECONDS
+}
+
+private fun popopxParseRetryAfterSeconds(value: String?, nowMillis: Long): Int? {
+  val trimmed = value?.trim().orEmpty()
+  if (trimmed.isEmpty()) return null
+  trimmed.toLongOrNull()?.let { seconds ->
+    return seconds.takeIf { it > 0L }?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
+  }
+  val parsedAt = runCatching {
+    SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).apply {
+      timeZone = TimeZone.getTimeZone("GMT")
+    }.parse(trimmed)?.time
+  }.getOrNull() ?: return null
+  val delta = parsedAt - nowMillis
+  if (delta <= 0L) return null
+  return popopxMillisToCeilSeconds(delta)
+}
+
+private fun popopxParseRateLimitResetSeconds(value: String?, nowMillis: Long): Int? {
+  val resetSeconds = value?.trim()?.toLongOrNull()?.takeIf { it > 0L } ?: return null
+  val resetMillis = if (resetSeconds > Long.MAX_VALUE / 1000L) Long.MAX_VALUE else resetSeconds * 1000L
+  val delta = resetMillis - nowMillis
+  if (delta <= 0L) return null
+  return popopxMillisToCeilSeconds(delta)
+}
+
+private fun popopxMillisToCeilSeconds(deltaMillis: Long): Int {
+  val seconds = (deltaMillis / 1000L) + if (deltaMillis % 1000L == 0L) 0L else 1L
+  return seconds.coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
 }
 
 fun popopxIsNewerCandidate(candidate: PopopxUpdateCandidate, currentVersionCode: Int, currentVersionName: String): Boolean =

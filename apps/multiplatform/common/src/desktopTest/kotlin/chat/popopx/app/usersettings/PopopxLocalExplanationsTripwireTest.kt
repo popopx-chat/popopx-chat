@@ -133,6 +133,7 @@ class PopopxLocalExplanationsTripwireTest {
       "popopx_local_server_guide_body", "popopx_local_rtc_guide_body", "popopx_local_content_moderation_body",
       "popopx_local_conditions_body", "popopx_local_changes_body", "popopx_local_discover_guide_body",
       "popopx_client_notice_title", "popopx_keepalive_title", "popopx_update_verify_failed_body",
+      "popopx_update_rate_limited_title", "popopx_update_rate_limited_body",
     )
     for (lang in listOf("base", "zh-rCN", "zh-rTW", "ar", "ko", "pt-rBR")) {
       val xml = source("common/src/commonMain/moko-resources/$lang/strings.xml")

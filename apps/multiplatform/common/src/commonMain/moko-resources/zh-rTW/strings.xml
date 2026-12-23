@@ -3232,6 +3232,8 @@
   <string name="popopx_update_up_to_date_body">你正在使用最新的 POPOPX 版本。</string>
   <string name="popopx_update_check_failed_title">檢查更新失敗</string>
   <string name="popopx_update_check_failed_body">無法連線更新服務，請稍後重試。</string>
+  <string name="popopx_update_rate_limited_title">暫時無法檢查更新</string>
+  <string name="popopx_update_rate_limited_body">更新服務目前請求過於頻繁，請稍後重試，或前往官網 popopx.chat 下載最新版本。</string>
   <string name="popopx_update_force_note">必須安裝此更新才能繼續使用 POPOPX。</string>
   <string name="popopx_update_download_install">下載並安裝</string>
   <string name="popopx_update_downloading_title">正在下載更新</string>

@@ -5474,6 +5474,8 @@
   <string name="popopx_update_up_to_date_body">최신 POPOPX 버전을 사용 중입니다.</string>
   <string name="popopx_update_check_failed_title">업데이트 확인 실패</string>
   <string name="popopx_update_check_failed_body">업데이트 서비스에 연결할 수 없습니다. 나중에 다시 시도하세요.</string>
+  <string name="popopx_update_rate_limited_title">업데이트 확인을 일시적으로 사용할 수 없음</string>
+  <string name="popopx_update_rate_limited_body">업데이트 서비스에 현재 요청이 너무 많습니다. 나중에 다시 시도하거나 popopx.chat에서 최신 버전을 다운로드하세요.</string>
   <string name="popopx_update_force_note">POPOPX를 계속 사용하려면 이 업데이트가 필요합니다.</string>
   <string name="popopx_update_download_install">다운로드 및 설치</string>
   <string name="popopx_update_downloading_title">업데이트 다운로드 중</string>

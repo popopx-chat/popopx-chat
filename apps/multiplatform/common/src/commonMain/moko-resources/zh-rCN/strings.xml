@@ -5474,6 +5474,8 @@
   <string name="popopx_update_up_to_date_body">你正在使用最新的 POPOPX 版本。</string>
   <string name="popopx_update_check_failed_title">检查更新失败</string>
   <string name="popopx_update_check_failed_body">无法连接更新服务，请稍后重试。</string>
+  <string name="popopx_update_rate_limited_title">暂时无法检查更新</string>
+  <string name="popopx_update_rate_limited_body">更新服务当前请求过于频繁，请稍后重试，或前往官网 popopx.chat 下载最新版本。</string>
   <string name="popopx_update_force_note">必须安装此更新才能继续使用 POPOPX。</string>
   <string name="popopx_update_download_install">下载并安装</string>
   <string name="popopx_update_downloading_title">正在下载更新</string>

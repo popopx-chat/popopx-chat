@@ -5819,6 +5819,8 @@
   <string name="popopx_update_up_to_date_body">You are using the latest POPOPX version.</string>
   <string name="popopx_update_check_failed_title">Update check failed</string>
   <string name="popopx_update_check_failed_body">Could not reach the update service. Please try again later.</string>
+  <string name="popopx_update_rate_limited_title">Update check temporarily unavailable</string>
+  <string name="popopx_update_rate_limited_body">The update service is receiving too many requests right now. Please try again later, or download the latest version from popopx.chat.</string>
   <string name="popopx_update_force_note">This update is required to continue using POPOPX.</string>
   <string name="popopx_update_download_install">Download and install</string>
   <string name="popopx_update_downloading_title">Downloading update</string>

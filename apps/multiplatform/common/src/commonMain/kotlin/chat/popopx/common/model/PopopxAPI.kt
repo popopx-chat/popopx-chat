@@ -249,6 +249,7 @@ class AppPreferences {
   val appSkippedUpdate = mkStrPreference(SHARED_PREFS_APP_SKIPPED_UPDATE, "")
   val appUpdateNoticeShown = mkBoolPreference(SHARED_PREFS_APP_UPDATE_NOTICE_SHOWN, false)
   val androidSkippedUpdateVersion = mkStrPreference(SHARED_PREFS_ANDROID_SKIPPED_UPDATE_VERSION, "")
+  val androidUpdateRateLimitUntil = mkLongPreference(SHARED_PREFS_ANDROID_UPDATE_RATE_LIMIT_UNTIL, 0L)
   val meshKeepAliveEnabled = mkBoolPreference(SHARED_PREFS_MESH_KEEP_ALIVE_ENABLED, false)
 
   val onboardingStage = mkEnumPreference(SHARED_PREFS_ONBOARDING_STAGE, OnboardingStage.OnboardingComplete) { OnboardingStage.values().firstOrNull { it.name == this } }
@@ -491,6 +492,7 @@ class AppPreferences {
     private const val SHARED_PREFS_APP_LANGUAGE = "AppLanguage"
     private const val SHARED_PREFS_APP_UPDATE_CHANNEL = "AppUpdateChannel"
     private const val SHARED_PREFS_ANDROID_SKIPPED_UPDATE_VERSION = "AndroidSkippedUpdateVersion"
+    private const val SHARED_PREFS_ANDROID_UPDATE_RATE_LIMIT_UNTIL = "AndroidUpdateRateLimitUntil"
     private const val SHARED_PREFS_MESH_KEEP_ALIVE_ENABLED = "MeshKeepAliveEnabled"
     private const val SHARED_PREFS_APP_SKIPPED_UPDATE = "AppSkippedUpdate"
     private const val SHARED_PREFS_APP_UPDATE_NOTICE_SHOWN = "AppUpdateNoticeShown"

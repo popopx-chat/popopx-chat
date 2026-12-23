@@ -2,6 +2,7 @@ package chat.popopx.app.updater
 
 import chat.popopx.common.updates.*
 import java.io.File
+import java.net.SocketTimeoutException
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -123,6 +124,147 @@ class PopopxAndroidUpdateTest {
   fun checkFailedWhenBothChannelsFail() {
     val failed = popopxCheckForUpdate(394, "1.2.0") { null }
     assertTrue(failed is PopopxUpdateCheckResult.Failed)
+  }
+
+  @Test
+  fun primaryTimeoutWithGitHub403RateLimitReturnsRateLimited() {
+    val now = 1_700_000_000_000L
+    val resetEpochSeconds = now / 1000L + 120L
+    val cooldown = PopopxUpdateRateLimitCooldown(clock = { now })
+    val calls = mutableListOf<String>()
+    val result = popopxCheckForUpdateHttp(
+      currentVersionCode = 394,
+      currentVersionName = "1.2.0",
+      fetch = { url ->
+        calls += url
+        when (url) {
+          POPOPX_UPDATE_PRIMARY_URL -> throw SocketTimeoutException("mock primary timeout")
+          POPOPX_UPDATE_GITHUB_LATEST_URL -> PopopxUpdateHttpResponse(
+            statusCode = 403,
+            body = """{"message":"API rate limit exceeded"}""",
+            headers = mapOf(
+              "X-RateLimit-Remaining" to "0",
+              "X-RateLimit-Reset" to resetEpochSeconds.toString(),
+            ),
+          )
+          else -> error("unexpected URL: $url")
+        }
+      },
+      cooldown = cooldown,
+      nowMillis = { now },
+    )
+    assertTrue(result is PopopxUpdateCheckResult.RateLimited)
+    assertEquals(120, (result as PopopxUpdateCheckResult.RateLimited).retryAfterSeconds)
+    assertEquals(120, cooldown.remainingSeconds(now))
+    assertEquals(listOf(POPOPX_UPDATE_PRIMARY_URL, POPOPX_UPDATE_GITHUB_LATEST_URL), calls)
+  }
+
+  @Test
+  fun github429CooldownShortCircuitsSecondSilentCheck() {
+    var now = 1_700_000_000_000L
+    var persistedDeadline = 0L
+    var primaryCalls = 0
+    var gitHubCalls = 0
+    val fetch: (String) -> PopopxUpdateHttpResponse = { url ->
+      when (url) {
+        POPOPX_UPDATE_PRIMARY_URL -> {
+          primaryCalls++
+          throw SocketTimeoutException("mock primary timeout")
+        }
+        POPOPX_UPDATE_GITHUB_LATEST_URL -> {
+          gitHubCalls++
+          PopopxUpdateHttpResponse(
+            statusCode = 429,
+            body = """{"message":"API rate limit exceeded"}""",
+            headers = mapOf("Retry-After" to "120"),
+          )
+        }
+        else -> error("unexpected URL: $url")
+      }
+    }
+    val first = popopxCheckForUpdateHttp(
+      currentVersionCode = 394,
+      currentVersionName = "1.2.0",
+      fetch = fetch,
+      cooldown = PopopxUpdateRateLimitCooldown(
+        clock = { now },
+        loadDeadlineMillis = { persistedDeadline },
+        saveDeadlineMillis = { persistedDeadline = it },
+      ),
+      nowMillis = { now },
+    )
+    assertTrue(first is PopopxUpdateCheckResult.RateLimited)
+    assertEquals(120, (first as PopopxUpdateCheckResult.RateLimited).retryAfterSeconds)
+    assertEquals(now + 120_000L, persistedDeadline)
+
+    now += 10_000L
+    val relaunchedCooldown = PopopxUpdateRateLimitCooldown(
+      clock = { now },
+      loadDeadlineMillis = { persistedDeadline },
+      saveDeadlineMillis = { persistedDeadline = it },
+    )
+    val second = popopxCheckForUpdateHttp(
+      currentVersionCode = 394,
+      currentVersionName = "1.2.0",
+      fetch = fetch,
+      cooldown = relaunchedCooldown,
+      nowMillis = { now },
+    )
+    assertTrue(second is PopopxUpdateCheckResult.RateLimited)
+    assertEquals(110, (second as PopopxUpdateCheckResult.RateLimited).retryAfterSeconds)
+    assertEquals(2, primaryCalls)
+    assertEquals(1, gitHubCalls)
+  }
+
+  @Test
+  fun primaryRecoveryResumesUpdateCheckImmediatelyDuringCooldown() {
+    val now = 1_700_000_000_000L
+    var primaryRecovered = false
+    var gitHubCalls = 0
+    val cooldown = PopopxUpdateRateLimitCooldown(clock = { now })
+    val fetch: (String) -> PopopxUpdateHttpResponse = { url ->
+      when (url) {
+        POPOPX_UPDATE_PRIMARY_URL -> if (primaryRecovered) {
+          PopopxUpdateHttpResponse(statusCode = 200, body = primaryJson)
+        } else {
+          throw SocketTimeoutException("mock primary timeout")
+        }
+        POPOPX_UPDATE_GITHUB_LATEST_URL -> {
+          gitHubCalls++
+          PopopxUpdateHttpResponse(
+            statusCode = 429,
+            body = """{"message":"API rate limit exceeded"}""",
+            headers = mapOf("Retry-After" to "300"),
+          )
+        }
+        else -> error("unexpected URL: $url")
+      }
+    }
+    val limited = popopxCheckForUpdateHttp(
+      currentVersionCode = 394,
+      currentVersionName = "1.2.0",
+      fetch = fetch,
+      cooldown = cooldown,
+      nowMillis = { now },
+    )
+    assertTrue(limited is PopopxUpdateCheckResult.RateLimited)
+    assertNotNull(cooldown.remainingSeconds(now))
+
+    primaryRecovered = true
+    val recovered = popopxCheckForUpdateHttp(
+      currentVersionCode = 394,
+      currentVersionName = "1.2.0",
+      fetch = fetch,
+      cooldown = cooldown,
+      nowMillis = { now },
+    )
+    assertTrue(recovered is PopopxUpdateCheckResult.Available)
+    val candidate = (recovered as PopopxUpdateCheckResult.Available).candidate
+    assertEquals(PopopxUpdateSource.PRIMARY, candidate.source)
+    assertEquals("1.2.1", candidate.versionName)
+    assertTrue(popopxShouldOfferUpdate(candidate, manual = false, skippedVersion = null))
+    assertEquals(1, gitHubCalls)
+    assertNull(cooldown.remainingSeconds(now))
   }
 
   @Test

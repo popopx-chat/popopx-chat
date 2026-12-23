@@ -34,6 +34,13 @@ object PopopxAppUpdater {
   private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var startupChecked = false
   private var checking = false
+  private val rateLimitCooldown by lazy {
+    PopopxUpdateRateLimitCooldown(
+      clock = { System.currentTimeMillis() },
+      loadDeadlineMillis = { ChatController.appPrefs.androidUpdateRateLimitUntil.get() },
+      saveDeadlineMillis = { ChatController.appPrefs.androidUpdateRateLimitUntil.set(it) },
+    )
+  }
 
   fun startupCheck() {
     if (BuildConfig.PLAY_STORE || startupChecked) return
@@ -63,10 +70,11 @@ object PopopxAppUpdater {
     }
     scope.launch {
       val result = runCatching {
-        popopxCheckForUpdate(
+        popopxCheckForUpdateHttp(
           currentVersionCode = BuildConfig.VERSION_CODE,
           currentVersionName = BuildConfig.VERSION_NAME,
-          fetch = ::fetchText,
+          fetch = ::fetchUpdateHttp,
+          cooldown = rateLimitCooldown,
         )
       }.getOrElse {
         Log.e(TAG, "update check failed: ${it::class.simpleName}")
@@ -96,6 +104,16 @@ object PopopxAppUpdater {
           AlertManager.shared.showAlertMsg(
             generalGetString(MR.strings.popopx_update_check_failed_title),
             generalGetString(MR.strings.popopx_update_check_failed_body),
+            shareText = false,
+          )
+        }
+      }
+      is PopopxUpdateCheckResult.RateLimited -> {
+        Log.i(TAG, "update check rate limited; retry after ${result.retryAfterSeconds}s")
+        if (manual) {
+          AlertManager.shared.showAlertMsg(
+            generalGetString(MR.strings.popopx_update_rate_limited_title),
+            generalGetString(MR.strings.popopx_update_rate_limited_body),
             shareText = false,
           )
         }
@@ -313,19 +331,27 @@ object PopopxAppUpdater {
     }
   }
 
-  private fun fetchText(url: String): String? {
-    val connection = (URL(url).openConnection() as? HttpURLConnection) ?: return null
+  private fun fetchUpdateHttp(url: String): PopopxUpdateHttpResponse {
+    val connection = (URL(url).openConnection() as? HttpURLConnection) ?: return PopopxUpdateHttpResponse(0)
     return try {
       connection.connectTimeout = TimeUnit.SECONDS.toMillis(10).toInt()
       connection.readTimeout = TimeUnit.SECONDS.toMillis(15).toInt()
       connection.instanceFollowRedirects = true
       connection.setRequestProperty("Accept", "application/json")
       connection.setRequestProperty("User-Agent", "Popopx-Android/${BuildConfig.VERSION_NAME}")
-      if (connection.responseCode !in 200..299) return null
-      connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+      val statusCode = connection.responseCode
+      val headers = linkedMapOf<String, String>()
+      for (name in listOf("X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After")) {
+        connection.getHeaderField(name)?.let { headers[name] = it }
+      }
+      val body = runCatching {
+        val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+        stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+      }.getOrDefault("")
+      PopopxUpdateHttpResponse(statusCode = statusCode, body = body, headers = headers)
     } catch (e: Exception) {
-      Log.w(TAG, "fetchText failed: ${e::class.simpleName}")
-      null
+      Log.w(TAG, "fetchUpdateHttp failed: ${e::class.simpleName}")
+      PopopxUpdateHttpResponse(0)
     } finally {
       connection.disconnect()
     }
