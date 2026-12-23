@@ -261,9 +261,11 @@ struct PopopxDiscoverView: View {
             // catalogue below, which is why it stays in the devices tier.
             PopopxDiscoverNodeFeed()
 
-            // Signed video channels from the same Mac: the feed card opens the full-screen
-            // player, and everything it shows was verified against the creator's key first.
-            PopopxChannelsDiscoverEntry { showsChannels = true }
+            // Signed video channels from the same Mac: the entry card opens the full-screen
+            // player, and the shelf below it lists the recommended channels with localized
+            // titles, descriptions and category filters. Everything it shows was verified
+            // against the creator's key first.
+            PopopxDiscoverChannelsSection(onOpenChannel: { showsChannels = true })
         }
     }
 

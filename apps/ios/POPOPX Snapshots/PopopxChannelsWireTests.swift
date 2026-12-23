@@ -913,3 +913,392 @@ final class PopopxChannelsWireTests: XCTestCase {
         XCTAssertNil(PopopxCommerceWire.digits("-1", maximumDigits: 3))
     }
 }
+
+/// Pins the Discover channels localization: the default catalog resolves title, description and
+/// category label from the app language (English keys as fallback), server `title_i18n` /
+/// `description_i18n` maps win when they match the locale, and the Discover shelf wires every
+/// label through the resolver instead of hard-coded English.
+final class PopopxChannelsLocalizationTests: XCTestCase {
+
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent() // POPOPX Snapshots
+        .deletingLastPathComponent() // ios
+        .deletingLastPathComponent() // apps
+        .deletingLastPathComponent() // repo root
+
+    /// A local source with no dictionary entries: the resolver must rely on the server payload
+    /// alone and fall back to the channel id / blank description.
+    private struct EmptyLocalSource: PopopxChannelLocalizationSource {
+        func channelText(channelId: String, language: PopopxChannelLanguage) -> PopopxLocalizedChannelText? { nil }
+        func categoryLabel(category: PopopxChannelCategory, language: PopopxChannelLanguage) -> String {
+            category.rawValue
+        }
+    }
+
+    // MARK: - Default catalog
+
+    func testDefaultCatalogOrderAndCategoryCounts() {
+        XCTAssertEqual(
+            PopopxChannelLocalCatalog.defaultChannels.map(\.id),
+            ["official_updates", "security_notes", "privacy_basics", "mesh_handbook", "creator_journal"]
+        )
+        let cards = PopopxChannelLocalCatalog.localizedCards(localeTag: "en")
+        XCTAssertEqual(cards.count, 5)
+        XCTAssertEqual(cards.filter { $0.category == .official }.count, 1)
+        XCTAssertEqual(cards.filter { $0.category == .privacy }.count, 2)
+        XCTAssertEqual(cards.filter { $0.category == .mesh }.count, 1)
+        XCTAssertEqual(cards.filter { $0.category == .creators }.count, 1)
+        XCTAssertEqual(
+            PopopxChannelLocalCatalog.localizedCards(localeTag: "zh-Hans", category: .privacy).map(\.id),
+            ["security_notes", "privacy_basics"]
+        )
+        XCTAssertEqual(
+            PopopxChannelLocalCatalog.localizedCards(localeTag: "zh-Hans", category: .mesh).map(\.id),
+            ["mesh_handbook"]
+        )
+    }
+
+    func testEnglishDefaultCards() {
+        let cards = PopopxChannelLocalCatalog.localizedCards(localeTag: "en")
+        XCTAssertEqual(cards.map(\.title), [
+            "POPOPX Official Updates",
+            "Security Notes",
+            "Privacy & Encryption Basics",
+            "Offline Mesh Handbook",
+            "Creator Journal",
+        ])
+        XCTAssertEqual(cards[0].description, "Releases, security advisories, and product updates straight from the team.")
+        XCTAssertEqual(cards.map(\.categoryLabel), ["Official", "Privacy & security", "Privacy & security", "Offline mesh", "Creators"])
+    }
+
+    func testSimplifiedChineseDefaultCardsAndCategoryLabels() {
+        let cards = PopopxChannelLocalCatalog.localizedCards(localeTag: "zh-Hans")
+        XCTAssertEqual(cards.map(\.title), [
+            "POPOPX 官方动态",
+            "安全通讯手记",
+            "隐私与加密基础",
+            "离线网状网络手册",
+            "创作者手记",
+        ])
+        XCTAssertEqual(cards.map(\.description), [
+            "版本发布、安全公告与产品更新，来自官方团队的一手消息。",
+            "从设备锁到识别钓鱼，分享守护日常沟通的实用安全习惯。",
+            "用通俗的语言讲清端到端加密、身份密钥与本地存储。",
+            "详解蓝牙中继、断网通信与邻居设备配对的实际用法。",
+            "独立创作者分享制作过程、灵感来源与加密视频频道背后的故事。",
+        ])
+        XCTAssertEqual(cards.map(\.categoryLabel), ["官方", "隐私与安全", "隐私与安全", "离线组网", "创作者"])
+        XCTAssertEqual(popopxChannelCategoryLabel(category: .mesh, localeTag: "zh-Hans"), "离线组网")
+        XCTAssertEqual(popopxChannelCategoryLabel(category: .official, localeTag: "zh-CN"), "官方")
+    }
+
+    func testTraditionalChineseDefaultCards() {
+        let cards = PopopxChannelLocalCatalog.localizedCards(localeTag: "zh-Hant")
+        XCTAssertEqual(cards.map(\.title), [
+            "POPOPX 官方動態",
+            "安全通訊手記",
+            "隱私與加密基礎",
+            "離線網狀網路手冊",
+            "創作者手記",
+        ])
+        XCTAssertEqual(cards.map(\.categoryLabel), ["官方", "隱私與安全", "隱私與安全", "離線組網", "創作者"])
+        XCTAssertEqual(cards[0].description, "版本發布、安全公告與產品更新，來自官方團隊的第一手消息。")
+        XCTAssertEqual(cards[4].description, "獨立創作者分享製作過程、靈感來源與加密影片頻道背後的故事。")
+        // A regional traditional tag resolves to the same bundle.
+        XCTAssertEqual(PopopxChannelLocalCatalog.localizedCards(localeTag: "zh-HK")[1].title, "安全通訊手記")
+    }
+
+    func testArabicKoreanPortugueseCardsLocalized() {
+        let ar = PopopxChannelLocalCatalog.localizedCards(localeTag: "ar")
+        XCTAssertEqual(ar[0].title, "تحديثات POPOPX الرسمية")
+        XCTAssertEqual(ar[0].categoryLabel, "رسمي")
+        XCTAssertEqual(ar[3].categoryLabel, "الشبكة دون اتصال")
+
+        let ko = PopopxChannelLocalCatalog.localizedCards(localeTag: "ko")
+        XCTAssertEqual(ko[0].title, "POPOPX 공식 업데이트")
+        XCTAssertEqual(ko[0].categoryLabel, "공식")
+        XCTAssertEqual(ko[4].title, "크리에이터 저널")
+
+        let pt = PopopxChannelLocalCatalog.localizedCards(localeTag: "pt-BR")
+        XCTAssertEqual(pt[0].title, "Atualizações oficiais da POPOPX")
+        XCTAssertEqual(pt[0].categoryLabel, "Oficial")
+        XCTAssertEqual(pt[3].title, "Manual da malha offline")
+        XCTAssertEqual(pt[4].categoryLabel, "Criadores")
+    }
+
+    func testEveryShippedLanguageResolvesTheDefaultCatalog() {
+        XCTAssertEqual(PopopxChannelLanguage.allCases.count, 21)
+        let english = PopopxChannelLocalCatalog.localizedCards(localeTag: "en")
+        for language in PopopxChannelLanguage.allCases {
+            let cards = PopopxChannelLocalCatalog.localizedCards(localeTag: language.resourceTag)
+            XCTAssertEqual(cards.map(\.id), english.map(\.id), language.rawValue)
+            for card in cards {
+                XCTAssertFalse(card.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(language.rawValue): \(card.id) title")
+                XCTAssertFalse(card.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(language.rawValue): \(card.id) description")
+                XCTAssertNotEqual(card.title, card.id, "\(language.rawValue): \(card.id) fell back to the raw id")
+            }
+            if language != .en {
+                XCTAssertNotEqual(cards[0].title, english[0].title, "\(language.rawValue) must translate the official title")
+                XCTAssertNotEqual(cards[0].description, english[0].description, "\(language.rawValue) must translate the official description")
+                XCTAssertNotEqual(cards[4].title, english[4].title, "\(language.rawValue) must translate the creator journal title")
+            }
+        }
+    }
+
+    // MARK: - Language mapping
+
+    func testLocaleTagMapping() {
+        XCTAssertEqual(popopxChannelLanguageForTag("zh-Hans"), .zhHans)
+        XCTAssertEqual(popopxChannelLanguageForTag("zh-CN"), .zhHans)
+        XCTAssertEqual(popopxChannelLanguageForTag("zh"), .zhHans)
+        XCTAssertEqual(popopxChannelLanguageForTag("zh-Hans-CN"), .zhHans)
+        XCTAssertEqual(popopxChannelLanguageForTag("zh-Hant"), .zhHant)
+        XCTAssertEqual(popopxChannelLanguageForTag("zh-TW"), .zhHant)
+        XCTAssertEqual(popopxChannelLanguageForTag("zh-HK"), .zhHant)
+        XCTAssertEqual(popopxChannelLanguageForTag("zh-MO"), .zhHant)
+        XCTAssertEqual(popopxChannelLanguageForTag("zh_Hant_TW"), .zhHant)
+        XCTAssertEqual(popopxChannelLanguageForTag("ar-EG"), .ar)
+        XCTAssertEqual(popopxChannelLanguageForTag("ko-KR"), .ko)
+        XCTAssertEqual(popopxChannelLanguageForTag("pt-BR"), .ptBR)
+        XCTAssertEqual(popopxChannelLanguageForTag("pt-PT"), .ptBR)
+        XCTAssertEqual(popopxChannelLanguageForTag("pt"), .ptBR)
+        XCTAssertEqual(popopxChannelLanguageForTag("en-US"), .en)
+        XCTAssertEqual(popopxChannelLanguageForTag("en"), .en)
+        XCTAssertEqual(popopxChannelLanguageForTag("fr-FR"), .fr)
+        XCTAssertEqual(popopxChannelLanguageForTag("de"), .de)
+        XCTAssertEqual(popopxChannelLanguageForTag("ja-JP"), .ja)
+        XCTAssertEqual(popopxChannelLanguageForTag("xx-YY"), .en)
+        XCTAssertEqual(popopxChannelLanguageForTag(""), .en)
+        XCTAssertEqual(popopxChannelLanguageForTag("   "), .en)
+    }
+
+    func testCurrentChannelLanguageUsesFirstPreferredLanguage() {
+        XCTAssertEqual(popopxCurrentChannelLanguage(preferred: ["zh-Hans-CN", "en-US"]), .zhHans)
+        XCTAssertEqual(popopxCurrentChannelLanguage(preferred: ["zh-Hant-TW"]), .zhHant)
+        XCTAssertEqual(popopxCurrentChannelLanguage(preferred: ["ko-KR"]), .ko)
+        XCTAssertEqual(popopxCurrentChannelLanguage(preferred: []), .en)
+    }
+
+    // MARK: - Bundle lookup
+
+    func testMissingBundleKeyFallsBackToTheKey() {
+        XCTAssertEqual(PopopxChannelStrings.localized("popopx.channels.no.such.key", language: .en), "popopx.channels.no.such.key")
+        XCTAssertEqual(PopopxChannelStrings.localized("popopx.channels.no.such.key", language: .zhHans), "popopx.channels.no.such.key")
+        XCTAssertEqual(PopopxChannelStrings.localized("POPOPX Official Updates", language: .zhHans), "POPOPX 官方动态")
+        XCTAssertEqual(PopopxChannelStrings.localized("Offline mesh", language: .zhHans), "离线组网")
+        XCTAssertEqual(PopopxChannelStrings.localized("Offline mesh", language: .en), "Offline mesh")
+    }
+
+    func testDefaultLocalizationSourceReadsTheShippedBundles() {
+        let local = PopopxDefaultChannelsLocalization()
+        let zh = local.channelText(channelId: "mesh_handbook", language: .zhHans)
+        XCTAssertEqual(zh?.title, "离线网状网络手册")
+        XCTAssertEqual(zh?.description, "详解蓝牙中继、断网通信与邻居设备配对的实际用法。")
+        XCTAssertNil(local.channelText(channelId: "unknown_channel", language: .zhHans))
+        XCTAssertEqual(local.categoryLabel(category: .privacy, language: .zhHant), "隱私與安全")
+        XCTAssertEqual(local.categoryLabel(category: .creators, language: .ar), "المبدعون")
+        XCTAssertEqual(local.categoryLabel(category: .mesh, language: .ptBR), "Malha offline")
+    }
+
+    // MARK: - Server i18n precedence
+
+    func testServerLocalizedContentWinsOverTheLocalDictionary() throws {
+        let json = """
+        [
+          {"id": "official_updates", "category": "official",
+           "title": "Official fallback",
+           "description": "Fallback description",
+           "title_i18n": {"zh-Hans": "服务器标题"},
+           "description_i18n": {"zh-Hans": "服务器简介"}}
+        ]
+        """
+        let listings = PopopxChannelListing.parseList(Data(json.utf8))
+        XCTAssertEqual(listings.count, 1)
+        let zh = popopxResolveChannelCardContent(channel: listings[0], localeTag: "zh-Hans")
+        XCTAssertEqual(zh.title, "服务器标题")
+        XCTAssertEqual(zh.description, "服务器简介")
+        XCTAssertEqual(zh.categoryLabel, "官方")
+
+        // English has no server translation, so the local dictionary beats the server default.
+        let en = popopxResolveChannelCardContent(channel: listings[0], localeTag: "en")
+        XCTAssertEqual(en.title, "POPOPX Official Updates")
+        XCTAssertEqual(en.description, "Releases, security advisories, and product updates straight from the team.")
+    }
+
+    func testServerDefaultContentIsUsedForAnUnknownChannel() throws {
+        let listing = try XCTUnwrap(PopopxChannelListing.parse([
+            "id": "partner_newsflow",
+            "category": "creators",
+            "title": "Partner Newsflow",
+            "description": "Dispatches from an independent studio.",
+        ]))
+        XCTAssertNotNil(listing.serverContent)
+        let card = popopxResolveChannelCardContent(channel: listing, localeTag: "zh-Hans")
+        XCTAssertEqual(card.title, "Partner Newsflow")
+        XCTAssertEqual(card.description, "Dispatches from an independent studio.")
+        XCTAssertEqual(card.categoryLabel, "创作者")
+    }
+
+    func testServerLocaleMapsMatchUnderscoreAndRegionTags() throws {
+        let listing = try XCTUnwrap(PopopxChannelListing.parse([
+            "id": "partner_newsflow",
+            "category": "creators",
+            "title": "Partner Newsflow",
+            "description": "English default",
+            "title_i18n": ["zh_Hant": "合作夥伴快訊"],
+            "description_i18n": ["zh_Hant": "來自獨立工作室的報導。"],
+        ]))
+        let hk = popopxResolveChannelCardContent(channel: listing, localeTag: "zh-HK")
+        XCTAssertEqual(hk.title, "合作夥伴快訊")
+        XCTAssertEqual(hk.description, "來自獨立工作室的報導。")
+        let tw = popopxResolveChannelCardContent(channel: listing, localeTag: "zh-Hant-TW")
+        XCTAssertEqual(tw.title, "合作夥伴快訊")
+
+        // Simplified Chinese is not covered by the traditional map: the server default is next.
+        let cn = popopxResolveChannelCardContent(channel: listing, localeTag: "zh-CN")
+        XCTAssertEqual(cn.title, "Partner Newsflow")
+        XCTAssertEqual(cn.description, "English default")
+    }
+
+    func testServerBaseLanguageKeyAndEnTranslationFallback() throws {
+        let ptListing = try XCTUnwrap(PopopxChannelListing.parse([
+            "id": "daily_digest",
+            "category": "official",
+            "title_i18n": ["pt": "Resumo diário", "zh-Hans": "每日摘要"],
+            "description_i18n": ["pt": "As principais novidades do dia.", "zh-Hans": "当天要闻速览。"],
+        ]))
+        let pt = popopxResolveChannelCardContent(channel: ptListing, localeTag: "pt-PT")
+        XCTAssertEqual(pt.title, "Resumo diário")
+        XCTAssertEqual(pt.description, "As principais novidades do dia.")
+        let cn = popopxResolveChannelCardContent(channel: ptListing, localeTag: "zh-CN")
+        XCTAssertEqual(cn.title, "每日摘要")
+        XCTAssertEqual(cn.description, "当天要闻速览。")
+        // No ar translation, no default content: falls back to the raw id and a blank description.
+        let ar = popopxResolveChannelCardContent(channel: ptListing, localeTag: "ar")
+        XCTAssertEqual(ar.title, "daily_digest")
+        XCTAssertEqual(ar.description, "")
+
+        let enListing = try XCTUnwrap(PopopxChannelListing.parse([
+            "id": "mesh_digest",
+            "category": "mesh",
+            "title_i18n": ["en": "Mesh Digest", "zh-Hant": "網狀網路快訊"],
+            "description_i18n": ["en": "Weekly offline-mesh notes.", "zh-Hant": "每週離線組網筆記。"],
+        ]))
+        let de = popopxResolveChannelCardContent(channel: enListing, localeTag: "de")
+        XCTAssertEqual(de.title, "Mesh Digest")
+        XCTAssertEqual(de.description, "Weekly offline-mesh notes.")
+    }
+
+    func testPerFieldFallbackKeepsTheLocalDescriptionWhenServerOmitsIt() {
+        let listing = PopopxChannelListing(
+            id: "official_updates",
+            category: .official,
+            serverContent: PopopxChannelServerContent(
+                defaultContent: nil,
+                translations: ["zh-Hans": PopopxLocalizedChannelText(title: "服务器标题", description: "")]
+            )
+        )
+        let card = popopxResolveChannelCardContent(channel: listing, localeTag: "zh-Hans")
+        XCTAssertEqual(card.title, "服务器标题")
+        XCTAssertEqual(card.description, "版本发布、安全公告与产品更新，来自官方团队的一手消息。")
+    }
+
+    func testStrictParsingSkipsNonStringLocaleValues() throws {
+        let listing = try XCTUnwrap(PopopxChannelListing.parse([
+            "id": "strict_chan",
+            "category": "privacy",
+            "title": "Strict Chan",
+            "description": "Strict description",
+            "title_i18n": ["zh-Hans": "严格频道", "ko": 42],
+        ]))
+        let zh = popopxResolveChannelCardContent(channel: listing, localeTag: "zh-Hans")
+        XCTAssertEqual(zh.title, "严格频道")
+        XCTAssertEqual(zh.description, "Strict description")
+    }
+
+    func testParseListAcceptsArrayAndChannelsWrapper() {
+        let wrapper = """
+        {"channels": [
+          {"id": "a", "category": "official"},
+          {"id": "", "category": "official"},
+          {"id": "b", "category": "nope"},
+          {"id": "c", "category": "Mesh"}
+        ]}
+        """
+        let listings = PopopxChannelListing.parseList(Data(wrapper.utf8))
+        XCTAssertEqual(listings.map(\.id), ["a", "c"])
+        XCTAssertEqual(listings.map(\.category), [.official, .mesh])
+        XCTAssertEqual(
+            PopopxChannelListing.parseList(Data("[{\"id\":\"d\",\"category\":\"creators\"}]".utf8)).map(\.id),
+            ["d"]
+        )
+        XCTAssertTrue(PopopxChannelListing.parseList(Data("not json".utf8)).isEmpty)
+        XCTAssertTrue(PopopxChannelListing.parseList(Data("{\"other\": []}".utf8)).isEmpty)
+    }
+
+    // MARK: - Title helper and empty local dictionary
+
+    func testLocalizedTitleHelperReturnsFallbackForUnknownChannels() {
+        XCTAssertEqual(popopxChannelLocalizedTitle(channelId: "official_updates", fallbackTitle: "Fallback", localeTag: "zh-Hans"), "POPOPX 官方动态")
+        XCTAssertEqual(popopxChannelLocalizedTitle(channelId: "official_updates", fallbackTitle: "Fallback", localeTag: "en"), "POPOPX Official Updates")
+        XCTAssertEqual(popopxChannelLocalizedTitle(channelId: "partner_feed", fallbackTitle: "Partner Feed", localeTag: "zh-Hans"), "Partner Feed")
+        XCTAssertEqual(popopxChannelLocalizedTitle(channelId: "partner_feed", fallbackTitle: "Partner Feed", localeTag: "en"), "Partner Feed")
+    }
+
+    func testResolverFallsBackToIdAndBlankDescriptionWithoutAnySource() {
+        let cards = PopopxChannelLocalCatalog.localizedCards(localeTag: "zh-Hans", local: EmptyLocalSource())
+        XCTAssertEqual(cards.map(\.title), PopopxChannelLocalCatalog.defaultChannels.map(\.id))
+        XCTAssertTrue(cards.allSatisfy { $0.description.isEmpty })
+        XCTAssertEqual(cards.map(\.categoryLabel), ["official", "privacy", "privacy", "mesh", "creators"])
+
+        let listing = PopopxChannelListing(
+            id: "custom",
+            category: .mesh,
+            serverContent: PopopxChannelServerContent(
+                defaultContent: PopopxLocalizedChannelText(title: "Custom", description: "Desc")
+            )
+        )
+        let card = popopxResolveChannelCardContent(channel: listing, localeTag: "de", local: EmptyLocalSource())
+        XCTAssertEqual(card.title, "Custom")
+        XCTAssertEqual(card.description, "Desc")
+        XCTAssertEqual(card.categoryLabel, "mesh")
+    }
+
+    // MARK: - Discover shelf wiring tripwire
+
+    func testDiscoverShelfWiresLocalizedCardsAndLabels() throws {
+        let view = try String(
+            contentsOf: Self.repoRoot.appendingPathComponent("apps/ios/Shared/Features/Channels/PopopxChannelsView.swift"),
+            encoding: .utf8
+        )
+        let viewCode = PopopxHealthPrivacyTests.strippingComments(view)
+        for symbol in [
+            "PopopxChannelLocalCatalog.localizedCards(localeTag: localeTag",
+            "popopxChannelCategoryLabel(category: category, localeTag: localeTag)",
+            "ChannelsCopy.directoryTitle",
+            "ChannelsCopy.filterAll",
+            "Text(card.categoryLabel)",
+            "Text(card.title)",
+            "Text(card.description)",
+            "popopxChannelLocalizedTitle(",
+        ] {
+            XCTAssertTrue(viewCode.contains(symbol), "PopopxChannelsView.swift must wire \(symbol)")
+        }
+
+        let discover = try String(
+            contentsOf: Self.repoRoot.appendingPathComponent("apps/ios/Shared/Features/Discover/PopopxDiscoverView.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(
+            PopopxHealthPrivacyTests.strippingComments(discover).contains("PopopxDiscoverChannelsSection(onOpenChannel:"),
+            "Discover must mount the localized channels shelf"
+        )
+
+        let sheets = try String(
+            contentsOf: Self.repoRoot.appendingPathComponent("apps/ios/Shared/Features/Channels/PopopxChannelsSheets.swift"),
+            encoding: .utf8
+        )
+        let sheetsCode = PopopxHealthPrivacyTests.strippingComments(sheets)
+        XCTAssertTrue(sheetsCode.contains("popopxChannelLocalizedTitle("), "the channel sheets must resolve localized titles")
+    }
+}

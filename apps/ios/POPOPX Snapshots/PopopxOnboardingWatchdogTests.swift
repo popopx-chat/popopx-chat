@@ -224,3 +224,59 @@ final class PopopxOnboardingWatchdogTests: XCTestCase {
         runtime.endFinish()
     }
 }
+
+/// Pins the third onboarding page's step guide: the pointer walks the three commitments in
+/// order, the one-shot scroll-to-bottom fires the first time all three are checked, and the
+/// pointer then rests on the agreement row and finally on the enter button.
+final class PopopxCommitmentsGuideStateTests: XCTestCase {
+    func testInitialFocusIsTheFirstCommitment() {
+        let guide = PopopxCommitmentsGuideState()
+        XCTAssertEqual(guide.focus, .commitment(0))
+        XCTAssertFalse(guide.didAutoScroll)
+    }
+
+    func testCompletingTheThirdCommitmentFiresTheOneShotScroll() {
+        var guide = PopopxCommitmentsGuideState()
+        XCTAssertFalse(guide.update(relay: true, routing: false, wipe: false, agreed: false))
+        XCTAssertEqual(guide.focus, .commitment(1))
+        XCTAssertFalse(guide.didAutoScroll)
+
+        XCTAssertFalse(guide.update(relay: true, routing: true, wipe: false, agreed: false))
+        XCTAssertEqual(guide.focus, .commitment(2))
+        XCTAssertFalse(guide.didAutoScroll)
+
+        XCTAssertTrue(guide.update(relay: true, routing: true, wipe: true, agreed: false), "the third check scrolls to bottom")
+        XCTAssertEqual(guide.focus, .agreement)
+        XCTAssertTrue(guide.didAutoScroll)
+
+        XCTAssertFalse(guide.update(relay: true, routing: true, wipe: true, agreed: true))
+        XCTAssertEqual(guide.focus, .confirm)
+    }
+
+    func testAutoScrollFiresOnlyOnceEvenAfterUnchecking() {
+        var guide = PopopxCommitmentsGuideState()
+        XCTAssertTrue(guide.update(relay: true, routing: true, wipe: true, agreed: false))
+        XCTAssertFalse(guide.update(relay: false, routing: true, wipe: true, agreed: false), "a stray re-check must not scroll again")
+        XCTAssertEqual(guide.focus, .commitment(0))
+        XCTAssertFalse(guide.update(relay: true, routing: true, wipe: true, agreed: false))
+        XCTAssertTrue(guide.didAutoScroll)
+    }
+
+    func testUncheckingStepsBackToTheMissingCommitment() {
+        var guide = PopopxCommitmentsGuideState()
+        XCTAssertTrue(guide.update(relay: true, routing: true, wipe: true, agreed: true))
+        XCTAssertEqual(guide.focus, .confirm)
+        XCTAssertFalse(guide.update(relay: true, routing: false, wipe: true, agreed: true))
+        XCTAssertEqual(guide.focus, .commitment(1))
+        XCTAssertFalse(guide.update(relay: false, routing: false, wipe: true, agreed: true))
+        XCTAssertEqual(guide.focus, .commitment(0))
+    }
+
+    func testFocusTable() {
+        XCTAssertEqual(PopopxCommitmentsGuideState.focus(relay: false, routing: true, wipe: true, agreed: true), .commitment(0), "a missing earlier commitment wins")
+        XCTAssertEqual(PopopxCommitmentsGuideState.focus(relay: true, routing: false, wipe: false, agreed: true), .commitment(1))
+        XCTAssertEqual(PopopxCommitmentsGuideState.focus(relay: true, routing: true, wipe: false, agreed: true), .commitment(2))
+        XCTAssertEqual(PopopxCommitmentsGuideState.focus(relay: true, routing: true, wipe: true, agreed: false), .agreement)
+        XCTAssertEqual(PopopxCommitmentsGuideState.focus(relay: true, routing: true, wipe: true, agreed: true), .confirm)
+    }
+}

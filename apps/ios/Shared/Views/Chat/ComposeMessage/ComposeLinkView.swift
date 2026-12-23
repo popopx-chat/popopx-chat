@@ -50,7 +50,7 @@ struct ComposeLinkView: View {
             VStack(alignment: .center, spacing: 4) {
                 Text(linkPreview.title)
                     .lineLimit(1)
-                Text(linkPreview.uri)
+                Text(PopopxLinkCardSubtitleResolver.subtitle(forLink: linkPreview.uri, chats: ChatModel.shared.chats).text)
                     .font(.caption)
                     .lineLimit(1)
                     .foregroundColor(theme.colors.secondary)

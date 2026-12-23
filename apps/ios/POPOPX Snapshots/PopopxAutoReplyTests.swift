@@ -9,6 +9,7 @@
 //
 
 import XCTest
+import UIKit
 @testable import POPOPX
 
 // MARK: - Fixtures
@@ -1266,5 +1267,88 @@ final class PopopxTabBadgeClampTests: XCTestCase {
         XCTAssertEqual(MainTabView.tabBadgeCount(-1), 0)
         XCTAssertEqual(MainTabView.tabBadgeCount(0), 0)
         XCTAssertEqual(MainTabView.tabBadgeCount(3), 3)
+    }
+}
+
+/// Tapping the bottom bar's Messages tab walks through the unread conversations and wraps; with
+/// nothing unread the walk resets to the top (nil). The tab-bar probe reports only the bar's first
+/// item — leftmost in LTR, rightmost in RTL — and ignores bar-wide background controls.
+@MainActor
+final class PopopxUnreadScrollCycleTests: XCTestCase {
+    func testNoUnreadResetsToTheTop() {
+        XCTAssertNil(PopopxUnreadScrollCycle.nextTarget(
+            orderedIds: ["a", "b", "c"],
+            unreadIds: [],
+            lastTarget: "b"
+        ))
+    }
+
+    func testFirstTapLandsOnTheTopmostUnreadRow() {
+        XCTAssertEqual(PopopxUnreadScrollCycle.nextTarget(
+            orderedIds: ["a", "b", "c", "d"],
+            unreadIds: ["b", "d"],
+            lastTarget: nil
+        ), "b")
+    }
+
+    func testRepeatedTapsCycleThroughUnreadRowsInListOrder() {
+        let ordered = ["a", "b", "c", "d"]
+        let unread: Set<String> = ["b", "d"]
+        var last: String?
+        var visited: [String] = []
+        for _ in 0..<4 {
+            last = PopopxUnreadScrollCycle.nextTarget(orderedIds: ordered, unreadIds: unread, lastTarget: last)
+            visited.append(last ?? "nil")
+        }
+        XCTAssertEqual(visited, ["b", "d", "b", "d"], "两条未读之间循环，不越界")
+    }
+
+    func testUnreadIdsOutsideTheVisibleOrderAreIgnored() {
+        XCTAssertEqual(PopopxUnreadScrollCycle.nextTarget(
+            orderedIds: ["a", "b"],
+            unreadIds: ["hidden", "b"],
+            lastTarget: nil
+        ), "b")
+    }
+
+    func testLastTargetThatIsNoLongerUnreadRestartsAtTheTopUnread() {
+        XCTAssertEqual(PopopxUnreadScrollCycle.nextTarget(
+            orderedIds: ["a", "b", "c"],
+            unreadIds: ["b", "c"],
+            lastTarget: "a"
+        ), "b")
+    }
+
+    func testSingleUnreadRowStaysTheTarget() {
+        XCTAssertEqual(PopopxUnreadScrollCycle.nextTarget(
+            orderedIds: ["a", "b"],
+            unreadIds: ["a"],
+            lastTarget: "a"
+        ), "a")
+    }
+
+    private func makeTabBar(direction: UISemanticContentAttribute) -> UIView {
+        let bar = UIView(frame: CGRect(x: 0, y: 0, width: 390, height: 49))
+        bar.semanticContentAttribute = direction
+        let background = UIControl(frame: bar.bounds)
+        bar.addSubview(background)
+        for index in 0..<5 {
+            bar.addSubview(UIControl(frame: CGRect(x: CGFloat(index) * 78, y: 0, width: 78, height: 49)))
+        }
+        return bar
+    }
+
+    func testTabBarProbeTargetsOnlyTheFirstItem() {
+        let bar = makeTabBar(direction: .forceLeftToRight)
+        XCTAssertTrue(PopopxChatsTabTapProbe.Coordinator.isFirstItemTap(at: CGPoint(x: 39, y: 25), in: bar))
+        XCTAssertTrue(PopopxChatsTabTapProbe.Coordinator.isFirstItemTap(at: CGPoint(x: 2, y: 2), in: bar))
+        XCTAssertFalse(PopopxChatsTabTapProbe.Coordinator.isFirstItemTap(at: CGPoint(x: 79, y: 25), in: bar))
+        XCTAssertFalse(PopopxChatsTabTapProbe.Coordinator.isFirstItemTap(at: CGPoint(x: 350, y: 25), in: bar))
+    }
+
+    func testTabBarProbeFollowsRightToLeftLayout() {
+        let bar = makeTabBar(direction: .forceRightToLeft)
+        XCTAssertTrue(PopopxChatsTabTapProbe.Coordinator.isFirstItemTap(at: CGPoint(x: 350, y: 25), in: bar))
+        XCTAssertFalse(PopopxChatsTabTapProbe.Coordinator.isFirstItemTap(at: CGPoint(x: 39, y: 25), in: bar))
     }
 }

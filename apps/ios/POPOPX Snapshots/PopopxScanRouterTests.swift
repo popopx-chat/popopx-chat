@@ -185,3 +185,144 @@ final class PopopxScanRouterTests: XCTestCase {
         XCTAssertEqual(PopopxScanRouter.classify("  \(invitation)\n"), .desktopPairing(invitation))
     }
 }
+
+/// Pins the second line of a link preview card: a POPOPX connection link that belongs to a known
+/// direct contact shows the peer's nickname (`localAlias` first, then `displayName`), any other
+/// POPOPX link shows the short encrypted-connection hint instead of the raw URI, and ordinary web
+/// links keep the URI unchanged.
+final class PopopxLinkCardSubtitleTests: XCTestCase {
+    /// Published invite-suite vector plaintext ("https-short").
+    private let contactLink = "https://smp8.example.invalid/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw"
+
+    /// Published invite-suite vector ("contact"): opens to `sealedPlaintext`.
+    private let sealedLink = "https://popopx.chat/i/v1/AAECAwQFBgcICQoLexDnGT5IpFl-wACcrQObHudAO7gZv7imU15HQHe_3sd3iPBOa0ZFc2TNsR_n5sLQxtA2xaQgUMfTnKfCaarbnpB9Wg"
+    private let sealedPlaintext = "https://smp1.example.invalid/a#contact-key-7f3c9d2e"
+
+    private func directChat(
+        _ id: Int64,
+        displayName: String,
+        localAlias: String = "",
+        contactLink: String? = nil
+    ) -> Chat {
+        var contact = Contact.sampleData
+        contact.contactId = id
+        contact.activeConn = nil
+        contact.profile.displayName = displayName
+        contact.profile.localAlias = localAlias
+        contact.profile.contactLink = contactLink
+        return Chat(chatInfo: .direct(contact: contact))
+    }
+
+    func testKnownContactLinkShowsThePeerNickname() {
+        // Control: the fixture really is classified as a plain POPOPX connection link.
+        XCTAssertEqual(PopopxLinkCardSubtitleResolver.classify(contactLink), .plain(contactLink))
+        let chats = [directChat(1, displayName: "Alice", contactLink: contactLink)]
+        let subtitle = PopopxLinkCardSubtitleResolver.subtitle(forLink: contactLink, chats: chats)
+        XCTAssertEqual(subtitle, .nickname("Alice"))
+        XCTAssertEqual(subtitle.text, "Alice")
+    }
+
+    func testLocalAliasWinsOverTheProfileName() {
+        let chats = [directChat(1, displayName: "Alice", localAlias: "Bestie", contactLink: contactLink)]
+        XCTAssertEqual(
+            PopopxLinkCardSubtitleResolver.subtitle(forLink: contactLink, chats: chats),
+            .nickname("Bestie")
+        )
+    }
+
+    func testSealedLinkOfKnownContactShowsTheNickname() throws {
+        let opened = try XCTUnwrap(PopopxOpaqueInviteCodec.uriIfOpaqueLink(sealedLink))
+        XCTAssertEqual(opened, sealedPlaintext, "vector plaintext drifted")
+        let chats = [directChat(1, displayName: "Alice", contactLink: sealedPlaintext)]
+        XCTAssertEqual(
+            PopopxLinkCardSubtitleResolver.subtitle(forLink: sealedLink, chats: chats),
+            .nickname("Alice")
+        )
+    }
+
+    func testUnknownPlainPopopxLinkShowsEncryptedConnectionHint() {
+        let subtitle = PopopxLinkCardSubtitleResolver.subtitle(forLink: contactLink, chats: [])
+        XCTAssertEqual(subtitle, .encryptedConnection)
+        XCTAssertEqual(
+            subtitle.text,
+            NSLocalizedString("Encrypted connection", comment: "link preview card subtitle for a POPOPX connection link without a known contact")
+        )
+        XCTAssertNotEqual(subtitle.text, contactLink, "the raw connection URI must never be the second line")
+    }
+
+    func testSealedLinkOfStrangerShowsEncryptedConnectionHint() {
+        let chats = [directChat(1, displayName: "Alice", contactLink: contactLink)]
+        XCTAssertEqual(
+            PopopxLinkCardSubtitleResolver.subtitle(forLink: sealedLink, chats: chats),
+            .encryptedConnection
+        )
+    }
+
+    func testTamperedSealedLinkShowsEncryptedConnectionHint() {
+        let prefix = "https://popopx.chat/i/v1/"
+        let code = String(sealedLink.dropFirst(prefix.count))
+        // Flip a character in the middle of the envelope: the final base64 character carries
+        // unused trailing bits, so flipping it alone can still decode to the same bytes.
+        let mid = code.index(code.startIndex, offsetBy: code.count / 2)
+        let flipped: Character = code[mid] == "A" ? "B" : "A"
+        let tampered: String = prefix + String(code[..<mid]) + String(flipped)
+            + String(code[code.index(after: mid)...])
+        XCTAssertNotEqual(tampered, sealedLink, "control: the tampered string differs")
+        XCTAssertNil(PopopxOpaqueInviteCodec.uriIfOpaqueLink(tampered), "control: the tampered envelope must not open")
+        let chats = [directChat(1, displayName: "Alice", contactLink: sealedPlaintext)]
+        XCTAssertEqual(
+            PopopxLinkCardSubtitleResolver.subtitle(forLink: tampered, chats: chats),
+            .encryptedConnection
+        )
+    }
+
+    func testShortLinkSpellingsMatchThroughTheNormalizedKey() {
+        // The same short link stored as `popopx:/a#<key>?h=<host>` and previewed as
+        // `https://<host>/a#<key>` must resolve to the same peer.
+        let stored = "popopx:/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw?h=smp8.example.invalid"
+        let chats = [directChat(1, displayName: "Alice", contactLink: stored)]
+        XCTAssertEqual(
+            PopopxLinkCardSubtitleResolver.subtitle(forLink: contactLink, chats: chats),
+            .nickname("Alice")
+        )
+    }
+
+    func testMeshFingerprintQueryDoesNotBreakTheMatch() {
+        let hex = String(repeating: "ab", count: 32)
+        let withFp = PopopxInviteMeshFingerprint.attach(to: contactLink, meshFingerprintHex: hex)
+        XCTAssertNotEqual(withFp, contactLink, "control: the fingerprint was attached")
+        let chats = [directChat(1, displayName: "Alice", contactLink: contactLink)]
+        XCTAssertEqual(
+            PopopxLinkCardSubtitleResolver.subtitle(forLink: withFp, chats: chats),
+            .nickname("Alice")
+        )
+    }
+
+    func testOrdinaryWebLinkKeepsItsRawUri() {
+        let webLink = "https://example.test/article?id=1"
+        let chats = [directChat(1, displayName: "Alice", contactLink: contactLink)]
+        let subtitle = PopopxLinkCardSubtitleResolver.subtitle(forLink: webLink, chats: chats)
+        XCTAssertEqual(subtitle, .url(webLink))
+        XCTAssertEqual(subtitle.text, webLink)
+    }
+
+    func testPeersSkipGroupsAndLinklessContacts() {
+        let group = Chat(chatInfo: .group(groupInfo: .sampleData, groupChatScope: nil))
+        let chats = [
+            directChat(1, displayName: "Alice", contactLink: contactLink),
+            directChat(2, displayName: "No Link", contactLink: nil),
+            directChat(3, displayName: "   ", contactLink: "https://smp9.example.invalid/a#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            group,
+        ]
+        let peers = PopopxLinkCardSubtitleResolver.peers(in: chats)
+        XCTAssertEqual(peers, [PopopxLinkCardPeer(links: [contactLink], nickname: "Alice")])
+    }
+
+    func testTrimmingAroundThePreviewUriStillResolves() {
+        let chats = [directChat(1, displayName: "Alice", contactLink: contactLink)]
+        XCTAssertEqual(
+            PopopxLinkCardSubtitleResolver.subtitle(forLink: "  \(contactLink)\n", chats: chats),
+            .nickname("Alice")
+        )
+    }
+}

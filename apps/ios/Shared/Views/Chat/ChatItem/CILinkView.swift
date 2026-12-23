@@ -10,6 +10,7 @@
 
 import SwiftUI
 import POPOPXChat
+import PopopxMeshKit
 
 // Spec: spec/client/chat-view.md#CILinkView
 struct CILinkView: View {
@@ -17,6 +18,10 @@ struct CILinkView: View {
     let linkPreview: LinkPreview
     let maxWidth: CGFloat
     @State private var blurred: Bool = UserDefaults.standard.integer(forKey: DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) > 0
+
+    private var subtitle: PopopxLinkCardSubtitle {
+        PopopxLinkCardSubtitleResolver.subtitle(forLink: linkPreview.uri, chats: ChatModel.shared.chats)
+    }
 
     var body: some View {
         VStack(alignment: .center, spacing: 6) {
@@ -36,7 +41,7 @@ struct CILinkView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(linkPreview.title)
                     .lineLimit(3)
-                Text(linkPreview.uri)
+                Text(subtitle.text)
                     .font(.caption)
                     .lineLimit(1)
                     .foregroundColor(theme.colors.secondary)
@@ -47,6 +52,137 @@ struct CILinkView: View {
                 openBrowserAlert(uri: linkPreview.uri)
             })
         }
+    }
+}
+
+// MARK: - Link card subtitle
+
+/// One known peer that can lend its nickname to a link card: the direct contact's stored
+/// connection link(s) and the name shown for the contact (`localAlias` first, then `displayName`).
+struct PopopxLinkCardPeer: Equatable {
+    let links: [String]
+    let nickname: String
+}
+
+/// Second line of a link preview card. A POPOPX connection link owned by a known contact shows
+/// that peer's nickname; any other POPOPX link shows a short encrypted-connection hint; only
+/// ordinary web links keep the raw URI.
+enum PopopxLinkCardSubtitle: Equatable {
+    case nickname(String)
+    case encryptedConnection
+    case url(String)
+
+    var text: String {
+        switch self {
+        case let .nickname(nickname): return nickname
+        case .encryptedConnection: return PopopxLinkCardSubtitleResolver.encryptedConnectionHint
+        case let .url(url): return url
+        }
+    }
+}
+
+/// Pure resolver behind the link card second line. Uses only local values and the sealed-invite
+/// codec (no FFI, no network): opening a `/i/v1/` envelope happens on this device.
+enum PopopxLinkCardSubtitleResolver {
+    static var encryptedConnectionHint: String {
+        NSLocalizedString(
+            "Encrypted connection",
+            comment: "link preview card subtitle for a POPOPX connection link without a known contact"
+        )
+    }
+
+    static func subtitle(forLink uri: String, chats: [Chat]) -> PopopxLinkCardSubtitle {
+        if case .plain = classify(uri) {
+            return subtitle(forLink: uri, peers: peers(in: chats))
+        }
+        return subtitle(forLink: uri, peers: [])
+    }
+
+    static func subtitle(forLink uri: String, peers: [PopopxLinkCardPeer]) -> PopopxLinkCardSubtitle {
+        switch classify(uri) {
+        case .other:
+            return .url(uri)
+        case .sealed:
+            return .encryptedConnection
+        case let .plain(address):
+            if let nickname = nickname(forLink: address, peers: peers) {
+                return .nickname(nickname)
+            }
+            return .encryptedConnection
+        }
+    }
+
+    /// Direct contacts that have both a nickname and a stored connection link.
+    static func peers(in chats: [Chat]) -> [PopopxLinkCardPeer] {
+        chats.compactMap { chat in
+            guard case let .direct(contact) = chat.chatInfo else { return nil }
+            guard let link = contact.profile.contactLink?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !link.isEmpty
+            else { return nil }
+            let nickname = contact.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !nickname.isEmpty else { return nil }
+            return PopopxLinkCardPeer(links: [link], nickname: nickname)
+        }
+    }
+
+    static func nickname(forLink address: String, peers: [PopopxLinkCardPeer]) -> String? {
+        let targetKeys = linkKeys(address)
+        guard !targetKeys.isEmpty else { return nil }
+        return peers.first { peer in
+            var keys: Set<String> = []
+            for link in peer.links { keys.formUnion(linkKeys(link)) }
+            return !keys.isDisjoint(with: targetKeys)
+        }?.nickname
+    }
+
+    enum Target: Equatable {
+        case plain(String)
+        case sealed
+        case other
+    }
+
+    /// Classifies a preview URI without touching the FFI. An opaque `/i/v1/` envelope is opened
+    /// locally to recover the connection address it carries; a link that does not authenticate is
+    /// `.sealed` (still a POPOPX link); a plain POPOPX address stays `.plain`; anything else is an
+    /// ordinary web link.
+    static func classify(_ raw: String) -> Target {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return .other }
+        if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(text) {
+            guard let opened = PopopxOpaqueInviteCodec.uriIfOpaqueLink(text),
+                  PopopxOpaqueInviteCodec.isConnectableOpened(opened)
+            else { return .sealed }
+            return .plain(PopopxInviteMeshFingerprint.extract(from: opened).cleanURI)
+        }
+        let clean = PopopxInviteMeshFingerprint.extract(from: text).cleanURI
+        return isPopopxConnectionAddress(clean) ? .plain(clean) : .other
+    }
+
+    static func isPopopxConnectionAddress(_ clean: String) -> Bool {
+        let lower = clean.lowercased()
+        if lower.hasPrefix("popopx:/") { return true }
+        if lower.hasPrefix("https://popopx.chat/") || lower.hasPrefix("http://popopx.chat/") { return true }
+        if PopopxMeshBridgeHeaderBuilder.normalizedShortLinkKey(clean) != nil { return true }
+        if PopopxMeshBridgeHeaderBuilder.smpRelayAddress(fromContactLink: clean) != nil { return true }
+        return false
+    }
+
+    /// Canonical spellings a stored link and a preview URI can share: the cleaned link itself, its
+    /// `popopx.chat` spelling for `popopx:/…` links, and the short-link identity `<relay>#<key>`
+    /// that ignores whichever query a short link is spelled with.
+    static func linkKeys(_ raw: String) -> Set<String> {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return [] }
+        var plain = text
+        if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(text) {
+            guard let opened = PopopxOpaqueInviteCodec.uriIfOpaqueLink(text) else { return [] }
+            plain = opened
+        }
+        plain = PopopxInviteMeshFingerprint.extract(from: plain).cleanURI
+        var keys: Set<String> = [plain]
+        if plain.hasPrefix("popopx:/") { keys.insert(popopxChatLink(plain)) }
+        if let normalized = PopopxMeshBridgeHeaderBuilder.normalizedShortLinkKey(plain) { keys.insert(normalized) }
+        return keys
     }
 }
 

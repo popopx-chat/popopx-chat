@@ -109,3 +109,66 @@ final class PopopxDatabaseOpenRetryTests: XCTestCase {
         XCTAssertEqual(sleeps, [150])
     }
 }
+
+final class PopopxArchiveFileAccessTests: XCTestCase {
+    func testNonScopedArchiveIsImportedWithoutCallingEnd() {
+        var began: [URL] = []
+        var ended: [URL] = []
+        var readable: [URL] = []
+        let url = URL(fileURLWithPath: "/tmp/exported/popopx-chat.zip")
+        let access = PopopxArchiveFileAccess(
+            begin: { began.append($0); return false },
+            end: { ended.append($0) },
+            isReadable: { readable.append($0); return true }
+        )
+        var bodyRan = false
+        let readableResult = access.withAccess(to: url) { target in
+            bodyRan = true
+            XCTAssertEqual(target, url)
+            return access.isReadable(target)
+        }
+        XCTAssertTrue(bodyRan, "a URL without a security scope is still accessed")
+        XCTAssertTrue(readableResult)
+        XCTAssertEqual(began, [url])
+        XCTAssertTrue(ended.isEmpty, "a scope that never opened is never closed")
+        XCTAssertEqual(readable, [url])
+    }
+
+    func testScopedArchiveIsClosedAfterTheBodyAndOnThrow() {
+        var events: [String] = []
+        let url = URL(fileURLWithPath: "/tmp/picked/database.zip")
+        let access = PopopxArchiveFileAccess(
+            begin: { _ in events.append("begin"); return true },
+            end: { _ in events.append("end") },
+            isReadable: { _ in true }
+        )
+        struct Boom: Error {}
+        do {
+            try access.withAccess(to: url) { _ in
+                events.append("body")
+                throw Boom()
+            }
+            XCTFail("the body error must be rethrown")
+        } catch is Boom {
+        } catch {
+            XCTFail("unexpected error \(error)")
+        }
+        XCTAssertEqual(events, ["begin", "body", "end"])
+    }
+
+    func testUnreadableArchiveIsDetectedIndependentlyOfTheScopeResult() {
+        let url = URL(fileURLWithPath: "/tmp/missing/database.zip")
+        var ended = 0
+        let access = PopopxArchiveFileAccess(
+            begin: { _ in false },
+            end: { _ in ended += 1 },
+            isReadable: { _ in false }
+        )
+        let scoped = access.begin(url)
+        defer {
+            if scoped { access.end(url) }
+        }
+        XCTAssertFalse(access.isReadable(url), "the readability probe decides, not the scope result")
+        XCTAssertEqual(ended, 0)
+    }
+}

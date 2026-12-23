@@ -39,6 +39,16 @@ enum PopopxWireJSON {
         object[key] as? String
     }
 
+    /// A `{locale: string}` map only — non-string values are dropped, a non-object fails.
+    static func strictTextMap(_ object: [String: Any], _ key: String) -> [String: String] {
+        guard let raw = object[key] as? [String: Any] else { return [:] }
+        var result: [String: String] = [:]
+        for (locale, value) in raw {
+            if let text = value as? String { result[locale] = text }
+        }
+        return result
+    }
+
     /// A JSON integer that fits Int64 — strings, booleans, floats and out-of-range numbers fail.
     static func strictLong(_ object: [String: Any], _ key: String) -> Int64? {
         guard let value = object[key] else { return nil }
@@ -620,6 +630,8 @@ enum ChannelsCopy {
         "Private video channels from creators you follow, decrypted on this device",
         comment: "discover entry subtitle"
     )
+    static let directoryTitle = NSLocalizedString("Recommended channels", comment: "channels directory: section title")
+    static let filterAll = NSLocalizedString("All", comment: "channels directory: all categories filter")
     static let feedEmptyTitle = NSLocalizedString("No channel updates yet", comment: "channels feed empty title")
     static let feedEmptyBody = NSLocalizedString(
         "When a creator you follow publishes a signed channel update from their Mac, it appears here.",
@@ -723,7 +735,7 @@ enum ChannelsCopy {
         comment: "channels compute tip: requires charging"
     )
     static let computeConfirmBattery = NSLocalizedString(
-        "Use battery above 50% for a compute tip?", comment: "channels compute tip: battery confirmation"
+        "Use battery above 50 percent for a compute tip?", comment: "channels compute tip: battery confirmation"
     )
     static let computeConfirmBody = NSLocalizedString(
         "Battery is above 50 percent and the phone is not charging. Relaying uses battery and network.",
@@ -837,3 +849,371 @@ enum ChannelsCopy {
     static let unlockInvalidChannel = NSLocalizedString(
         "This channel id cannot carry a v2 order.", comment: "channels unlock: invalid target")
 }
+
+// MARK: - Channel catalog localization
+
+/// The four Discover channel categories. Labels come from the local dictionary, never from the wire.
+enum PopopxChannelCategory: String, CaseIterable, Hashable, Sendable {
+    case official
+    case privacy
+    case mesh
+    case creators
+}
+
+/// The 21 shipped `.lproj` languages. `resourceTag` is the bundle folder name.
+enum PopopxChannelLanguage: String, CaseIterable, Sendable {
+    case en
+    case ar
+    case bg
+    case cs
+    case de
+    case es
+    case fi
+    case fr
+    case hu
+    case it
+    case ja
+    case ko
+    case nl
+    case pl
+    case ptBR = "pt-BR"
+    case ru
+    case th
+    case tr
+    case uk
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+
+    var resourceTag: String { rawValue }
+}
+
+struct PopopxLocalizedChannelText: Equatable, Sendable {
+    let title: String
+    let description: String
+}
+
+struct PopopxChannelServerContent: Equatable, Sendable {
+    let defaultContent: PopopxLocalizedChannelText?
+    let translations: [String: PopopxLocalizedChannelText]
+
+    init(defaultContent: PopopxLocalizedChannelText? = nil,
+         translations: [String: PopopxLocalizedChannelText] = [:]) {
+        self.defaultContent = defaultContent
+        self.translations = translations
+    }
+}
+
+struct PopopxChannelListing: Equatable, Sendable {
+    let id: String
+    let category: PopopxChannelCategory
+    let serverContent: PopopxChannelServerContent?
+
+    init(id: String, category: PopopxChannelCategory, serverContent: PopopxChannelServerContent? = nil) {
+        self.id = id
+        self.category = category
+        self.serverContent = serverContent
+    }
+
+    /// A directory entry carries `id`, `category`, optional default `title`/`description` and
+    /// optional locale maps `title_i18n`/`description_i18n`. Strict readers only: a non-string
+    /// value in a map is dropped, never coerced.
+    static func parse(_ object: [String: Any]) -> PopopxChannelListing? {
+        guard let id = PopopxWireJSON.strictText(object, "id"),
+              popopxTrimmedNonEmpty(id) != nil,
+              let rawCategory = PopopxWireJSON.strictText(object, "category"),
+              let category = PopopxChannelCategory(rawValue: rawCategory.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        else { return nil }
+        let defaultTitle = PopopxWireJSON.strictText(object, "title") ?? ""
+        let defaultDescription = PopopxWireJSON.strictText(object, "description") ?? ""
+        let titleI18n = PopopxWireJSON.strictTextMap(object, "title_i18n")
+        let descriptionI18n = PopopxWireJSON.strictTextMap(object, "description_i18n")
+        let defaultContent: PopopxLocalizedChannelText? =
+            popopxTrimmedNonEmpty(defaultTitle) == nil && popopxTrimmedNonEmpty(defaultDescription) == nil
+            ? nil
+            : PopopxLocalizedChannelText(title: defaultTitle, description: defaultDescription)
+        var translations: [String: PopopxLocalizedChannelText] = [:]
+        for key in Set(titleI18n.keys).union(descriptionI18n.keys) {
+            guard let locale = popopxTrimmedNonEmpty(key) else { continue }
+            let title = popopxFirstNonBlank(titleI18n[key], defaultTitle) ?? ""
+            let description = popopxFirstNonBlank(descriptionI18n[key], defaultDescription) ?? ""
+            guard popopxTrimmedNonEmpty(title) != nil || popopxTrimmedNonEmpty(description) != nil else { continue }
+            translations[locale] = PopopxLocalizedChannelText(title: title, description: description)
+        }
+        let serverContent: PopopxChannelServerContent? = defaultContent == nil && translations.isEmpty
+            ? nil
+            : PopopxChannelServerContent(defaultContent: defaultContent, translations: translations)
+        return PopopxChannelListing(id: id, category: category, serverContent: serverContent)
+    }
+
+    /// Top-level JSON array, or `{"channels": [...]}`. Invalid entries are skipped.
+    static func parseList(_ data: Data) -> [PopopxChannelListing] {
+        guard let value = try? JSONSerialization.jsonObject(with: data, options: []) else { return [] }
+        let entries: [Any]
+        if let array = value as? [Any] {
+            entries = array
+        } else if let object = value as? [String: Any], let array = object["channels"] as? [Any] {
+            entries = array
+        } else {
+            return []
+        }
+        return entries.compactMap { entry in
+            guard let object = entry as? [String: Any] else { return nil }
+            return PopopxChannelListing.parse(object)
+        }
+    }
+}
+
+struct PopopxChannelCardContent: Identifiable, Equatable, Sendable {
+    let id: String
+    let category: PopopxChannelCategory
+    let categoryLabel: String
+    let title: String
+    let description: String
+}
+
+protocol PopopxChannelLocalizationSource {
+    func channelText(channelId: String, language: PopopxChannelLanguage) -> PopopxLocalizedChannelText?
+    func categoryLabel(category: PopopxChannelCategory, language: PopopxChannelLanguage) -> String
+}
+
+/// Reads `Localizable.strings` for one app language through that language's `.lproj` bundle.
+enum PopopxChannelStrings {
+    static func localized(_ key: String, language: PopopxChannelLanguage, bundle: Bundle = .main) -> String {
+        let localBundle: Bundle?
+        if let path = bundle.path(forResource: language.resourceTag, ofType: "lproj") {
+            localBundle = Bundle(path: path)
+        } else {
+            localBundle = nil
+        }
+        let value = localBundle?.localizedString(forKey: key, value: nil, table: nil) ?? key
+        return popopxTrimmedNonEmpty(value) == nil ? key : value
+    }
+}
+
+/// The local dictionary for the five default catalog channels and the four category labels.
+/// English source text is the Localizable.strings key, so a missing translation falls back to English.
+struct PopopxDefaultChannelsLocalization: PopopxChannelLocalizationSource {
+    let bundle: Bundle
+
+    init(bundle: Bundle = .main) {
+        self.bundle = bundle
+    }
+
+    private static let channelKeys: [String: (title: String, description: String)] = [
+        "official_updates": (
+            "POPOPX Official Updates",
+            "Releases, security advisories, and product updates straight from the team."
+        ),
+        "security_notes": (
+            "Security Notes",
+            "Practical habits for safer messaging, from device locks to spotting phishing."
+        ),
+        "privacy_basics": (
+            "Privacy & Encryption Basics",
+            "Plain-language guides to end-to-end encryption, identity keys, and local storage."
+        ),
+        "mesh_handbook": (
+            "Offline Mesh Handbook",
+            "How Bluetooth relays, offline messaging, and neighbour pairing work in practice."
+        ),
+        "creator_journal": (
+            "Creator Journal",
+            "Independent creators share their process, inspiration, and stories behind encrypted video channels."
+        ),
+    ]
+
+    private static let categoryKeys: [PopopxChannelCategory: String] = [
+        .official: "Official",
+        .privacy: "Privacy & security",
+        .mesh: "Offline mesh",
+        .creators: "Creators",
+    ]
+
+    func channelText(channelId: String, language: PopopxChannelLanguage) -> PopopxLocalizedChannelText? {
+        guard let keys = Self.channelKeys[channelId] else { return nil }
+        return PopopxLocalizedChannelText(
+            title: PopopxChannelStrings.localized(keys.title, language: language, bundle: bundle),
+            description: PopopxChannelStrings.localized(keys.description, language: language, bundle: bundle)
+        )
+    }
+
+    func categoryLabel(category: PopopxChannelCategory, language: PopopxChannelLanguage) -> String {
+        let key = Self.categoryKeys[category] ?? category.rawValue
+        return PopopxChannelStrings.localized(key, language: language, bundle: bundle)
+    }
+}
+
+enum PopopxChannelLocalCatalog {
+    static let defaultChannels: [PopopxChannelListing] = [
+        PopopxChannelListing(id: "official_updates", category: .official),
+        PopopxChannelListing(id: "security_notes", category: .privacy),
+        PopopxChannelListing(id: "privacy_basics", category: .privacy),
+        PopopxChannelListing(id: "mesh_handbook", category: .mesh),
+        PopopxChannelListing(id: "creator_journal", category: .creators),
+    ]
+
+    static func localizedCards(
+        localeTag: String,
+        category: PopopxChannelCategory? = nil,
+        channels: [PopopxChannelListing] = defaultChannels,
+        local: PopopxChannelLocalizationSource = PopopxDefaultChannelsLocalization()
+    ) -> [PopopxChannelCardContent] {
+        channels
+            .filter { category == nil || $0.category == category }
+            .map { popopxResolveChannelCardContent(channel: $0, localeTag: localeTag, local: local) }
+    }
+}
+
+func popopxChannelLanguageForTag(_ localeTag: String) -> PopopxChannelLanguage {
+    let subtags = localeTag
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: "_", with: "-")
+        .split(separator: "-")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        .filter { !$0.isEmpty }
+    guard let first = subtags.first else { return .en }
+    switch first {
+    case "zh":
+        let traditional: Set<String> = ["tw", "hk", "mo", "hant"]
+        return subtags.dropFirst().contains(where: { traditional.contains($0) }) ? .zhHant : .zhHans
+    case "pt": return .ptBR
+    case "en": return .en
+    case "ar": return .ar
+    case "bg": return .bg
+    case "cs": return .cs
+    case "de": return .de
+    case "es": return .es
+    case "fi": return .fi
+    case "fr": return .fr
+    case "hu": return .hu
+    case "it": return .it
+    case "ja": return .ja
+    case "ko": return .ko
+    case "nl": return .nl
+    case "pl": return .pl
+    case "ru": return .ru
+    case "th": return .th
+    case "tr": return .tr
+    case "uk": return .uk
+    default: return .en
+    }
+}
+
+func popopxCurrentChannelLanguage(preferred: [String] = Locale.preferredLanguages) -> PopopxChannelLanguage {
+    popopxChannelLanguageForTag(preferred.first ?? "en")
+}
+
+func popopxChannelCategoryLabel(
+    category: PopopxChannelCategory,
+    localeTag: String,
+    local: PopopxChannelLocalizationSource = PopopxDefaultChannelsLocalization()
+) -> String {
+    local.categoryLabel(category: category, language: popopxChannelLanguageForTag(localeTag))
+}
+
+func popopxResolveChannelCardContent(
+    channel: PopopxChannelListing,
+    localeTag: String,
+    local: PopopxChannelLocalizationSource = PopopxDefaultChannelsLocalization()
+) -> PopopxChannelCardContent {
+    let language = popopxChannelLanguageForTag(localeTag)
+    let server = channel.serverContent
+    let serverLocalized = popopxServerLocalizedForLocale(server, localeTag: localeTag, language: language)
+    let localLocalized = local.channelText(channelId: channel.id, language: language)
+    let serverDefault = popopxServerDefaultContent(server)
+    let localDefault = language == .en ? nil : local.channelText(channelId: channel.id, language: .en)
+    let title = popopxFirstNonBlank(
+        serverLocalized?.title,
+        localLocalized?.title,
+        serverDefault?.title,
+        localDefault?.title
+    ) ?? channel.id
+    let description = popopxFirstNonBlank(
+        serverLocalized?.description,
+        localLocalized?.description,
+        serverDefault?.description,
+        localDefault?.description
+    ) ?? ""
+    return PopopxChannelCardContent(
+        id: channel.id,
+        category: channel.category,
+        categoryLabel: local.categoryLabel(category: channel.category, language: language),
+        title: title,
+        description: description
+    )
+}
+
+func popopxChannelLocalizedTitle(
+    channelId: String,
+    fallbackTitle: String,
+    localeTag: String,
+    local: PopopxChannelLocalizationSource = PopopxDefaultChannelsLocalization()
+) -> String {
+    guard let listing = PopopxChannelLocalCatalog.defaultChannels.first(where: { $0.id == channelId }) else {
+        return fallbackTitle
+    }
+    let resolved = popopxResolveChannelCardContent(channel: listing, localeTag: localeTag, local: local).title
+    return popopxTrimmedNonEmpty(resolved) == nil ? fallbackTitle : resolved
+}
+
+private func popopxServerLocalizedForLocale(
+    _ server: PopopxChannelServerContent?,
+    localeTag: String,
+    language: PopopxChannelLanguage
+) -> PopopxLocalizedChannelText? {
+    guard let entries = server?.translations, !entries.isEmpty else { return nil }
+    let canonical = popopxNormalizeServerLocale(language.resourceTag)
+    var candidates: [String] = [
+        popopxNormalizeServerLocale(localeTag),
+        canonical,
+        canonical.split(separator: "-").first.map(String.init) ?? canonical,
+    ]
+    if language == .zhHant {
+        candidates += ["zh-hant", "zh-tw"]
+    } else if language == .zhHans {
+        candidates += ["zh-hans", "zh-cn"]
+    }
+    var seen = Set<String>()
+    for candidate in candidates where !candidate.isEmpty {
+        guard seen.insert(candidate).inserted else { continue }
+        if let match = entries.first(where: { popopxNormalizeServerLocale($0.key) == candidate })?.value {
+            return match
+        }
+    }
+    return nil
+}
+
+private func popopxServerDefaultContent(_ server: PopopxChannelServerContent?) -> PopopxLocalizedChannelText? {
+    if let def = server?.defaultContent,
+       popopxTrimmedNonEmpty(def.title) != nil || popopxTrimmedNonEmpty(def.description) != nil {
+        return def
+    }
+    guard let entries = server?.translations else { return nil }
+    for key in ["default", "en"] {
+        for (rawKey, value) in entries where rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key {
+            if popopxTrimmedNonEmpty(value.title) != nil || popopxTrimmedNonEmpty(value.description) != nil {
+                return value
+            }
+        }
+    }
+    return nil
+}
+
+private func popopxNormalizeServerLocale(_ tag: String) -> String {
+    tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: "_", with: "-")
+        .lowercased()
+}
+
+private func popopxTrimmedNonEmpty(_ text: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+}
+
+private func popopxFirstNonBlank(_ values: String?...) -> String? {
+    values.first { value in
+        guard let value else { return false }
+        return popopxTrimmedNonEmpty(value) != nil
+    } ?? nil
+}
+

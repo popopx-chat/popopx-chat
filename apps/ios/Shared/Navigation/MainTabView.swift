@@ -57,6 +57,7 @@
 //
 
 import SwiftUI
+import UIKit
 import POPOPXChat
 
 // MARK: - Tabs
@@ -360,6 +361,9 @@ struct MainTabView: View {
         .toolbarBackground(PopopxMaterial.bar, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .popopxTabBarKept()
+        // Re-tap on the already-selected Messages tab: SwiftUI reports only selection *changes*,
+        // so the probe below counts those taps and the Chats page consumes the counter.
+        .background { PopopxChatsTabTapProbe().frame(width: 0, height: 0) }
         // The one injection point: every tab below reads `\.popopxAdaptiveLayout` and answers the
         // window, not the device — folding, unfolding and a resized Split View all land here.
         .modifier(PopopxAdaptiveLayoutHost())
@@ -449,6 +453,158 @@ struct MainTabView: View {
             .labelStyle(.titleAndIcon)
             .font(.caption2.weight(.medium))
             .padding(.horizontal, 2)
+    }
+}
+
+// MARK: - Messages tab tap relay
+
+/// A tap counter the bottom bar writes and the Chats page reads.
+///
+/// SwiftUI's `TabView` reports only *changes* of the selection, so tapping the Messages tab while
+/// it is already selected is invisible to the shell. The probe below turns that tap into a bump of
+/// this counter; the Chats page remembers the last generation it handled and consumes anything
+/// newer, including a bump that landed before the page first appeared.
+@MainActor
+final class PopopxChatsTabTapRelay: ObservableObject {
+    static let shared = PopopxChatsTabTapRelay()
+
+    @Published private(set) var generation = 0
+
+    private init() {}
+
+    func requestScroll() { generation += 1 }
+}
+
+/// The pure cycle behind "tap Messages → jump to the next unread conversation".
+///
+/// A tap advances to the next unread row in list order after `lastTarget` and wraps around at the
+/// end; with nothing unread the walk resets to the top (`nil`).
+enum PopopxUnreadScrollCycle {
+    /// - Parameters:
+    ///   - orderedIds: the visible row ids, top to bottom.
+    ///   - unreadIds: the ids among them that carry an unread mark.
+    ///   - lastTarget: the row the previous tap landed on; `nil` when the walk is at the top.
+    /// - Returns: the row id this tap should land on, or `nil` when no visible row is unread
+    ///   (the caller scrolls back to the top).
+    static func nextTarget(orderedIds: [String], unreadIds: Set<String>, lastTarget: String?) -> String? {
+        let unread = orderedIds.filter { unreadIds.contains($0) }
+        guard !unread.isEmpty else { return nil }
+        guard let lastTarget, let index = unread.firstIndex(of: lastTarget) else {
+            return unread.first
+        }
+        return unread[(index + 1) % unread.count]
+    }
+}
+
+/// Zero-sized carrier that finds the live `UITabBar` and hangs one non-consuming tap recogniser on
+/// it. SwiftUI's `TabView` gives no callback when the already-selected tab is tapped, so the
+/// recogniser runs alongside the system's own handling (simultaneous recognition, touches never
+/// cancelled) and only reports taps that land on the bar's first item — the Messages tab.
+struct PopopxChatsTabTapProbe: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = ProbeView()
+        view.isUserInteractionEnabled = false
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        (uiView as? ProbeView)?.attach()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class ProbeView: UIView {
+        weak var coordinator: Coordinator?
+        private var attempts = 0
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            attempts = 0
+            attach()
+        }
+
+        func attach() {
+            guard let coordinator, !coordinator.isAttached else { return }
+            coordinator.attach(from: self)
+            guard !coordinator.isAttached, attempts < 10 else { return }
+            attempts += 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.attach()
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        private weak var bar: UITabBar?
+
+        /// True while a bar found earlier is still on screen; the probe then stops retrying.
+        var isAttached: Bool { bar?.window != nil }
+
+        func attach(from view: UIView) {
+            guard let window = view.window else { return }
+            guard let found = Self.firstTabBar(in: window), found !== bar else { return }
+            bar = found
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            found.addGestureRecognizer(tap)
+        }
+
+        @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+            guard gesture.state == .ended, let bar = gesture.view as? UITabBar else { return }
+            guard Self.isFirstItemTap(at: gesture.location(in: bar), in: bar) else { return }
+            PopopxChatsTabTapRelay.shared.requestScroll()
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool { true }
+
+        /// Whether `location` (in `bar`'s coordinates) falls on the bar's first tab item — the
+        /// leftmost visible, item-sized `UIControl` descendant in LTR, the rightmost in RTL.
+        /// Controls wider than half the bar are the bar's own background or platter, not items.
+        static func isFirstItemTap(at location: CGPoint, in bar: UIView) -> Bool {
+            guard bar.bounds.width > 0 else { return false }
+            let rtl = bar.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            var best: (frame: CGRect, control: UIControl)?
+            func walk(_ view: UIView) {
+                for sub in view.subviews {
+                    guard !sub.isHidden, sub.alpha > 0.01 else { continue }
+                    if let control = sub as? UIControl {
+                        let frame = control.convert(control.bounds, to: bar)
+                        if frame.width > 0, frame.height > 0, frame.width <= bar.bounds.width * 0.5 {
+                            let closer: Bool
+                            if let best {
+                                closer = rtl ? frame.midX > best.frame.midX : frame.midX < best.frame.midX
+                            } else {
+                                closer = true
+                            }
+                            if closer { best = (frame, control) }
+                        }
+                    }
+                    walk(sub)
+                }
+            }
+            walk(bar)
+            guard let best else { return false }
+            return best.frame.contains(location)
+        }
+
+        private static func firstTabBar(in window: UIWindow) -> UITabBar? {
+            var found: UITabBar?
+            func walk(_ view: UIView) {
+                if found != nil { return }
+                if let bar = view as? UITabBar {
+                    found = bar
+                    return
+                }
+                for sub in view.subviews { walk(sub) }
+            }
+            walk(window)
+            return found
+        }
     }
 }
 

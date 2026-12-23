@@ -36,9 +36,9 @@ struct POPOPXInfo: View {
         GeometryReader { g in
             let compact = g.size.height < 800
             ScrollView {
-                VStack(alignment: .center, spacing: compact ? PopopxMetrics.spaceM : PopopxMetrics.spaceL) {
+                VStack(alignment: .center, spacing: compact ? PopopxMetrics.spaceS : PopopxMetrics.spaceM) {
                     hero(compact: compact)
-                        .padding(.top, compact ? PopopxMetrics.spaceL : PopopxMetrics.spaceXL)
+                        .padding(.top, compact ? PopopxMetrics.spaceM : PopopxMetrics.spaceL)
                     headlines
                     pills
                     missionStatement

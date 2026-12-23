@@ -230,6 +230,7 @@ struct CreateFirstProfile: View {
 
     // Onboarding screen 2: create the first anonymous identity.
     private static let avatarSize: CGFloat = 112
+    private static let nextButtonId = "onboarding-identity-next"
     private static let avatarTints: [Color] = [
         PopopxPalette.brand,
         PopopxPalette.mesh,
@@ -240,52 +241,77 @@ struct CreateFirstProfile: View {
 
     var body: some View {
         GeometryReader { g in
-            ScrollView {
-                VStack(alignment: .leading, spacing: PopopxMetrics.spaceL) {
-                    PopopxOnboardingHeader(
-                        step: 1,
-                        steps: 3,
-                        stage: PopopxOnboardingCopy.stageIdentity,
-                        title: PopopxOnboardingCopy.identityTitle,
-                        note: PopopxOnboardingCopy.identityNote
-                    )
-                    .padding(.horizontal, PopopxMetrics.gutter)
-
-                    avatarRow
+            let compact = g.size.height < 800
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: compact ? PopopxMetrics.spaceM : PopopxMetrics.spaceL) {
+                        PopopxOnboardingHeader(
+                            step: 1,
+                            steps: 3,
+                            stage: PopopxOnboardingCopy.stageIdentity,
+                            title: PopopxOnboardingCopy.identityTitle,
+                            note: PopopxOnboardingCopy.identityNote
+                        )
                         .padding(.horizontal, PopopxMetrics.gutter)
 
-                    fieldsCard
+                        avatarRow
+                            .padding(.horizontal, PopopxMetrics.gutter)
 
-                    privacyCard
+                        fieldsCard
 
-                    nextButton
-                        .padding(.horizontal, PopopxMetrics.gutter)
-                        .padding(.top, PopopxMetrics.space2XS)
-                }
-                .padding(.top, PopopxMetrics.spaceM)
-                .padding(.bottom, PopopxMetrics.space2XL)
-                .frame(maxWidth: .infinity, minHeight: g.size.height)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .onTapGesture { hideKeyboard() }
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button {
-                        if m.migrationState == nil {
-                            m.migrationState = .pasteOrScanLink
+                        privacyCard
+
+                        // The button and its guide share one scroll target so that, with the keyboard
+                        // up, the scroll-to-bottom keeps the pointer visible above the keyboard too.
+                        VStack(spacing: PopopxMetrics.spaceXS) {
+                            nextButton
+                                .padding(.horizontal, PopopxMetrics.gutter)
+                                .padding(.top, PopopxMetrics.space2XS)
+
+                            if nameIsUsable && noteFitsLimit {
+                                OnboardingPointerGuide(
+                                    motion: .tap,
+                                    hint: PopopxOnboardingCopy.tapToContinue,
+                                    compact: compact
+                                )
+                                .frame(maxWidth: .infinity)
+                                .transition(.opacity)
+                            }
                         }
-                        showMigrateSheet = true
-                    } label: {
-                        Image(systemName: "tray.and.arrow.down.fill")
+                        .id(Self.nextButtonId)
                     }
-                    .accessibilityLabel(Text(PopopxOnboardingCopy.restoreBackup))
+                    .padding(.top, compact ? PopopxMetrics.spaceS : PopopxMetrics.spaceM)
+                    .padding(.bottom, PopopxMetrics.space2XL)
+                    .frame(maxWidth: .infinity, minHeight: g.size.height)
+                    .popopxAnimation(PopopxSpring.snappy, value: nameIsUsable, reduceMotion: reduceMotion)
                 }
-            }
-            .sheet(isPresented: $showMigrateSheet, onDismiss: { m.migrationState = nil }) {
-                NavigationStack {
-                    MigrateToDevice(migrationState: $m.migrationState)
-                        .navigationTitle("Migrate here")
-                        .modifier(ThemedBackground(grouped: true))
+                .scrollBounceBehavior(.basedOnSize)
+                .onTapGesture { hideKeyboard() }
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button {
+                            if m.migrationState == nil {
+                                m.migrationState = .pasteOrScanLink
+                            }
+                            showMigrateSheet = true
+                        } label: {
+                            Image(systemName: "tray.and.arrow.down.fill")
+                        }
+                        .accessibilityLabel(Text(PopopxOnboardingCopy.restoreBackup))
+                    }
+                }
+                .sheet(isPresented: $showMigrateSheet, onDismiss: { m.migrationState = nil }) {
+                    NavigationStack {
+                        MigrateToDevice(migrationState: $m.migrationState)
+                            .navigationTitle("Migrate here")
+                            .modifier(ThemedBackground(grouped: true))
+                    }
+                }
+                .onChange(of: nameIsUsable) { _, usable in
+                    guard usable else { return }
+                    withAnimation(PopopxMotion.animation(PopopxSpring.fluid, reduceMotion: reduceMotion)) {
+                        proxy.scrollTo(Self.nextButtonId, anchor: .bottom)
+                    }
                 }
             }
         }
@@ -399,6 +425,13 @@ struct CreateFirstProfile: View {
                 systemImage: "person.crop.circle.badge.plus",
                 onSubmit: { _ in hideKeyboard() }
             )
+            .overlay(alignment: .trailing) {
+                if trimmedName.isEmpty {
+                    OnboardingPointerGuide(motion: .tap, compact: true)
+                        .padding(.trailing, PopopxMetrics.spaceXS)
+                        .transition(.opacity)
+                }
+            }
 
             if !trimmedName.isEmpty && trimmedName != suggestedName {
                 HStack(alignment: .center, spacing: PopopxMetrics.spaceS) {
@@ -411,10 +444,17 @@ struct CreateFirstProfile: View {
                 }
                 .transition(.opacity)
             } else if trimmedName.isEmpty {
-                Text(PopopxOnboardingCopy.nameRequired)
-                    .font(PopopxType.caption)
-                    .foregroundStyle(PopopxPalette.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .center, spacing: PopopxMetrics.spaceS) {
+                    Text(PopopxOnboardingCopy.nameRequired)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Text(PopopxOnboardingCopy.tapToEnterName)
+                        .font(PopopxType.caption.weight(.semibold))
+                        .foregroundStyle(PopopxPalette.brand)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             PopopxOnboardingHairline()

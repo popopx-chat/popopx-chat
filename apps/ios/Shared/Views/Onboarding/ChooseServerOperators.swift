@@ -71,6 +71,9 @@ struct OnboardingConditionsView: View {
     @State private var document: PopopxLegalDocumentSheet.Document? = nil
     @State private var toast = PopopxToastModel()
     @State private var isFinishing = false
+    @State private var guide = PopopxCommitmentsGuideState()
+
+    private static let bottomAnchorId = "onboarding-commitments-bottom"
 
     // Both capsules mount together (`PopopxToastModel.maxVisible == 2`) and dismiss themselves after
     // `toastHold`, so the handoff waits out one hold. The old 2.6 s pair (2 × 1.3 s) left nothing on
@@ -83,27 +86,37 @@ struct OnboardingConditionsView: View {
     var body: some View {
         GeometryReader { g in
             let compact = g.size.height < 900
-            ScrollView {
-                VStack(alignment: .leading, spacing: compact ? PopopxMetrics.spaceS : PopopxMetrics.spaceL) {
-                    PopopxOnboardingHeader(
-                        step: 3,
-                        steps: 3,
-                        stage: PopopxOnboardingCopy.stageCommitments,
-                        title: PopopxOnboardingCopy.commitmentsTitle
-                    )
-                    .padding(.horizontal, PopopxMetrics.gutter)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: compact ? PopopxMetrics.spaceS : PopopxMetrics.spaceL) {
+                        PopopxOnboardingHeader(
+                            step: 3,
+                            steps: 3,
+                            stage: PopopxOnboardingCopy.stageCommitments,
+                            title: PopopxOnboardingCopy.commitmentsTitle
+                        )
+                        .padding(.horizontal, PopopxMetrics.gutter)
 
-                    commitmentsCard(compact: compact)
+                        commitmentsCard(compact: compact)
 
-                    launchCard(compact: compact)
+                        launchCard(compact: compact)
 
-                    legalCard(compact: compact)
+                        legalCard(compact: compact)
+
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.bottomAnchorId)
+                    }
+                    .padding(.top, compact ? PopopxMetrics.spaceXS : PopopxMetrics.spaceS)
+                    .padding(.bottom, PopopxMetrics.spaceM)
+                    .frame(maxWidth: .infinity, alignment: .top)
                 }
-                .padding(.top, PopopxMetrics.spaceS)
-                .padding(.bottom, PopopxMetrics.spaceM)
-                .frame(maxWidth: .infinity, alignment: .top)
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: relayCommitted) { _, _ in updateGuide(proxy) }
+                .onChange(of: routingCommitted) { _, _ in updateGuide(proxy) }
+                .onChange(of: wipeCommitted) { _, _ in updateGuide(proxy) }
+                .onChange(of: agreed) { _, _ in updateGuide(proxy) }
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
         .safeAreaInset(edge: .bottom, spacing: PopopxMetrics.spaceS) {
             enterBar
@@ -120,6 +133,23 @@ struct OnboardingConditionsView: View {
         .popopxToast(toast)
         .frame(maxHeight: .infinity)
         .navigationBarHidden(true)
+    }
+
+    /// Re-evaluates the step guide after any gate toggle. When the third commitment lands, the
+    /// page glides to the bottom in one move so the agreement row and the enter button sit in
+    /// full view, and the pointer moves on to the next required tap.
+    private func updateGuide(_ proxy: ScrollViewProxy) {
+        let shouldScroll = guide.update(
+            relay: relayCommitted,
+            routing: routingCommitted,
+            wipe: wipeCommitted,
+            agreed: agreed
+        )
+        if shouldScroll {
+            withAnimation(PopopxMotion.animation(PopopxSpring.fluid, reduceMotion: reduceMotion)) {
+                proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
+            }
+        }
     }
 
     /// Fixed bottom bar: primary button + gate hint, with the same opaque background and hairline as screens 1 and 3.
@@ -144,11 +174,11 @@ struct OnboardingConditionsView: View {
 
     private func commitmentsCard(compact: Bool) -> some View {
         PopopxSectionCard(PopopxOnboardingCopy.commitmentsCard) {
-            commitmentRow(PopopxOnboardingCopy.commitmentRelay, isOn: $relayCommitted, compact: compact)
+            commitmentRow(PopopxOnboardingCopy.commitmentRelay, isOn: $relayCommitted, compact: compact, guided: guide.focus == .commitment(0))
                 .padding(.vertical, compact ? PopopxMetrics.space2XS : PopopxMetrics.spaceXS)
-            commitmentRow(PopopxOnboardingCopy.commitmentRouting, isOn: $routingCommitted, compact: compact)
+            commitmentRow(PopopxOnboardingCopy.commitmentRouting, isOn: $routingCommitted, compact: compact, guided: guide.focus == .commitment(1))
                 .padding(.vertical, compact ? PopopxMetrics.space2XS : PopopxMetrics.spaceXS)
-            commitmentRow(PopopxOnboardingCopy.commitmentWipe, isOn: $wipeCommitted, compact: compact)
+            commitmentRow(PopopxOnboardingCopy.commitmentWipe, isOn: $wipeCommitted, compact: compact, guided: guide.focus == .commitment(2))
                 .padding(.vertical, compact ? PopopxMetrics.space2XS : PopopxMetrics.spaceXS)
         }
     }
@@ -158,7 +188,7 @@ struct OnboardingConditionsView: View {
     /// in the first place). That same approach is reused here without touching the shared `PopopxControls.swift`, and other call sites stay as they were:
     /// an outer `Button` + `contentShape(Rectangle())` spread over the whole row, and the selected state stacks three signals
     /// (an 8% brand row background, a 1pt brand stroke, a filled square + a bold pure-white checkmark), while the haptic is still fired on the tap side.
-    private func commitmentRow(_ title: String, isOn: Binding<Bool>, compact: Bool) -> some View {
+    private func commitmentRow(_ title: String, isOn: Binding<Bool>, compact: Bool, guided: Bool) -> some View {
         let checked = isOn.wrappedValue
         // While any commitment is still unchecked, the rows that remain unchecked carry the brand
         // accent themselves (stroke + square) so the three required taps are visible at a glance.
@@ -201,7 +231,9 @@ struct OnboardingConditionsView: View {
             .padding(.vertical, compact ? PopopxMetrics.space2XS : PopopxMetrics.spaceS)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                checked ? PopopxPalette.brand.opacity(0.08) : Color.clear,
+                checked
+                    ? PopopxPalette.brand.opacity(0.08)
+                    : (guided ? PopopxPalette.brand.opacity(0.05) : Color.clear),
                 in: .rect(cornerRadius: PopopxMetrics.radiusControl, style: .continuous)
             )
             .overlay(
@@ -209,7 +241,7 @@ struct OnboardingConditionsView: View {
                     .strokeBorder(
                         checked
                             ? PopopxPalette.brand
-                            : (needsAttention ? PopopxPalette.brand.opacity(0.55) : PopopxPalette.hairlineInner),
+                            : (needsAttention ? PopopxPalette.brand.opacity(guided ? 0.9 : 0.55) : PopopxPalette.hairlineInner),
                         lineWidth: checked
                             ? PopopxMetrics.divider
                             : (needsAttention ? PopopxMetrics.stroke : PopopxMetrics.hairline)
@@ -218,10 +250,18 @@ struct OnboardingConditionsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PopopxPressButtonStyle(feedback: nil))
+        .overlay(alignment: .trailing) {
+            if guided {
+                OnboardingPointerGuide(motion: .tap, compact: true)
+                    .padding(.trailing, PopopxMetrics.spaceXL)
+                    .transition(.opacity)
+            }
+        }
         .accessibilityLabel(title)
         .accessibilityAddTraits(checked ? .isSelected : [])
         .popopxAnimation(PopopxSpring.snappy, value: checked, reduceMotion: reduceMotion)
         .popopxAnimation(PopopxSpring.snappy, value: commitmentsMet, reduceMotion: reduceMotion)
+        .popopxAnimation(PopopxSpring.snappy, value: guided, reduceMotion: reduceMotion)
     }
 
     /// The Face ID card is composed inside this file and does not use `PopopxToggleRow`: that atom fixes 8pt of top and bottom padding,
@@ -341,41 +381,51 @@ struct OnboardingConditionsView: View {
 
             agreementContent
         }
+        .popopxAnimation(PopopxSpring.snappy, value: guide.focus == .agreement, reduceMotion: reduceMotion)
     }
 
     private var agreementContent: some View {
-        HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
-            Button {
-                toggleAgreement()
-            } label: {
-                Image(systemName: "checkmark")
-                    .font(PopopxType.microTag)
-                    .fontWeight(.bold)
-                    .foregroundStyle(agreed ? PopopxPalette.onBrand : Color.clear)
-                    .frame(width: PopopxMetrics.spaceM, height: PopopxMetrics.spaceM)
-                    .background(
-                        agreed ? PopopxPalette.brand : Color.clear,
-                        in: .rect(cornerRadius: PopopxMetrics.radiusChip)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: PopopxMetrics.radiusChip)
-                            .strokeBorder(
-                                PopopxPalette.labelHint,
-                                lineWidth: PopopxMetrics.stroke
-                            )
-                            .opacity(agreed ? 0 : 1)
-                    )
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(PopopxOnboardingCopy.legalAgreement)
-            .accessibilityAddTraits(agreed ? .isSelected : [])
+        HStack(alignment: .center, spacing: PopopxMetrics.spaceXS) {
+            HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceS) {
+                Button {
+                    toggleAgreement()
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(PopopxType.microTag)
+                        .fontWeight(.bold)
+                        .foregroundStyle(agreed ? PopopxPalette.onBrand : Color.clear)
+                        .frame(width: PopopxMetrics.spaceM, height: PopopxMetrics.spaceM)
+                        .background(
+                            agreed
+                                ? PopopxPalette.brand
+                                : (agreementNeedsAttention ? PopopxPalette.brand.opacity(0.12) : Color.clear),
+                            in: .rect(cornerRadius: PopopxMetrics.radiusChip)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: PopopxMetrics.radiusChip)
+                                .strokeBorder(
+                                    agreementNeedsAttention ? PopopxPalette.brand : PopopxPalette.labelHint,
+                                    lineWidth: PopopxMetrics.stroke
+                                )
+                                .opacity(agreed ? 0 : 1)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(PopopxOnboardingCopy.legalAgreement)
+                .accessibilityAddTraits(agreed ? .isSelected : [])
 
-            agreementSentence
-                .font(PopopxType.sectionHeader)
-                .foregroundStyle(PopopxPalette.label)
-                .tint(PopopxPalette.brand)
-                .fixedSize(horizontal: false, vertical: true)
+                agreementSentence
+                    .font(PopopxType.sectionHeader)
+                    .foregroundStyle(PopopxPalette.label)
+                    .tint(PopopxPalette.brand)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // Beside the sentence rather than over it: a trailing overlay covered the legal text.
+            if guide.focus == .agreement {
+                OnboardingPointerGuide(motion: .tap, compact: true)
+                    .transition(.opacity)
+            }
         }
         .padding(.vertical, PopopxMetrics.spaceXS)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -414,6 +464,8 @@ struct OnboardingConditionsView: View {
 
     private var commitmentsMet: Bool { relayCommitted && routingCommitted && wipeCommitted }
 
+    private var agreementNeedsAttention: Bool { commitmentsMet && !agreed }
+
     /// The gate looks only at the two things this page can change. `selectedOperatorIds` takes no part in the verdict: it is a value carried in from screen 3,
     /// and it can be empty with a single operator or when conditions has no operators at all, while screen 4 has no entry that could change it
     /// - that would lock "agree and enter" shut forever (the second cause of the P0 on a real device).
@@ -426,11 +478,16 @@ struct OnboardingConditionsView: View {
         return ids.isEmpty ? m.conditions.serverOperators.map { $0.operatorId } : ids
     }
 
-    /// The commitment gate no longer needs a caption under the button - its instruction is the
-    /// button's own title while the set is incomplete. Only the legal gate keeps a hint here.
+    /// While the commitments are incomplete the bar shows the pointer's caption; once all three
+    /// are checked the legal gate keeps its hint here.
     @ViewBuilder private var gateHint: some View {
         if commitmentsMet && !agreed {
             Text(PopopxOnboardingCopy.legalRequired)
+                .font(PopopxType.caption)
+                .foregroundStyle(PopopxPalette.labelSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if !commitmentsMet {
+            Text(PopopxOnboardingCopy.tapHighlightedItem)
                 .font(PopopxType.caption)
                 .foregroundStyle(PopopxPalette.labelSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -446,8 +503,20 @@ struct OnboardingConditionsView: View {
             await finishOnboarding()
         }
         .disabled(!canEnter || isFinishing)
+        .overlay(alignment: .trailing) {
+            if guide.focus == .confirm && !isFinishing {
+                OnboardingPointerGuide(
+                    motion: .tap,
+                    compact: true,
+                    tint: PopopxPalette.onBrand
+                )
+                .padding(.trailing, PopopxMetrics.spaceS)
+                .transition(.opacity)
+            }
+        }
         .popopxAnimation(PopopxSpring.snappy, value: canEnter, reduceMotion: reduceMotion)
         .popopxAnimation(PopopxSpring.snappy, value: commitmentsMet, reduceMotion: reduceMotion)
+        .popopxAnimation(PopopxSpring.snappy, value: guide.focus == .confirm, reduceMotion: reduceMotion)
     }
 
     // MARK: - Completion chain

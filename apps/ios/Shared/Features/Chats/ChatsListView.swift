@@ -262,6 +262,17 @@ struct ChatsListView: View {
     /// "Archived contacts" from the "+": the restore page must be reachable after "Only delete
     /// conversation", otherwise the archived chat exists with no way back into it.
     @State private var showsArchivedContacts = false
+    /// Reduce Motion: the tab-tap unread walk jumps without animating instead of sliding.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The bottom bar's Messages-tab tap counter (see `PopopxChatsTabTapRelay`): each bump asks this
+    /// list to step to the next unread conversation.
+    @StateObject private var chatsTabTapRelay = PopopxChatsTabTapRelay.shared
+    /// The last generation this page consumed, so a bump that landed before the page appeared is
+    /// consumed on that first appearance and never twice.
+    @State private var handledChatsTabTap = 0
+    /// The row the previous tab-tap landed on; fed back into `PopopxUnreadScrollCycle` so repeated
+    /// taps cycle through the unread rows, nil after a reset to the top.
+    @State private var lastUnreadScrollTarget: String?
 
     // `fileprivate` rather than `private`: besides this page's verdict, `maxMeshHops` is also referenced by
     // `PopopxChatFilterBar` and `PopopxChatsEmptyState` in the same file, and Swift's `private` covers only
@@ -287,7 +298,7 @@ struct ChatsListView: View {
                 splitLayout
             } else {
                 NavigationStack(path: chatPath) {
-                    chatList
+                    chatListWithReader
                 }
             }
         }
@@ -314,7 +325,7 @@ struct ChatsListView: View {
     /// keeps both, with no second copy stored here.
     private var splitLayout: some View {
         NavigationSplitView {
-            chatList
+            chatListWithReader
                 .navigationSplitViewColumnWidth(
                     min: PopopxAdaptiveLayout.sidebarMinWidth,
                     ideal: PopopxAdaptiveLayout.sidebarIdealWidth,
@@ -341,6 +352,60 @@ struct ChatsListView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+    }
+
+    /// The chat list with a `ScrollViewReader` around it: a tap on the bottom bar's Messages tab
+    /// steps the list to the next unread conversation (cycling through every visible unread row),
+    /// or glides back to the top when nothing is unread.
+    private var chatListWithReader: some View {
+        ScrollViewReader { proxy in
+            chatList
+                .onChange(of: chatsTabTapRelay.generation) { _, generation in
+                    consumeChatsTabTap(generation, proxy: proxy)
+                }
+                .onAppear {
+                    consumeChatsTabTap(chatsTabTapRelay.generation, proxy: proxy)
+                }
+        }
+    }
+
+    /// Consumes one Messages-tab tap: advances to the next unread row among the rows the list is
+    /// showing right now, or back to the top when none is unread. Runs the scroll one runloop turn
+    /// later so a tap that also switched tabs lands after the tab transition committed.
+    private func consumeChatsTabTap(_ generation: Int, proxy: ScrollViewProxy) {
+        guard generation != handledChatsTabTap else { return }
+        handledChatsTabTap = generation
+        let rows = visibleRows()
+        let orderedIds = rows.map(\.chat.viewId)
+        let unreadIds = Set(rows.filter { entry in
+            let stats = entry.chat.chatStats
+            return stats.unreadCount > 0 || stats.unreadChat
+        }.map(\.chat.viewId))
+        let target = PopopxUnreadScrollCycle.nextTarget(
+            orderedIds: orderedIds,
+            unreadIds: unreadIds,
+            lastTarget: lastUnreadScrollTarget
+        )
+        lastUnreadScrollTarget = target
+        DispatchQueue.main.async {
+            withAnimation(PopopxMotion.animation(PopopxSpring.fluid, reduceMotion: reduceMotion)) {
+                if let target {
+                    proxy.scrollTo(target, anchor: .center)
+                } else if let first = orderedIds.first {
+                    proxy.scrollTo(first, anchor: .top)
+                }
+            }
+        }
+    }
+
+    /// The rows the list shows right now: the two filters `chatList` applies (the route capsules
+    /// and the list axis). The tab-tap walk reads the same slice so it never targets a hidden row.
+    private func visibleRows() -> [PopopxChatEntry] {
+        let entries = searchedEntries()
+        let listFilter = chatTagsModel.activeFilter
+        return entries.filter {
+            filter.matches($0.channel, isChannel: $0.isChannel) && matchesList($0, listFilter)
+        }
     }
 
     /// `ChatModel.chatId` (Shared/Model/ChatModel.swift:411) -> the stack path. Shape and semantics copied from the old
@@ -461,6 +526,7 @@ struct ChatsListView: View {
             } else {
                 ForEach(rows, id: \.chat.viewId) { entry in
                     row(entry)
+                        .id(entry.chat.viewId)
                 }
             }
         }

@@ -246,18 +246,28 @@ struct PopopxChannelsUnlockSheet: View {
 // MARK: - Comment
 
 struct PopopxChannelsCommentSheet: View {
+    @Environment(\.locale) private var locale
     let video: PopopxChannelVideo
 
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var store = PopopxChannelsStore.shared
     @State private var text = ""
     @State private var sending = false
     @State private var failed = false
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var localizedTitle: String {
+        popopxChannelLocalizedTitle(
+            channelId: store.channelId ?? "",
+            fallbackTitle: video.title,
+            localeTag: locale.identifier
+        )
+    }
+
     var body: some View {
         PopopxChannelsSheetChrome(title: ChannelsCopy.commentTitle) {
-            Text(video.title)
+            Text(localizedTitle)
                 .font(PopopxType.meta)
                 .foregroundStyle(PopopxPalette.labelSecondary)
                 .lineLimit(2)

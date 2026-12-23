@@ -76,6 +76,113 @@ struct PopopxChannelsDiscoverEntry: View {
     }
 }
 
+// MARK: - Discover channels directory
+
+/// The Discover shelf under the entry card: a category filter row and one card per recommended
+/// channel. Titles, descriptions and category labels are resolved against the current locale on
+/// every render, so switching the system language refreshes the shelf without any cached state.
+struct PopopxDiscoverChannelsSection: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let onOpenChannel: () -> Void
+    @State private var selectedCategory: PopopxChannelCategory?
+
+    var body: some View {
+        let localeTag = locale.identifier
+        let cards = PopopxChannelLocalCatalog.localizedCards(localeTag: localeTag, category: selectedCategory)
+        VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
+            PopopxChannelsDiscoverEntry(onOpen: onOpenChannel)
+
+            Text(ChannelsCopy.directoryTitle)
+                .font(PopopxType.sectionHeader)
+                .foregroundStyle(PopopxPalette.label)
+                .padding(.horizontal, PopopxMetrics.gutter)
+                .padding(.top, PopopxMetrics.spaceXS)
+                .accessibilityAddTraits(.isHeader)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: PopopxMetrics.spaceXS) {
+                    PopopxDiscoverFilterChip(
+                        title: ChannelsCopy.filterAll,
+                        count: nil,
+                        selected: selectedCategory == nil
+                    ) {
+                        select(nil)
+                    }
+                    ForEach(PopopxChannelCategory.allCases, id: \.self) { category in
+                        PopopxDiscoverFilterChip(
+                            title: popopxChannelCategoryLabel(category: category, localeTag: localeTag),
+                            count: nil,
+                            selected: selectedCategory == category
+                        ) {
+                            select(category)
+                        }
+                    }
+                }
+                .padding(.horizontal, PopopxMetrics.gutter)
+            }
+
+            if !cards.isEmpty {
+                VStack(spacing: PopopxMetrics.spaceS) {
+                    ForEach(cards) { card in
+                        PopopxDiscoverChannelCard(card: card, action: onOpenChannel)
+                    }
+                }
+                .padding(.horizontal, PopopxMetrics.gutter)
+            }
+        }
+        .popopxAnimation(PopopxSpring.snappy, value: selectedCategory, reduceMotion: reduceMotion)
+    }
+
+    private func select(_ category: PopopxChannelCategory?) {
+        guard selectedCategory != category else { return }
+        PopopxHaptics.selection()
+        selectedCategory = category
+    }
+}
+
+struct PopopxDiscoverChannelCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    let card: PopopxChannelCardContent
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
+                Text(card.categoryLabel)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.brand)
+                    .lineLimit(1)
+                Text(card.title)
+                    .font(PopopxType.emphasis)
+                    .foregroundStyle(PopopxPalette.label)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(card.description)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.labelSecondary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(PopopxMetrics.spaceM)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
+            .overlay(
+                RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
+                    .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
+            )
+            .popopxCardElevation(colorScheme: colorScheme)
+        }
+        .buttonStyle(PopopxPressButtonStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(card.title)
+        .accessibilityHint(card.description)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
 // MARK: - Feed
 
 struct PopopxChannelFeedItem: Identifiable, Equatable {
@@ -371,6 +478,8 @@ final class PopopxChannelPlaybackModel: ObservableObject {
 // MARK: - Player page
 
 struct PopopxChannelPlayerPage: View {
+    @Environment(\.locale) private var locale
+
     let item: PopopxChannelFeedItem
     let isActive: Bool
     let publicKey: String
@@ -394,6 +503,13 @@ struct PopopxChannelPlayerPage: View {
     private var video: PopopxChannelVideo { item.video }
     private var unlocked: Bool { !video.locked }
     private var liked: Bool { store.isLiked(video.id) }
+    private var localizedTitle: String {
+        popopxChannelLocalizedTitle(
+            channelId: item.channelId,
+            fallbackTitle: video.title,
+            localeTag: locale.identifier
+        )
+    }
 
     var body: some View {
         ZStack {
@@ -552,7 +668,7 @@ struct PopopxChannelPlayerPage: View {
             Spacer()
             HStack(alignment: .bottom, spacing: PopopxMetrics.spaceS) {
                 VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                    Text(video.title)
+                    Text(localizedTitle)
                         .font(PopopxType.sectionHeader)
                         .foregroundStyle(.white)
                         .lineLimit(2)

@@ -498,36 +498,40 @@ struct DatabaseView: View {
         _ alert: Binding<DatabaseAlert?>,
         _ migration: Bool
     ) async -> Bool {
-        if archivePath.startAccessingSecurityScopedResource() {
-            defer {
-                archivePath.stopAccessingSecurityScopedResource()
-            }
+        let access = PopopxArchiveFileAccess()
+        let scoped = access.begin(archivePath)
+        defer {
+            if scoped { access.end(archivePath) }
+        }
+        guard access.isReadable(archivePath) else {
             await MainActor.run {
-                progressIndicator.wrappedValue = true
+                showAlert(NSLocalizedString("Error accessing database file", comment: "alert title"))
             }
+            return false
+        }
+        await MainActor.run {
+            progressIndicator.wrappedValue = true
+        }
+        do {
+            try await apiDeleteStorage()
+            try? FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
             do {
-                try await apiDeleteStorage()
-                try? FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
-                do {
-                    let config = ArchiveConfig(archivePath: archivePath.path)
-                    let archiveErrors = try await apiImportArchive(config: config)
-                    shouldImportAppSettingsDefault.set(true)
-                    _ = kcDatabasePassword.remove()
-                    if archiveErrors.isEmpty {
-                        await operationEnded(.archiveImported, progressIndicator, alert)
-                        return true
-                    } else {
-                        await operationEnded(.archiveImportedWithErrors(archiveErrors: archiveErrors), progressIndicator, alert)
-                        return migration
-                    }
-                } catch let error {
-                    await operationEnded(.error(title: NSLocalizedString("Error importing chat database", comment: "alert title"), error: responseError(error)), progressIndicator, alert)
+                let config = ArchiveConfig(archivePath: archivePath.path)
+                let archiveErrors = try await apiImportArchive(config: config)
+                shouldImportAppSettingsDefault.set(true)
+                _ = kcDatabasePassword.remove()
+                if archiveErrors.isEmpty {
+                    await operationEnded(.archiveImported, progressIndicator, alert)
+                    return true
+                } else {
+                    await operationEnded(.archiveImportedWithErrors(archiveErrors: archiveErrors), progressIndicator, alert)
+                    return migration
                 }
             } catch let error {
-                await operationEnded(.error(title: NSLocalizedString("Error deleting chat database", comment: "alert title"), error: responseError(error)), progressIndicator, alert)
+                await operationEnded(.error(title: NSLocalizedString("Error importing chat database", comment: "alert title"), error: responseError(error)), progressIndicator, alert)
             }
-        } else {
-            showAlert("Error accessing database file")
+        } catch let error {
+            await operationEnded(.error(title: NSLocalizedString("Error deleting chat database", comment: "alert title"), error: responseError(error)), progressIndicator, alert)
         }
         return false
     }
@@ -626,6 +630,38 @@ func archiveImportedAlertText() -> (String, String) {
         NSLocalizedString("Chat database imported", comment: ""),
         NSLocalizedString("Restart the app to use imported chat database", comment: "")
     )
+}
+
+/// Security-scoped access for a database archive chosen by the user.
+///
+/// Document-picker URLs are security-scoped and must be opened with
+/// `startAccessingSecurityScopedResource()`. A URL inside the app container
+/// (for example an archive exported earlier from this device) is not scoped:
+/// the call returns `false` for it, and the archive is still readable.
+struct PopopxArchiveFileAccess {
+    let begin: (URL) -> Bool
+    let end: (URL) -> Void
+    let isReadable: (URL) -> Bool
+
+    init(
+        begin: @escaping (URL) -> Bool = { $0.startAccessingSecurityScopedResource() },
+        end: @escaping (URL) -> Void = { $0.stopAccessingSecurityScopedResource() },
+        isReadable: @escaping (URL) -> Bool = { FileManager.default.isReadableFile(atPath: $0.path) }
+    ) {
+        self.begin = begin
+        self.end = end
+        self.isReadable = isReadable
+    }
+
+    /// Runs `body` while holding the URL's security scope when it has one.
+    /// A `false` from `begin` only means the URL is not security-scoped.
+    func withAccess<T>(to url: URL, _ body: (URL) throws -> T) rethrows -> T {
+        let scoped = begin(url)
+        defer {
+            if scoped { end(url) }
+        }
+        return try body(url)
+    }
 }
 func archiveImportedWithErrorsAlertText(errs: [ArchiveError]) -> (String, String) {
     (

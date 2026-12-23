@@ -127,6 +127,9 @@ enum PopopxOnboardingCopy {
     static let noteForFriendsPrompt = key("Optional full name, visible only to contacts you choose")
     static let nameRequired = key("Enter an anonymous name to continue.")
     static let nameInvalidHint = key("This name contains characters POPOPX cannot use.")
+    // Short captions of the animated pointer guide (`OnboardingPointerGuide`).
+    static let tapToEnterName = key("Tap to enter a name")
+    static let tapToContinue = key("Tap to continue")
     static let privacyBoost = key("Privacy boost")
     static let incognitoRow = key("Incognito mode by default")
     static let incognitoNote = key(
@@ -175,6 +178,7 @@ enum PopopxOnboardingCopy {
     static let operatorsOK = key("OK")
     static let back = key("Back")
     static let continueButton = key("Continue")
+    static let swipeUpToSeeMore = key("Swipe up to see more")
 
     // Screen 4 · security promises, launch protection and legal
     static let commitmentsTitle = key("Security commitments and local protection")
@@ -214,6 +218,7 @@ enum PopopxOnboardingCopy {
     /// only after all three are checked does it return to `agreeAndEnter`.
     static let commitmentsPrompt = key("Please check all 3 commitments above")
     static let legalRequired = key("Agree to the privacy policy and terms of use to continue.")
+    static let tapHighlightedItem = key("Tap the highlighted item to continue")
     static let readyToast = key("Encrypted queue, Bluetooth Mesh and the privacy shield are ready.")
     static let badgeToast = key("The 3-Day Pioneer Node Trial Badge is active.")
 
@@ -487,6 +492,141 @@ struct PopopxLegalDocumentSheet: View {
             attributed[range].foregroundColor = PopopxPalette.brand
         }
         return Text(attributed)
+    }
+}
+
+// MARK: - Animated pointer guide
+
+/// A reusable animated finger cue for the onboarding pages: a breathing halo around a tapping
+/// finger (`.tap`) or a finger dragging upward inside a track (`.swipeUp`), optionally captioned
+/// with a short localized hint. It is decorative only — touches pass straight through to the
+/// control underneath and accessibility / UI automation never see it. With Reduce Motion the
+/// glyph stays static instead of pulsing.
+struct OnboardingPointerGuide: View {
+    enum Motion: Equatable {
+        /// Tap here: the halo breathes around the finger.
+        case tap
+        /// Drag to bring the content below into view: the finger slides up its track.
+        case swipeUp
+    }
+
+    let motion: Motion
+    var hint: String? = nil
+    var compact: Bool = false
+    var tint: Color = PopopxPalette.brand
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulsing = false
+
+    private var glyphSize: CGFloat {
+        compact
+            ? PopopxMetrics.spaceXL + PopopxMetrics.spaceXS
+            : PopopxMetrics.space2XL + PopopxMetrics.spaceXS
+    }
+
+    var body: some View {
+        VStack(spacing: PopopxMetrics.space2XS) {
+            glyph
+            if let hint {
+                Text(hint)
+                    .font(PopopxType.caption)
+                    .foregroundStyle(PopopxPalette.onBrand)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, PopopxMetrics.spaceXS)
+                    .padding(.vertical, PopopxMetrics.space2XS)
+                    .background(tint, in: .capsule)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { startPulseIfNeeded() }
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced {
+                withAnimation(nil) { pulsing = false }
+            } else {
+                startPulseIfNeeded()
+            }
+        }
+    }
+
+    private func startPulseIfNeeded() {
+        guard !reduceMotion, !pulsing else { return }
+        withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) {
+            pulsing = true
+        }
+    }
+
+    @ViewBuilder private var glyph: some View {
+        switch motion {
+        case .tap: tapGlyph
+        case .swipeUp: swipeGlyph
+        }
+    }
+
+    /// Breathing halo: the ring fades outward while the finger gives a small press.
+    private var tapGlyph: some View {
+        ZStack {
+            Circle()
+                .strokeBorder(tint.opacity(0.55), lineWidth: PopopxMetrics.divider)
+                .frame(width: glyphSize, height: glyphSize)
+                .scaleEffect(pulsing ? 1.0 : 0.7)
+                .opacity(pulsing ? 0.12 : 0.9)
+            Image(systemName: "hand.point.up.left.fill")
+                .font(.system(size: compact ? 16 : 21, weight: .semibold))
+                .foregroundStyle(tint)
+                .scaleEffect(pulsing ? 0.86 : 1.0)
+        }
+        .frame(width: glyphSize, height: glyphSize)
+    }
+
+    /// A finger travelling up a capsule track — the gesture that scrolls the page down.
+    private var swipeGlyph: some View {
+        ZStack {
+            Capsule()
+                .fill(tint.opacity(0.12))
+                .frame(width: PopopxMetrics.spaceL, height: glyphSize)
+            Capsule()
+                .strokeBorder(tint.opacity(0.35), lineWidth: PopopxMetrics.hairline)
+                .frame(width: PopopxMetrics.spaceL, height: glyphSize)
+            Image(systemName: "hand.point.up.left.fill")
+                .font(.system(size: compact ? 15 : 19, weight: .semibold))
+                .foregroundStyle(tint)
+                .offset(y: pulsing ? -glyphSize * 0.2 : glyphSize * 0.16)
+                .opacity(pulsing ? 0.45 : 1)
+        }
+        .frame(width: glyphSize, height: glyphSize)
+    }
+}
+
+/// Pure state machine behind the third onboarding page's step guide: the pointer walks the three
+/// commitment rows in order, the one-shot scroll-to-bottom fires the first time all three are
+/// checked, and the pointer then rests on the agreement row and finally on the enter button.
+struct PopopxCommitmentsGuideState: Equatable {
+    enum Focus: Equatable {
+        case commitment(Int)
+        case agreement
+        case confirm
+    }
+
+    private(set) var focus: Focus = .commitment(0)
+    private(set) var didAutoScroll = false
+
+    /// Advances the guide from the checkbox states. Returns `true` exactly once per screen: on
+    /// the update that completes the third commitment, which is when the page scrolls to bottom.
+    mutating func update(relay: Bool, routing: Bool, wipe: Bool, agreed: Bool) -> Bool {
+        focus = Self.focus(relay: relay, routing: routing, wipe: wipe, agreed: agreed)
+        guard relay && routing && wipe, !didAutoScroll else { return false }
+        didAutoScroll = true
+        return true
+    }
+
+    static func focus(relay: Bool, routing: Bool, wipe: Bool, agreed: Bool) -> Focus {
+        if !relay { return .commitment(0) }
+        if !routing { return .commitment(1) }
+        if !wipe { return .commitment(2) }
+        if !agreed { return .agreement }
+        return .confirm
     }
 }
 

@@ -26,33 +26,62 @@ struct YourNetworkView: View {
     @State private var showOperators = false
     @State private var nextStepNavLinkActive = false
     @State private var justOpened = true
+    @State private var contentBottomMaxY: CGFloat = .infinity
+    @State private var actionsTopY: CGFloat = -.infinity
+
+    private static let bottomAnchorId = "onboarding-network-bottom"
+
+    /// True once the bottom of the page sits above the pinned action bar — either because the
+    /// whole page fits or because the user has scrolled all the way down.
+    private var layoutMeasured: Bool {
+        contentBottomMaxY.isFinite && actionsTopY.isFinite
+    }
+
+    private var bottomRevealed: Bool {
+        layoutMeasured && contentBottomMaxY <= actionsTopY + 0.5
+    }
 
     /// The same approach as screen 1: "Continue / Back" pinned above the bottom safe area, and the spacing between cards tightened one tier by screen height,
     /// so on 393×852 the three cards and both buttons are all visible at once with no scrolling. The basis is still GeometryReader's available height.
     var body: some View {
         GeometryReader { g in
             let compact = g.size.height < 900
-            ScrollView {
-                VStack(alignment: .leading, spacing: compact ? PopopxMetrics.spaceS : PopopxMetrics.spaceL) {
-                    PopopxOnboardingHeader(
-                        step: 2,
-                        steps: 3,
-                        stage: PopopxOnboardingCopy.stageRouting,
-                        title: PopopxOnboardingCopy.modesTitle
-                    )
-                    .padding(.horizontal, PopopxMetrics.gutter)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: compact ? PopopxMetrics.spaceS : PopopxMetrics.spaceL) {
+                        PopopxOnboardingHeader(
+                            step: 2,
+                            steps: 3,
+                            stage: PopopxOnboardingCopy.stageRouting,
+                            title: PopopxOnboardingCopy.modesTitle
+                        )
+                        .padding(.horizontal, PopopxMetrics.gutter)
 
-                    modesCard(compact: compact)
+                        modesCard(compact: compact)
 
-                    meshCard
+                        meshCard
 
-                    relayCard(compact: compact)
+                        relayCard(compact: compact)
+
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.bottomAnchorId)
+                            .background(
+                                GeometryReader { geo in
+                                    Color.clear.preference(
+                                        key: PopopxOnboardingContentBottomKey.self,
+                                        value: geo.frame(in: .global).maxY
+                                    )
+                                }
+                            )
+                    }
+                    .padding(.top, compact ? PopopxMetrics.spaceXS : PopopxMetrics.spaceS)
+                    .padding(.bottom, PopopxMetrics.spaceM)
+                    .frame(maxWidth: .infinity, alignment: .top)
                 }
-                .padding(.top, PopopxMetrics.spaceS)
-                .padding(.bottom, PopopxMetrics.spaceM)
-                .frame(maxWidth: .infinity, alignment: .top)
+                .scrollBounceBehavior(.basedOnSize)
+                .onPreferenceChange(PopopxOnboardingContentBottomKey.self) { contentBottomMaxY = $0 }
             }
-            .scrollBounceBehavior(.basedOnSize)
         }
         .safeAreaInset(edge: .bottom, spacing: PopopxMetrics.spaceS) {
             actions
@@ -249,10 +278,31 @@ struct YourNetworkView: View {
     /// because once pinned there is no outer VStack left to supply its gutter.
     private var actions: some View {
         VStack(alignment: .center, spacing: PopopxMetrics.spaceS) {
+            // Until the page is scrolled to its end, the bar carries the swipe-up hint itself:
+            // an overlay floated above the bar overlapped the Continue button.
+            if layoutMeasured && !bottomRevealed {
+                OnboardingPointerGuide(
+                    motion: .swipeUp,
+                    hint: PopopxOnboardingCopy.swipeUpToSeeMore,
+                    compact: true
+                )
+                .transition(.opacity)
+            }
             PopopxButton(PopopxOnboardingCopy.continueButton, systemImage: "arrow.right") {
                 applyNotificationMode()
                 onboardingStageDefault.set(.step4_NetworkCommitments)
                 nextStepNavLinkActive = true
+            }
+            .overlay(alignment: .trailing) {
+                if bottomRevealed {
+                    OnboardingPointerGuide(
+                        motion: .tap,
+                        compact: true,
+                        tint: PopopxPalette.onBrand
+                    )
+                    .padding(.trailing, PopopxMetrics.spaceS)
+                    .transition(.opacity)
+                }
             }
             PopopxButton(PopopxOnboardingCopy.back, systemImage: "chevron.left", role: .ghost) {
                 dismiss()
@@ -267,6 +317,17 @@ struct YourNetworkView: View {
                 .fill(PopopxPalette.separator)
                 .frame(height: PopopxMetrics.hairline)
         }
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(
+                    key: PopopxOnboardingActionsTopKey.self,
+                    value: geo.frame(in: .global).minY
+                )
+            }
+        )
+        .onPreferenceChange(PopopxOnboardingActionsTopKey.self) { actionsTopY = $0 }
+        .popopxAnimation(PopopxSpring.snappy, value: bottomRevealed, reduceMotion: reduceMotion)
+        .popopxAnimation(PopopxSpring.snappy, value: layoutMeasured, reduceMotion: reduceMotion)
     }
 
     // MARK: - Copy and bindings
@@ -320,5 +381,21 @@ struct YourNetworkView: View {
                 }
             }
         }
+    }
+}
+
+/// Bottom edge (global coordinates) of the scroll content's tail anchor.
+private struct PopopxOnboardingContentBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = .infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = min(value, nextValue())
+    }
+}
+
+/// Top edge (global coordinates) of the pinned action bar.
+private struct PopopxOnboardingActionsTopKey: PreferenceKey {
+    static var defaultValue: CGFloat = -.infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
