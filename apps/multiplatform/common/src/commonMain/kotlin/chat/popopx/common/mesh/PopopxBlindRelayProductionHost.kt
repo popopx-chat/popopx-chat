@@ -1581,6 +1581,20 @@ class PopopxBlindRelayProductionHost(
       replyQueues.values.any { !it.releasing && it.contactId == contactId }
     }
 
+  /**
+   * True only for anonymous relay transport legs tracked by this host. Established friend chats
+   * relaying carriers for someone else must stay visible instead of being hidden as relay contacts.
+   */
+  fun isAnonymousRelayLeg(contactId: Long): Boolean {
+    if (contactId <= 0L) return false
+    return synchronized(lock) {
+      premaskedInbound.containsKey(contactId) ||
+        inboundTemps.containsKey(contactId) ||
+        deliveries.values.any { !it.releasing && !it.directTarget && it.contactId == contactId } ||
+        replyQueues.values.any { !it.releasing && it.contactId == contactId }
+    }
+  }
+
   suspend fun cleanupBridgeControlContact(contactId: Long, reason: String): Boolean =
     cleanupInboundContact(contactId, reason)
 

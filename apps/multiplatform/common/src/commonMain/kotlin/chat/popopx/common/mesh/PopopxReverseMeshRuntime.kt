@@ -161,6 +161,7 @@ class PopopxReverseMeshRuntime(
   private val cleanupBridgeTempContact: suspend (Long, String) -> Boolean = { _, _ -> false },
   private val relaySentLedger: PopopxMeshRelaySentLedger = PopopxMeshRelaySentLedger.shared,
   private val relayContactsStore: PopopxMeshRelayContactsStore = PopopxMeshRelayContactsStore.shared,
+  private val isAnonymousRelayContact: (Long) -> Boolean = { _ -> true },
 ) : PopopxReverseMeshEngineListener {
   private data class PendingBridge(
     val messageId: String,
@@ -299,8 +300,24 @@ class PopopxReverseMeshRuntime(
         bridgeRelayContacts.remove(oldest)
       }
     }
-    if (relayContactsStore.mark(relayContactId)) {
-      Log.i("POPOPX_MESH", "relay_contact_marked contact=$relayContactId beacon=$beaconId")
+    syncRelayContactMark(relayContactId, "beacon=$beaconId")
+  }
+
+  /**
+   * Only anonymous relay legs are hidden through the persisted relay store. An established friend
+   * chat that relays a carrier for someone else must stay visible; if an older build marked it as a
+   * relay contact, the mark is cleared on the next carrier.
+   */
+  private fun syncRelayContactMark(relayContactId: Long, detail: String) {
+    if (relayContactId <= 0L) return
+    if (isAnonymousRelayContact(relayContactId)) {
+      if (relayContactsStore.mark(relayContactId)) {
+        Log.i("POPOPX_MESH", "relay_contact_marked contact=$relayContactId $detail")
+      }
+      return
+    }
+    if (relayContactsStore.remove(relayContactId)) {
+      Log.i("POPOPX_MESH", "relay_contact_unmarked contact=$relayContactId $detail")
     }
   }
 
@@ -388,8 +405,8 @@ class PopopxReverseMeshRuntime(
           Log.w("POPOPX_MESH", "bridge_sender_key_bind_failed reason=${e::class.simpleName}")
         }
       }
-      if (relayContactId > 0L && relayContactId != target && relayContactsStore.mark(relayContactId)) {
-        Log.i("POPOPX_MESH", "relay_contact_marked contact=$relayContactId source=bridge_inbound")
+      if (relayContactId > 0L && relayContactId != target) {
+        syncRelayContactMark(relayContactId, "source=bridge_inbound")
       }
       val beacon = payload.replyBeacon
       var observedBeacon: PopopxReverseReplyBeacon? = null
@@ -2469,6 +2486,9 @@ class PopopxReverseMeshRuntime(
         },
         cleanupBridgeTempContact = { contactId, reason ->
           PopopxBlindRelayProductionHost.shared.cleanupBridgeControlContact(contactId, reason)
+        },
+        isAnonymousRelayContact = { contactId ->
+          PopopxBlindRelayProductionHost.shared.isAnonymousRelayLeg(contactId)
         },
       )
     }

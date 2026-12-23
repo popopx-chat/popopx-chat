@@ -8542,6 +8542,120 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun bridgeCarrierFromEstablishedFriendDoesNotHideFriendAsRelayContact() = runBlocking<Unit> {
+    val vector = loadVector()
+    val now = 1_800_000_000_000L
+    val targetContactId = 10L
+    val friendRelayContactId = 5L
+    val anonymousRelayContactId = 12L
+    val islandIdentity = assertNotNull(PopopxMeshIdentity.of(hexDecode(vector.getValue("island_priv_hex"))))
+    val islandHex = islandIdentity.meshPublicKeyHex
+    val relayStore = PopopxMeshRelayContactsStore.inMemory()
+    val inbox = PopopxSyntheticInboxStore.inMemory()
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      directContactIds = { setOf(friendRelayContactId, targetContactId) },
+      sendSmpText = { _, _ -> listOf(9201L) },
+      deleteInternal = { _, _ -> true },
+      deliverInbound = { _, _ -> true },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      scope = scope,
+      resolveBridgeSender = { sender -> if (sender == islandHex) targetContactId else null },
+      syntheticInbox = inbox,
+      offlineQueue = PopopxOfflineQueue.inMemory(),
+      relayContactsStore = relayStore,
+      isAnonymousRelayContact = { it == anonymousRelayContactId },
+    )
+    PopopxBridgeIncomingChats.reset()
+    try {
+      val opened = PopopxMeshBridgeOpened(
+        text = "relay routed",
+        senderPublicKey = islandIdentity.publicKey,
+      )
+      val liveBeacon = replyBeacon(
+        beaconId = "beacon-relay-friend-0001",
+        islandPub = islandIdentity.publicKey,
+        expiresAt = now + 10_000L,
+        relayAddress = "smp://relay.popopx.test",
+        queueId = "queue-relay-friend",
+      )
+      assertTrue(relayStore.mark(friendRelayContactId))
+      val friendOutcome = assertNotNull(
+        runtime.receiveBridgeMessage(
+          relayContactId = friendRelayContactId,
+          messageId = "bridge-relay-friend-0001",
+          opened = opened,
+          payload = PopopxReverseBridgePayload("relay routed", liveBeacon),
+          now = now,
+        )
+      )
+      assertTrue(friendOutcome.delivered)
+      assertEquals(targetContactId, friendOutcome.targetContactId)
+      assertFalse(
+        relayStore.isRelayContact(friendRelayContactId),
+        "established friend must not stay hidden as a relay contact",
+      )
+      assertEquals(friendRelayContactId, PopopxBridgeIncomingChats.relayContact(targetContactId))
+
+      val anonOutcome = assertNotNull(
+        runtime.receiveBridgeMessage(
+          relayContactId = anonymousRelayContactId,
+          messageId = "bridge-relay-anon-0001",
+          opened = opened,
+          payload = PopopxReverseBridgePayload("relay routed", liveBeacon),
+          now = now + 1,
+        )
+      )
+      assertTrue(anonOutcome.delivered)
+      assertEquals(targetContactId, anonOutcome.targetContactId)
+      assertTrue(
+        relayStore.isRelayContact(anonymousRelayContactId),
+        "anonymous relay leg must stay hidden as a relay contact",
+      )
+    } finally {
+      PopopxBridgeIncomingChats.reset()
+      scope.cancel()
+    }
+  }
+
+  @Test
+  fun blindRelayHostAnonymousLegPredicateOnlyTracksTemporaryRelays() = runBlocking<Unit> {
+    PopopxSilentChatMask.clear()
+    try {
+      val backend = FakeBlindRelayBackend()
+      val host = PopopxBlindRelayProductionHost(backend = backend, nowMillis = { 1_800_000_000_000L })
+      val baseConn = assertNotNull(Contact.sampleData.activeConn)
+      val request = Contact.sampleData.copy(
+        contactId = 941L,
+        activeConn = baseConn.copy(connId = 301L, connStatus = ConnStatus.Prepared),
+        contactRequestId = 561L,
+      )
+      val normal = Contact.sampleData.copy(contactId = 949L)
+      assertFalse(host.isAnonymousRelayLeg(0L))
+      assertFalse(host.isAnonymousRelayLeg(-1L))
+      assertFalse(host.isAnonymousRelayLeg(normal.contactId))
+
+      assertTrue(host.premaskInboundContact(request))
+      assertTrue(host.isAnonymousRelayLeg(request.contactId))
+      assertTrue(host.cleanupInboundContact(request.contactId, "bridge_carrier_routed"))
+      assertFalse(host.isAnonymousRelayLeg(request.contactId))
+
+      assertTrue(host.markInboundTemporaryContact(request))
+      assertTrue(host.isAnonymousRelayLeg(request.contactId))
+      assertTrue(host.cleanupInboundContact(request.contactId, "bridge_carrier_routed"))
+      assertFalse(host.isAnonymousRelayLeg(request.contactId))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
   fun preparedLeaseMarksReadyOnInboundContactWhileInternalIdentityIsSkipped() = runBlocking<Unit> {
     val now = 1_800_000_000_000L
     PopopxSilentChatMask.clear()
