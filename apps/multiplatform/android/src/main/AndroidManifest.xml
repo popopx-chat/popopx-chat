@@ -55,6 +55,8 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
   <!-- The on-device copilot's calendar tool. Both are runtime permissions, so the assistant asks when it is
        first used rather than at install, and it degrades to "no calendar access" when denied. Nothing here
@@ -290,6 +292,15 @@
         android:exported="false"
         android:stopWithTask="false"
         android:foregroundServiceType="remoteMessaging"
+    />
+
+    <!-- Low-memory resident SMP + Bluetooth relay keep-alive -->
+    <service
+        android:name=".PopopxMeshKeepAliveService"
+        android:enabled="true"
+        android:exported="false"
+        android:stopWithTask="false"
+        android:foregroundServiceType="connectedDevice|dataSync"
     />
 
     <!-- PopopxService restart on reboot -->

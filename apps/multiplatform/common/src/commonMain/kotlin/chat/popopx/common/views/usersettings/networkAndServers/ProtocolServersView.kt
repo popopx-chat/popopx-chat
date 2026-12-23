@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.*
-import androidx.compose.ui.platform.LocalUriHandler
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.*
@@ -380,11 +379,10 @@ fun ProtocolServerViewLink(
 
 @Composable
 private fun HowToButton() {
-  val uriHandler = LocalUriHandler.current
   SettingsActionItem(
-    painterResource(MR.images.ic_open_in_new),
+    painterResource(MR.images.ic_info),
     stringResource(MR.strings.how_to_use_your_servers),
-    { uriHandler.openExternalLink("https://popopx.chat/docs/server.html") },
+    { showPopopxLocalInfoAlert(PopopxLocalInfoTopic.SERVER_GUIDE) },
     textColor = MaterialTheme.colors.primary,
     iconColor = MaterialTheme.colors.primary
   )

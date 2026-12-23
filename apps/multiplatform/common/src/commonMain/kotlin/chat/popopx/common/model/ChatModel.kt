@@ -18,7 +18,6 @@ import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.call.*
 import chat.popopx.common.views.chat.*
-import chat.popopx.common.views.chat.item.contentModerationPostLink
 import chat.popopx.common.views.chatlist.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.migration.MigrationToDeviceState
@@ -5101,10 +5100,7 @@ sealed class FileError {
     is Other -> generalGetString(MR.strings.ci_status_other_error).format(fileError)
   }
 
-  val moreInfoButton: Pair<String, String>? get() = when(this) {
-    is Blocked -> generalGetString(MR.strings.how_it_works) to contentModerationPostLink
-    else -> null
-  }
+  val hasMoreInfoButton: Boolean get() = this is Blocked
 }
 
 @Suppress("SERIALIZER_TYPE_INCOMPATIBLE")

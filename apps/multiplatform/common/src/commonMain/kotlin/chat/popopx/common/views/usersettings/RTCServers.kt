@@ -11,7 +11,6 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -195,14 +194,13 @@ fun RTCServersLayout(
 
 @Composable
 private fun howToButton() {
-  val uriHandler = LocalUriHandler.current
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier.clickable { uriHandler.openExternalLink("https://popopx.chat/docs/webrtc.html#configure-mobile-apps") }
+    modifier = Modifier.clickable { showPopopxLocalInfoAlert(PopopxLocalInfoTopic.RTC_GUIDE) }
   ) {
     Text(stringResource(MR.strings.how_to), color = MaterialTheme.colors.primary)
     Icon(
-      painterResource(MR.images.ic_open_in_new), stringResource(MR.strings.how_to), tint = MaterialTheme.colors.primary,
+      painterResource(MR.images.ic_info), stringResource(MR.strings.how_to), tint = MaterialTheme.colors.primary,
       modifier = Modifier.padding(horizontal = 5.dp)
     )
   }

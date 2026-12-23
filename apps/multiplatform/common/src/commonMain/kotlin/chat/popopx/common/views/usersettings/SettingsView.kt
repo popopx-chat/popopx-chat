@@ -184,6 +184,13 @@ fun HelpAndSupportView(
         SettingsActionItemWithContent(painterResource(MR.images.ic_tag), stringResource(MR.strings.help_version_row), click = null) {
           Text("v" + appVersionInfo.first, color = MaterialTheme.colors.secondary)
         }
+        if (!platform.androidIsPlayStoreBuild) {
+          PopopxHelpActionRow(
+            MR.images.ic_refresh,
+            stringResource(MR.strings.app_check_for_updates),
+            stringResource(MR.strings.help_version_row)
+          ) { platform.androidCheckForAppUpdate(manual = true) }
+        }
         PopopxHelpActionRow(
           MR.images.ic_star,
           stringResource(MR.strings.rate_the_app),
@@ -237,9 +244,9 @@ fun HelpAndSupportView(
 
     SectionView(stringResource(MR.strings.settings_section_title_support_project)) {
       if (!platform.androidIsPlayStoreBuild) {
-        ContributeItem(uriHandler)
+        ContributeItem()
       }
-      StarOnGithubItem(uriHandler)
+      StarOnGithubItem()
     }
     SectionBottomSpacer()
   }
@@ -313,8 +320,8 @@ fun ChatLockItem(
   }
 }
 
-@Composable fun ContributeItem(uriHandler: UriHandler) {
-  SectionItemView({ uriHandler.openExternalLink("https://github.com/popopx-chat/popopx-chat#contribute") }) {
+@Composable fun ContributeItem() {
+  SectionItemView({ showPopopxLocalInfoAlert(PopopxLocalInfoTopic.CONTRIBUTE) }) {
     Icon(
       painterResource(MR.images.ic_keyboard),
       contentDescription = "GitHub",
@@ -341,8 +348,8 @@ fun ChatLockItem(
   }
 }
 
-@Composable fun StarOnGithubItem(uriHandler: UriHandler) {
-  SectionItemView({ uriHandler.openExternalLink("https://github.com/popopx-chat/popopx-chat") }) {
+@Composable fun StarOnGithubItem() {
+  SectionItemView({ showPopopxLocalInfoAlert(PopopxLocalInfoTopic.STAR_GITHUB) }) {
     Icon(
       painter = painterResource(MR.images.ic_github),
       contentDescription = "GitHub",
@@ -374,8 +381,8 @@ fun ChatLockItem(
   }
 }
 
-@Composable fun InstallTerminalAppItem(uriHandler: UriHandler) {
-  SectionItemView({ uriHandler.openExternalLink("https://github.com/popopx-chat/popopx-chat") }) {
+@Composable fun InstallTerminalAppItem() {
+  SectionItemView({ showPopopxLocalInfoAlert(PopopxLocalInfoTopic.TERMINAL_APP) }) {
     Icon(
       painter = painterResource(MR.images.ic_github),
       contentDescription = "GitHub",

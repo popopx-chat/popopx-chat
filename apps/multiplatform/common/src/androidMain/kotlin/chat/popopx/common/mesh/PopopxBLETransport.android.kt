@@ -372,6 +372,7 @@ private class PopopxBLETransportAndroid(
   private fun stepScanDuty() {
     if (!wantsToRun || !radioIsUsable()) return
     val scanner = scanner() ?: return
+    val policy = PopopxBlePowerMode.policy(config, nowMillis())
     when (scanPhase) {
       ScanPhase.SCANNING -> {
         if (scanRunning) {
@@ -379,18 +380,37 @@ private class PopopxBLETransportAndroid(
           scanRunning = false
         }
         scanPhase = ScanPhase.PAUSED
-        armScanDuty(millisOf(config.scanOffDuration))
+        armScanDuty(policy.scanOffMillis)
       }
       ScanPhase.PAUSED -> {
-        val started = guarded { runCatching { scanner.startScan(scanFilters(), scanSettings(), scanCallback) }.isSuccess } ?: false
+        val started = guarded { runCatching { scanner.startScan(scanFilters(), scanSettings(policy), scanCallback) }.isSuccess } ?: false
         scanRunning = started
         // A start that threw on this rung (some stacks reject LOW_LATENCY outright) drops to the next one
         // before the duty cycle is armed, so the retry after the rest period is on gentler settings.
         if (!started && scanModeIndex < scanModes.lastIndex) scanModeIndex++
         scanPhase = ScanPhase.SCANNING
-        armScanDuty(millisOf(config.scanOnDuration))
+        armScanDuty(policy.scanOnMillis)
       }
     }
+  }
+
+  /**
+   * A POPOPX neighbour was just heard while the slow background duty cycle was resting. Drop the
+   * remaining rest immediately and switch to the high-speed window so the link handoff is not
+   * delayed by a 30-second sleep. Posted to the radio thread so it cannot re-enter the scan callback.
+   */
+  private fun wakeHighSpeedRadio() {
+    if (!wantsToRun || !radioIsUsable()) return
+    scanDuty?.let { radioHandler?.removeCallbacks(it) }
+    scanDuty = null
+    if (scanRunning) {
+      guarded { scanner()?.stopScan(scanCallback) }
+      scanRunning = false
+    }
+    scanPhase = ScanPhase.PAUSED
+    scanModeIndex = 0
+    startScanCycle()
+    if (servicePublished && advertisingRequested) restartAdvertising()
   }
 
   private fun armScanDuty(delayMillis: Long) {
@@ -470,8 +490,18 @@ private class PopopxBLETransportAndroid(
     return listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(uuid)).build())
   }
 
-  private fun scanSettings(): ScanSettings =
-    ScanSettings.Builder().setScanMode(scanModes[scanModeIndex.coerceIn(0, scanModes.lastIndex)]).build()
+  private fun scanSettings(policy: PopopxBleDutyCyclePolicy): ScanSettings {
+    val mode = if (policy.scanMode == PopopxBleScanMode.LOW_LATENCY) {
+      scanModes[scanModeIndex.coerceIn(0, scanModes.lastIndex)]
+    } else {
+      when (policy.scanMode) {
+        PopopxBleScanMode.LOW_POWER -> ScanSettings.SCAN_MODE_LOW_POWER
+        PopopxBleScanMode.BALANCED -> ScanSettings.SCAN_MODE_BALANCED
+        PopopxBleScanMode.LOW_LATENCY -> ScanSettings.SCAN_MODE_LOW_LATENCY
+      }
+    }
+    return ScanSettings.Builder().setScanMode(mode).build()
+  }
 
   // MARK: - Peripheral role: the GATT database
 
@@ -532,11 +562,18 @@ private class PopopxBLETransportAndroid(
     // Synchronous refusals (an `IllegalArgumentException` for a settings combination the stack does not
     // implement) walk down the ladder inside this call; asynchronous ones land in `onStartFailure` and
     // the maintenance pass re-enters here on the next rung.
+    val lowPowerAdvertising = PopopxBlePowerMode.policy(config, nowMillis()).lowPowerAdvertising
     val started =
       guarded {
         runCatching {
-          while (advertiseProfileIndex <= advertiseProfiles.lastIndex) {
-            val (mode, txPower) = advertiseProfiles[advertiseProfileIndex]
+          var attempts = 0
+          while (attempts < advertiseProfiles.size) {
+            val index = if (lowPowerAdvertising) {
+              (advertiseProfiles.lastIndex - attempts).coerceAtLeast(0)
+            } else {
+              (advertiseProfileIndex + attempts).coerceAtMost(advertiseProfiles.lastIndex)
+            }
+            val (mode, txPower) = advertiseProfiles[index]
             val settings =
               AdvertiseSettings.Builder()
                 .setAdvertiseMode(mode)
@@ -544,8 +581,11 @@ private class PopopxBLETransportAndroid(
                 .setConnectable(true)
                 .setTimeout(0)
                 .build()
-            if (runCatching { advertiser.startAdvertising(settings, data, advertiseCallback) }.isSuccess) return@runCatching true
-            advertiseProfileIndex++
+            if (runCatching { advertiser.startAdvertising(settings, data, advertiseCallback) }.isSuccess) {
+              advertiseProfileIndex = index
+              return@runCatching true
+            }
+            attempts++
           }
           false
         }.getOrDefault(false)
@@ -1549,6 +1589,12 @@ private class PopopxBLETransportAndroid(
     if (advertised.none { it.uuid == uuid }) return
     val device = guarded { runCatching { result.device }.getOrNull() } ?: return
     val address = guarded { runCatching { device.address }.getOrNull() } ?: return
+    val wakeNeeded = PopopxBlePowerMode.inBackground || PopopxBlePowerMode.screenOff
+    val wasHighSpeed = nowMillis() < PopopxBlePowerMode.highSpeedUntilMillis
+    PopopxBlePowerMode.noteNeighborDiscovered(nowMillis())
+    if (wakeNeeded && !wasHighSpeed) {
+      radioHandler?.post { synchronized(lock) { wakeHighSpeedRadio() } }
+    }
     val linkID = centralLinkID(address)
     val rssi = result.rssi.coerceIn(Byte.MIN_VALUE.toInt(), Byte.MAX_VALUE.toInt()).toByte()
     if (links.link(linkID) != null) {

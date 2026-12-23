@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.ComponentCallbacks2
 import chat.popopx.common.platform.Log
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.pm.ActivityInfo
 import android.os.*
 import android.view.View
@@ -28,6 +31,10 @@ import chat.popopx.common.cfgsec.PopopxServerConfigForeground
 import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
 import chat.popopx.common.media.PopopxIncomingFileUnpacker
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.mesh.PopopxBlePowerMode
+import chat.popopx.common.memory.PopopxBackgroundMemoryManager
+import chat.popopx.common.memory.PopopxInactiveUiCacheRegistry
+import chat.popopx.common.views.helpers.WallpaperType
 import chat.popopx.common.commerce.popopxInstallCommerceLedger
 import chat.popopx.common.antitheft.PopopxAntiTheftEngines
 import chat.popopx.common.secure.PopopxCameraGuardAndroid
@@ -66,6 +73,15 @@ class PopopxApp: Application(), LifecycleEventObserver {
     get() = chatController.chatModel
 
   val chatController: ChatController = ChatController
+
+  private val screenReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+      when (intent?.action) {
+        Intent.ACTION_SCREEN_OFF -> PopopxBlePowerMode.setScreenOffMode(true)
+        Intent.ACTION_SCREEN_ON -> PopopxBlePowerMode.setScreenOffMode(false)
+      }
+    }
+  }
 
   override fun onCreate() {
     super.onCreate()
@@ -122,7 +138,20 @@ class PopopxApp: Application(), LifecycleEventObserver {
     // The front-camera watch behind the secure viewer's interrupt overlay (second face / viewer left /
     // lens glare). The seam is installed here and started only by an open security window.
     PopopxCameraGuardAndroid.install(this)
+    PopopxInactiveUiCacheRegistry.register { WallpaperType.cachedImages.clear() }
+    val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+    PopopxBlePowerMode.setScreenOffMode(powerManager?.isInteractive == false)
+    ContextCompat.registerReceiver(
+      this,
+      screenReceiver,
+      IntentFilter().apply {
+        addAction(Intent.ACTION_SCREEN_OFF)
+        addAction(Intent.ACTION_SCREEN_ON)
+      },
+      ContextCompat.RECEIVER_NOT_EXPORTED,
+    )
     ProcessLifecycleOwner.get().lifecycle.addObserver(this@PopopxApp)
+    PopopxMeshKeepAliveService.onAppStart(this)
   }
 
   override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
@@ -131,6 +160,8 @@ class PopopxApp: Application(), LifecycleEventObserver {
       when (event) {
         Lifecycle.Event.ON_START -> {
           isAppOnForeground = true
+          PopopxBlePowerMode.setBackgroundMode(false)
+          PopopxBackgroundMemoryManager.onEnterForeground()
           // A model released during the background grace window reloads on the next completion;
           // this cancels the pending 30-second timer so a quick switch away and back stays warm.
           PopopxAIRuntime.onAppForegrounded()
@@ -160,6 +191,8 @@ class PopopxApp: Application(), LifecycleEventObserver {
         }
         Lifecycle.Event.ON_RESUME -> {
           isAppOnForeground = true
+          PopopxBlePowerMode.setBackgroundMode(false)
+          PopopxBackgroundMemoryManager.onEnterForeground()
           PopopxServerConfigForeground.active = true
           // iOS promotes from `onChange(of: scenePhase) == .active` (MainTabView.swift:233-239): a frame that
           // arrived while the app was backgrounded waited out its install window, and coming back to the
@@ -186,6 +219,8 @@ class PopopxApp: Application(), LifecycleEventObserver {
         }
         Lifecycle.Event.ON_STOP -> {
           isAppOnForeground = false
+          PopopxBlePowerMode.setBackgroundMode(true)
+          PopopxBackgroundMemoryManager.onEnterBackground()
           PopopxServerConfigForeground.active = false
           // iOS purges on `didEnterBackgroundNotification`; ON_STOP is the same moment here, and it lands inside
           // [withLongRunningApi] so deleting scratch never runs on the main thread. The engine rebuilds both
@@ -208,6 +243,7 @@ class PopopxApp: Application(), LifecycleEventObserver {
 
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
+    PopopxBackgroundMemoryManager.onTrimMemory(level)
     // The OS is under pressure NOW: the local AI tier's gigabytes are the largest allocatable
     // object this process holds, so they go before the system decides to kill the process for us.
     if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
@@ -497,6 +533,32 @@ class PopopxApp: Application(), LifecycleEventObserver {
       override val androidApiLevel: Int get() = Build.VERSION.SDK_INT
 
       override val androidIsPlayStoreBuild: Boolean get() = BuildConfig.PLAY_STORE
+
+      override fun androidStartupAppUpdateCheck() {
+        PopopxAppUpdater.startupCheck()
+      }
+
+      override fun androidCheckForAppUpdate(manual: Boolean) {
+        PopopxAppUpdater.checkForUpdate(manual)
+      }
+
+      override fun androidMeshKeepAliveEnabled(): Boolean =
+        PopopxMeshKeepAliveService.isEnabled(androidAppContext)
+
+      override fun androidSetMeshKeepAliveEnabled(enabled: Boolean) {
+        PopopxMeshKeepAliveService.setEnabled(androidAppContext, enabled)
+      }
+
+      override fun androidIsIgnoringBatteryOptimizations(): Boolean =
+        PopopxMeshKeepAliveService.isIgnoringBatteryOptimizations(androidAppContext)
+
+      override fun androidRequestIgnoreBatteryOptimizations() {
+        PopopxMeshKeepAliveService.requestIgnoreBatteryOptimizations(androidAppContext)
+      }
+
+      override fun androidNetworkRestored() {
+        PopopxMeshKeepAliveService.onNetworkRestored(androidAppContext)
+      }
     }
     // eco, discover and the channel rotation each ask for a wallet through their own seam and all of them default to
     // "there is none"; this is where the single ledger is handed to all three. See PopopxCommerceMount.kt.

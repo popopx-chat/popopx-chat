@@ -67,7 +67,6 @@ import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.badges.BadgeStore
 import chat.popopx.common.views.badges.BadgeStoreError
 import chat.popopx.common.views.call.*
-import chat.popopx.common.views.chat.item.contentModerationPostLink
 import chat.popopx.common.views.chat.item.showContentBlockedAlert
 import chat.popopx.common.views.chat.item.showQuotedItemDoesNotExistAlert
 import chat.popopx.common.views.chatlist.openGroupChat
@@ -75,7 +74,6 @@ import chat.popopx.common.views.database.deleteDatabaseBackups
 import chat.popopx.common.views.migration.MigrationFileLinkData
 import chat.popopx.common.views.onboarding.OnboardingStage
 import chat.popopx.common.views.usersettings.*
-import chat.popopx.common.views.usersettings.networkAndServers.defaultConditionsLink
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration
 import chat.popopx.res.*
@@ -250,6 +248,8 @@ class AppPreferences {
   val appUpdateChannel = mkEnumPreference(SHARED_PREFS_APP_UPDATE_CHANNEL, AppUpdatesChannel.DISABLED) { AppUpdatesChannel.entries.firstOrNull { it.name == this } }
   val appSkippedUpdate = mkStrPreference(SHARED_PREFS_APP_SKIPPED_UPDATE, "")
   val appUpdateNoticeShown = mkBoolPreference(SHARED_PREFS_APP_UPDATE_NOTICE_SHOWN, false)
+  val androidSkippedUpdateVersion = mkStrPreference(SHARED_PREFS_ANDROID_SKIPPED_UPDATE_VERSION, "")
+  val meshKeepAliveEnabled = mkBoolPreference(SHARED_PREFS_MESH_KEEP_ALIVE_ENABLED, false)
 
   val onboardingStage = mkEnumPreference(SHARED_PREFS_ONBOARDING_STAGE, OnboardingStage.OnboardingComplete) { OnboardingStage.values().firstOrNull { it.name == this } }
   val migrationToStage = mkStrPreference(SHARED_PREFS_MIGRATION_TO_STAGE, null)
@@ -490,6 +490,8 @@ class AppPreferences {
     private const val SHARED_PREFS_CHAT_ARCHIVE_TIME = "ChatArchiveTime"
     private const val SHARED_PREFS_APP_LANGUAGE = "AppLanguage"
     private const val SHARED_PREFS_APP_UPDATE_CHANNEL = "AppUpdateChannel"
+    private const val SHARED_PREFS_ANDROID_SKIPPED_UPDATE_VERSION = "AndroidSkippedUpdateVersion"
+    private const val SHARED_PREFS_MESH_KEEP_ALIVE_ENABLED = "MeshKeepAliveEnabled"
     private const val SHARED_PREFS_APP_SKIPPED_UPDATE = "AppSkippedUpdate"
     private const val SHARED_PREFS_APP_UPDATE_NOTICE_SHOWN = "AppUpdateNoticeShown"
     private const val SHARED_PREFS_ONBOARDING_STAGE = "OnboardingStage"
@@ -10020,14 +10022,17 @@ enum class MsgType {
 }
 
 fun showClientNoticeAlert(server: String, preset: Boolean, expiresAt: Instant?) {
-  var message = "Server: $server.\nConditions of use violation notice received from ${if (preset) "preset" else "this"} server.\nNo ID shared, see How it works."
+  val serverKind = generalGetString(
+    if (preset) MR.strings.popopx_client_notice_server_preset else MR.strings.popopx_client_notice_server_this
+  )
+  var message = String.format(generalGetString(MR.strings.popopx_client_notice_body), server, serverKind)
   if (expiresAt != null) {
     val tz = TimeZone.currentSystemDefault()
     val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
-    message += "\n\nNew addresses can be created after ${expiresAt.toLocalDateTime(tz).toJavaLocalDateTime().format(formatter)}."
+    val expiry = expiresAt.toLocalDateTime(tz).toJavaLocalDateTime().format(formatter)
+    message += "\n\n" + String.format(generalGetString(MR.strings.popopx_client_notice_expiry), expiry)
   }
-  AlertManager.shared.showAlertDialogButtonsColumn(title = "Not allowed", text = AnnotatedString(message)) {
-    val uriHandler = LocalUriHandler.current
+  AlertManager.shared.showAlertDialogButtonsColumn(title = generalGetString(MR.strings.popopx_client_notice_title), text = AnnotatedString(message)) {
     Column {
       SectionItemView({ AlertManager.shared.hideAlert() }) {
         Text(generalGetString(MR.strings.ok), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
@@ -10035,14 +10040,14 @@ fun showClientNoticeAlert(server: String, preset: Boolean, expiresAt: Instant?) 
       if (preset) {
         SectionItemView({
           AlertManager.shared.hideAlert()
-          uriHandler.openUriCatching(defaultConditionsLink)
+          showPopopxLocalInfoAlert(PopopxLocalInfoTopic.OPERATOR_CONDITIONS)
         }) {
           Text(generalGetString(MR.strings.operator_conditions_of_use), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
         }
       }
       SectionItemView({
         AlertManager.shared.hideAlert()
-        uriHandler.openUriCatching(contentModerationPostLink)
+        showPopopxLocalInfoAlert(PopopxLocalInfoTopic.CONTENT_MODERATION)
       }) {
         Text(generalGetString(MR.strings.how_it_works), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
       }

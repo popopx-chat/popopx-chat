@@ -134,10 +134,12 @@ import chat.popopx.common.views.badges.fossPaymentIsOpaqueBotLink
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.ModalView
 import chat.popopx.common.views.helpers.generalGetString
+import chat.popopx.common.views.helpers.showPopopxLocalLegalDocument
 import chat.popopx.common.views.helpers.openUriCatching
 import chat.popopx.common.views.helpers.withBGApi
 import chat.popopx.common.views.newchat.openChat_
 import chat.popopx.common.views.newchat.planAndConnect
+import chat.popopx.common.views.onboarding.PopopxLegalDocument
 import chat.popopx.common.views.onboarding.PopopxOnboardingTextField
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
@@ -1106,12 +1108,11 @@ private fun PopopxPaywallFooter(
       horizontalArrangement = Arrangement.spacedBy(PopopxSpace.l),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      val uriHandler = LocalUriHandler.current
       PopopxFooterLink(stringResource(MR.strings.onboarding_v2_privacy_policy), secondary) {
-        uriHandler.openUriCatching("https://popopx.chat/privacy")
+        showPopopxLocalLegalDocument(PopopxLegalDocument.PRIVACY)
       }
       PopopxFooterLink(stringResource(MR.strings.onboarding_v2_terms_of_use), secondary) {
-        uriHandler.openUriCatching("https://popopx.chat/terms")
+        showPopopxLocalLegalDocument(PopopxLegalDocument.TERMS)
       }
     }
     Row(

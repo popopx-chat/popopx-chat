@@ -5571,7 +5571,7 @@ class PopopxReverseMeshBridgeTest {
       )
       assertTrue(bridgeRuntime.handleInboundSmpBridgeAck(0L, ackDelivery.first))
       withTimeout(5_000) {
-        while (islandQueue.entry(upliftId)?.phase != PopopxOfflinePhase.DELIVERED) delay(10)
+        while (islandQueue.entry(upliftId)?.phase != PopopxOfflinePhase.DELIVERED || !islandRuntime.isAckDelivered(upliftId)) delay(10)
       }
       assertTrue(islandRuntime.isAckDelivered(upliftId))
       assertNotNull(bridgeRuntime.blindBridge.issuedGrant(replyBeacon.beaconId, now))

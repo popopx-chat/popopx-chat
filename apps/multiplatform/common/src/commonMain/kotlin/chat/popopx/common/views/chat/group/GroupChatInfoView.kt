@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -989,14 +988,18 @@ private fun GroupChatInfoHeader(cInfo: ChatInfo, groupInfo: GroupInfo) {
     GroupPopopxNameView(groupInfo)
     val webPage = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupWebPage
     if (webPage != null) {
-      val uriHandler = LocalUriHandler.current
       Text(
         webPage,
         style = MaterialTheme.typography.body2,
         color = MaterialTheme.colors.primary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.clickable { uriHandler.openUriCatching(webPage) }
+        modifier = Modifier.clickable {
+          showPopopxLocalInfoAlert(
+            generalGetString(MR.strings.popopx_local_group_webpage_title),
+            String.format(generalGetString(MR.strings.popopx_local_group_webpage_body), webPage)
+          )
+        }
       )
     }
     if (groupInfo.useRelays) {

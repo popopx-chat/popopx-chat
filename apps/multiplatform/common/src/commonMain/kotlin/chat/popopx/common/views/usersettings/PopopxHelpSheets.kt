@@ -29,10 +29,11 @@ import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.AlertManager
+import chat.popopx.common.views.helpers.PopopxLocalInfoTopic
+import chat.popopx.common.views.helpers.showPopopxLocalInfoAlert
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.generalGetString
-import chat.popopx.common.views.helpers.openExternalLink
 import chat.popopx.common.views.helpers.openUriCatching
 import chat.popopx.common.views.helpers.withBGApi
 import chat.popopx.res.*
@@ -54,9 +55,7 @@ import kotlinx.datetime.toLocalDateTime
 // The operator-side payload is fixed English, independent of the device language — the same
 // convention the conversation report uses. The user-facing sheet is fully localized.
 
-private const val helpRepositoryUrl = "https://github.com/popopx-chat/popopx-chat"
 private const val helpSupportAddress = "chat@popopx.chat"
-private const val helpSupportSite = "https://popopx.chat"
 
 /**
  * The support chat resolution + encrypted delivery, the Android twin of iOS `PopopxReport`.
@@ -142,32 +141,20 @@ object PopopxHelpReport {
   }
 }
 
-/** The open-source address row: the row opens the system browser, the trailing key copies the same address. */
+/** The source-code row: explains the open-source build locally and never opens an external page. */
 @Composable
 fun PopopxHelpSourceRow() {
-  val clipboard = LocalClipboardManager.current
-  val uriHandler = LocalUriHandler.current
-  SectionItemView({ uriHandler.openExternalLink(helpRepositoryUrl) }) {
+  SectionItemView({ showPopopxLocalInfoAlert(PopopxLocalInfoTopic.HELP_SOURCE) }) {
     Icon(painterResource(MR.images.ic_code), null, tint = MaterialTheme.colors.secondary)
     TextIconSpaced()
     Column(Modifier.weight(1f)) {
       Text(stringResource(MR.strings.help_source_code))
       Text(
-        helpRepositoryUrl,
+        stringResource(MR.strings.popopx_local_source_short),
         style = PopopxTypeScale.caption,
         color = MaterialTheme.colors.secondary,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis
-      )
-    }
-    IconButton(onClick = {
-      clipboard.setText(AnnotatedString(helpRepositoryUrl))
-      showToast(generalGetString(MR.strings.help_repository_copied))
-    }) {
-      Icon(
-        painterResource(MR.images.ic_content_copy),
-        stringResource(MR.strings.help_copy_address),
-        tint = MaterialTheme.colors.secondary
       )
     }
   }
@@ -202,7 +189,6 @@ fun showPopopxHelpAppealsSheet() {
 @Composable
 private fun PopopxHelpSupportSheet(close: () -> Unit) {
   val clipboard = LocalClipboardManager.current
-  val uriHandler = LocalUriHandler.current
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.help_support_row))
     Column(
@@ -236,9 +222,9 @@ private fun PopopxHelpSupportSheet(close: () -> Unit) {
         )
         Spacer(Modifier.height(PopopxSpace.xs))
         PopopxSecondaryButton(
-          stringResource(MR.strings.help_support_open_site),
-          onClick = { uriHandler.openExternalLink(helpSupportSite) },
-          icon = MR.images.ic_open_in_new
+          stringResource(MR.strings.help_support_details_button),
+          onClick = { showPopopxLocalInfoAlert(PopopxLocalInfoTopic.HELP_SUPPORT_SITE) },
+          icon = MR.images.ic_info
         )
       }
       PopopxGhostButton(stringResource(MR.strings.popopx_paywall_close), onClick = close)

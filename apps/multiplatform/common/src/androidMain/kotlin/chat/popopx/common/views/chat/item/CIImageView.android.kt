@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import chat.popopx.common.model.CIFile
 import chat.popopx.common.platform.*
+import chat.popopx.common.memory.PopopxImageMemoryCacheRegistry
 import chat.popopx.common.ui.theme.CurrentColors
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.boundedImageSize
@@ -58,3 +59,6 @@ private val imageLoader = ImageLoader.Builder(androidAppContext)
     }
   }
   .build()
+  .also { loader ->
+    PopopxImageMemoryCacheRegistry.register { loader.memoryCache?.clear() }
+  }

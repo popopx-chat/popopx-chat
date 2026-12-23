@@ -117,6 +117,8 @@ import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.AutoMirroredIcon
 import chat.popopx.common.views.helpers.DefaultBasicTextField
 import chat.popopx.common.views.helpers.ModalManager
+import chat.popopx.common.views.helpers.PopopxLocalInfoTopic
+import chat.popopx.common.views.helpers.showPopopxLocalInfoAlert
 import chat.popopx.common.views.usersettings.popopxTeamUri
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.newchat.PopopxCardActionButton
@@ -1732,9 +1734,6 @@ private fun showNodeGuideSheet() {
   }
 }
 
-/** The address the guide's copy button carries across; the desktop half of the guide lives there. */
-private const val DISCOVER_GUIDE_SITE_LINK = "https://popopx.chat"
-
 /**
  * The three steps that end with a bonded Mac, in the order the machines require them: the Mac must
  * exist before it can mint a credential, and the credential must exist before a phone can scan it.
@@ -1744,8 +1743,6 @@ private const val DISCOVER_GUIDE_SITE_LINK = "https://popopx.chat"
  */
 @Composable
 private fun PopopxNodeGuideSheet(close: () -> Unit) {
-  val clipboard = LocalClipboardManager.current
-  var copied by remember { mutableStateOf(false) }
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.discover_guide_title))
     Column(Modifier.padding(horizontal = PopopxSpace.gutter)) {
@@ -1770,12 +1767,9 @@ private fun PopopxNodeGuideSheet(close: () -> Unit) {
       }
       Spacer(Modifier.height(PopopxSpace.m))
       PopopxSecondaryButton(
-        text = stringResource(if (copied) MR.strings.copied else MR.strings.discover_guide_copy_link),
-        onClick = {
-          clipboard.setText(AnnotatedString(DISCOVER_GUIDE_SITE_LINK))
-          copied = true
-        },
-        icon = MR.images.ic_content_copy,
+        text = stringResource(MR.strings.discover_guide_local_info),
+        onClick = { showPopopxLocalInfoAlert(PopopxLocalInfoTopic.DISCOVER_GUIDE) },
+        icon = MR.images.ic_info,
       )
       Spacer(Modifier.height(PopopxSpace.xs))
       PopopxPrimaryButton(
@@ -2163,7 +2157,6 @@ private fun PopopxNodeFeedSection(snapshot: PopopxNodeFeedSnapshot?) {
   val items = snapshot?.items.orEmpty()
   val keyChanged = snapshot?.keyChangedAtMs != null
   if (items.isEmpty() && !keyChanged) return
-  val uriHandler = LocalUriHandler.current
 
   Column(Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.gutter)) {
     Row(
@@ -2195,7 +2188,7 @@ private fun PopopxNodeFeedSection(snapshot: PopopxNodeFeedSnapshot?) {
         modifier = Modifier.padding(bottom = PopopxSpace.xs)
       )
     }
-    items.forEach { item -> PopopxNodeFeedRow(item, uriHandler) }
+    items.forEach { item -> PopopxNodeFeedRow(item) }
     Text(
       stringResource(MR.strings.discover_node_feed_footer),
       style = PopopxTypeScale.caption,
@@ -2206,7 +2199,7 @@ private fun PopopxNodeFeedSection(snapshot: PopopxNodeFeedSnapshot?) {
 }
 
 @Composable
-private fun PopopxNodeFeedRow(item: PopopxNodeFeedItem, uriHandler: UriHandler) {
+private fun PopopxNodeFeedRow(item: PopopxNodeFeedItem) {
   // Only a web address becomes a tap target. The producer allows a local path in this same field
   // (`PopopxNodeFeedItem.link`), and turning that into a tap would have this app open a file the user never
   // saw, so anything else renders as text.
@@ -2222,7 +2215,14 @@ private fun PopopxNodeFeedRow(item: PopopxNodeFeedItem, uriHandler: UriHandler) 
     Column(
       Modifier
         .fillMaxWidth()
-        .let { if (target != null) it.clickable { uriHandler.openUri(target) } else it }
+        .let {
+          if (target != null) it.clickable {
+            showPopopxLocalInfoAlert(
+              generalGetString(MR.strings.popopx_local_node_feed_title),
+              String.format(generalGetString(MR.strings.popopx_local_node_feed_body), item.title)
+            )
+          } else it
+        }
         .padding(horizontal = PopopxSpace.s, vertical = PopopxSpace.xs),
       verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {

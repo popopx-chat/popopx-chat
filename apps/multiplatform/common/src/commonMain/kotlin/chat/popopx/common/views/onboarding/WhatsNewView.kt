@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.platform.LocalUriHandler
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.LinkAnnotation
@@ -64,16 +63,6 @@ fun ModalData.WhatsNewView(updatedConditions: Boolean = false, viaSettings: Bool
 
   @Composable
   fun featureDescription(icon: ImageResource?, titleId: StringResource, descrId: StringResource?, link: String?, learnMoreLink: String?, subfeatures: List<Pair<ImageResource, StringResource>>) {
-    @Composable
-    fun linkButton(link: String) {
-      val uriHandler = LocalUriHandler.current
-      Icon(
-        painterResource(MR.images.ic_open_in_new), stringResource(titleId), tint = MaterialTheme.colors.primary,
-        modifier = Modifier
-          .clickable { if (link.startsWith("popopx:")) uriHandler.openVerifiedPopopxUri(link) else uriHandler.openExternalLink(link) }
-      )
-    }
-
     Column(modifier = Modifier.padding(bottom = 12.dp)) {
       Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -89,26 +78,9 @@ fun ModalData.WhatsNewView(updatedConditions: Boolean = false, viaSettings: Bool
           fontWeight = FontWeight.Medium,
           modifier = Modifier.padding(bottom = 6.dp)
         )
-        if (link != null) {
-          linkButton(link)
-        }
       }
       if (descrId != null) {
-        val uriHandler = LocalUriHandler.current
-        Text(
-          buildAnnotatedString {
-            append(generalGetString(descrId))
-            if (learnMoreLink != null) {
-              append(" ")
-              withLink(LinkAnnotation.Url(learnMoreLink) { uriHandler.openExternalLink(learnMoreLink) }) {
-                withStyle(SpanStyle(color = MaterialTheme.colors.primary)) {
-                  append(generalGetString(MR.strings.whats_new_learn_more))
-                }
-              }
-            }
-          },
-          fontSize = 15.sp
-        )
+        Text(generalGetString(descrId), fontSize = 15.sp)
       }
       for ((si, sd) in subfeatures) {
         Row(
@@ -246,7 +218,6 @@ fun ModalData.WhatsNewView(updatedConditions: Boolean = false, viaSettings: Bool
 
 @Composable
 fun ReadMoreButton(url: String) {
-  val uriHandler = LocalUriHandler.current
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = DEFAULT_PADDING.div(4))) {
     Text(
       stringResource(MR.strings.whats_new_read_more),
@@ -256,10 +227,10 @@ fun ReadMoreButton(url: String) {
           interactionSource = remember { MutableInteractionSource() },
           indication = null
         ) {
-          uriHandler.openExternalLink(url)
+          showPopopxLocalExternalUnavailableAlert()
         }
     )
-    Icon(painterResource(MR.images.ic_open_in_new), stringResource(MR.strings.whats_new_read_more), tint = MaterialTheme.colors.primary)
+    Icon(painterResource(MR.images.ic_info), stringResource(MR.strings.whats_new_read_more), tint = MaterialTheme.colors.primary)
   }
 }
 
@@ -286,8 +257,6 @@ private data class VersionDescription(
   val features: List<VersionFeature>,
   val post: String? = null,
 )
-
-private val APP_UTM_SOURCE = if (appPlatform.isAndroid) "app_android" else "app_desktop"
 
 private val versionDescriptions: List<VersionDescription> = listOf(
   VersionDescription(
@@ -517,7 +486,6 @@ private val versionDescriptions: List<VersionDescription> = listOf(
         icon = MR.images.ic_desktop,
         titleId = MR.strings.v5_3_new_desktop_app,
         descrId = MR.strings.v5_3_new_desktop_app_descr,
-        link = "https://popopx.chat/downloads/"
       ),
       VersionFeature.FeatureDescription(
         icon = MR.images.ic_lock,
@@ -929,7 +897,6 @@ private val versionDescriptions: List<VersionDescription> = listOf(
         icon = MR.images.ic_alternate_email,
         titleId = MR.strings.v7_1_popopx_names,
         descrId = MR.strings.v7_1_popopx_names_descr,
-        learnMoreLink = "https://simplex.domains/?utm_source=$APP_UTM_SOURCE"
       ),
       VersionFeature.FeatureDescription(
         icon = MR.images.ic_bigtop_updates,

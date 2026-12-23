@@ -84,6 +84,15 @@ interface PlatformInterface {
   @Composable fun androidLockPortraitOrientation() {}
   suspend fun androidAskToAllowBackgroundCalls(): Boolean = true
   @Composable fun desktopShowAppUpdateNotice() {}
+  // FOSS dual-channel updater. No-op on desktop and the Play flavor; the Android FOSS implementation
+  // checks version.json first and falls back to the latest GitHub release.
+  fun androidStartupAppUpdateCheck() {}
+  fun androidCheckForAppUpdate(manual: Boolean) {}
+  fun androidMeshKeepAliveEnabled(): Boolean = false
+  fun androidSetMeshKeepAliveEnabled(enabled: Boolean) {}
+  fun androidIsIgnoringBatteryOptimizations(): Boolean = true
+  fun androidRequestIgnoreBatteryOptimizations() {}
+  fun androidNetworkRestored() {}
 }
 /**
  * Multiplatform project has separate directories per platform + common directory that contains directories per platform + common for all of them.

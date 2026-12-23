@@ -43,6 +43,7 @@ import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.LocalMultiplatformView
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.hideKeyboard
 import chat.popopx.common.platform.platform
@@ -117,6 +118,62 @@ fun PopopxIosSettingsRoot(
       verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
       SettingsHeaderCard(versionInfo)
+
+      if (appPlatform.isAndroid) {
+        val keepAlive = remember { appPrefs.meshKeepAliveEnabled }
+        val keepAliveEnabled = keepAlive.state.value
+        var batteryIgnoring by remember { mutableStateOf(platform.androidIsIgnoringBatteryOptimizations()) }
+        LaunchedEffect(keepAliveEnabled) {
+          batteryIgnoring = platform.androidIsIgnoringBatteryOptimizations()
+        }
+        PopopxSection(
+          title = stringResource(MR.strings.popopx_keepalive_title),
+          footnote = stringResource(MR.strings.popopx_keepalive_note),
+        ) {
+          PopopxToggleRow(
+            title = stringResource(MR.strings.popopx_keepalive_title),
+            note = stringResource(MR.strings.popopx_keepalive_note),
+            icon = MR.images.ic_bolt,
+            tint = PopopxSeparator,
+            solidIcon = true,
+            checked = keepAliveEnabled,
+            onCheckedChange = { checked ->
+              platform.androidSetMeshKeepAliveEnabled(checked)
+              batteryIgnoring = platform.androidIsIgnoringBatteryOptimizations()
+            },
+          )
+          if (keepAliveEnabled) {
+            PopopxDivider()
+            PopopxPickerRow(
+              label = stringResource(MR.strings.popopx_keepalive_battery_title),
+              value = stringResource(
+                if (batteryIgnoring) MR.strings.popopx_keepalive_battery_unrestricted
+                else MR.strings.popopx_keepalive_battery_optimized
+              ),
+              note = stringResource(MR.strings.popopx_keepalive_battery_note),
+              icon = MR.images.ic_bolt,
+              tint = PopopxSeparator,
+              solidIcon = true,
+              onClick = {
+                platform.androidRequestIgnoreBatteryOptimizations()
+                batteryIgnoring = platform.androidIsIgnoringBatteryOptimizations()
+              },
+            )
+          }
+        }
+        if (!platform.androidIsPlayStoreBuild) {
+          PopopxSection {
+            PopopxPickerRow(
+              label = stringResource(MR.strings.app_check_for_updates),
+              value = null,
+              icon = MR.images.ic_refresh,
+              tint = PopopxSeparator,
+              solidIcon = true,
+              onClick = { platform.androidCheckForAppUpdate(manual = true) },
+            )
+          }
+        }
+      }
 
       PopopxSection(title = stringResource(MR.strings.settings_group_appearance)) {
         PopopxPickerRow(

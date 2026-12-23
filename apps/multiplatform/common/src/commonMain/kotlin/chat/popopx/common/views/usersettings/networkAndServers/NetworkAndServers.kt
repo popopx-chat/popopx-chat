@@ -761,8 +761,6 @@ fun UsageConditionsView(
 
   @Composable
   fun ConditionsDiffButton() {
-    val uriHandler = LocalUriHandler.current
-    val commit = chatModel.conditions.value.currentConditions.conditionsCommit
     Column (
       modifier = Modifier.fillMaxWidth(),
       horizontalAlignment = Alignment.CenterHorizontally
@@ -770,17 +768,14 @@ fun UsageConditionsView(
       Row(
         modifier = Modifier
           .clip(shape = CircleShape)
-          .clickable {
-            val commitUrl = "https://github.com/popopx-chat/popopx-chat/commit/$commit"
-            uriHandler.openExternalLink(commitUrl)
-          }
+          .clickable { showPopopxLocalInfoAlert(PopopxLocalInfoTopic.OPERATOR_CHANGES) }
           .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
       ) {
         Text(stringResource(MR.strings.operator_open_changes), color = MaterialTheme.colors.primary)
         Spacer(Modifier.width(8.dp))
-        Icon(painterResource(MR.images.ic_outbound), contentDescription = null, tint = MaterialTheme.colors.primary)
+        Icon(painterResource(MR.images.ic_info), contentDescription = null, tint = MaterialTheme.colors.primary)
       }
     }
   }

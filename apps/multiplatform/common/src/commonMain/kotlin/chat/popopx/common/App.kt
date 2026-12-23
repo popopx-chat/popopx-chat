@@ -168,6 +168,7 @@ fun MainScreen() {
     }
   }
   platform.desktopShowAppUpdateNotice()
+  LaunchedEffect(Unit) { platform.androidStartupAppUpdateCheck() }
   LaunchedEffect(chatModel.clearOverlays.value) {
     if (chatModel.clearOverlays.value) {
       ModalManager.closeAllModalsEverywhere()

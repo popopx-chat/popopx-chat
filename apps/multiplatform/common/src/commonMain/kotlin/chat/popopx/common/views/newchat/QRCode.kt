@@ -223,6 +223,6 @@ expect fun ImageBitmap.replaceColor(from: Int, to: Int): ImageBitmap
 @Composable
 fun PreviewQRCode() {
   POPOPXTheme {
-    QRCode(connReq = "https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw", small = true)
+    QRCode(connReq = "", small = true)
   }
 }
