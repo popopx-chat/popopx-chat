@@ -976,7 +976,9 @@ object ChatModel {
       val chat = getChat(id) ?: return
       val contactId = (chat.chatInfo as? ChatInfo.Direct)?.apiId ?: return
       if (contactId <= 0L) return
-      if (itemIds == null) {
+      // A chat-level read or a read of real (positive id) main-copy rows covers the contact's
+      // unread synthetic ledger rows too, so their stored read flag cannot stay stale.
+      if (itemIds == null || itemIds.any { it > 0L }) {
         syntheticInbox.markReadForContact(contactId)
         return
       }

@@ -2621,14 +2621,21 @@ object ChatController {
     return r.result is CR.CmdOk
   }
 
-  private fun persistSyntheticRead(type: ChatType, id: Long, itemIds: List<Long>?) {
+  internal fun persistSyntheticRead(
+    type: ChatType,
+    id: Long,
+    itemIds: List<Long>?,
+    store: PopopxSyntheticInboxStore = PopopxSyntheticInboxStore.shared,
+  ) {
     if (type != ChatType.Direct || id <= 0L) return
-    if (itemIds == null) {
-      PopopxSyntheticInboxStore.shared.markReadForContact(id)
+    // A chat-level read or a read of real (positive id) main-copy rows covers the contact's
+    // unread synthetic ledger rows too, so their stored read flag cannot stay stale.
+    if (itemIds == null || itemIds.any { it > 0L }) {
+      store.markReadForContact(id)
       return
     }
     val negativeIds = itemIds.filterTo(HashSet()) { it < 0L }
-    if (negativeIds.isNotEmpty()) PopopxSyntheticInboxStore.shared.markReadForContact(id, negativeIds)
+    if (negativeIds.isNotEmpty()) store.markReadForContact(id, negativeIds)
   }
 
   suspend fun apiChatRead(rh: Long?, type: ChatType, id: Long): Boolean {

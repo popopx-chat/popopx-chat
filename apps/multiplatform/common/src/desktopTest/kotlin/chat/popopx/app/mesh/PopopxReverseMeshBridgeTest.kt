@@ -108,6 +108,7 @@ import chat.popopx.common.model.CIDirection
 import chat.popopx.common.model.CIMeta
 import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.Chat
+import chat.popopx.common.model.ChatController
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatItem
 import chat.popopx.common.model.ChatModel
@@ -9827,6 +9828,55 @@ class PopopxReverseMeshBridgeTest {
         chatModel.users.clear()
         chatModel.users.addAll(previousUsers)
       }
+      tempDir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun positiveMainItemReadSyncsBridgedUplinkSyntheticInboxRead() {
+    val now = 1_800_000_000_000L
+    val tempDir = Files.createTempDirectory("popopx-synthetic-positive-read").toFile()
+    val ledgerFile = File(tempDir, PopopxSyntheticInboxStore.FILE_NAME)
+    val contactId = 4_242L
+    val otherContactId = 4_243L
+    val messageId = "uplink-bridge-read-1"
+    val otherMessageId = "uplink-bridge-read-2"
+    try {
+      val store = PopopxSyntheticInboxStore(fileURL = ledgerFile)
+      assertTrue(
+        store.append(
+          PopopxSyntheticInboxMessage(
+            localItemId = PopopxSyntheticInboxStore.itemIdFor(messageId),
+            sharedMsgId = messageId,
+            text = "bridged uplink read by main copy",
+            routedContactId = contactId,
+            receivedAtMs = now,
+            senderMeshPublicKeyHex = identitySeed(312).meshPublicKeyHex,
+            messageId = messageId,
+          ),
+        )
+      )
+      assertTrue(
+        store.append(
+          PopopxSyntheticInboxMessage(
+            localItemId = PopopxSyntheticInboxStore.itemIdFor(otherMessageId),
+            sharedMsgId = otherMessageId,
+            text = "other contact stays unread",
+            routedContactId = otherContactId,
+            receivedAtMs = now,
+            senderMeshPublicKeyHex = identitySeed(313).meshPublicKeyHex,
+            messageId = otherMessageId,
+          ),
+        )
+      )
+      assertFalse(assertNotNull(store.message(messageId = messageId)).read)
+
+      ChatController.persistSyntheticRead(ChatType.Direct, contactId, listOf(202L), store)
+
+      val reopened = PopopxSyntheticInboxStore(fileURL = ledgerFile)
+      assertTrue(assertNotNull(reopened.message(messageId = messageId)).read)
+      assertFalse(assertNotNull(reopened.message(messageId = otherMessageId)).read)
+    } finally {
       tempDir.deleteRecursively()
     }
   }
