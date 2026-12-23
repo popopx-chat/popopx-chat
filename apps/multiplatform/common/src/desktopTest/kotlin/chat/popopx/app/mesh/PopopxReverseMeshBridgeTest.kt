@@ -3351,6 +3351,212 @@ class PopopxReverseMeshBridgeTest {
   }
 
   @Test
+  fun reverseCarrierSkipsNonOwnerDeliveringRelayAndUsesAnonymousBeaconHeader() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    val relayLink = "https://relay.example/c#" + "K".repeat(43)
+    val ownerFullLink = relayFullLink("m")
+    val ownerHeader = assertNotNull(PopopxMeshBridgeHeaderBuilder.header(ownerFullLink))
+    val responderEngine = newEngine(fixedSecrets("c7".repeat(32)), DuplexMeshWire(mtu = 1024), { now })
+    val peerAEngine = newEngine(fixedSecrets("d8".repeat(32)), DuplexMeshWire(mtu = 1024), { now })
+    val peerAHex = peerAEngine.localMeshPublicKeyHex
+    val peerAPub = peerAEngine.reverseIslandPublicKey()
+    val beacon = replyBeacon(
+      beaconId = "beacon-other-bridge-1",
+      islandPub = peerAPub,
+      expiresAt = now + 10_000L,
+      relayAddress = ownerHeader.relayAddress,
+      queueId = assertNotNull(ownerHeader.queueID),
+      fullInvitationLink = ownerFullLink,
+    )
+    val messageId = "bridge-multi-bridge-1"
+    val plaintext = assertNotNull(
+      PopopxReverseMeshBridgeCodec.encodeBridgePayload(
+        PopopxReverseBridgePayload(
+          text = "multi bridge text",
+          replyBeacon = beacon,
+          senderMeshPubKey = peerAHex,
+          islandMeshPubKey = peerAHex,
+        )
+      )
+    )
+    val ciphertext = assertNotNull(
+      peerAEngine.bridgeCiphertext(messageId, plaintext, responderEngine.localMeshPublicKeyHex)
+    )
+    val opened = assertNotNull(responderEngine.openBridgeEnvelope(ciphertext, messageId))
+    val payload = assertNotNull(PopopxReverseMeshBridgeCodec.decodeBridgePayload(opened.text))
+
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val attempts = CopyOnWriteArrayList<Pair<Long, String>>()
+    val anonymousDeliveries = CopyOnWriteArrayList<Pair<String, PopopxMeshSMPDeliveryHeader>>()
+    val transport = PopopxAnonymousSMPTransport()
+    transport.register(PopopxAnonymousSMPHandler { text, deliveryHeader ->
+      anonymousDeliveries += text to deliveryHeader
+      Result.success("relay-anon-other-bridge")
+    })
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = { listOf(PopopxMeshBridgeContact(5L, relayLink)) },
+      directContactIds = { setOf(5L, 4L) },
+      resolveBridgeSender = { hex -> if (hex == peerAHex) 4L else null },
+      deliverInbound = { _, _ -> true },
+      sendSmpText = { contactId, text ->
+        attempts += contactId to text
+        listOf(661L)
+      },
+      deleteInternal = { _, _ -> true },
+      anonymousTransport = transport,
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+      syntheticInbox = PopopxSyntheticInboxStore.inMemory(),
+      offlineQueue = PopopxOfflineQueue.inMemory(),
+      relayContactsStore = PopopxMeshRelayContactsStore.inMemory(),
+    )
+    PopopxBridgeIncomingChats.reset()
+    try {
+      val outcome = assertNotNull(
+        runtime.receiveBridgeMessage(
+          relayContactId = 5L,
+          messageId = messageId,
+          opened = opened,
+          payload = payload,
+          now = now,
+        )
+      )
+      assertTrue(outcome.delivered)
+      assertEquals(4L, outcome.targetContactId)
+      val ackAttempt = assertNotNull(attempts.singleOrNull())
+      assertEquals(5L, ackAttempt.first, "plain ACK still goes to the delivering relay")
+      assertTrue(ackAttempt.second.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX))
+      attempts.clear()
+
+      assertTrue(runtime.deliverReverseReply(4L, "reverse-reply-other-bridge-1", "reply via other bridge"))
+      assertTrue(attempts.isEmpty(), "non-owner delivering relay must not receive a sealed carrier")
+      val delivery = assertNotNull(anonymousDeliveries.singleOrNull())
+      assertEquals(beacon.deliveryHeader, delivery.second)
+      assertTrue(delivery.first.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX))
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(delivery.first))
+      assertEquals("reverse-reply-other-bridge-1", carrier.messageId)
+      assertEquals(beacon.beaconId, carrier.beaconId)
+      assertEquals(0, runtime.pendingResponderCount())
+    } finally {
+      PopopxBridgeIncomingChats.reset()
+      peerAEngine.shutdown()
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
+  fun reverseCarrierUsesBeaconOwnerContactOverNonOwnerDeliveringRelay() = runBlocking<Unit> {
+    val now = 1_800_000_000_000L
+    val relayLink = "https://relay.example/c#" + "L".repeat(43)
+    val ownerLink = "https://relay.example/c#" + "M".repeat(43)
+    val ownerRelay = assertNotNull(PopopxMeshBridgeHeaderBuilder.shortLinkRelayAddress(ownerLink))
+    val responderEngine = newEngine(fixedSecrets("c8".repeat(32)), DuplexMeshWire(mtu = 1024), { now })
+    val peerAEngine = newEngine(fixedSecrets("d9".repeat(32)), DuplexMeshWire(mtu = 1024), { now })
+    val peerAHex = peerAEngine.localMeshPublicKeyHex
+    val peerAPub = peerAEngine.reverseIslandPublicKey()
+    val beacon = replyBeacon(
+      beaconId = "beacon-owner-match-1",
+      islandPub = peerAPub,
+      expiresAt = now + 10_000L,
+      relayAddress = ownerRelay,
+      queueId = ownerLink,
+    )
+    val messageId = "bridge-owner-match-1"
+    val plaintext = assertNotNull(
+      PopopxReverseMeshBridgeCodec.encodeBridgePayload(
+        PopopxReverseBridgePayload(
+          text = "owner match text",
+          replyBeacon = beacon,
+          senderMeshPubKey = peerAHex,
+          islandMeshPubKey = peerAHex,
+        )
+      )
+    )
+    val ciphertext = assertNotNull(
+      peerAEngine.bridgeCiphertext(messageId, plaintext, responderEngine.localMeshPublicKeyHex)
+    )
+    val opened = assertNotNull(responderEngine.openBridgeEnvelope(ciphertext, messageId))
+    val payload = assertNotNull(PopopxReverseMeshBridgeCodec.decodeBridgePayload(opened.text))
+
+    val responderScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val attempts = CopyOnWriteArrayList<Pair<Long, String>>()
+    val anonymousDeliveries = CopyOnWriteArrayList<Pair<String, PopopxMeshSMPDeliveryHeader>>()
+    val transport = PopopxAnonymousSMPTransport()
+    transport.register(PopopxAnonymousSMPHandler { text, deliveryHeader ->
+      anonymousDeliveries += text to deliveryHeader
+      Result.success("relay-anon-owner-match")
+    })
+    val runtime = PopopxReverseMeshRuntime(
+      registry = PopopxReverseBridgeRegistry(allowPeer = { false }, nowMillis = { now }),
+      islandBeacons = PopopxReverseIslandBeacons(nowMillis = { now }),
+      responderBeacons = PopopxReverseResponderBeacons(nowMillis = { now }),
+      advanced = PopopxMeshAdvancedSettings(PropertiesSettings(Properties())),
+      nowMillis = { now },
+      networkOnline = { true },
+      contacts = {
+        listOf(
+          PopopxMeshBridgeContact(5L, relayLink),
+          PopopxMeshBridgeContact(8L, ownerLink),
+        )
+      },
+      directContactIds = { setOf(5L, 4L, 8L) },
+      resolveBridgeSender = { hex -> if (hex == peerAHex) 4L else null },
+      deliverInbound = { _, _ -> true },
+      sendSmpText = { contactId, text ->
+        attempts += contactId to text
+        listOf(662L)
+      },
+      deleteInternal = { _, _ -> true },
+      anonymousTransport = transport,
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      engineProvider = { responderEngine },
+      scope = responderScope,
+      syntheticInbox = PopopxSyntheticInboxStore.inMemory(),
+      offlineQueue = PopopxOfflineQueue.inMemory(),
+      relayContactsStore = PopopxMeshRelayContactsStore.inMemory(),
+    )
+    PopopxBridgeIncomingChats.reset()
+    try {
+      val outcome = assertNotNull(
+        runtime.receiveBridgeMessage(
+          relayContactId = 5L,
+          messageId = messageId,
+          opened = opened,
+          payload = payload,
+          now = now,
+        )
+      )
+      assertTrue(outcome.delivered)
+      val ackAttempt = assertNotNull(attempts.singleOrNull())
+      assertEquals(5L, ackAttempt.first)
+      assertTrue(ackAttempt.second.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX))
+      attempts.clear()
+
+      assertTrue(runtime.deliverReverseReply(4L, "reverse-reply-owner-match-1", "reply via owner"))
+      val sentPair = assertNotNull(attempts.singleOrNull())
+      assertEquals(8L, sentPair.first, "sealed carrier must go to the beacon owner contact")
+      val carrier = assertNotNull(PopopxReverseMeshBridgeCodec.decodeCarrier(sentPair.second))
+      assertEquals("reverse-reply-owner-match-1", carrier.messageId)
+      assertEquals(beacon.beaconId, carrier.beaconId)
+      assertTrue(anonymousDeliveries.isEmpty())
+      assertEquals(1, runtime.pendingResponderCount())
+    } finally {
+      PopopxBridgeIncomingChats.reset()
+      peerAEngine.shutdown()
+      responderEngine.shutdown()
+      responderScope.cancel()
+    }
+  }
+
+  @Test
   fun bridgeIncomingChatsKeepSyntheticHistory() {
     val sender = "e7".repeat(32)
     val otherSender = "e8".repeat(32)

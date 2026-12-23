@@ -2064,9 +2064,7 @@ class PopopxReverseMeshRuntime(
       if (sendReverseCarrier != null) {
         sendReverseCarrier.invoke(beacon, carrierText)
       } else {
-        val incomingRelay = PopopxBridgeIncomingChats.relayContact(contactId)
-          ?: PopopxBridgeIncomingChats.relayContactForBeacon(beacon.beaconId)
-        resolveAndSendReverseCarrier(beacon, carrierText, incomingRelayContactId = incomingRelay)
+        resolveAndSendReverseCarrier(beacon, carrierText, includeDeliveringRelay = false)
       }
     } catch (e: CancellationException) {
       throw e
@@ -2219,6 +2217,7 @@ class PopopxReverseMeshRuntime(
     beacon: PopopxReverseReplyBeacon,
     carrierText: String,
     incomingRelayContactId: Long? = null,
+    includeDeliveringRelay: Boolean = true,
   ): PopopxReverseSmpSendResult? {
     val now = nowMillis()
     val candidates = ArrayList<Long>()
@@ -2231,14 +2230,26 @@ class PopopxReverseMeshRuntime(
         offer(contactId)
       }
     }
-    // The chat where the reply was typed is never a carrier target: only the relay that delivered
-    // the carrier and contacts whose link matches the beacon's return header may carry it back.
-    // Everything else falls through to the anonymous return header.
-    offerRelay(incomingRelayContactId)
-    offerRelay(synchronized(stateLock) { bridgeRelayContacts[beacon.beaconId] })
-    offerRelay(PopopxBridgeIncomingChats.relayContactForBeacon(beacon.beaconId))
+    if (includeDeliveringRelay) {
+      // Plain bridge ACKs are re-sealed by whichever bridge receives them, so any relay that
+      // delivered the envelope can forward them. A sealed carrier is only accepted by the bridge
+      // owning the beacon, and only contacts whose link matches the beacon's return header may
+      // carry it over SMP; everything else must fall through to the anonymous return header.
+      offerRelay(incomingRelayContactId)
+      offerRelay(synchronized(stateLock) { bridgeRelayContacts[beacon.beaconId] })
+      offerRelay(PopopxBridgeIncomingChats.relayContactForBeacon(beacon.beaconId))
+    }
     for (candidate in contactIdsForBeacon(beacon)) offer(candidate)
-    if (candidates.isEmpty()) return null
+    if (candidates.isEmpty()) {
+      if (!includeDeliveringRelay) {
+        Log.i(
+          "POPOPX_MESH",
+          "reverse_carrier_owner_unmatched beacon=${beacon.beaconId} " +
+            "anonymous_fallback=${if (beacon.deliveryHeader != null) 1 else 0}",
+        )
+      }
+      return null
+    }
     Log.i(
       "POPOPX_MESH",
       "reverse_carrier_resolve beacon=${beacon.beaconId} candidates=${candidates.joinToString(",")}",
