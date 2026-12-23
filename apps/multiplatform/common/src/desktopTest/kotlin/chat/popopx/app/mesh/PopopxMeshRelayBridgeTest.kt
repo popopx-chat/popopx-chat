@@ -120,7 +120,10 @@ class PopopxMeshRelayBridgeTest {
     assertEquals(1, settings.defaultHopTtl())
 
     val bridge = PopopxMeshBridgeSettings(defaults)
-    assertTrue(bridge.isEnabled(), "anonymous bridge is on by default when no key was chosen")
+    assertFalse(bridge.isEnabled(), "anonymous bridge stays off until enabled")
+    assertFalse(PopopxMeshAdvancedSettings(defaults).allowAnonymousBridge())
+    assertTrue(bridge.save(true))
+    assertTrue(bridge.isEnabled())
     assertTrue(PopopxMeshAdvancedSettings(defaults).allowAnonymousBridge())
     assertTrue(bridge.save(false), "an explicit opt-out persists")
     assertFalse(bridge.isEnabled())

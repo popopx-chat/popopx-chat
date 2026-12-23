@@ -1,5 +1,7 @@
 package chat.popopx.app.mesh
 
+import chat.popopx.common.mesh.PopopxMeshAdvancedSettings
+import chat.popopx.common.mesh.PopopxMeshBridgeSettings
 import chat.popopx.common.mesh.PopopxMeshEngine
 import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshIdentity
@@ -194,20 +196,21 @@ class PopopxMeshKillSwitchTest {
   }
 
   @Test
-  fun anUnsetKeyRestoresToOnByDefaultAndMountsTheMesh() = runBlocking {
+  fun anUnsetKeyRestoresToOffAndBuildsNothing() = runBlocking {
     val harness = Harness()
     try {
-      assertTrue(harness.fuse.isEnabled.value, "an absent key starts the switch on")
+      assertFalse(harness.fuse.isEnabled.value, "an absent key starts the switch off")
       harness.fuse.restore()
-      assertEquals(1, harness.built)
-      assertEquals(PopopxMeshFusePhase.ON, harness.fuse.phase.value)
-      assertTrue(harness.fuse.engine() != null)
-      assertEquals(1, harness.transports.single().startCount)
-      assertTrue(harness.fuse.persistedIsEnabled())
+      assertEquals(0, harness.built)
+      assertEquals(PopopxMeshFusePhase.OFF, harness.fuse.phase.value)
+      assertEquals(null, harness.fuse.engine())
+      assertFalse(harness.fuse.persistedIsEnabled())
+      assertFalse(
+        PopopxMeshAdvancedSettings(harness.defaults).allowAnonymousBridge(),
+        "the bridge stays off until the mesh is explicitly enabled",
+      )
     } finally {
-      val engine = harness.fuse.engine()
-      harness.fuse.setEnabled(false)
-      engine?.shutdown()
+      harness.fuse.engine()?.shutdown()
     }
   }
 
@@ -258,9 +261,74 @@ class PopopxMeshKillSwitchTest {
       harness.fuse.restore()
       assertEquals(PopopxMeshFusePhase.ON, harness.fuse.phase.value)
       assertEquals(1, harness.built)
+      assertTrue(
+        PopopxMeshBridgeSettings(harness.defaults).isEnabled(),
+        "a mesh left running links the anonymous blind relay on restore unless opted out",
+      )
     } finally {
       val engine = harness.fuse.engine()
       harness.fuse.setEnabled(false)
+      engine?.shutdown()
+    }
+  }
+
+  @Test
+  fun enablingTheMeshTurnsOnAnonymousBlindRelayUnlessExplicitlyOptedOut() = runBlocking {
+    val harness = Harness()
+    try {
+      val advanced = PopopxMeshAdvancedSettings(harness.defaults)
+      val bridge = PopopxMeshBridgeSettings(harness.defaults)
+      assertFalse(bridge.isEnabled(), "the bridge stays off until the mesh is enabled")
+      harness.fuse.enableRequested()
+      assertTrue(bridge.isEnabled(), "onboarding turn-on links the anonymous blind relay")
+      assertTrue(advanced.allowAnonymousBlindRelay())
+      assertTrue(bridge.save(false), "the settings row can still turn blind relay off")
+      harness.fuse.setEnabled(false)
+      harness.fuse.setEnabled(true)
+      assertFalse(bridge.isEnabled(), "an explicit opt-out survives a mesh off/on cycle")
+      harness.fuse.enableRequested()
+      assertFalse(bridge.isEnabled(), "re-mounting the mesh does not override the explicit opt-out")
+      assertTrue(bridge.save(true))
+      harness.fuse.setEnabled(false)
+      harness.fuse.setEnabled(true)
+      assertTrue(bridge.isEnabled(), "the saved preference survives the next mesh off/on cycle")
+    } finally {
+      val engine = harness.fuse.engine()
+      harness.fuse.setEnabled(false)
+      engine?.shutdown()
+    }
+  }
+
+  @Test
+  fun explicitLegacyOrBlindRelayOptOutsAreNotOverriddenByMeshEnable() = runBlocking {
+    val legacyHarness = Harness(seed = {
+      it.putBoolean(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY, false)
+    })
+    try {
+      legacyHarness.fuse.setEnabled(true)
+      assertFalse(PopopxMeshBridgeSettings(legacyHarness.defaults).isEnabled())
+      assertFalse(legacyHarness.defaults.hasKey(PopopxMeshAdvancedSettings.ALLOW_ANONYMOUS_BRIDGE_KEY))
+      assertFalse(
+        PopopxMeshAdvancedSettings(legacyHarness.defaults).admitsReverseBeaconRegistrant("a".repeat(64)),
+      )
+    } finally {
+      val engine = legacyHarness.fuse.engine()
+      legacyHarness.fuse.setEnabled(false)
+      engine?.shutdown()
+    }
+
+    val blindHarness = Harness(seed = {
+      PopopxMeshAdvancedSettings(it).setAllowAnonymousBlindRelay(false)
+    })
+    try {
+      blindHarness.fuse.enableRequested()
+      val advanced = PopopxMeshAdvancedSettings(blindHarness.defaults)
+      assertFalse(advanced.allowAnonymousBlindRelay())
+      assertFalse(PopopxMeshBridgeSettings(blindHarness.defaults).isEnabled())
+      assertFalse(advanced.admitsReverseBeaconRegistrant("a".repeat(64)))
+    } finally {
+      val engine = blindHarness.fuse.engine()
+      blindHarness.fuse.setEnabled(false)
       engine?.shutdown()
     }
   }
@@ -271,7 +339,7 @@ class PopopxMeshKillSwitchTest {
     harness.fuse.setEnabled(true)
     val engine = harness.fuse.engine()!!
     try {
-      harness.defaults.putBoolean(meshEnabledKey(), false)
+      harness.defaults.remove(meshEnabledKey())
       harness.fuse.restore()
       assertEquals(PopopxMeshFusePhase.OFF, harness.fuse.phase.value)
       assertEquals(1, harness.transports.single().stopCount)

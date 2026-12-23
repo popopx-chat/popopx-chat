@@ -3325,7 +3325,7 @@
     <string name="server_config_status_never">لم يُستلم أي إعداد بعد</string>
     <string name="cabin_title">Cabin</string>
     <string name="cabin_switch">شبكة Bluetooth المشبكية دون اتصال</string>
-    <string name="cabin_switch_note">مفعّل افتراضيًا: مع تشغيل Bluetooth في النظام، يساعد هذا الجهاز في ترحيل رسائل الأجهزة القريبة غير المتصلة بأمان وتشفير من دون كشف أي محتوى. عند إيقافه لا يستخدم التطبيق Bluetooth إطلاقًا: لا مسح، ولا بثّ إعلاني، ولا روابط، ومفتاح الشبكة المشبكية غير مستخدم.</string>
+    <string name="cabin_switch_note">عند إيقافه لا يستخدم التطبيق Bluetooth إطلاقًا: لا مسح، ولا بثّ إعلاني، ولا روابط، ولا يُستخدم مفتاح الشبكة. عند تشغيله يُفعَّل الترحيل الأعمى المجهول المشفّر افتراضيًا لمساعدة الأجهزة القريبة غير المتصلة على التواصل؛ ولا يمكن لعقد الترحيل فك تشفير أي محتوى.</string>
     <string name="cabin_switch_on">مفعّل</string>
     <string name="cabin_switch_off">إيقاف التشغيل</string>
     <string name="cabin_switch_busy">جارٍ التغيير…</string>
@@ -3372,14 +3372,14 @@
     <string name="cabin_delivery_bridge_relayed">أُعيد توجيهها عبر عقدة ترحيل بلوتوث</string>
     <string name="cabin_delivery_reverse_delivered">delivered</string>
     <string name="cabin_settings_card_advanced">قفزات الشبكة والجسر</string>
-    <string name="cabin_settings_advanced_footnote">عند تشغيل Bluetooth في النظام، يكون التمرير متعدد القفزات والترحيل الأعمى المجهول مفعّلين افتراضيًا. لا تُرحَّل إلا الأغلفة الصغيرة المشفّرة وإطارات الإشارة، ولا يُكشف أي محتوى أبدًا، ولا تُرسل الوسائط والأغلفة المحلية فقط إلى الإنترنت.</string>
+    <string name="cabin_settings_advanced_footnote">عند تشغيل شبكة Bluetooth يُفعَّل التمرير متعدد القفزات والترحيل الأعمى المجهول افتراضيًا لمساعدة الأجهزة القريبة غير المتصلة على التواصل. لا تُرحَّل إلا الأغلفة الصغيرة المشفّرة وإطارات الإشارة؛ ولا يمكن لعقد الترحيل فك تشفير أي محتوى، ولا تُرسل الوسائط والأغلفة المحلية فقط إلى الإنترنت أبدًا.</string>
     <string name="cabin_settings_hop_row">عدد القفزات الافتراضي (Hop TTL)</string>
     <string name="cabin_settings_hop_note">النطاق 1–7، الافتراضي 5. تُرفض الحزم الواردة التي يتجاوز عدد قفزاتها 7 وتُحتسب ضمن عدّادات المخاطر.</string>
     <string name="cabin_settings_hop_value">%1$d / %2$d</string>
     <string name="cabin_settings_hop_saved_toast">تم حفظ عدد القفزات الافتراضي</string>
     <string name="cabin_settings_hop_failed_toast">تعذّر حفظ عدد القفزات</string>
-    <string name="cabin_settings_bridge_row">السماح بالترحيل الأعمى المجهول عبر Bluetooth (مفعّل افتراضيًا)</string>
-    <string name="cabin_settings_bridge_note">مفعّل افتراضيًا: عند تشغيل Bluetooth والإنترنت، يمرّر هذا الجهاز أغلفة الشبكة الصغيرة المشفّرة إلى مرحّل SMP المستهدف ويعيد إيصال جسر. لا يكشف محتوى الرسائل أبدًا، ولا تُمرَّر الوسائط والأغلفة المحلية فقط.</string>
+    <string name="cabin_settings_bridge_row">السماح بالترحيل الأعمى المجهول عبر Bluetooth (مفعّل افتراضيًا عند تشغيل الشبكة)</string>
+    <string name="cabin_settings_bridge_note">مفعّل افتراضيًا عند تشغيل شبكة Bluetooth: عند تشغيل Bluetooth والإنترنت، يمرّر هذا الجهاز أغلفة الشبكة الصغيرة المشفّرة إلى مرحّل SMP المستهدف ويعيد إيصال جسر. لا يكشف محتوى الرسائل أبدًا ولا يمكن لعقد الترحيل فك تشفيره؛ ولا تُمرَّر الوسائط والأغلفة المحلية فقط.</string>
     <string name="cabin_settings_bridge_saved_toast">تم حفظ تفضيل الجسر</string>
     <string name="cabin_settings_bridge_failed_toast">تعذّر حفظ تفضيل الجسر</string>
     <string name="cabin_settings_risk_row">عدّادات المخاطر</string>
@@ -3496,7 +3496,7 @@
     <string name="cabin_page_title">Cabin · Bluetooth محلي</string>
     <string name="cabin_page_explainer">كل ما في هذه الصفحة داخل مدى Bluetooth لهذا الجهاز: تنتشر الرسائل عبر قاعة Cabin دون تشفير، بينما تجري المحادثة الخاصة عبر رابط Noise المشفَّر مع جار. ينتقل البث %2$d قفزة كحد أقصى، والترحيل %1$d قفزة كحد أقصى، ولا شيء منه يعبر الإنترنت العام.</string>
     <string name="cabin_status_title">المفتاح الرئيسي والراديو</string>
-    <string name="cabin_fuse_note_on">مفعّل افتراضيًا: ما دام Bluetooth في النظام مشغّلًا، يمسح هذا الجهاز ويعرّف عن نفسه ويرحّل بأمان رسائل الأجهزة القريبة غير المتصلة للآخرين من دون كشف أي محتوى</string>
+    <string name="cabin_fuse_note_on">عند تشغيله يمسح هذا الجهاز ويعرّف عن نفسه ويرحّل بأمان رسائل الأجهزة القريبة غير المتصلة للآخرين؛ ويُفعَّل الترحيل الأعمى المجهول المشفّر افتراضيًا، ولا يمكن لعقد الترحيل فك تشفير أي محتوى</string>
     <string name="cabin_fuse_note_off">عندما يكون مغلقًا لا مسح ولا تعريف ولا ترحيل، وكل الأرقام أدناه فارغة</string>
     <string name="cabin_fuse_off_footnote">المفتاح الرئيسي مغلق: لم يرسل هذا الجهاز ولو بايتًا واحدًا عبر Bluetooth.</string>
     <string name="cabin_fuse_off_radio_note">ما دام المفتاح الرئيسي مغلقًا لا يُشغَّل الراديو أبدًا، لذا لا قراءة لهذا الصف.</string>
@@ -3592,7 +3592,7 @@
     <string name="cabin_settings_capsule">الإعدادات</string>
     <string name="cabin_settings_subtitle">المفتاح وسياسة الاقتران وهوية الشبكة المشبكية لهذا الجهاز والبيانات التي يحتفظ بها، في مكان واحد.</string>
     <string name="cabin_settings_card_switch">مفتاح الشبكة المشبكية والاقتران</string>
-    <string name="cabin_settings_switch_footnote">المفتاح الرئيسي مفعّل افتراضيًا؛ إغلاقه يوقف مسح Bluetooth والتعريف والترحيل دفعة واحدة؛ تبقى الصفوف الأخرى في هذه الصفحة مقروءة لكنها لا تنشئ أي كائن Bluetooth.</string>
+    <string name="cabin_settings_switch_footnote">تشغيل المفتاح الرئيسي يفعّل أيضًا الترحيل الأعمى المجهول المشفّر افتراضيًا لمساعدة الأجهزة القريبة غير المتصلة على التواصل؛ ولا يمكن لعقد الترحيل فك تشفير أي محتوى. إغلاقه يوقف مسح Bluetooth والتعريف والترحيل دفعة واحدة؛ تبقى الصفوف الأخرى في هذه الصفحة مقروءة لكنها لا تنشئ أي كائن Bluetooth.</string>
     <string name="cabin_settings_pairing">سياسة الاقتران المجاور</string>
     <string name="cabin_settings_policy_subtitle">تحدد ما إذا كان اقتران البلوتوث لجهاز مجاور يحتاج إلى تأكيدك.</string>
     <string name="cabin_settings_policy_manual">اسألني قبل الاقتران</string>
@@ -3736,8 +3736,8 @@
   <string name="onboarding_v2_mode_selected">Selected</string>
   <string name="onboarding_v2_push_footnote">The push service carries only the signal that new data is waiting, never the content.</string>
   <string name="onboarding_v2_offline_mesh">Cabin offline mesh</string>
-  <string name="onboarding_v2_offline_mesh_note">مفعّل افتراضيًا: عند تشغيل Bluetooth في النظام، يساعد هذا الجهاز في ترحيل رسائل الأجهزة القريبة غير المتصلة عبر 7 قفزات كحد أقصى بتشفير آمن من الطرف إلى الطرف ومن دون كشف أي محتوى. يمكن الاقتران وجهًا لوجه عبر UWB أو نقرة.</string>
-  <string name="onboarding_v2_bluetooth_permission_note">تُطلب صلاحية Bluetooth عند أول تشغيل للشبكة المشبكية المفعّلة افتراضيًا.</string>
+  <string name="onboarding_v2_offline_mesh_note">عند تشغيل هذا الخيار يُفعَّل الترحيل الأعمى المجهول المشفّر افتراضيًا لمساعدة الأجهزة القريبة غير المتصلة على التواصل؛ ولا يمكن لعقد الترحيل فك تشفير أي محتوى. تساعد الشبكة في ترحيل رسائل الأجهزة القريبة غير المتصلة عبر 7 قفزات كحد أقصى بتشفير آمن من الطرف إلى الطرف ومن دون كشف أي محتوى. يمكن الاقتران وجهًا لوجه عبر UWB أو نقر.</string>
+  <string name="onboarding_v2_bluetooth_permission_note">يُطلب إذن Bluetooth عند أول بدء للشبكة.</string>
   <string name="onboarding_v2_relay_nodes">Dynamic SMP relay nodes</string>
   <string name="onboarding_v2_relay_ready_title">Default cluster is ready</string>
   <string name="onboarding_v2_relay_auto_routing">Automatic routing</string>
@@ -5391,7 +5391,7 @@
   <string name="cabin_queue_target">To: %1$s</string>
   <string name="cabin_queue_meta">%1$d attempt(s) · %2$d bytes</string>
   <string name="cabin_settings_privacy_title">Offline mesh privacy</string>
-  <string name="cabin_settings_privacy_detail">تستخدم Cabin Bluetooth فقط: لا خادم، ولا رفع لجهات الاتصال، ولا جمع في الخلفية. الشبكة المشبكية Bluetooth والترحيل الأعمى المجهول مفعّلان افتراضيًا: ما دام Bluetooth في النظام مشغّلًا، يقدّم هذا الجهاز ترحيلًا مشفّرًا آمنًا لرسائل الأجهزة القريبة غير المتصلة من دون كشف أي محتوى. يربط الاقتران مفتاح Noise الخاص بالجار على هذا الجهاز؛ وإلغاء الربط يزيل ذلك السجل ويهدم جلسته.</string>
+  <string name="cabin_settings_privacy_detail">تستخدم Cabin Bluetooth فقط: لا خادم، ولا رفع لجهات الاتصال، ولا جمع في الخلفية. عند تشغيل شبكة Bluetooth يُفعَّل الترحيل الأعمى المجهول المشفّر افتراضيًا لمساعدة الأجهزة القريبة غير المتصلة على التواصل؛ ولا يمكن لعقد الترحيل فك تشفير أي محتوى. يربط الاقتران مفتاح Noise الخاص بالجار على هذا الجهاز؛ ويؤدي إلغاء الربط إلى إزالة ذلك السجل وإنهاء جلساته.</string>
   <string name="cabin_settings_policy_saved_toast">Nearby pairing policy saved</string>
   <string name="cabin_settings_policy_failed_toast">Could not save the nearby pairing policy</string>
   <string name="cabin_settings_bindings_value">%1$d</string>

@@ -38,7 +38,8 @@ private fun defaultProductionMeshEngine(): PopopxMeshEngine = PopopxMeshEngine(
  *
  * - the persisted key is written before anything starts or stops (`:317`), so a process that dies mid-transition
  *   cannot leave a running radio behind an off switch;
- * - an absent key is true, so the mesh starts with system Bluetooth until the user explicitly turns it off;
+ * - an absent key is false (`UserDefaults.bool`), so the fuse is off until somebody decides;
+ * - turning the fuse on also enables the anonymous blind relay unless the user explicitly turned it off;
  * - a transition superseded mid-flight does not overwrite the newer answer (`generation`, `:361-374`);
  * - off means off: every component is stopped even when turning off from a state that was never started
  *   (`restoreOnLaunch`, `:305-306`).
@@ -71,7 +72,7 @@ class PopopxMeshKillSwitch(
 
   /** Straight from disk, without waiting on a transition: the settings row and this cannot disagree. */
   fun persistedIsEnabled(): Boolean =
-    runCatching { defaults.getBoolean(MESH_ENABLED_KEY, true) }.getOrDefault(true)
+    runCatching { defaults.getBoolean(MESH_ENABLED_KEY, false) }.getOrDefault(false)
 
   /**
    * The seam the app has no other place for: iOS calls `restoreOnLaunch()` from its launch path, and here the
@@ -86,6 +87,7 @@ class PopopxMeshKillSwitch(
       stopEverything()
       return@withLock
     }
+    syncAnonymousBlindRelayOnMeshEnable()
     if (phase.value == PopopxMeshFusePhase.ON) return@withLock
     startEverything()
   }
@@ -94,6 +96,7 @@ class PopopxMeshKillSwitch(
     defaults.putBoolean(MESH_ENABLED_KEY, enabled)
     isEnabled.value = enabled
     if (enabled) {
+      syncAnonymousBlindRelayOnMeshEnable()
       if (phase.value == PopopxMeshFusePhase.ON) return@withLock
       startEverything()
     } else {
@@ -112,7 +115,12 @@ class PopopxMeshKillSwitch(
   suspend fun enableRequested() = transition.withLock {
     defaults.putBoolean(MESH_ENABLED_KEY, true)
     isEnabled.value = true
+    syncAnonymousBlindRelayOnMeshEnable()
     if (mounted == null) startEverything() else restartEverything()
+  }
+
+  private fun syncAnonymousBlindRelayOnMeshEnable() {
+    runCatching { PopopxMeshAdvancedSettings(defaults).enableAnonymousBlindRelayForMesh() }
   }
 
   /**

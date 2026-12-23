@@ -43,7 +43,7 @@ class PopopxMeshAdvancedSettings(
   fun allowAnonymousBridge(): Boolean =
     runCatching { defaults.getBooleanOrNull(ALLOW_ANONYMOUS_BRIDGE_KEY) }.getOrNull()
       ?: runCatching { defaults.getBooleanOrNull(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY) }.getOrNull()
-      ?: true
+      ?: false
 
   fun setAllowAnonymousBridge(enabled: Boolean) {
     runCatching { defaults.putBoolean(ALLOW_ANONYMOUS_BRIDGE_KEY, enabled) }
@@ -54,6 +54,23 @@ class PopopxMeshAdvancedSettings(
 
   fun setAllowAnonymousBlindRelay(enabled: Boolean) {
     runCatching { defaults.putBoolean(ALLOW_ANONYMOUS_BLIND_RELAY_KEY, enabled) }
+  }
+
+  /**
+   * Turning on Bluetooth mesh opts into anonymous blind relay and bridge by default. A switch the user
+   * explicitly turned off is remembered and never overwritten here, so the settings row remains authoritative.
+   */
+  fun enableAnonymousBlindRelayForMesh() {
+    val bridgeChoice = runCatching { defaults.getBooleanOrNull(ALLOW_ANONYMOUS_BRIDGE_KEY) }.getOrNull()
+    val legacyBridgeChoice = if (bridgeChoice == null) {
+      runCatching { defaults.getBooleanOrNull(PopopxMeshSecretStore.BRIDGE_ENABLED_KEY) }.getOrNull()
+    } else {
+      null
+    }
+    val blindRelayChoice = runCatching { defaults.getBooleanOrNull(ALLOW_ANONYMOUS_BLIND_RELAY_KEY) }.getOrNull()
+    if (bridgeChoice == false || legacyBridgeChoice == false || blindRelayChoice == false) return
+    runCatching { defaults.putBoolean(ALLOW_ANONYMOUS_BRIDGE_KEY, true) }
+    runCatching { defaults.putBoolean(ALLOW_ANONYMOUS_BLIND_RELAY_KEY, true) }
   }
 
   fun admitsReverseBeaconRegistrant(meshPublicKeyHex: String?): Boolean {
@@ -130,6 +147,8 @@ class PopopxMeshAdvancedSettings(
       PopopxMeshAdvancedSettings(defaults).allowAnonymousBlindRelay()
     fun setAllowAnonymousBlindRelay(enabled: Boolean, defaults: Settings) =
       PopopxMeshAdvancedSettings(defaults).setAllowAnonymousBlindRelay(enabled)
+    fun enableAnonymousBlindRelayForMesh(defaults: Settings) =
+      PopopxMeshAdvancedSettings(defaults).enableAnonymousBlindRelayForMesh()
     fun admitsReverseBeaconRegistrant(meshPublicKeyHex: String?, defaults: Settings): Boolean =
       PopopxMeshAdvancedSettings(defaults).admitsReverseBeaconRegistrant(meshPublicKeyHex)
     fun localMeshOnly(contactId: Long, defaults: Settings): Boolean =

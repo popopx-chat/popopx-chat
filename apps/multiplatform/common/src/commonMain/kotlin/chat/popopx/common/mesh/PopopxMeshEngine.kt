@@ -86,7 +86,7 @@ class PopopxMeshEngine(
     defaultHopTTL ?: PopopxMeshAdvancedSettings().defaultHopTTL(),
   )
   private val effectiveBridgeService: PopopxMeshBridgeService =
-    // No injected service means this node never bridges, regardless of the default-on privacy switch.
+    // No injected service means this node never bridges, regardless of the privacy switch.
     bridgeService ?: PopopxMeshBridgeService(enabledProvider = { false }, onlineProvider = { false })
 
   /**
