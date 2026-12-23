@@ -1554,6 +1554,28 @@ class PopopxMeshEngine(
         "mesh_recv_retry reason=$reason packet=${packet.packetID.meshHex()} " +
           "sender=${sender?.hex?.take(16) ?: "none"} bytes=${packet.payload.size} link=$linkID",
       )
+      if (sender != null && meshHex != null && packet.recipientPeerID == identityValue.peerID) {
+        val record = peersByHex[meshHex]
+        if (record != null && record.session == null && record.handshake == null) {
+          // The peer is still encrypting under a session from an incarnation we lost (typically our
+          // process restarted) and will never re-handshake while its copy stays valid. Open a fresh
+          // exchange so both sides replace it; an in-flight handshake is left alone.
+          try {
+            startHandshake(meshHex, packet.packetID.meshHex())
+            Log.i(
+              "POPOPX_MESH",
+              "mesh_recv_retry rehandshake=started peer=${meshHex.take(8)} sender=${sender.hex.take(16)}",
+            )
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            Log.i(
+              "POPOPX_MESH",
+              "mesh_recv_retry rehandshake=failed peer=${meshHex.take(8)} error=${e::class.simpleName}",
+            )
+          }
+        }
+      }
       return false
     }
     if (packet.recipientPeerID != identityValue.peerID) {

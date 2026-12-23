@@ -193,6 +193,100 @@ class PopopxMeshCabinSessionTest {
   }
 
   @Test
+  fun aRestartedPeerWithAStaleRemoteSessionRehandshakesOnAnEncryptedFrame() = runBlocking {
+    val config = PopopxMeshConfig(connectTimeout = 1.0, announceInterval = 0.01)
+    val secretsA = FakeMeshSecrets()
+    val secretsB = FakeMeshSecrets()
+    val transportA = DuplexTransport()
+    val transportB = DuplexTransport()
+    transportA.peer = transportB
+    transportB.peer = transportA
+    val hubA = PopopxMeshEventHub()
+    val hubB = PopopxMeshEventHub()
+    val a = PopopxMeshEngine(
+      config = config,
+      transport = transportA,
+      hub = hubA,
+      secrets = secretsA,
+      nowMillis = { System.currentTimeMillis() },
+      relayDelay = { 0.0 },
+    )
+    val b = PopopxMeshEngine(
+      config = config,
+      transport = transportB,
+      hub = hubB,
+      secrets = secretsB,
+      nowMillis = { System.currentTimeMillis() },
+      relayDelay = { 0.0 },
+    )
+    val eventsA = EventLog(hubA.subscribe())
+    val eventsB = EventLog(hubB.subscribe())
+    try {
+      a.start()
+      b.start()
+      a.maintain()
+      b.maintain()
+      val peerA = PopopxMeshPeerID.fromPublicKey(a.localMeshPublicKeyHex.meshHexToBytes()!!)
+      val peerB = PopopxMeshPeerID.fromPublicKey(b.localMeshPublicKeyHex.meshHexToBytes()!!)
+      awaitPeer(a, peerB)
+      awaitPeer(b, peerA)
+      eventsA.drain()
+      eventsB.drain()
+      withTimeout(5_000) {
+        a.send(PopopxMeshEnvelope.text("before-restart", "before"), b.localMeshPublicKeyHex)
+      }
+      awaitText(eventsB, "before")
+      a.stop()
+      a.shutdown()
+
+      // A process is replaced by a new engine with the same identity; B keeps the old session.
+      val transportA2 = DuplexTransport()
+      transportA2.peer = transportB
+      transportB.peer = transportA2
+      val hubA2 = PopopxMeshEventHub()
+      val a2 = PopopxMeshEngine(
+        config = config,
+        transport = transportA2,
+        hub = hubA2,
+        secrets = secretsA,
+        nowMillis = { System.currentTimeMillis() },
+        relayDelay = { 0.0 },
+      )
+      val eventsA2 = EventLog(hubA2.subscribe())
+      try {
+        a2.start()
+        delay(50)
+        b.maintain()
+        awaitPeer(a2, peerB)
+        // B still seals with the session from A's previous incarnation; A2 has only the announce.
+        withTimeout(5_000) {
+          b.send(PopopxMeshEnvelope.text("stale-session", "stale"), a2.localMeshPublicKeyHex)
+        }
+        withTimeout(5_000) {
+          while (
+            a2.channelMeshPublicKeyHexes().none { it == b.localMeshPublicKeyHex } ||
+            b.channelMeshPublicKeyHexes().none { it == a2.localMeshPublicKeyHex }
+          ) {
+            delay(10)
+          }
+        }
+        eventsA2.drain()
+        withTimeout(5_000) {
+          b.send(PopopxMeshEnvelope.text("after-restart", "after"), a2.localMeshPublicKeyHex)
+        }
+        val inbound = awaitText(eventsA2, "after")
+        assertEquals(b.localMeshPublicKeyHex, inbound.inbound.senderMeshPublicKey?.meshHex())
+      } finally {
+        a2.stop()
+        a2.shutdown()
+      }
+    } finally {
+      b.stop()
+      b.shutdown()
+    }
+  }
+
+  @Test
   fun aHandshakeContinuationWithoutParkedStateIsNotAnswered() = runBlocking {
     val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("in")))
     val hub = PopopxMeshEventHub()
