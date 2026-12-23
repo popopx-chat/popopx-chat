@@ -1097,6 +1097,12 @@ final class ChatModel: ObservableObject {
             }
             im.chatState.itemsRead(nil, im.reversedChatItems.reversed())
         }
+        // The whole chat was marked read, so every synthetic ledger entry it owns is read too; a
+        // main SMP copy superseding one later must not bring an unread badge back.
+        if cInfo.chatType == .direct {
+            let contactId = cInfo.apiId
+            Task { await popopxMarkSyntheticInboxRead(contactId: contactId) }
+        }
     }
 
     /// When a loaded unread timed item exists, the ids an explicit "mark chat read" may send for
@@ -1139,6 +1145,7 @@ final class ChatModel: ObservableObject {
     }
 
     func markChatItemsRead(_ chatIM: ItemsModel, _ cInfo: ChatInfo, _ itemIds: [ChatItem.ID], _ mentionsRead: Int) {
+        var syntheticReadKeys: Set<String> = []
         if self.chatId == cInfo.id {
             var unreadItemIds: Set<ChatItem.ID> = []
             var i = 0
@@ -1150,6 +1157,7 @@ final class ChatModel: ObservableObject {
                     unreadItemIds.insert(item.id)
                     ids.remove(item.id)
                     if item.id < 0, let key = Self.syntheticUnreadKey(item) {
+                        syntheticReadKeys.insert(key)
                         syntheticUnreadKeys[cInfo.id]?.remove(key)
                         if syntheticUnreadKeys[cInfo.id]?.isEmpty == true {
                             syntheticUnreadKeys.removeValue(forKey: cInfo.id)
@@ -1159,6 +1167,14 @@ final class ChatModel: ObservableObject {
                 i += 1
             }
             chatIM.chatState.itemsRead(unreadItemIds, chatIM.reversedChatItems.reversed())
+        }
+        if !syntheticReadKeys.isEmpty {
+            let keys = syntheticReadKeys
+            Task {
+                for key in keys {
+                    await popopxMarkSyntheticInboxRead(sharedMessageId: key)
+                }
+            }
         }
         self.unreadCollector.changeUnreadCounter(cInfo.id, by: -itemIds.count, unreadMentions: -mentionsRead)
     }

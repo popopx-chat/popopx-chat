@@ -1196,7 +1196,12 @@ public actor PopopxMessageRouter {
     /// The same callback in the value module 4 actually produces.
     @discardableResult
     public func onBluetoothDeliveryFailed(_ failure: PopopxBluetoothDeliveryFailure) async -> PopopxRouteOutcome {
-        await onBluetoothDeliveryFailed(messageId: failure.messageId, peerMeshKey: failure.peerMeshPublicKeyHex)
+        if failure.reason == .ackTimeout, let peerMeshKey = failure.peerMeshPublicKeyHex {
+            // Let the engine judge: two timeouts in a row on a session still on the books is a
+            // peer that lost its half of the tunnel (cold restart), and only a fresh msg1 fixes it.
+            await outbound.noteDeliveryAckTimeout(peerMeshPublicKeyHex: peerMeshKey)
+        }
+        return await onBluetoothDeliveryFailed(messageId: failure.messageId, peerMeshKey: failure.peerMeshPublicKeyHex)
     }
 
     /// Installs the router as module 4's failure sink. `start()` does it; a host that would rather wire

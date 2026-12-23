@@ -254,6 +254,7 @@ actor FakeOutbound: PopopxMeshOutbound {
     private(set) var beaconRequests: [String] = []
     private(set) var bridgeProbes: [String] = []
     private(set) var sessionProbes: [String] = []
+    private(set) var ackTimeoutNotes: [String] = []
 
     func setRefuses(_ flag: Bool) { refuses = flag }
     func setBridgeHopTTL(_ ttl: Int) { bridgeTTL = ttl }
@@ -303,6 +304,10 @@ actor FakeOutbound: PopopxMeshOutbound {
     func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool {
         sessionProbes.append(peerMeshPublicKeyHex)
         return activeNoiseSessions.contains(peerMeshPublicKeyHex.lowercased())
+    }
+
+    func noteDeliveryAckTimeout(peerMeshPublicKeyHex: String) async {
+        ackTimeoutNotes.append(peerMeshPublicKeyHex)
     }
 
     func bridgeCiphertext(
@@ -1297,6 +1302,36 @@ struct PopopxMessageRouterTests {
         #expect(await parts.core.requests.isEmpty)
         #expect(await parts.outbound.sent.isEmpty)
         #expect(await router.pendingMessageCount == 0, "there is no text to queue either")
+    }
+
+    @Test("A BLE_ACK timeout is handed to the engine so a dead session can be rebuilt; other failures are not")
+    func ackTimeoutIsHandedToTheEngine() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let (router, parts) = await makeRouterParts(store: store, online: true)
+        defer { parts.openLatches() }
+        let hex = meshTestHex("cc07")
+
+        let timedOut = await router.onBluetoothDeliveryFailed(meshFailure(messageId: "id-timeout", peerHex: hex))
+        #expect(timedOut == .nothingToReroute(messageId: "id-timeout"))
+        #expect(await parts.outbound.ackTimeoutNotes == [hex])
+
+        let linkLost = PopopxBluetoothDeliveryFailure(
+            messageId: "id-link-lost",
+            peerMeshPublicKeyHex: hex,
+            peerIDHex: "aabbccddeeff0011",
+            reason: .linkLost
+        )
+        _ = await router.onBluetoothDeliveryFailed(linkLost)
+        let keyless = PopopxBluetoothDeliveryFailure(
+            messageId: "id-keyless",
+            peerMeshPublicKeyHex: nil,
+            peerIDHex: "aabbccddeeff0011",
+            reason: .ackTimeout
+        )
+        _ = await router.onBluetoothDeliveryFailed(keyless)
+        #expect(await parts.outbound.ackTimeoutNotes == [hex], "only a keyed ack timeout reaches the engine")
     }
 
     @Test("In flight: a failure while offline parks the message in unacknowledgedMeshMessages")

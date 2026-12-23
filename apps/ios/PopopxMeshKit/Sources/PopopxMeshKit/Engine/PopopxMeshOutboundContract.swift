@@ -186,6 +186,11 @@ public protocol PopopxMeshOutbound: Sendable {
     /// BLE link. The router uses it to race a bridge-less direct copy alongside an online SMP send.
     func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool
 
+    /// module 4 reported an ACK timeout for a frame sent to this peer. Forwarded so the engine can
+    /// tell radio loss from a session the peer no longer holds and rebuild it with msg1. The
+    /// default does nothing, so fakes and transports keep their behaviour.
+    func noteDeliveryAckTimeout(peerMeshPublicKeyHex: String) async
+
     /// The route table a carrier can be handed to right now, best first: a direct link outranks a
     /// relay, a shorter chain outranks a longer one. Empty means this radio has nobody to receive a
     /// broadcast, so a bridge uplift would be a flood into an empty room.
@@ -243,6 +248,8 @@ public extension PopopxMeshOutbound {
     func bridgeHopTTL() async -> Int { PopopxMeshHopPolicy.defaultHopTTL }
 
     func hasActiveNoiseSession(peerMeshPublicKeyHex: String) async -> Bool { false }
+
+    func noteDeliveryAckTimeout(peerMeshPublicKeyHex: String) async {}
 
     func bridgeCandidatePeers() async -> [PopopxMeshPeer] { [] }
 

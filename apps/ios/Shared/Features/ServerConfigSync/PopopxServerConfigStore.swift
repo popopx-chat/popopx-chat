@@ -272,7 +272,8 @@ enum PopopxSystemChatFilter {
             if PopopxMeshRelayContactsStore().isRelayContact(contact.contactId) { return true }
             if PopopxBlindRelayHiddenRoutes.shared.hides(contactId: contact.contactId) { return true }
             if let connId = contact.activeConn?.connId,
-               PopopxBlindRelayHiddenRoutes.shared.hides(connectionId: connId) {
+               PopopxBlindRelayHiddenRoutes.shared.hides(connectionId: connId)
+                   || PopopxMeshRelayConnectionsStore().isRelayConnection(connId) {
                 return true
             }
         }

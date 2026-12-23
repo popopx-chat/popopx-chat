@@ -1988,6 +1988,22 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
     public let receivedAtMs: Int64
     public let targetContactId: Int64?
     public let sharedMsgId: String?
+    /// Whether the user has seen this synthetic row (chat opened or the row displayed). A main SMP
+    /// copy replacing an already-read row must not land as unread.
+    public let read: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case localItemId
+        case messageId
+        case packetId
+        case beaconId
+        case text
+        case senderPublicKey
+        case receivedAtMs
+        case targetContactId
+        case sharedMsgId
+        case read
+    }
 
     public init(
         localItemId: Int64,
@@ -1998,7 +2014,8 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
         senderPublicKey: Data,
         receivedAtMs: Int64,
         targetContactId: Int64? = nil,
-        sharedMsgId: String? = nil
+        sharedMsgId: String? = nil,
+        read: Bool = false
     ) {
         self.localItemId = localItemId
         self.messageId = messageId
@@ -2009,6 +2026,21 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
         self.receivedAtMs = receivedAtMs
         self.targetContactId = targetContactId
         self.sharedMsgId = sharedMsgId
+        self.read = read
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        localItemId = try container.decode(Int64.self, forKey: .localItemId)
+        messageId = try container.decode(String.self, forKey: .messageId)
+        packetId = try container.decode(String.self, forKey: .packetId)
+        beaconId = try container.decode(String.self, forKey: .beaconId)
+        text = try container.decode(String.self, forKey: .text)
+        senderPublicKey = try container.decode(Data.self, forKey: .senderPublicKey)
+        receivedAtMs = try container.decode(Int64.self, forKey: .receivedAtMs)
+        targetContactId = try container.decodeIfPresent(Int64.self, forKey: .targetContactId)
+        sharedMsgId = try container.decodeIfPresent(String.self, forKey: .sharedMsgId)
+        read = try container.decodeIfPresent(Bool.self, forKey: .read) ?? false
     }
 
     public func withTargetContactId(_ targetContactId: Int64?) -> PopopxMeshReverseReceivedMessage {
@@ -2021,7 +2053,8 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
             senderPublicKey: senderPublicKey,
             receivedAtMs: receivedAtMs,
             targetContactId: targetContactId,
-            sharedMsgId: sharedMsgId
+            sharedMsgId: sharedMsgId,
+            read: read
         )
     }
 
@@ -2035,7 +2068,23 @@ public struct PopopxMeshReverseReceivedMessage: Codable, Hashable, Sendable {
             senderPublicKey: senderPublicKey,
             receivedAtMs: receivedAtMs,
             targetContactId: targetContactId,
-            sharedMsgId: sharedMsgId
+            sharedMsgId: sharedMsgId,
+            read: read
+        )
+    }
+
+    public func withRead(_ read: Bool = true) -> PopopxMeshReverseReceivedMessage {
+        PopopxMeshReverseReceivedMessage(
+            localItemId: localItemId,
+            messageId: messageId,
+            packetId: packetId,
+            beaconId: beaconId,
+            text: text,
+            senderPublicKey: senderPublicKey,
+            receivedAtMs: receivedAtMs,
+            targetContactId: targetContactId,
+            sharedMsgId: sharedMsgId,
+            read: read
         )
     }
 
@@ -2487,6 +2536,22 @@ public struct PopopxMeshReverseInboxStore: Sendable {
 
     public func contains(messageId: String) -> Bool {
         message(messageId: messageId) != nil
+    }
+
+    /// Records that the user has seen the synthetic entry, matching either the carrier's router UUID
+    /// or the stamped wire id. Returns false when no entry matches or its state was already the same.
+    @discardableResult
+    public func setRead(matchingId rawId: String, read: Bool = true) throws -> Bool {
+        let key = Self.key(rawId)
+        guard !key.isEmpty else { return false }
+        var stored = readStored()
+        guard let index = stored.messages.firstIndex(where: {
+            Self.key($0.messageId) == key || Self.key($0.sharedMsgId ?? "") == key
+        }) else { return false }
+        guard stored.messages[index].read != read else { return false }
+        stored.messages[index] = stored.messages[index].withRead(read)
+        try write(stored)
+        return true
     }
 
     @discardableResult

@@ -2169,14 +2169,24 @@ struct ChatView: View {
                 }
                 if let range {
                     let (itemIds, unreadMentions) = unreadItemIds(range)
-                    if !itemIds.isEmpty {
+                    let syntheticIds = syntheticLedgerIds(range)
+                    if !itemIds.isEmpty || !syntheticIds.isEmpty {
                         waitToMarkRead {
-                            await apiMarkChatItemsRead(im, chat.chatInfo, itemIds, mentionsRead: unreadMentions)
+                            if !itemIds.isEmpty {
+                                await apiMarkChatItemsRead(im, chat.chatInfo, itemIds, mentionsRead: unreadMentions)
+                            }
+                            for shared in syntheticIds {
+                                await popopxMarkSyntheticInboxRead(sharedMessageId: shared)
+                            }
                         }
                     }
                 } else if chatItem.isRcvNew  {
                     waitToMarkRead {
                         await apiMarkChatItemsRead(im, chat.chatInfo, [chatItem.id], mentionsRead: chatItem.meta.userMention ? 1 : 0)
+                    }
+                } else if chatItem.id < 0, let shared = chatItem.meta.itemSharedMsgId {
+                    waitToMarkRead {
+                        await popopxMarkSyntheticInboxRead(sharedMessageId: shared)
                     }
                 }
             }
@@ -2215,6 +2225,22 @@ struct ChatView: View {
             }
 
             return (unreadItems, unreadMentions)
+        }
+
+        /// Shared ids carried by the negative-id synthetic rows in a displayed group: the ledgers
+        /// behind them are marked read when the rows appear.
+        private func syntheticLedgerIds(_ range: ClosedRange<Int>) -> [String] {
+            var keys: [String] = []
+            for i in range {
+                if i < 0 || i >= im.reversedChatItems.count {
+                    break
+                }
+                let ci = im.reversedChatItems[i]
+                if ci.id < 0, let shared = ci.meta.itemSharedMsgId, !shared.isEmpty {
+                    keys.append(shared)
+                }
+            }
+            return keys
         }
 
         private func waitToMarkRead(_ op: @Sendable @escaping () async -> Void) {

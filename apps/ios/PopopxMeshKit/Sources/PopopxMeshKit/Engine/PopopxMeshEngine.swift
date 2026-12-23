@@ -65,6 +65,15 @@ public actor PopopxMeshEngine {
     /// know the initiator's public key, so nothing else can index them.
     private var responders: [String: (handshake: PopopxNoiseXXHandshake, startedAt: Date)] = [:]
     private var handshakeWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
+    /// module 4's ACK timeouts per peer since the last fresh session. Two in a row on a session
+    /// that is still on the books is how a peer that no longer holds its half of the tunnel looks
+    /// (a cold restart leaves the persisted grant but not the Noise state): the session is stale
+    /// and only a new msg1 clears it.
+    private var ackTimeoutStreaks: [String: Int] = [:]
+    /// When this peer last had its session torn down to be rebuilt. A cooldown so a bad radio or
+    /// a stream of garbage frames makes us ask for a handshake over and over.
+    private var lastSessionResetAt: [String: Date] = [:]
+    private static let sessionResetCooldown: TimeInterval = 10
 
     private var radioState: PopopxBluetoothState = .unknown
     private var running = false
@@ -581,6 +590,72 @@ public actor PopopxMeshEngine {
         let normalized = peerMeshPublicKeyHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard let record = peersByHex[normalized] ?? peersByHex[peerMeshPublicKeyHex] else { return false }
         return record.session != nil && record.isDirect && !record.linkIDs.isEmpty
+    }
+
+    /// module 4 reported another ACK timeout for a frame sent to this peer. One timeout can be
+    /// radio loss; two in a row on a session that is still on the books means the peer is not
+    /// reading what we seal — the session it held before its cold restart is gone. Reset it and
+    /// let msg1 rebuild the tunnel so the next retry lands on a session both ends share.
+    public func noteDeliveryAckTimeout(peerMeshPublicKeyHex: String) async {
+        guard running else { return }
+        let normalized = peerMeshPublicKeyHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return }
+        let streak = (ackTimeoutStreaks[normalized] ?? 0) + 1
+        ackTimeoutStreaks[normalized] = streak
+        guard streak >= 2 else { return }
+        await resetStaleSession(with: normalized, reason: "ack_timeout")
+    }
+
+    /// Drops a session the peer can no longer read against and starts a fresh Noise_XX (msg1).
+    /// Coalesces with a handshake already in flight and is rate-limited per peer, so a burst of
+    /// timeouts or unreadable frames costs one msg1, not a storm.
+    private func resetStaleSession(with meshPublicKeyHex: String, reason: String) async {
+        let now = Date.now
+        if let started = peersByHex[meshPublicKeyHex]?.handshakeStartedAt,
+           peersByHex[meshPublicKeyHex]?.handshake != nil,
+           now.timeIntervalSince(started) < config.handshakeTimeout {
+            // A fresh msg1 is already on its way; the frames that tripped this verdict can belong
+            // to it.
+            return
+        }
+        if let last = lastSessionResetAt[meshPublicKeyHex], now.timeIntervalSince(last) < Self.sessionResetCooldown {
+            return
+        }
+        lastSessionResetAt[meshPublicKeyHex] = now
+        ackTimeoutStreaks[meshPublicKeyHex] = nil
+        let hadSession = peersByHex[meshPublicKeyHex]?.session != nil
+        peersByHex[meshPublicKeyHex]?.session = nil
+        peersByHex[meshPublicKeyHex]?.handshake = nil
+        peersByHex[meshPublicKeyHex]?.handshakeStartedAt = nil
+        PopopxMeshLog.noise.notice(
+            "♻️ stale session reset peer=\(meshPublicKeyHex.prefix(8), privacy: .public) had_session=\(hadSession ? 1 : 0, privacy: .public) reason=\(reason, privacy: .public) rehandshake=1"
+        )
+        await beginHandshake(with: meshPublicKeyHex)
+    }
+
+    /// Host-driven cold-start recovery: this process holds a persisted relay grant whose bridge may
+    /// still believe an older Noise tunnel is live. Drop whatever half state exists for the peer
+    /// and send a fresh msg1 right away; a handshake already in flight is left alone.
+    public func forceRehandshake(with meshPublicKeyHex: String) async {
+        guard running else { return }
+        let normalized = meshPublicKeyHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard normalized.count == PopopxMeshIdentity.keyByteCount * 2 else { return }
+        let now = Date.now
+        if peersByHex[normalized]?.handshake != nil,
+           let started = peersByHex[normalized]?.handshakeStartedAt,
+           now.timeIntervalSince(started) < config.handshakeTimeout {
+            return
+        }
+        let hadSession = peersByHex[normalized]?.session != nil
+        peersByHex[normalized]?.session = nil
+        peersByHex[normalized]?.handshake = nil
+        peersByHex[normalized]?.handshakeStartedAt = nil
+        lastSessionResetAt[normalized] = now
+        ackTimeoutStreaks[normalized] = nil
+        PopopxMeshLog.noise.notice(
+            "♻️ forced session reset peer=\(normalized.prefix(8), privacy: .public) had_session=\(hadSession ? 1 : 0, privacy: .public) reason=restored_grant rehandshake=1"
+        )
+        await beginHandshake(with: normalized)
     }
 
     // MARK: - Sessions
@@ -1167,6 +1242,9 @@ public actor PopopxMeshEngine {
         record.session = session
         record.handshake = nil
         record.handshakeStartedAt = nil
+        // A fresh session is the answer the timeout streak and the reset cooldown were waiting for.
+        ackTimeoutStreaks[meshHex] = nil
+        lastSessionResetAt[meshHex] = nil
         touch(hopCount: hopCount, linkID: linkID, into: &record)
         peersByHex[meshHex] = record
         meshHexByPeerID[derived.hex] = meshHex
@@ -1214,10 +1292,15 @@ public actor PopopxMeshEngine {
     }
 
     private func consumeEncrypted(_ packet: PopopxMeshPacket, hopCount: Int, linkID: UUID) async -> Bool {
-        guard let sender = packet.senderPeerID,
-              let meshHex = meshHexByPeerID[sender.hex],
-              var session = peersByHex[meshHex]?.session else {
+        guard let sender = packet.senderPeerID else { return false }
+        guard let meshHex = meshHexByPeerID[sender.hex], var session = peersByHex[meshHex]?.session else {
             PopopxMeshLog.noise.debug("🚫 encrypted frame with no session from \(packet.senderID.popopxHex.prefix(16), privacy: .public)")
+            // The peer sealed this frame, so it believes a session exists; if we know who it is,
+            // the session on our side is gone (a cold restart does not restore Noise state). Answer
+            // with msg1 so the peer tears its stale copy down instead of retrying into a wall.
+            if let meshHex = meshHexByPeerID[sender.hex] {
+                await resetStaleSession(with: meshHex, reason: "encrypted_without_session")
+            }
             // Retryable, and this is the case the mesh loses messages on: a private frame sent while
             // the handshake was still in flight. The bytes are fine — this node just cannot read them
             // *yet*, and the copy that arrives after the session exists is the one that lands.
@@ -1235,6 +1318,12 @@ public actor PopopxMeshEngine {
             PopopxMeshLog.noise.warning(
                 "🚫 replay or tampering from \(meshHex.prefix(8), privacy: .public): \(String(describing: error), privacy: .public)"
             )
+            // A frame that cannot open against a session both ends still hold means one end holds
+            // a session the other lost. Replays and out-of-window frames are refused on their nonce
+            // and are not evidence the session is stale.
+            if let noiseError = error as? PopopxNoiseError, case .decryptionFailed = noiseError {
+                await resetStaleSession(with: meshHex, reason: "decrypt_failed")
+            }
             // The session is real and this frame did not open against it. A retransmit of the same
             // ciphertext fails the same way, and a replay of a spent nonce must not be rewarded with
             // a second look.

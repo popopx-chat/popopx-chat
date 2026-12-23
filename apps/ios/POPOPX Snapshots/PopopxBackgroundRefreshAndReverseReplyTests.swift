@@ -328,6 +328,38 @@ final class PopopxBackgroundRefreshAndReverseReplyTests: XCTestCase {
         XCTAssertFalse(PopopxSystemChatFilter.hides(connection, refs: []))
     }
 
+    func testRelayLegContactOnMintedConnectionIsHiddenBeforeAnyDurableMark() {
+        let contacts = PopopxMeshRelayContactsStore()
+        let connections = PopopxMeshRelayConnectionsStore()
+        let contactId: Int64 = 9_876_511
+        let connId: Int64 = 9_876_512
+        defer {
+            contacts.remove(contactId: contactId)
+            connections.remove(connectionId: connId)
+        }
+
+        var conn = Connection.sampleData
+        conn.connId = connId
+        var leg = Contact.sampleData
+        leg.contactId = contactId
+        leg.activeConn = conn
+        let direct = ChatInfo.direct(contact: leg)
+        XCTAssertFalse(contacts.isRelayContact(contactId))
+        XCTAssertFalse(PopopxSystemChatFilter.hides(direct, refs: []), "control: a plain contact on its own connection is visible")
+
+        // The connection was minted for a one-time return link: the direct row built on it is a
+        // relay leg by construction, even before any contact-level mark exists (legacy residue).
+        XCTAssertTrue(connections.mark(connectionId: connId))
+        XCTAssertTrue(PopopxSystemChatFilter.hides(direct, refs: []), "a direct contact on a minted relay connection is hidden")
+        var other = leg
+        other.contactId = contactId + 1
+        other.activeConn = nil
+        XCTAssertFalse(PopopxSystemChatFilter.hides(.direct(contact: other), refs: []), "the rule is scoped to the minted connection id")
+
+        connections.remove(connectionId: connId)
+        XCTAssertFalse(PopopxSystemChatFilter.hides(direct, refs: []))
+    }
+
     func testRelaySiblingHygieneRecognisesCoBornTransportSibling() {
         func contact(_ id: Int64, requestId: Int64?) -> Contact {
             var c = Contact.sampleData

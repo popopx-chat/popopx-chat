@@ -42,6 +42,9 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
     /// the router UUID before that id exists, so the sender stamps it afterwards and the main copy
     /// arriving in a friend chat matches the synthetic bubble through either key.
     public let sharedMsgId: String?
+    /// Whether the user has seen this synthetic row (chat opened or the row displayed). A main SMP
+    /// copy replacing an already-read row must not land as unread.
+    public let read: Bool
 
     enum CodingKeys: String, CodingKey {
         case localItemId
@@ -53,6 +56,7 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
         case direction
         case outboundStatus
         case sharedMsgId
+        case read
     }
 
     public init(
@@ -64,7 +68,8 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
         targetContactId: Int64? = nil,
         direction: PopopxMeshSyntheticInboxDirection = .inbound,
         outboundStatus: PopopxMeshSyntheticInboxOutboundStatus? = nil,
-        sharedMsgId: String? = nil
+        sharedMsgId: String? = nil,
+        read: Bool = false
     ) {
         self.localItemId = localItemId
         self.messageId = messageId
@@ -75,6 +80,7 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
         self.direction = direction
         self.outboundStatus = outboundStatus
         self.sharedMsgId = sharedMsgId
+        self.read = read
     }
 
     public init(from decoder: Decoder) throws {
@@ -94,6 +100,7 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
             forKey: .outboundStatus
         )
         sharedMsgId = try container.decodeIfPresent(String.self, forKey: .sharedMsgId)
+        read = try container.decodeIfPresent(Bool.self, forKey: .read) ?? false
     }
 
     public init(_ reverse: PopopxMeshReverseReceivedMessage) {
@@ -104,7 +111,8 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
             senderPublicKey: reverse.senderPublicKey,
             receivedAtMs: reverse.receivedAtMs,
             targetContactId: reverse.targetContactId,
-            sharedMsgId: reverse.sharedMsgId
+            sharedMsgId: reverse.sharedMsgId,
+            read: reverse.read
         )
     }
 
@@ -157,7 +165,8 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
             targetContactId: targetContactId,
             direction: direction,
             outboundStatus: status,
-            sharedMsgId: sharedMsgId
+            sharedMsgId: sharedMsgId,
+            read: read
         )
     }
 
@@ -171,7 +180,23 @@ public struct PopopxMeshSyntheticInboxMessage: Codable, Hashable, Sendable {
             targetContactId: targetContactId,
             direction: direction,
             outboundStatus: outboundStatus,
-            sharedMsgId: sharedMsgId
+            sharedMsgId: sharedMsgId,
+            read: read
+        )
+    }
+
+    public func withRead(_ read: Bool = true) -> PopopxMeshSyntheticInboxMessage {
+        PopopxMeshSyntheticInboxMessage(
+            localItemId: localItemId,
+            messageId: messageId,
+            text: text,
+            senderPublicKey: senderPublicKey,
+            receivedAtMs: receivedAtMs,
+            targetContactId: targetContactId,
+            direction: direction,
+            outboundStatus: outboundStatus,
+            sharedMsgId: sharedMsgId,
+            read: read
         )
     }
 }
@@ -256,6 +281,22 @@ public struct PopopxMeshSyntheticInboxStore: Sendable {
 
     public func contains(messageId: String) -> Bool {
         message(messageId: messageId) != nil
+    }
+
+    /// Records that the user has seen the synthetic entry, matching either the carrier's router UUID
+    /// or the stamped wire id. Returns false when no entry matches or its state was already the same.
+    @discardableResult
+    public func setRead(matchingId rawId: String, read: Bool = true) throws -> Bool {
+        let key = Self.key(rawId)
+        guard !key.isEmpty else { return false }
+        var stored = readStored()
+        guard let index = stored.messages.firstIndex(where: {
+            Self.key($0.messageId) == key || Self.key($0.sharedMsgId ?? "") == key
+        }) else { return false }
+        guard stored.messages[index].read != read else { return false }
+        stored.messages[index] = stored.messages[index].withRead(read)
+        try write(stored)
+        return true
     }
 
     @discardableResult
@@ -344,6 +385,9 @@ public struct PopopxMeshSyntheticInboxMergeOutcome: Equatable, Sendable {
     /// The ledger entry's own `messageId` (the router UUID the carrier was sealed under) when the
     /// match came through its `sharedMsgId`; nil for a direct key match.
     public let matchedMessageId: String?
+    /// The matched entry had already been read by the user, so the main copy replacing it must keep
+    /// the read state instead of landing as a fresh unread message.
+    public let matchedRead: Bool
 
     public init(
         matched: Bool,
@@ -351,7 +395,8 @@ public struct PopopxMeshSyntheticInboxMergeOutcome: Equatable, Sendable {
         crossContactRetained: Bool,
         targetContactId: Int64?,
         suppressDuplicateInbound: Bool = false,
-        matchedMessageId: String? = nil
+        matchedMessageId: String? = nil,
+        matchedRead: Bool = false
     ) {
         self.matched = matched
         self.shouldRemoveSyntheticRows = shouldRemoveSyntheticRows
@@ -359,6 +404,7 @@ public struct PopopxMeshSyntheticInboxMergeOutcome: Equatable, Sendable {
         self.targetContactId = targetContactId
         self.suppressDuplicateInbound = suppressDuplicateInbound
         self.matchedMessageId = matchedMessageId
+        self.matchedRead = matchedRead
     }
 
     static let unmatched = PopopxMeshSyntheticInboxMergeOutcome(
@@ -479,6 +525,7 @@ public enum PopopxMeshSyntheticInboxReconciler {
         guard !entries.isEmpty else { return .unmatched }
         let owners = entries.compactMap(resolveOwner)
         let matchedMessageId = entries.first?.messageId
+        let matchedRead = entries.contains { $0.read }
         if let crossTarget = owners.first(where: { $0 != inboundContactId }) {
             return PopopxMeshSyntheticInboxMergeOutcome(
                 matched: true,
@@ -486,7 +533,8 @@ public enum PopopxMeshSyntheticInboxReconciler {
                 crossContactRetained: true,
                 targetContactId: crossTarget,
                 suppressDuplicateInbound: true,
-                matchedMessageId: matchedMessageId
+                matchedMessageId: matchedMessageId,
+                matchedRead: matchedRead
             )
         }
         for entry in entries {
@@ -500,7 +548,8 @@ public enum PopopxMeshSyntheticInboxReconciler {
             shouldRemoveSyntheticRows: true,
             crossContactRetained: false,
             targetContactId: owners.first,
-            matchedMessageId: matchedMessageId
+            matchedMessageId: matchedMessageId,
+            matchedRead: matchedRead
         )
     }
 }

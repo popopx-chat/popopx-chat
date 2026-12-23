@@ -418,8 +418,8 @@ public actor PopopxMeshBlindRelayIsland {
         let beaconId: String
         let bridgeMeshPublicKeyHex: String
         let islandPublicKey: Data
-        let nonce: String
-        let issuedAtMs: Int64
+        var nonce: String
+        var issuedAtMs: Int64
         var expiresAtMs: Int64
         var replyBeacon: PopopxMeshReplyBeacon?
     }
@@ -450,6 +450,11 @@ public actor PopopxMeshBlindRelayIsland {
 
     private var entries: [String: Entry] = [:]
     private var latestByBridge: [String: String] = [:]
+    /// Beacons whose live grant was loaded from the persisted ledger at init. A cold start keeps
+    /// the grant but not the Noise session with the bridge, so the host rebuilds the tunnel for
+    /// these and re-sends the registration under the same beaconId before this set is cleared.
+    /// Process-scoped by nature: never persisted.
+    private var restoredGrantBeaconIds: Set<String> = []
 
     public init(
         admissionProvider: @escaping @Sendable (String) -> Bool = {
@@ -510,6 +515,12 @@ public actor PopopxMeshBlindRelayIsland {
             }
             latestByBridge[entry.bridgeMeshPublicKeyHex] = beaconId
         }
+        restoredGrantBeaconIds = Set(loaded.values.compactMap { entry in
+            guard entry.expiresAtMs > nowMs,
+                  let beacon = entry.replyBeacon, beacon.expiresAt > nowMs
+            else { return nil }
+            return entry.beaconId
+        })
     }
 
     public func prepareAnonymousRegistration(
@@ -581,6 +592,58 @@ public actor PopopxMeshBlindRelayIsland {
         )
     }
 
+    /// Rebuilds the registration for an existing beacon: the same beaconId (the bridge's table
+    /// keys its record by it, so a renewal replaces the old expiry instead of minting a second
+    /// identity), fresh nonce and issuedAt so the bridge's replay key differs and the frame is not
+    /// refused as a replay. The old reply beacon stays until the bridge answers with a new grant.
+    public func prepareRenewal(
+        beaconId: String,
+        islandIdentity: PopopxMeshIdentity,
+        ttlSec: Int? = nil,
+        now: Date? = nil
+    ) -> Result<PopopxMeshBlindRelayRegistration, PopopxMeshReverseError> {
+        let nowMs = PopopxMeshReverseClock.millis(now ?? nowProvider())
+        prune(nowMs: nowMs)
+        guard var entry = entries[beaconId], entry.expiresAtMs > nowMs else {
+            return .failure(.unknownBeacon)
+        }
+        guard entry.islandPublicKey == islandIdentity.publicKey else { return .failure(.unknownBeacon) }
+        guard admissionProvider(entry.bridgeMeshPublicKeyHex) else { return .failure(.unauthorizedSender) }
+        let ttl = ttlSec ?? ttlSeconds
+        guard (PopopxMeshReverseLimits.minTTLSeconds...PopopxMeshReverseLimits.maxTTLSeconds).contains(ttl) else {
+            return .failure(.invalidTTL)
+        }
+        let nonce = nonceProvider()
+        guard nonce.count == 16 else { return .failure(.invalidNonce) }
+        let expiresAtMs = nowMs + Int64(ttl) * 1_000
+        guard let registration = PopopxMeshReverseBeaconRegistration(
+            beaconId: beaconId,
+            islandPublicKey: islandIdentity.publicKey,
+            ttlSec: ttl,
+            issuedAt: nowMs,
+            nonce: nonce
+        ),
+        let payload = registration.encodedPayload(),
+        let registrationText = registration.encodedText()
+        else { return .failure(.invalidRegistration) }
+        entry.nonce = registration.nonce
+        entry.issuedAtMs = nowMs
+        entry.expiresAtMs = expiresAtMs
+        entries[beaconId] = entry
+        persist()
+        return .success(
+            PopopxMeshBlindRelayRegistration(
+                registration: registration,
+                registrationPayload: payload,
+                registrationText: registrationText,
+                beaconId: beaconId,
+                bridgeMeshPublicKeyHex: entry.bridgeMeshPublicKeyHex,
+                issuedAtMs: nowMs,
+                expiresAtMs: expiresAtMs
+            )
+        )
+    }
+
     public func acceptGrant(
         _ text: String,
         fromBridgeMeshPublicKeyHex rawBridge: String,
@@ -619,6 +682,9 @@ public actor PopopxMeshBlindRelayIsland {
         entry.expiresAtMs = min(max(entry.expiresAtMs, grant.replyBeacon.expiresAt), maxExpiry)
         entry.replyBeacon = grant.replyBeacon
         entries[grant.beaconId] = entry
+        // A grant taken in this process means the bridge answered us over a working tunnel: the
+        // cold-start rebuild this beacon was waiting for has happened.
+        restoredGrantBeaconIds.remove(grant.beaconId)
         prune(nowMs: nowMs)
         persist()
         return .success(grant.replyBeacon)
@@ -668,6 +734,33 @@ public actor PopopxMeshBlindRelayIsland {
         }
         let liveUntilMs = min(entry.expiresAtMs, grant.expiresAt)
         return liveUntilMs - nowMs <= Int64(PopopxMeshReverseLimits.refreshLeadSeconds * 1_000)
+    }
+
+    /// A grant loaded from the persisted ledger at init whose bridge tunnel this process has not
+    /// rebuilt yet, if the newest beacon for that bridge is such an entry. The host reads this on
+    /// `.peerAppeared`: no session → force a fresh msg1; session up → send `prepareRenewal` under
+    /// the same beaconId and then `clearRestoredGrant`.
+    public func restoredGrantBeaconId(
+        forBridgeMeshPublicKeyHex raw: String,
+        now: Date? = nil
+    ) -> String? {
+        guard PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(raw) != nil else { return nil }
+        let nowMs = PopopxMeshReverseClock.millis(now ?? nowProvider())
+        prune(nowMs: nowMs)
+        guard let bridgeKey = PopopxMeshReverseCodec.canonicalMeshPublicKeyHex(raw),
+              let beaconId = latestByBridge[bridgeKey],
+              let entry = entries[beaconId],
+              entry.expiresAtMs > nowMs,
+              let beacon = entry.replyBeacon, beacon.expiresAt > nowMs,
+              restoredGrantBeaconIds.contains(beaconId)
+        else { return nil }
+        return beaconId
+    }
+
+    /// The restored-grant rebuild for this beacon is done (renewal sent, or the beacon is gone):
+    /// later peer appearances must not reset a tunnel that already exists.
+    public func clearRestoredGrant(beaconId: String) {
+        restoredGrantBeaconIds.remove(beaconId)
     }
 
     /// The newest granted return header for outbound bridged sends: exact bridge match first, then
@@ -742,6 +835,7 @@ public actor PopopxMeshBlindRelayIsland {
     }
 
     public func discardBeacon(beaconId: String) {
+        restoredGrantBeaconIds.remove(beaconId)
         guard let removed = entries.removeValue(forKey: beaconId) else { return }
         defer { persist() }
         guard latestByBridge[removed.bridgeMeshPublicKeyHex] == beaconId else { return }
@@ -772,12 +866,14 @@ public actor PopopxMeshBlindRelayIsland {
     public func reset() {
         entries.removeAll()
         latestByBridge.removeAll()
+        restoredGrantBeaconIds.removeAll()
         persist()
     }
 
     private func prune(nowMs: Int64) {
         let expired = entries.values.filter { $0.expiresAtMs <= nowMs }.map(\.beaconId)
         for beaconId in expired {
+            restoredGrantBeaconIds.remove(beaconId)
             if let entry = entries.removeValue(forKey: beaconId),
                latestByBridge[entry.bridgeMeshPublicKeyHex] == beaconId {
                 latestByBridge.removeValue(forKey: entry.bridgeMeshPublicKeyHex)
