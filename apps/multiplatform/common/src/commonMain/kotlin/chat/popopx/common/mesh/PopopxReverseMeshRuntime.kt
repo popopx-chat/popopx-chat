@@ -1311,12 +1311,20 @@ class PopopxReverseMeshRuntime(
       "POPOPX_MESH",
       "dedup_claim channel=reverse_ble message=${carrier.messageId.take(128)} contact=$contactId",
     )
-    val baseItem = PopopxDirectMeshChat.receivedItem(
+    // The bubble id must equal the synthetic ledger row id: the visible-row read passes item ids
+    // back to markReadForContact, which matches on itemIdFor(messageId). A fresh local row id here
+    // leaves the ledger row unread and breaks read inheritance when the main SMP copy arrives.
+    val entry = PopopxSyntheticInboxMessage(
+      localItemId = PopopxSyntheticInboxStore.itemIdFor(carrier.messageId),
+      sharedMsgId = wireId ?: carrier.messageId,
       text = opened.text,
+      routedContactId = contactId,
+      receivedAtMs = now,
+      senderMeshPublicKeyHex = opened.senderPublicKey.meshHex(),
+      direction = PopopxSyntheticInboxMessage.DIRECTION_INBOUND,
       messageId = carrier.messageId,
-      timestampMillis = now,
     )
-    val item = baseItem.copy(meta = baseItem.meta.copy(itemSharedMsgId = wireId ?: carrier.messageId))
+    val item = entry.toChatItem()
     val delivered = try {
       deliverInbound(contactId, item)
     } catch (e: CancellationException) {
@@ -1339,16 +1347,6 @@ class PopopxReverseMeshRuntime(
       "reverse_carrier_delivered contact=$contactId message=${carrier.messageId.take(128)} hops=$hopCount",
     )
     syntheticInbox?.let { inbox ->
-      val entry = PopopxSyntheticInboxMessage(
-        localItemId = PopopxSyntheticInboxStore.itemIdFor(carrier.messageId),
-        sharedMsgId = wireId ?: carrier.messageId,
-        text = opened.text,
-        routedContactId = contactId,
-        receivedAtMs = now,
-        senderMeshPublicKeyHex = opened.senderPublicKey.meshHex(),
-        direction = PopopxSyntheticInboxMessage.DIRECTION_INBOUND,
-        messageId = carrier.messageId,
-      )
       val appended = runCatching { inbox.append(entry) }.getOrElse { error ->
         Log.w("POPOPX_MESH", "synthetic_inbox_persist_error reason=${error::class.simpleName}")
         false

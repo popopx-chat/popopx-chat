@@ -5780,6 +5780,9 @@ class PopopxReverseMeshBridgeTest {
       assertEquals(text, persisted.text)
       assertEquals(remote.meshPublicKeyHex, persisted.senderMeshPublicKeyHex)
       assertEquals(now, persisted.receivedAtMs)
+      assertEquals(persisted.localItemId, item.second.id)
+      assertEquals(1, store.markReadForContact(contactId, setOf(item.second.id)))
+      assertTrue(assertNotNull(store.message(messageId)).read)
       val reopened = PopopxSyntheticInboxStore(fileURL = ledgerFile)
       assertEquals(messageId, assertNotNull(reopened.message(messageId)).sharedMsgId)
       val restored = PopopxSyntheticInboxReconciler.restoreChatItems(
