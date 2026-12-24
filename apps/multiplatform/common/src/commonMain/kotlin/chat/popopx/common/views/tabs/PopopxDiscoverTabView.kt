@@ -49,7 +49,6 @@ import chat.popopx.common.copilot.PopopxEcoAssistantHost
 import chat.popopx.common.copilot.showPopopxEcoAssistantSheet
 import chat.popopx.common.discover.PopopxActivationResult
 import chat.popopx.common.discover.PopopxDiscoverCatalog
-import chat.popopx.common.discover.PopopxDiscoverCopy
 import chat.popopx.common.discover.PopopxDiscoverFilter
 import chat.popopx.common.discover.PopopxDiscoverLimits
 import chat.popopx.common.discover.PopopxDiscoverSection
@@ -65,6 +64,14 @@ import chat.popopx.common.discover.PopopxNodeServiceId
 import chat.popopx.common.discover.PopopxNodeCapability
 import chat.popopx.common.discover.PopopxPairingAccept
 import chat.popopx.common.discover.PopopxSubscriptionEngine
+import chat.popopx.common.discover.localizedHighlights
+import chat.popopx.common.discover.localizedMenuActions
+import chat.popopx.common.discover.localizedTagline
+import chat.popopx.common.discover.localizedTitle
+import chat.popopx.common.discover.popopxCurrentDiscoverLanguage
+import chat.popopx.common.discover.popopxDiscoverActivationUnsupportedNotice
+import chat.popopx.common.discover.popopxDiscoverInsufficientCreditsNotice
+import chat.popopx.common.discover.popopxDiscoverPersistenceFailedNotice
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
@@ -174,7 +181,11 @@ fun PopopxDiscoverTabView() {
 
   val binding = engine.binding
   val nodeFeed = engine.nodeFeed
-  val shelves = PopopxDiscoverCatalog.visibleSections(directory.filter, directory.searchText)
+  val shelves = PopopxDiscoverCatalog.visibleSections(
+    directory.filter,
+    directory.searchText,
+    popopxCurrentDiscoverLanguage(),
+  )
   var showRevokeConfirm by remember { mutableStateOf(false) }
   // Bumped by the detail sheet after the engine mutates in place, because the engine holds no
   // observable state: the chips, the followed strip and the card badges re-derive on this key.
@@ -343,8 +354,9 @@ private fun PopopxDiscoverFilterChips(selected: PopopxDiscoverFilter, refreshKey
   ) {
     PopopxDiscoverFilter.entries.forEach { filter ->
       val count = counts[filter]
+      val title = filter.localizedTitle()
       PopopxChip(
-        text = if (count != null) "${filter.title} · $count" else filter.title,
+        text = if (count != null) "$title · $count" else title,
         selected = filter == selected,
         onClick = { onSelect(PopopxDiscoverFilter.entries.indexOf(filter)) }
       )
@@ -524,13 +536,13 @@ private fun PopopxDiscoverFollowedRow(
       PopopxDiscoverMonogram(service, 34.dp)
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-          service.title,
+          service.localizedTitle(),
           style = PopopxTypeScale.headline,
           color = MaterialTheme.colors.onBackground,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis
         )
-        Text(status.label, style = PopopxTypeScale.caption, color = PopopxLabelHint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(popopxDiscoverStatusLabel(status), style = PopopxTypeScale.caption, color = PopopxLabelHint, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
       PopopxDiscoverTag(stringResource(MR.strings.discover_follows_badge))
       Icon(painterResource(MR.images.ic_chevron_right), null, Modifier.size(PopopxSize.iconS), tint = PopopxLabelHint)
@@ -550,7 +562,7 @@ private fun PopopxDiscoverDirectoryShelf(
 ) {
   Column(Modifier.fillMaxWidth().padding(horizontal = PopopxSpace.gutter, vertical = PopopxSpace.xxs)) {
     Text(
-      section.title,
+      section.localizedTitle(),
       style = PopopxTypeScale.headline,
       color = MaterialTheme.colors.onBackground,
       modifier = Modifier.padding(top = PopopxSpace.s, bottom = PopopxSpace.xs)
@@ -591,14 +603,14 @@ private fun PopopxDiscoverDirectoryCard(
         PopopxDiscoverStatusBadge(status)
       }
       Text(
-        service.title,
+        service.localizedTitle(),
         style = PopopxTypeScale.headline,
         color = MaterialTheme.colors.onBackground,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis
       )
       Text(
-        service.tagline,
+        service.localizedTagline(),
         style = PopopxTypeScale.caption,
         color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
         maxLines = 2,
@@ -768,9 +780,12 @@ private fun PopopxDiscoverServiceDetailPage(service: PopopxNodeServiceId, onEngi
   }
 
   // Copy the click handlers will need after leaving composition context.
+  val serviceTitle = service.localizedTitle()
+  val serviceHighlights = service.localizedHighlights()
+  val serviceMenuActions = service.localizedMenuActions()
   val activationBody = stringResource(
     MR.strings.discover_activation_confirm_body,
-    service.title,
+    serviceTitle,
     PopopxDiscoverLimits.CYCLE_DAYS,
     amount ?: 0,
   )
@@ -779,12 +794,12 @@ private fun PopopxDiscoverServiceDetailPage(service: PopopxNodeServiceId, onEngi
     PopopxDiscoverLimits.CYCLE_DAYS,
     amount ?: 0,
   )
-  val stopBody = stringResource(MR.strings.discover_stop_body_format, service.title)
-  val activatedMessage = stringResource(MR.strings.discover_activated_format, service.title)
+  val stopBody = stringResource(MR.strings.discover_stop_body_format, serviceTitle)
+  val activatedMessage = stringResource(MR.strings.discover_activated_format, serviceTitle)
   val deactivatedMessage = stringResource(MR.strings.discover_deactivated_notice)
 
   ColumnWithScrollBar {
-    AppBarTitle(service.title)
+    AppBarTitle(serviceTitle)
     Column(
       Modifier.padding(horizontal = PopopxSpace.gutter),
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
@@ -810,7 +825,7 @@ private fun PopopxDiscoverServiceDetailPage(service: PopopxNodeServiceId, onEngi
       // What it does.
       PopopxCard {
         PopopxDiscoverCardTitle(stringResource(MR.strings.discover_detail_highlights_title))
-        service.highlights.forEach { highlight ->
+        serviceHighlights.forEach { highlight ->
           Row(
             Modifier.padding(vertical = 2.dp),
             verticalAlignment = Alignment.Top,
@@ -900,7 +915,7 @@ private fun PopopxDiscoverServiceDetailPage(service: PopopxNodeServiceId, onEngi
       // The three commands, previewed; nothing here is tappable (PopopxDiscoverDetailMenuCard).
       PopopxCard {
         PopopxDiscoverCardTitle(stringResource(MR.strings.discover_menu))
-        service.menuActions.forEach { action ->
+        serviceMenuActions.forEach { action ->
           Row(
             Modifier.fillMaxWidth().padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1008,14 +1023,18 @@ private fun PopopxDiscoverServiceDetailPage(service: PopopxNodeServiceId, onEngi
               showServiceRoom(service)
             }
             is PopopxActivationResult.AlreadyActive -> notifyChanged()
-            is PopopxActivationResult.ActivationNotSupported -> toast.show(result.notice, PopopxToastTone.Warning)
+            is PopopxActivationResult.ActivationNotSupported ->
+              toast.show(popopxDiscoverActivationUnsupportedNotice(service), PopopxToastTone.Warning)
             is PopopxActivationResult.ChargeRefused -> {
               // The only failure one tap can fix goes straight to the top-up page (iOS `report`).
-              toast.show(result.notice, PopopxToastTone.Warning)
+              toast.show(
+                popopxDiscoverInsufficientCreditsNotice(service, result.required, result.balance),
+                PopopxToastTone.Warning
+              )
               showPopopxBadgePaywall()
             }
             is PopopxActivationResult.PersistenceFailed -> {
-              toast.show(result.notice, PopopxToastTone.Warning)
+              toast.show(popopxDiscoverPersistenceFailedNotice(), PopopxToastTone.Warning)
               notifyChanged()
             }
           }
@@ -1067,13 +1086,14 @@ private fun PopopxDiscoverServiceDetailPage(service: PopopxNodeServiceId, onEngi
 
 @Composable
 private fun PopopxDiscoverDetailHero(service: PopopxNodeServiceId, status: PopopxDiscoverServiceStatus) {
+  val serviceTitle = service.localizedTitle()
   Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
       PopopxDiscoverMonogram(service, 44.dp)
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(service.title, style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
+        Text(serviceTitle, style = PopopxTypeScale.title2, color = MaterialTheme.colors.onBackground)
         Text(
-          service.tagline,
+          service.localizedTagline(),
           style = PopopxTypeScale.subheadline,
           color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
         )
@@ -1081,7 +1101,7 @@ private fun PopopxDiscoverDetailHero(service: PopopxNodeServiceId, status: Popop
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
       PopopxDiscoverStatusBadge(status)
-      Text(service.nodeDisplayName, style = PopopxTypeScale.metricSmall, color = PopopxLabelHint, maxLines = 1)
+      Text(serviceTitle, style = PopopxTypeScale.metricSmall, color = PopopxLabelHint, maxLines = 1)
     }
     Text(
       stringResource(MR.strings.discover_detail_runs_on_node),
@@ -1173,7 +1193,7 @@ private fun PopopxDiscoverServiceRoomPage(service: PopopxNodeServiceId) {
 
   Column(Modifier.fillMaxSize()) {
     ColumnWithScrollBar(Modifier.weight(1f)) {
-      AppBarTitle(service.title)
+      AppBarTitle(service.localizedTitle())
       Column(
         Modifier.padding(horizontal = PopopxSpace.gutter),
         verticalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
@@ -1251,7 +1271,7 @@ private fun PopopxDiscoverRoomHeader(
       PopopxDiscoverMonogram(service, 38.dp)
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
-          service.tagline,
+          service.localizedTagline(),
           style = PopopxTypeScale.subheadline,
           color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
         )
@@ -1287,7 +1307,7 @@ private fun PopopxDiscoverRoomEmpty(service: PopopxNodeServiceId, modifier: Modi
       color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
       modifier = Modifier.padding(top = PopopxSpace.xxs)
     )
-    service.highlights.forEach { highlight ->
+    service.localizedHighlights().forEach { highlight ->
       Row(
         Modifier.padding(top = PopopxSpace.xxs),
         verticalAlignment = Alignment.Top,
@@ -1357,7 +1377,7 @@ private fun PopopxDiscoverResultCardRow(card: PopopxNodeResultCard) {
       horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
       Icon(painterResource(MR.images.ic_desktop), null, Modifier.size(9.dp), tint = PopopxMeshInk)
-      Text(card.serviceId.nodeDisplayName, style = PopopxTypeScale.micro, color = PopopxMeshInk, maxLines = 1)
+      Text(card.serviceId.localizedTitle(), style = PopopxTypeScale.micro, color = PopopxMeshInk, maxLines = 1)
     }
   }
 }
@@ -1391,7 +1411,7 @@ private fun PopopxDiscoverRoomMenuBar(
       horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      service.menuActions.forEach { action ->
+      service.localizedMenuActions().forEach { action ->
         val busy = sendingId == action.id
         val enabled = canSend && sendingId == null
         Row(
@@ -1942,7 +1962,7 @@ private fun PopopxNodePairingSheet(close: () -> Unit) {
             }
           }
           is PopopxPairingAccept.Rejected -> Text(
-            PopopxDiscoverCopy.GENERIC_PAIRING_NOTICE,
+            stringResource(MR.strings.discover_pairing_generic_notice),
             style = PopopxTypeScale.subheadline,
             color = MaterialTheme.colors.error,
             modifier = Modifier.padding(top = PopopxSpace.xs)
