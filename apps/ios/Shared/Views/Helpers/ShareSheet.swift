@@ -31,7 +31,13 @@ func showShareSheet(items: [Any], completed: (() -> Void)? = nil) {
             activityViewController.completionWithItemsHandler = { _, _, _, _ in
                 completed()
             }
-        }        
+        }
+        // On iPad the share sheet is a popover — without an anchor UIKit throws at presentation.
+        if let popover = activityViewController.popoverPresentationController {
+            popover.sourceView = topController.view
+            popover.sourceRect = CGRect(x: topController.view.bounds.midX, y: topController.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
         topController.present(activityViewController, animated: true)
     }
 }
