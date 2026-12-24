@@ -157,7 +157,7 @@ func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool 
         retryNum: retryNum,
         shouldContinue: { inProgress == nil || inProgress?.boxedValue == true },
         isRetryable: { (r: APIResult<R>) -> Bool in
-            if case let .error(e) = r { return retryableConnectAlert(e, silentRetries: silentRetries) != nil }
+            if case let .error(e) = r { return retryableNetworkErrorAlert(e) != nil }
             return false
         },
         send: { (n: Int32) -> APIResult<R> in
@@ -165,7 +165,7 @@ func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool 
         }
     )
     if inProgress == nil || inProgress?.boxedValue == true,
-       case let .error(e) = r, let alert = retryableConnectAlert(e, silentRetries: silentRetries) {
+       case let .error(e) = r, let alert = retryableNetworkErrorAlert(e) {
         return await withCheckedContinuation { cont in
             showRetryAlert(
                 alert,
@@ -244,18 +244,6 @@ func retryableNetworkErrorAlert(_ e: ChatError) -> (title: String, message: Stri
     )
     default: nil
     }
-}
-
-/// The connect failover also treats a fence timeout as "no answer yet": `chatApiSendCmd` reports
-/// `unexpectedResult(type: "timeout")` when the core kept the command past its deadline. Only the
-/// silent-retry callers (connect plan, accept, prepared contact/group) re-issue it.
-func retryableConnectAlert(_ e: ChatError, silentRetries: Int) -> (title: String, message: String)? {
-    if let alert = retryableNetworkErrorAlert(e) { return alert }
-    guard silentRetries > 0, case .unexpectedResult(type: "timeout") = e else { return nil }
-    return (
-        title: NSLocalizedString("Connection timeout", comment: "alert title"),
-        message: NSLocalizedString("The service did not respond. Please try again.", comment: "alert message")
-    )
 }
 
 func serverErrorAlertMessage(_ addr: String) -> String {
@@ -361,6 +349,19 @@ enum PopopxConnectFailover {
     }
 }
 
+/// The fence for one command-lane job. The connect family makes the link and relay/SMP round
+/// trips the link names before the core answers, so it runs under `PopopxTimeouts.connectFence`;
+/// every other command is one core wait and keeps `PopopxTimeouts.ffiFence`.
+func commandFence(_ cmd: ChatCommand) -> Duration {
+    switch cmd {
+    case .apiConnectPlan, .apiConnect, .apiConnectPreparedContact, .apiConnectPreparedGroup,
+         .apiConnectContactViaAddress:
+        return PopopxTimeouts.connectFence
+    default:
+        return PopopxTimeouts.ffiFence
+    }
+}
+
 // Spec: spec/api.md#chatApiSendCmd
 @inline(__always)
 func chatApiSendCmd<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDelay: Double? = nil, ctrl: chat_ctrl? = nil, retryNum: Int32 = 0, log: Bool = true) async -> APIResult<R> {
@@ -371,7 +372,7 @@ func chatApiSendCmd<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, b
     // The core call blocks its thread for up to its own 15 s receive wait; it runs on the serial
     // command lane instead of whichever cooperative-pool thread picked the task up.
     do {
-        return try await HaskellFFIExecutor.shared.runCommand("chat_send_cmd") {
+        return try await HaskellFFIExecutor.shared.runCommand("chat_send_cmd", fence: commandFence(cmd)) {
             chatApiSendCmdSync(cmd, bgTask: bgTask, bgDelay: bgDelay, ctrl: ctrl, retryNum: retryNum, log: log)
         }
     } catch {
@@ -1524,7 +1525,13 @@ func contactAlreadyExistsAlert(_ contact: Contact) async {
 }
 
 private func connectionErrorAlert<R>(_ r: APIResult<R>) -> (title: String, message: String?) {
-    networkErrorAlert(r) ?? (
+    if case .error(.unexpectedResult(type: "timeout")) = r {
+        return (
+            title: NSLocalizedString("Connection timeout", comment: "alert title"),
+            message: NSLocalizedString("The service did not respond. Please try again.", comment: "alert message")
+        )
+    }
+    return networkErrorAlert(r) ?? (
         title: NSLocalizedString("Connection error", comment: ""),
         message: String.localizedStringWithFormat(NSLocalizedString("Error: %@", comment: ""), responseError(r.unexpected))
     )

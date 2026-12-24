@@ -259,16 +259,50 @@ final class PopopxConnectFailoverTests: XCTestCase {
         XCTAssertNil(retryableNetworkErrorAlert(badCertificate))
     }
 
-    func testFenceTimeoutIsRetryableOnlyForTheSilentConnectFailover() {
+    func testFenceTimeoutIsNotARetryableConnectFailure() {
+        // Only a transient network error re-issues a connect command. A fence timeout is the
+        // abandoned job still holding the serial lane: a re-issue runs after that job finished and
+        // re-plays a command whose effect may already be in place (a prepared-group retry then
+        // hits the group_members unique key and shows "Connection error" for a join that worked).
         let fenceTimeout = ChatError.unexpectedResult(type: "timeout")
-        XCTAssertNotNil(retryableConnectAlert(fenceTimeout, silentRetries: PopopxConnectFailover.maximumRetries))
-        XCTAssertNil(retryableConnectAlert(fenceTimeout, silentRetries: 0))
+        XCTAssertNil(retryableNetworkErrorAlert(fenceTimeout))
         // A response mismatch for another command type is not a transient failure.
-        XCTAssertNil(retryableConnectAlert(.unexpectedResult(type: "contact"), silentRetries: PopopxConnectFailover.maximumRetries))
+        XCTAssertNil(retryableNetworkErrorAlert(.unexpectedResult(type: "contact")))
         let badCertificate = ChatError.errorAgent(agentError: .BROKER(brokerAddress: "smp1.example.invalid", brokerErr: .NETWORK(networkError: .unknownCAError)))
-        XCTAssertNil(retryableConnectAlert(badCertificate, silentRetries: PopopxConnectFailover.maximumRetries))
+        XCTAssertNil(retryableNetworkErrorAlert(badCertificate))
         let transient = ChatError.errorAgent(agentError: .BROKER(brokerAddress: "smp1.example.invalid", brokerErr: .TIMEOUT))
-        XCTAssertNotNil(retryableConnectAlert(transient, silentRetries: 0))
+        XCTAssertNotNil(retryableNetworkErrorAlert(transient))
+    }
+}
+
+final class PopopxCommandFenceTests: XCTestCase {
+    private func seconds(_ duration: Duration) -> Double {
+        let c = duration.components
+        return Double(c.seconds) + Double(c.attoseconds) / 1e18
+    }
+
+    func testConnectFenceSitsAboveTheSingleWaitFence() {
+        XCTAssertEqual(seconds(PopopxTimeouts.connectFence), 120, accuracy: 1e-9)
+        XCTAssertGreaterThan(PopopxTimeouts.connectFence, PopopxTimeouts.ffiFence)
+    }
+
+    func testConnectFamilyGetsTheConnectFence() {
+        let commands: [ChatCommand] = [
+            .apiConnectPlan(userId: 1, connLink: "", resolveMode: .unknown, linkOwnerSig: nil),
+            .apiConnect(userId: 1, incognito: false, connLink: CreatedConnLink(connFullLink: "", connShortLink: nil)),
+            .apiConnectPreparedContact(contactId: 1, incognito: false, msg: nil),
+            .apiConnectPreparedGroup(groupId: 1, incognito: false, msg: nil),
+            .apiConnectContactViaAddress(userId: 1, incognito: false, contactId: 1),
+        ]
+        for cmd in commands {
+            XCTAssertEqual(commandFence(cmd), PopopxTimeouts.connectFence, cmd.cmdType)
+        }
+    }
+
+    func testEveryOtherCommandKeepsTheDefaultFence() {
+        for cmd: ChatCommand in [.showActiveUser, .listUsers, .apiGetChats(userId: 1)] {
+            XCTAssertEqual(commandFence(cmd), PopopxTimeouts.ffiFence, cmd.cmdType)
+        }
     }
 }
 

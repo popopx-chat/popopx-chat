@@ -31,6 +31,15 @@ public enum PopopxTimeouts {
     public static let ffiInternalMicros: Int32 = 15_000_000
     /// Outer fence for one command-lane job: above `ffiInternalMicros` on purpose.
     public static let ffiFence: Duration = .seconds(20)
+    /// Outer fence for one connect-family command (`apiConnectPlan`, `apiConnect`,
+    /// `apiConnectPreparedContact`, `apiConnectPreparedGroup`, `apiConnectContactViaAddress`).
+    /// Those commands walk a short link and then the relay/SMP round trips the link names before
+    /// the core answers, so a healthy command outlives `ffiFence` — measured: a channel join whose
+    /// relays were still connecting when the 20 s fence abandoned it, and a link plan still
+    /// waiting at 20 s. This row bounds the whole exchange instead. It is still a fence against a
+    /// wedged lane, not a budget: past it the abandoned job may still hold the serial lane and
+    /// apply its effect, so the command is never re-issued.
+    public static let connectFence: Duration = .seconds(120)
     /// A stack-rooted decode that produced no result for this long has wedged its thread.
     public static let stackDecodeWatchdog: Duration = .seconds(10)
     /// Breather between receive iterations when messages are flowing.
