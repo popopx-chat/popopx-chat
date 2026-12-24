@@ -3769,6 +3769,42 @@ final class PopopxNativeTextEditorReentrancyTests: XCTestCase {
                        "the sync carries the caret UIKit actually applied, not the stale (99,0)")
     }
 
+    /// The legacy composer's caret sync is deferred out of the delegate call, so a SwiftUI
+    /// re-render can run before the binding catches up. `updateUIView`'s caret push used to take
+    /// that lagging binding as an instruction and reset the caret to the start after every
+    /// keystroke, scrambling typed text (R5G-I1-1 arrived as 1-1I-G5R on device).
+    func testStaleBindingDoesNotPullTheCaretBackAfterATypingStep() {
+        let i = Inputs()
+        let field = makeField(i)   // binding (0,0); caret at the end of "hello"
+
+        field.textViewDidChangeSelection(field)   // UIKit's callback after a keystroke moved the caret
+        XCTAssertTrue(i.range.writes.isEmpty, "the write-back must stay queued out of the delegate call")
+
+        // SwiftUI re-renders before the queued write lands: the selectedRange binding still holds
+        // the pre-edit (0,0) while the caret has already moved to 5.
+        field.applySelectedRangeFromSwiftUI(i.range.value)
+        XCTAssertEqual(field.selectedRange, NSRange(location: 5, length: 0),
+                       "a lagging binding reset the user's caret to the start of the text")
+
+        pump()
+        XCTAssertEqual(i.range.value, NSRange(location: 5, length: 0),
+                       "the queued write-back never reached the binding")
+    }
+
+    func testHostCaretInjectionStillAppliesWhenNoWriteBackIsQueued() {
+        let i = Inputs()
+        let field = makeField(i)
+        pump()
+
+        field.applySelectedRangeFromSwiftUI(NSRange(location: 2, length: 0))
+        XCTAssertEqual(field.selectedRange, NSRange(location: 2, length: 0),
+                       "the host's caret injection must still move the caret")
+
+        pump()
+        XCTAssertEqual(i.range.value, NSRange(location: 2, length: 0),
+                       "after the injection the binding must agree with UIKit")
+    }
+
     func testClampedSelectionReconcilesAfterTheUpdateCycle() {
         let i = Inputs()
         let field = makeField(i)

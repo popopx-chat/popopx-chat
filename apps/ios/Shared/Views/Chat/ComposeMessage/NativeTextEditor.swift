@@ -80,7 +80,7 @@ struct NativeTextEditor: UIViewRepresentable {
         }
         // Never move the caret while an input method (pinyin/candidate composition) owns the text.
         if field.markedTextRange == nil && field.selectedRange != selectedRange {
-            field.selectedRange = selectedRange
+            field.applySelectedRangeFromSwiftUI(selectedRange)
         }
 // This block causes delays in closing keyboard when navigating from chat view to chat list.
 // It is also a candidate for iOS 26.1 freeze.
@@ -108,6 +108,10 @@ class CustomUITextField: UITextView, UITextViewDelegate {
     var onFocusChanged: (Bool) -> Void = { focused in }
     /// Set while SwiftUI runs `updateUIView`; the delegate must not write bindings back during it.
     var isUpdatingFromSwiftUI = false
+    /// The caret UIKit applied for a user edit whose binding write-back is still queued on the main
+    /// loop. While it stands, the `selectedRange` binding is the lagging side: pushing it onto the
+    /// field in `updateUIView` would pull the caret back to the start after every keystroke.
+    private(set) var pendingSelection: NSRange? = nil
 
     private let placeholderLabel: UILabel = UILabel()
 
@@ -289,12 +293,31 @@ class CustomUITextField: UITextView, UITextViewDelegate {
         // write when the caret or the binding has moved on by the time it runs.
         if isUpdatingFromSwiftUI { return }
         let actual = textView.selectedRange
-        guard parent?.selectedRange != actual else { return }
+        guard parent?.selectedRange != actual else {
+            if pendingSelection == actual { pendingSelection = nil }
+            return
+        }
+        pendingSelection = actual
         DispatchQueue.main.async { [weak self] in
-            guard let self = self, self.selectedRange == actual,
-                  let parent = self.parent, parent.selectedRange != actual else { return }
+            guard let self = self, self.selectedRange == actual else { return }
+            if self.pendingSelection == actual { self.pendingSelection = nil }
+            guard let parent = self.parent, parent.selectedRange != actual else { return }
             parent.selectedRange = actual
         }
+    }
+
+    /// `updateUIView`'s caret push. A binding that still trails the caret by the queued write-back
+    /// (`pendingSelection == selectedRange`) is an echo of the last keystroke, not an instruction:
+    /// pushing it back would reset the caret to where it was before the edit.
+    func applySelectedRangeFromSwiftUI(_ range: NSRange) {
+        guard markedTextRange == nil else { return }
+        if selectedRange == range {
+            if pendingSelection == range { pendingSelection = nil }
+            return
+        }
+        if pendingSelection == selectedRange { return }
+        pendingSelection = nil
+        selectedRange = range
     }
 
     /// UIKit clamps a selection the new text can no longer hold (external clear, draft injection),
@@ -304,9 +327,11 @@ class CustomUITextField: UITextView, UITextViewDelegate {
     func reconcileSelectionAfterSwiftUIUpdate() {
         let actual = selectedRange
         guard let parent = parent, parent.selectedRange != actual else { return }
+        pendingSelection = actual
         DispatchQueue.main.async { [weak self] in
-            guard let self = self, self.selectedRange == actual,
-                  let parent = self.parent, parent.selectedRange != actual else { return }
+            guard let self = self, self.selectedRange == actual else { return }
+            if self.pendingSelection == actual { self.pendingSelection = nil }
+            guard let parent = self.parent, parent.selectedRange != actual else { return }
             parent.selectedRange = actual
         }
     }
