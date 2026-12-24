@@ -40,13 +40,22 @@ public enum PopopxTimeouts {
     /// wedged lane, not a budget: past it the abandoned job may still hold the serial lane and
     /// apply its effect, so the command is never re-issued.
     public static let connectFence: Duration = .seconds(120)
+    /// Outer fence for the channel-creation command `apiNewPublicGroup`. Like the connect family
+    /// it makes relay round trips before the core answers — it creates the group link, then adds
+    /// up to three relays (short-link request, join connection) concurrently — so a healthy
+    /// command outlives `ffiFence`: measured on I1, the 20 s fence abandoned the command at
+    /// 20.0 s with the creation still in flight. Still a fence against a wedged lane, not a
+    /// budget: a fence timeout is not a retryable error, so the abandoned command is never
+    /// re-issued.
+    public static let channelCreateCommandFence: Duration = .seconds(120)
     /// Outer fence for the create-channel fallback, the deadline that ends the "Creating channel"
     /// spinner. The chain it guards is longer than one command: the server read
     /// (`apiGetUserServers`, `ffiFence`), a relay TLS probe round (3 s ceiling), then
     /// `apiNewPublicGroup` through `PopopxCreationFailover` (up to 3 attempts, each behind
-    /// `ffiFence`, with backoff) — about 85 s worst case. Measured: the 15 s action-gate default
-    /// expired a healthy creation mid-chain and the Retry surface appeared instead of the link.
-    public static let channelCreateFence: Duration = .seconds(120)
+    /// `channelCreateCommandFence`, with backoff) — about 385 s worst case. Measured: the 15 s
+    /// action-gate default expired a healthy creation mid-chain and the Retry surface appeared
+    /// instead of the link, and a 20 s command fence cut the creation itself short.
+    public static let channelCreateFence: Duration = .seconds(420)
     /// A stack-rooted decode that produced no result for this long has wedged its thread.
     public static let stackDecodeWatchdog: Duration = .seconds(10)
     /// Breather between receive iterations when messages are flowing.

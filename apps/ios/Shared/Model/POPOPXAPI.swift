@@ -349,14 +349,17 @@ enum PopopxConnectFailover {
     }
 }
 
-/// The fence for one command-lane job. The connect family makes the link and relay/SMP round
-/// trips the link names before the core answers, so it runs under `PopopxTimeouts.connectFence`;
-/// every other command is one core wait and keeps `PopopxTimeouts.ffiFence`.
+/// The fence for one command-lane job. The connect family and channel creation make the link
+/// and relay round trips the link names before the core answers, so they run under
+/// `PopopxTimeouts.connectFence` and `PopopxTimeouts.channelCreateCommandFence`; every other
+/// command is one core wait and keeps `PopopxTimeouts.ffiFence`.
 func commandFence(_ cmd: ChatCommand) -> Duration {
     switch cmd {
     case .apiConnectPlan, .apiConnect, .apiConnectPreparedContact, .apiConnectPreparedGroup,
          .apiConnectContactViaAddress:
         return PopopxTimeouts.connectFence
+    case .apiNewPublicGroup:
+        return PopopxTimeouts.channelCreateCommandFence
     default:
         return PopopxTimeouts.ffiFence
     }

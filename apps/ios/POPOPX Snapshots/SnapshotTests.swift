@@ -4017,11 +4017,15 @@ final class PopopxChannelCreationStateTests: XCTestCase {
 
     func testTheFallbackFenceCoversTheWholeCreationChain() {
         // The chain is the server read + a relay probe round + apiNewPublicGroup through
-        // PopopxCreationFailover: each command waits behind ffiFence (20 s), so the 15 s
-        // action-gate default expired healthy attempts mid-chain. The fallback must sit above
-        // the whole chain, not at the single-wait fence it is built from.
-        XCTAssertEqual(PopopxTimeouts.channelCreateFence, .seconds(120))
-        XCTAssertGreaterThan(PopopxTimeouts.channelCreateFence, PopopxTimeouts.ffiFence)
+        // PopopxCreationFailover: the creation command walks relay round trips of its own, so it
+        // runs under channelCreateCommandFence (not the 20 s ffiFence), and the failover may
+        // issue up to three attempts with backoff. The fallback must sit above that whole chain,
+        // not at the single-wait fence it is built from.
+        XCTAssertEqual(PopopxTimeouts.channelCreateCommandFence, .seconds(120))
+        XCTAssertEqual(PopopxTimeouts.channelCreateFence, .seconds(420))
+        let threeAttempts = PopopxTimeouts.channelCreateCommandFence * 3
+        XCTAssertGreaterThan(PopopxTimeouts.channelCreateFence, threeAttempts + PopopxTimeouts.ffiFence)
+        XCTAssertGreaterThan(PopopxTimeouts.channelCreateCommandFence, PopopxTimeouts.ffiFence)
     }
 
     func testTheCreateChannelFallbackArmsOnTheChannelCreateFence() throws {

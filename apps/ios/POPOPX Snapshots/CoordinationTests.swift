@@ -304,6 +304,22 @@ final class PopopxCommandFenceTests: XCTestCase {
             XCTAssertEqual(commandFence(cmd), PopopxTimeouts.ffiFence, cmd.cmdType)
         }
     }
+
+    func testChannelCreationCommandGetsItsOwnRelayRoundTripFence() {
+        // apiNewPublicGroup creates the group link and adds up to three relays (short-link
+        // request, join connection) before the core answers; measured on I1, the 20 s
+        // single-wait fence abandoned the command at 20.0 s while the creation was still in
+        // flight, so it needs a fence above ffiFence.
+        let cmd = ChatCommand.apiNewPublicGroup(
+            userId: 1,
+            incognito: false,
+            relayIds: [1],
+            groupProfile: GroupProfile(displayName: "R5CH", fullName: "")
+        )
+        XCTAssertEqual(commandFence(cmd), PopopxTimeouts.channelCreateCommandFence)
+        XCTAssertEqual(seconds(PopopxTimeouts.channelCreateCommandFence), 120, accuracy: 1e-9)
+        XCTAssertGreaterThan(PopopxTimeouts.channelCreateCommandFence, PopopxTimeouts.ffiFence)
+    }
 }
 
 final class PopopxConnectPreparedResultTests: XCTestCase {
