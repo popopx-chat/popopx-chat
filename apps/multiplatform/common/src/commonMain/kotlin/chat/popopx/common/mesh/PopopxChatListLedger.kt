@@ -29,9 +29,11 @@ data class PopopxChatListLedgerSnapshot(
       queue: PopopxOfflineQueue = PopopxOfflineQueue.shared,
       nowMs: Long = System.currentTimeMillis(),
     ): PopopxChatListLedgerSnapshot = try {
+      val offlineEntries = queue.entries(nowMs)
+      PopopxOfflineQueueReconciler.restoreBridgeAckState(offlineEntries)
       PopopxChatListLedgerSnapshot(
         syntheticMessages = synthetic.messages(),
-        offlineEntries = queue.entries(nowMs),
+        offlineEntries = offlineEntries,
       )
     } catch (e: CancellationException) {
       throw e

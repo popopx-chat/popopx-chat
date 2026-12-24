@@ -578,6 +578,7 @@ class PopopxDirectMeshIngress(
 
   fun start() {
     if (isPumping) return
+    PopopxOfflineQueueReconciler.restoreBridgeAckState(offlineQueue.entries())
     dedup.preload()
     val channel = hub.subscribe()
     stream = channel
@@ -614,7 +615,7 @@ class PopopxDirectMeshIngress(
     if (event is PopopxMeshEvent.BridgedAck) {
       if (!event.ack.accepted) return false
       PopopxDirectMeshBridgeAck.mark(event.ack.messageId)
-      PopopxOfflineMessaging.markBleSent(event.ack.messageId, viaBridge = true, store = offlineQueue)
+      PopopxOfflineMessaging.markBridgedAcked(event.ack.messageId, store = offlineQueue)
       return true
     }
     val inbound = (event as? PopopxMeshEvent.Inbound)?.inbound ?: return false
@@ -640,7 +641,7 @@ class PopopxDirectMeshIngress(
         when (val frame = body.frame) {
           is PopopxMeshControlFrame.BridgedAck -> {
             PopopxDirectMeshBridgeAck.mark(frame.messageId)
-            PopopxOfflineMessaging.markBleSent(frame.messageId, viaBridge = true, store = offlineQueue)
+            PopopxOfflineMessaging.markBridgedAcked(frame.messageId, store = offlineQueue)
             true
           }
           is PopopxMeshControlFrame.DeliveryAck -> {

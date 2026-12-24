@@ -85,6 +85,7 @@ data class PopopxOfflineQueueEntry(
   @SerialName("ble_delivered") val bleDelivered: Boolean = phase != PopopxOfflinePhase.QUEUED,
   @SerialName("pending_smp") val pendingSmp: Boolean = phase == PopopxOfflinePhase.QUEUED,
   @SerialName("bridged_uplift") val bridgedUplift: Boolean = false,
+  @SerialName("bridged_acked") val bridgedAcked: Boolean = false,
 ) {
   val key: String get() = PopopxOfflineQueue.normalizeKey(messageId) ?: ""
 
@@ -248,13 +249,18 @@ class PopopxOfflineQueue(
   fun markBleSent(
     messageId: String,
     nowMs: Long = System.currentTimeMillis(),
+    bridgedAcked: Boolean = false,
   ): Boolean = updateEntry(messageId) { current ->
     val nextPhase = if (current.phase.rank < PopopxOfflinePhase.SENT.rank) {
       PopopxOfflinePhase.SENT
     } else {
       current.phase
     }
-    val changed = nextPhase != current.phase || !current.bleDelivered || current.pendingSmp
+    val nextBridgedAcked = current.bridgedAcked || bridgedAcked
+    val changed = nextPhase != current.phase ||
+      !current.bleDelivered ||
+      current.pendingSmp ||
+      nextBridgedAcked != current.bridgedAcked
     if (!changed) {
       null
     } else {
@@ -263,9 +269,19 @@ class PopopxOfflineQueue(
         updatedAtMs = nowMs,
         bleDelivered = true,
         pendingSmp = false,
+        bridgedAcked = nextBridgedAcked,
       )
     }
   }
+
+  /**
+   * Persists the trusted relay `bridged_ack` single-check metadata alongside the sent phase so a
+   * process restart can restore the bubble label from the ledger.
+   */
+  fun markBridgedAcked(
+    messageId: String,
+    nowMs: Long = System.currentTimeMillis(),
+  ): Boolean = markBleSent(messageId, nowMs = nowMs, bridgedAcked = true)
 
   /** Marks a message whose mesh carrier was sealed under the router id before its SMP wire id exists. */
   fun markBridgedUplift(
@@ -520,6 +536,13 @@ object PopopxOfflineQueueReconciler {
     return pending.sortedWith(compareBy({ it.createdAtMs }, { it.localItemId }))
   }
 
+  /** Rehydrates the in-memory bridged single-check state from persisted ledger entries. */
+  fun restoreBridgeAckState(entries: List<PopopxOfflineQueueEntry>) {
+    for (entry in entries) {
+      if (entry.bridgedAcked) PopopxDirectMeshBridgeAck.mark(entry.messageId)
+    }
+  }
+
   /**
    * Restores optimistic rows for a direct chat reload. `pruneExisting` retires ledger entries whose
    * real database row is already loaded; memory-only bridge chats keep their entries while still
@@ -544,13 +567,15 @@ object PopopxOfflineQueueReconciler {
         if (uuid != null) realKeys.add(uuid)
       }
     }
+    val entries = store.entries(contactId, nowMs)
+    restoreBridgeAckState(entries)
     if (pruneExisting && realKeys.isNotEmpty()) {
-      for (entry in store.entries(contactId, nowMs)) {
+      for (entry in entries) {
         val key = PopopxOfflineQueue.normalizeKey(entry.messageId) ?: continue
         if (key in realKeys) store.remove(key)
       }
     }
-    return pendingRestore(store.entries(contactId, nowMs), contactId, existingKeys)
+    return pendingRestore(entries, contactId, existingKeys)
       .map { it.toChatItem() }
   }
 
@@ -671,9 +696,12 @@ object PopopxOfflineMessaging {
     viaBridge: Boolean = false,
     nowMs: Long = System.currentTimeMillis(),
     store: PopopxOfflineQueue = PopopxOfflineQueue.shared,
+    bridgedAcked: Boolean = false,
   ): Boolean {
     val existing = withContext(Dispatchers.IO) { store.entry(messageId) } ?: return false
-    val changed = withContext(Dispatchers.IO) { store.markBleSent(existing.messageId, nowMs) }
+    val changed = withContext(Dispatchers.IO) {
+      store.markBleSent(existing.messageId, nowMs, bridgedAcked = bridgedAcked)
+    }
     val entry = withContext(Dispatchers.IO) { store.entry(existing.messageId) } ?: return changed
     val refreshed = refreshStatus(entry, entry.status())
     Log.i(
@@ -684,6 +712,18 @@ object PopopxOfflineMessaging {
     )
     return changed
   }
+
+  suspend fun markBridgedAcked(
+    messageId: String,
+    nowMs: Long = System.currentTimeMillis(),
+    store: PopopxOfflineQueue = PopopxOfflineQueue.shared,
+  ): Boolean = markBleSent(
+    messageId = messageId,
+    viaBridge = true,
+    nowMs = nowMs,
+    store = store,
+    bridgedAcked = true,
+  )
 
   suspend fun markBridgedUplift(
     messageId: String,

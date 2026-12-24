@@ -41,6 +41,7 @@ import chat.popopx.common.mesh.meshHexToBytes
 import chat.popopx.common.model.CIContent
 import chat.popopx.common.model.CIDirection
 import chat.popopx.common.model.CIStatus
+import chat.popopx.common.model.CIMeta
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatItem
 import chat.popopx.common.model.Contact
@@ -49,6 +50,9 @@ import chat.popopx.common.model.MsgContent
 import chat.popopx.common.model.SndCIStatusProgress
 import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
+import chat.popopx.common.views.chat.item.popopxIsBridged
+import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -307,6 +311,7 @@ class PopopxDirectMeshFallbackTest {
     bridgeService: PopopxMeshBridgeService? = null,
     secretsA: FakeMeshSecrets = FakeMeshSecrets(),
     secretsB: FakeMeshSecrets = FakeMeshSecrets(),
+    nowMillis: () -> Long = { System.currentTimeMillis() },
   ): DuplexPair {
     val wireA = DuplexMeshWire(mtu = 4096)
     val wireB = DuplexMeshWire(mtu = 4096)
@@ -320,7 +325,7 @@ class PopopxDirectMeshFallbackTest {
       transport = wireA,
       hub = hubA,
       secrets = secretsA,
-      nowMillis = { System.currentTimeMillis() },
+      nowMillis = nowMillis,
       relayDelay = { 0.0 },
       bridgeService = bridgeService,
     )
@@ -329,7 +334,7 @@ class PopopxDirectMeshFallbackTest {
       transport = wireB,
       hub = hubB,
       secrets = secretsB,
-      nowMillis = { System.currentTimeMillis() },
+      nowMillis = nowMillis,
       relayDelay = { 0.0 },
       bridgeService = bridgeService,
     )
@@ -395,6 +400,86 @@ class PopopxDirectMeshFallbackTest {
       }
       error("unreachable")
     }
+
+  @Test
+  fun inboundPpxid1SendsBlePeerAckAndSuppressesDuplicateBeacons() = runBlocking {
+    val baseNow = 1_800_000_000_000L
+    var now = baseNow
+    val secretsA = FakeMeshSecrets()
+    val pair = pair(secretsA = secretsA, nowMillis = { now })
+    val contactId = 91L
+    val bound = assertNotNull(
+      PopopxMeshContactLinkStore(secretsA).bind(
+        contactId,
+        pair.b.localMeshFingerprintHex,
+        "smp://peer-b@relay.example/q",
+        nowMillis = 1L,
+      ),
+    )
+    assertNull(bound.meshPublicKeyHex)
+    try {
+      pair.start()
+      withTimeout(5_000) {
+        while (true) {
+          val link = PopopxMeshContactLinkStore(secretsA).forContact(contactId).singleOrNull()
+          if (link?.meshPublicKeyHex == pair.b.localMeshPublicKeyHex) break
+          delay(10)
+        }
+      }
+      val handshakeAdopted = assertNotNull(
+        PopopxMeshContactLinkStore(secretsA).forContact(contactId).singleOrNull(),
+      )
+      assertEquals(pair.b.localMeshPublicKeyHex, handshakeAdopted.meshPublicKeyHex)
+      assertEquals(baseNow, handshakeAdopted.updatedAtMillis)
+
+      // Outside the dedup window: a fresh PPXID1 beacon is adopted and ACKed over BLE.
+      now = baseNow + 31_000L
+      val firstId = pair.b.sendControl(
+        PopopxMeshControlFrame.MeshIdentity(pair.b.localMeshPublicKeyHex),
+        pair.a.localMeshPublicKeyHex,
+      )
+      val firstAck = awaitMeshControl(pair.eventsB) {
+        it is PopopxMeshControlFrame.DeliveryAck && it.messageId == firstId
+      }
+      assertEquals(firstId, (firstAck as PopopxMeshControlFrame.DeliveryAck).messageId)
+      val afterFirst = assertNotNull(
+        PopopxMeshContactLinkStore(secretsA).forContact(contactId).singleOrNull(),
+      )
+      assertEquals(now, afterFirst.updatedAtMillis)
+
+      // A repeated beacon inside the window is still ACKed but has no adoption side effects.
+      now += 1_000L
+      val duplicateId = pair.b.sendControl(
+        PopopxMeshControlFrame.MeshIdentity(pair.b.localMeshPublicKeyHex),
+        pair.a.localMeshPublicKeyHex,
+      )
+      val duplicateAck = awaitMeshControl(pair.eventsB) {
+        it is PopopxMeshControlFrame.DeliveryAck && it.messageId == duplicateId
+      }
+      assertEquals(duplicateId, (duplicateAck as PopopxMeshControlFrame.DeliveryAck).messageId)
+      val afterDuplicate = assertNotNull(
+        PopopxMeshContactLinkStore(secretsA).forContact(contactId).singleOrNull(),
+      )
+      assertEquals(afterFirst.updatedAtMillis, afterDuplicate.updatedAtMillis)
+
+      // Once the window lapses the same beacon is processed again.
+      now = afterFirst.updatedAtMillis + 31_000L
+      val laterId = pair.b.sendControl(
+        PopopxMeshControlFrame.MeshIdentity(pair.b.localMeshPublicKeyHex),
+        pair.a.localMeshPublicKeyHex,
+      )
+      val laterAck = awaitMeshControl(pair.eventsB) {
+        it is PopopxMeshControlFrame.DeliveryAck && it.messageId == laterId
+      }
+      assertEquals(laterId, (laterAck as PopopxMeshControlFrame.DeliveryAck).messageId)
+      val afterWindow = assertNotNull(
+        PopopxMeshContactLinkStore(secretsA).forContact(contactId).singleOrNull(),
+      )
+      assertEquals(now, afterWindow.updatedAtMillis)
+    } finally {
+      pair.stop()
+    }
+  }
 
   @Test
   fun sendOverMeshFillsSmpBridgeAndProductionDelivererAcksBridged() = runBlocking {
@@ -931,17 +1016,116 @@ class PopopxDirectMeshFallbackTest {
       assertEquals(PopopxOfflinePhase.QUEUED, stillQueued.phase)
       assertFalse(stillQueued.bleDelivered)
       assertTrue(stillQueued.pendingSmp)
+      assertFalse(stillQueued.bridgedAcked)
 
       assertTrue(ingress.ingest(PopopxMeshEvent.BridgedAck(PopopxMeshBridgedAck(messageId = messageId, accepted = true))))
       val sent = assertNotNull(queue.entry(messageId))
       assertEquals(PopopxOfflinePhase.SENT, sent.phase)
       assertTrue(sent.bleDelivered)
       assertFalse(sent.pendingSmp)
+      assertTrue(sent.bridgedAcked)
       assertTrue(queue.pendingSmpEntries(now + 1).isEmpty())
     } finally {
       pair.stop()
       queue.clear()
       PopopxDirectMeshBridgeAck.clear()
+    }
+  }
+
+  @Test
+  fun bridgedAckPersistsBridgedAckedAndRestoresSingleCheckAfterRestart() = runBlocking {
+    val tempDir = Files.createTempDirectory("popopx-bridge-ack-persist").toFile()
+    val file = File(tempDir, PopopxOfflineQueue.FILE_NAME)
+    val now = 1_800_000_000_000L
+    val queue = PopopxOfflineQueue(fileURL = file)
+    val messageId = "Router-Bridged-Persist-1"
+    val failedId = "Router-Bridged-Rejected-1"
+    fun queued(id: String) = PopopxOfflineQueueEntry(
+      messageId = id,
+      contactId = 7L,
+      text = "bridged persist",
+      localItemId = PopopxOfflineQueue.localItemIdFor(id),
+      createdAtMs = now,
+      updatedAtMs = now,
+      phase = PopopxOfflinePhase.QUEUED,
+      bleDelivered = false,
+      pendingSmp = true,
+    )
+    PopopxDirectMeshBridgeAck.clear()
+    try {
+      assertTrue(queue.append(queued(messageId), now))
+      assertTrue(queue.append(queued(failedId), now))
+      val peer = PopopxMeshIdentity.generate()
+      val links = PopopxMeshContactLinkStore(FakeMeshSecrets())
+      assertNotNull(links.bind(7L, peer.meshFingerprintHex, "smp://peer@relay.example/q", nowMillis = 10L))
+      val ingress = PopopxDirectMeshIngress(
+        hub = PopopxMeshEventHub(),
+        links = { links },
+        dedup = PopopxSharedMessageDeduplicator.inMemory(),
+        deliver = { _, _ -> true },
+        offlineQueue = queue,
+      )
+
+      assertTrue(ingress.ingest(PopopxMeshEvent.BridgedAck(PopopxMeshBridgedAck(messageId = messageId, accepted = true))))
+      assertTrue(PopopxDirectMeshBridgeAck.isBridged(messageId))
+      val persisted = assertNotNull(queue.entry(messageId))
+      assertTrue(persisted.bridgedAcked)
+      assertEquals(PopopxOfflinePhase.SENT, persisted.phase)
+      assertTrue(persisted.bleDelivered)
+      assertFalse(persisted.pendingSmp)
+      assertTrue(file.readText().contains("\"bridged_acked\":true"))
+      assertFalse(queue.markBridgedAcked(messageId, now + 1L), "repeat bridged ack is idempotent")
+
+      assertFalse(ingress.ingest(PopopxMeshEvent.BridgedAck(PopopxMeshBridgedAck(messageId = failedId, accepted = false))))
+      assertFalse(PopopxDirectMeshBridgeAck.isBridged(failedId))
+      assertFalse(assertNotNull(queue.entry(failedId)).bridgedAcked)
+      assertEquals(PopopxOfflinePhase.QUEUED, assertNotNull(queue.entry(failedId)).phase)
+
+      // Simulate a process restart: memory state is gone, then the ledger is reopened and restored.
+      PopopxDirectMeshBridgeAck.clear()
+      assertFalse(PopopxDirectMeshBridgeAck.isBridged(messageId))
+      val reopened = PopopxOfflineQueue(fileURL = file)
+      assertTrue(assertNotNull(reopened.entry(messageId)).bridgedAcked)
+      val restored = PopopxOfflineQueueReconciler.restoreChatItems(
+        store = reopened,
+        contactId = 7L,
+        existingItems = emptyList(),
+        nowMs = now + 20L,
+      )
+      assertTrue(restored.any { it.meta.msgUuid == messageId })
+      assertTrue(PopopxDirectMeshBridgeAck.isBridged(messageId))
+      assertFalse(PopopxDirectMeshBridgeAck.isBridged(failedId))
+      val restoredItem = restored.first { it.meta.msgUuid == messageId }
+      assertTrue(popopxIsBridged(restoredItem.meta))
+      val meta = CIMeta.getSample(
+        id = 1L,
+        ts = Instant.fromEpochMilliseconds(now),
+        text = "bridged persist",
+        msgUuid = messageId,
+        itemSharedMsgId = messageId,
+      )
+      assertTrue(popopxIsBridged(meta))
+
+      // A fresh ingress startup rehydrates the bridged label from the reopened ledger as well.
+      PopopxDirectMeshBridgeAck.clear()
+      val restartedIngress = PopopxDirectMeshIngress(
+        hub = PopopxMeshEventHub(),
+        links = { links },
+        dedup = PopopxSharedMessageDeduplicator.inMemory(),
+        deliver = { _, _ -> true },
+        offlineQueue = reopened,
+      )
+      restartedIngress.start()
+      try {
+        assertTrue(restartedIngress.isPumping)
+        assertTrue(PopopxDirectMeshBridgeAck.isBridged(messageId))
+        assertFalse(PopopxDirectMeshBridgeAck.isBridged(failedId))
+      } finally {
+        restartedIngress.stop()
+      }
+    } finally {
+      PopopxDirectMeshBridgeAck.clear()
+      tempDir.deleteRecursively()
     }
   }
 

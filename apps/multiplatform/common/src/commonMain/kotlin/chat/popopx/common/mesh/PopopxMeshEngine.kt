@@ -174,6 +174,7 @@ class PopopxMeshEngine(
   )
 
   private var recentPackets = PopopxMeshDeduplicator(config, nowMillis)
+  private val recentIdentityBeacons = HashMap<String, Long>()
   private var fragments = PopopxMeshFragmentAssembler(
     lifetime = config.fragmentLifetime,
     maxInFlight = config.maxInFlightAssemblies,
@@ -266,6 +267,7 @@ class PopopxMeshEngine(
     peersByHex.clear()
     meshHexByPeerID.clear()
     meshHexByLink.clear()
+    recentIdentityBeacons.clear()
     responders.clear()
     settleAllHandshakeWaiters()
     groupCoordinator.destroyAll()
@@ -315,6 +317,7 @@ class PopopxMeshEngine(
       peersByHex.clear()
       meshHexByPeerID.clear()
       meshHexByLink.clear()
+      recentIdentityBeacons.clear()
       responders.clear()
       clearPendingForwards()
       settleAllHandshakeWaiters()
@@ -1734,18 +1737,36 @@ class PopopxMeshEngine(
               "mesh_identity_reject channel=ble sender=${authenticated.take(8)} reason=key_mismatch",
             )
           } else {
-            val adopted = contactLinks.adoptPublicKey(
-              meshPublicKeyHex = carried,
-              expectedFingerprint = expected,
-              authenticatedPublicKeyHex = authenticated,
-            )
-            Log.i(
-              "POPOPX_MESH",
-              "mesh_identity_recv channel=ble sender=${authenticated.take(8)} " +
-                "adopted=${if (adopted != null) 1 else 0} contact=${adopted?.contactId ?: 0L}",
-            )
-            if (adopted != null) {
-              PopopxMessageRouter.shared.requestFlushForContact(adopted.contactId, "mesh_identity_ble")
+            val now = nowMillis()
+            val duplicate = !recordIdentityBeacon(authenticated, now)
+            if (duplicate) {
+              Log.i(
+                "POPOPX_MESH",
+                "mesh_identity_dup channel=ble sender=${authenticated.take(8)}",
+              )
+            } else {
+              val adopted = contactLinks.adoptPublicKey(
+                meshPublicKeyHex = carried,
+                expectedFingerprint = expected,
+                authenticatedPublicKeyHex = authenticated,
+                nowMillis = now,
+              )
+              Log.i(
+                "POPOPX_MESH",
+                "mesh_identity_recv channel=ble sender=${authenticated.take(8)} " +
+                  "adopted=${if (adopted != null) 1 else 0} contact=${adopted?.contactId ?: 0L}",
+              )
+              if (adopted != null) {
+                PopopxMessageRouter.shared.requestFlushForContact(adopted.contactId, "mesh_identity_ble")
+              }
+            }
+            val acked = acknowledge(envelope.id, meshHex)
+            if (acked) {
+              Log.i(
+                "POPOPX_MESH",
+                "ble_peer_ack channel=ble sender=${authenticated.take(8)} " +
+                  "id=${envelope.id.take(8)} frame=PPXID1 duplicate=${if (duplicate) 1 else 0}",
+              )
             }
           }
           return true
@@ -1936,10 +1957,10 @@ class PopopxMeshEngine(
   }
 
   /** `BLE_ACK:<messageId>`, back over the same session the message came in on. */
-  private suspend fun acknowledge(messageId: String, meshPublicKeyHex: String) {
-    if (!runningFlag || messageId.length > PopopxMeshControlFrame.MAX_ARGUMENT_LENGTH) return
-    val record = peersByHex[meshPublicKeyHex] ?: return
-    val session = record.session ?: return
+  private suspend fun acknowledge(messageId: String, meshPublicKeyHex: String): Boolean {
+    if (!runningFlag || messageId.length > PopopxMeshControlFrame.MAX_ARGUMENT_LENGTH) return false
+    val record = peersByHex[meshPublicKeyHex] ?: return false
+    val session = record.session ?: return false
     val frame = PopopxMeshControlFrame.DeliveryAck(messageId)
     val envelope = PopopxMeshEnvelope(
       id = UUID.randomUUID().toString().lowercase(),
@@ -1950,7 +1971,7 @@ class PopopxMeshEngine(
     val ciphertext = try {
       session.encrypt(PopopxMeshEnvelope.encode(envelope))
     } catch (e: Throwable) {
-      return
+      return false
     }
     peersByHex[meshPublicKeyHex]?.session = session
     record.session = session
@@ -1959,6 +1980,37 @@ class PopopxMeshEngine(
     // Queue it through the same pending-forward path that `didBecomeWritable` flushes, instead of
     // dropping it as SendFailed(NoLinkToPeer).
     deliver(packet, packet.packetID.meshHex(), record, null, queueWhenBlocked = true)
+    return true
+  }
+
+  /**
+   * Returns false for a repeated `PPXID1` beacon from the same authenticated key inside the
+   * short dedup window. Retries still receive their BLE ACK; only adoption/flush side effects are
+   * suppressed so a peer's peer-appeared beacon storm stays idempotent.
+   */
+  private fun recordIdentityBeacon(meshPublicKeyHex: String, now: Long): Boolean {
+    pruneIdentityBeacons(now)
+    val previous = recentIdentityBeacons[meshPublicKeyHex]
+    if (previous != null && now >= previous && now - previous < IDENTITY_BEACON_DEDUP_WINDOW_MILLIS) {
+      return false
+    }
+    if (recentIdentityBeacons.size >= MAX_RECENT_IDENTITY_BEACONS) {
+      val oldest = recentIdentityBeacons.entries.minByOrNull { it.value }?.key
+      if (oldest != null) recentIdentityBeacons.remove(oldest)
+    }
+    recentIdentityBeacons[meshPublicKeyHex] = now
+    return true
+  }
+
+  private fun pruneIdentityBeacons(now: Long) {
+    if (recentIdentityBeacons.isEmpty()) return
+    val iterator = recentIdentityBeacons.entries.iterator()
+    while (iterator.hasNext()) {
+      val entry = iterator.next()
+      if (now >= entry.value && now - entry.value >= IDENTITY_BEACON_DEDUP_WINDOW_MILLIS) {
+        iterator.remove()
+      }
+    }
   }
 
   private suspend fun consumeFragment(packet: PopopxMeshPacket, hopCount: Int, linkID: String): Boolean {
@@ -2302,6 +2354,7 @@ class PopopxMeshEngine(
       if (now - entry.second > millisOf(config.connectTimeout)) responders.remove(senderHex)
     }
     recentPackets.prune(now)
+    pruneIdentityBeacons(now)
     fragments.prune(now)
     if (!runningFlag || !radioState.isUsable) return
     announceIfNeeded(now)
@@ -2409,6 +2462,7 @@ class PopopxMeshEngine(
     peersByHex.clear()
     meshHexByPeerID.clear()
     meshHexByLink.clear()
+    recentIdentityBeacons.clear()
     responders.clear()
     // Held sends go with the sessions: a radio that has gone off cannot be blamed later for a
     // message the user was told was waiting, and a queue that outlives the switch is mesh state
@@ -2460,6 +2514,9 @@ class PopopxMeshEngine(
 
     /** `PopopxMeshPendingForwardQueue.defaultCapacity`. */
     private const val PENDING_FORWARD_CAPACITY = 256
+
+    private const val IDENTITY_BEACON_DEDUP_WINDOW_MILLIS = 30_000L
+    private const val MAX_RECENT_IDENTITY_BEACONS = 256
 
     private val SECURE_RANDOM = java.security.SecureRandom()
 
