@@ -552,7 +552,16 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                 dismissAnyAlerts()
                 entry["dismissed"] = true
             case "typeIntoField":
-                let text = (step["text"] as? String) ?? ""
+                // The xctestrun env transport collapses a literal "//" (https:// arrived as https:/),
+                // so a link is carried base64url-encoded: urlsafe alphabet has no '/'.
+                let text: String
+                if let b64 = step["textB64"] as? String, !b64.isEmpty {
+                    var s = b64.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+                    while s.count % 4 != 0 { s.append("=") }
+                    text = String(data: Data(base64Encoded: s) ?? Data(), encoding: .utf8) ?? ""
+                } else {
+                    text = (step["text"] as? String) ?? ""
+                }
                 let timeout = (step["timeout"] as? Double) ?? 8
                 let field: XCUIElement
                 if let identifier = step["id"] as? String, !identifier.isEmpty {
@@ -579,15 +588,47 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                     }
                     field.typeText(text)
                     usleep(700_000)
+                    var value = (field.value as? String) ?? ""
+                    var retried = false
+                    // Consecutive identical keystrokes can drop one (the `//` in a URL came back as `/`).
+                    // On a read-back mismatch, retype once with the string split at every repeated-character
+                    // boundary so no two identical keystrokes are adjacent.
+                    if value != text {
+                        retried = true
+                        if !value.isEmpty {
+                            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+                            usleep(400_000)
+                        }
+                        var pieces: [String] = []
+                        var cur = ""
+                        var prev: Character? = nil
+                        for ch in text {
+                            if let p = prev, p == ch, !cur.isEmpty {
+                                pieces.append(cur)
+                                cur = String(ch)
+                            } else {
+                                cur.append(ch)
+                            }
+                            prev = ch
+                        }
+                        if !cur.isEmpty { pieces.append(cur) }
+                        for (i, piece) in pieces.enumerated() {
+                            field.typeText(piece)
+                            usleep(i == pieces.count - 1 ? 500_000 : 200_000)
+                        }
+                        value = (field.value as? String) ?? ""
+                    }
                     if step["submit"] as? Bool == true {
                         field.typeText("\n")
                         usleep(700_000)
+                        value = (field.value as? String) ?? ""
                     }
-                    let value = (field.value as? String) ?? ""
+                    entry["retried"] = retried
+                    entry["exact"] = value == text
                     entry["valueChars"] = value.count
                     entry["typed"] = true
                     // The typed text can be an invite link: report its length, never the value.
-                    print("POPSTEP[typed] step=\(index) chars=\(text.count) value_chars=\(value.count)", terminator: "\n")
+                    print("POPSTEP[typed] step=\(index) chars=\(text.count) value_chars=\(value.count) exact=\(value == text ? 1 : 0) retried=\(retried ? 1 : 0)", terminator: "\n")
                 } else {
                     entry["error"] = "field not found"
                     dumpState("type_into_failed_\(index)")

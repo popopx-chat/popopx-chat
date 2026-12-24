@@ -15,6 +15,7 @@
 //  of the user's contacts is exactly the kind of record that must not leave the device in a backup.
 //
 
+import CryptoKit
 import Foundation
 
 // The contract's `PopopxMeshKeychain` already implements the four methods exactly; it just does not
@@ -147,20 +148,63 @@ public actor IdentityMappingStore {
 
     public static let shared = IdentityMappingStore()
 
+    /// The row is scoped to the chat database that wrote it: Keychain items outlive an app
+    /// reinstall while the database does not, and a reinstalled app reading the old row would
+    /// hand its rebuilt contacts the mesh keys of the discarded profile. The host injects a
+    /// provider returning a short, irreversible digest of the current database passphrase
+    /// (`keychainScopeDigest(forSecret:)`); the account becomes `<digest>.identity-map.v1`, and a
+    /// change of scope drops the previous table from memory and reads the new scope's row, so a
+    /// profile rebuilt in-process never inherits old bindings. Without a provider (package
+    /// tests, non-app callers) the historical unscoped account is kept.
+    public typealias KeychainScopeProvider = @Sendable () -> String?
+
+    private nonisolated(unsafe) static var defaultKeychainScopeProvider: KeychainScopeProvider?
+
+    /// Called once from the app at startup with a closure that reads the current database
+    /// passphrase and digests it; the passphrase itself never enters an account name.
+    public static func setKeychainScopeProvider(_ provider: KeychainScopeProvider?) {
+        defaultKeychainScopeProvider = provider
+    }
+
+    public static func keychainScopeDigest(forSecret secret: String) -> String {
+        let digest = SHA256.hash(data: Data(secret.utf8))
+        return digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
     private let defaults: UserDefaults
     private let secrets: any PopopxMeshSecretStoring
+    private let scopeProvider: KeychainScopeProvider?
 
     private var mappings: [String: PopopxMeshContactMapping] = [:]
     private var fingerprintBindings: [String: PopopxMeshFingerprintBinding] = [:]
     private var contactIndex: [Int64: Set<String>] = [:]
     private var pendingIndex: [Int64: Set<String>] = [:]
     private var loaded = false
+    private var loadedAccount: String?
     private var payloadIssue: PopopxMappingPayloadIssue?
     private var preservedPayload: Data?
 
-    public init(defaults: UserDefaults = .standard, secrets: any PopopxMeshSecretStoring = PopopxMeshKeychain.shared) {
+    public init(
+        defaults: UserDefaults = .standard,
+        secrets: any PopopxMeshSecretStoring = PopopxMeshKeychain.shared,
+        scopeProvider: KeychainScopeProvider? = nil
+    ) {
         self.defaults = defaults
         self.secrets = secrets
+        self.scopeProvider = scopeProvider
+    }
+
+    /// The account for the current scope. A provider that yields no digest yet (database not
+    /// open) gets its own row instead of the legacy unscoped one: reading that row before the
+    /// database exists is exactly the reinstalled-app leak the scope closes.
+    private var currentKeychainAccount: String {
+        guard let provider = scopeProvider ?? Self.defaultKeychainScopeProvider else {
+            return Self.keychainAccount
+        }
+        let scope = provider()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return scope.isEmpty
+            ? "pending-db.\(Self.keychainAccount)"
+            : "\(scope).\(Self.keychainAccount)"
     }
 
     // MARK: - Switches
@@ -363,6 +407,59 @@ public actor IdentityMappingStore {
         return mapping
     }
 
+    /// Replaces everything a contact holds about a peer's mesh identity with one key and its
+    /// fingerprint, in the same single Keychain write as `bind`. Used when a valid `PPXID1`
+    /// beacon names a key the contact does not hold yet: the old rows are stale (a replaced
+    /// device, or a mapping from a profile that no longer exists), and leaving them beside the
+    /// new key would keep sealing to the old one.
+    @discardableResult
+    public func rebind(
+        contactId: Int64,
+        meshPublicKeyHex candidate: String,
+        nickname: String?,
+        meshFingerprintHex: String? = nil
+    ) throws(IdentityMappingError) -> PopopxMeshContactMapping {
+        loadIfNeeded()
+        guard let hex = Self.canonicalMeshPublicKeyHex(candidate) else {
+            throw .meshPublicKeyRejected(characterCount: candidate.count)
+        }
+        let fp = Self.canonicalFingerprint(meshFingerprintHex)
+        var next = mappings
+        let staleHexes = (contactIndex[contactId] ?? []).filter { $0 != hex }
+        for staleHex in staleHexes { next[staleHex] = nil }
+        let previous = next[hex]
+        let mapping = PopopxMeshContactMapping(
+            meshPublicKeyHex: hex,
+            contactId: contactId,
+            tempConnId: nil,
+            createdAt: previous?.createdAt ?? .now,
+            updatedAt: .now,
+            nickname: Self.clamped(nickname) ?? previous?.nickname,
+            meshFingerprintHex: fp ?? previous?.meshFingerprintHex
+        )
+        next[hex] = mapping
+        var nextFP = fingerprintBindings
+        let staleFingerprints = fingerprintBindings.values
+            .filter { $0.contactId == contactId && $0.meshFingerprintHex != fp }
+            .map(\.meshFingerprintHex)
+        for staleFP in staleFingerprints { nextFP[staleFP] = nil }
+        if let fp {
+            let existing = nextFP[fp]
+            nextFP[fp] = PopopxMeshFingerprintBinding(
+                meshFingerprintHex: fp,
+                contactId: contactId,
+                createdAt: existing?.createdAt ?? .now,
+                updatedAt: .now,
+                nickname: Self.clamped(nickname) ?? existing?.nickname
+            )
+        }
+        try writeThrough(next, fingerprintBindings: nextFP)
+        PopopxMeshLog.store.notice(
+            "♻️ rebound \(hex.prefix(8), privacy: .public) to @\(contactId, privacy: .public), replaced \(staleHexes.count, privacy: .public) key(s) \(staleFingerprints.count, privacy: .public) fingerprint(s)"
+        )
+        return mapping
+    }
+
     @discardableResult
     public func bindFingerprint(
         contactId: Int64,
@@ -473,6 +570,7 @@ public actor IdentityMappingStore {
         preservedPayload = nil
         payloadIssue = nil
         loaded = true
+        loadedAccount = currentKeychainAccount
 
         do {
             try secrets.removeAll(service: Self.keychainService)
@@ -531,6 +629,8 @@ public actor IdentityMappingStore {
         _ next: [String: PopopxMeshContactMapping],
         fingerprintBindings nextFingerprints: [String: PopopxMeshFingerprintBinding]? = nil
     ) throws(IdentityMappingError) {
+        loadIfNeeded()
+        let account = currentKeychainAccount
         if let issue = payloadIssue {
             PopopxMeshLog.store.error(
                 "🚫 write refused, stored payload preserved: \(String(describing: issue), privacy: .public)"
@@ -558,19 +658,19 @@ public actor IdentityMappingStore {
 
         let backup: Data?
         do {
-            backup = try secrets.data(service: Self.keychainService, account: Self.keychainAccount)
+            backup = try secrets.data(service: Self.keychainService, account: account)
         } catch {
             throw .keychainReadFailed(reason: Self.describe(error))
         }
 
         do {
-            try secrets.set(payload, service: Self.keychainService, account: Self.keychainAccount)
+            try secrets.set(payload, service: Self.keychainService, account: account)
         } catch {
             do {
                 if let backup {
-                    try secrets.set(backup, service: Self.keychainService, account: Self.keychainAccount)
+                    try secrets.set(backup, service: Self.keychainService, account: account)
                 } else {
-                    try secrets.remove(service: Self.keychainService, account: Self.keychainAccount)
+                    try secrets.remove(service: Self.keychainService, account: account)
                 }
             } catch {
                 throw .keychainRollbackFailed(reason: Self.describe(error))
@@ -582,11 +682,22 @@ public actor IdentityMappingStore {
     }
 
     private func loadIfNeeded() {
+        let account = currentKeychainAccount
+        if loaded && loadedAccount != account {
+            // The database behind the table changed (new profile, rebuilt or replaced database):
+            // the previous scope's rows must not survive in memory for even one read.
+            apply([:])
+            fingerprintBindings = [:]
+            payloadIssue = nil
+            preservedPayload = nil
+            loaded = false
+        }
         guard !loaded else { return }
         loaded = true
+        loadedAccount = account
         let payload: Data?
         do {
-            payload = try secrets.data(service: Self.keychainService, account: Self.keychainAccount)
+            payload = try secrets.data(service: Self.keychainService, account: account)
         } catch {
             payloadIssue = .keychainReadFailed(reason: Self.describe(error))
             PopopxMeshLog.store.error("❌ identity map unreadable: \(String(describing: error), privacy: .public)")

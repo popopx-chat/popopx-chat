@@ -1670,6 +1670,68 @@ struct PopopxMessageRouterTests {
         }
     }
 
+    @Test("optimistic outbox: a flushed backlog message carries its queue time as sentAt, not the flush moment")
+    func flushedMessageKeepsQueueTimeAsSentAt() async throws {
+        let sandbox = try MeshTestSandbox()
+        defer { sandbox.reset() }
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx-router-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outbox = PopopxMeshOptimisticOutbox(
+            fileURL: directory.appendingPathComponent(PopopxMeshOptimisticOutbox.fileName)
+        )
+        let store = try sandbox.makeStore()
+        let hex = meshTestHex("de06")
+        try await bindAsContact(store, hex: hex, tempConnId: 865, contactId: 165)
+        let (router, parts) = await makeRouterParts(
+            store: store,
+            online: false,
+            reachable: [],
+            ackInTime: true,
+            optimisticOutbox: outbox
+        )
+        defer { parts.openLatches() }
+        await router.start()
+        try await withTeardown {
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1_000)
+            _ = try outbox.append(
+                PopopxMeshOptimisticEntry(
+                    messageId: "opt-queued-time",
+                    contactId: 165,
+                    text: "queued while offline",
+                    localItemId: PopopxMeshOptimisticEntry.localItemId(createdAtMs: nowMs, tail: 6),
+                    createdAtMs: nowMs,
+                    updatedAtMs: nowMs
+                ),
+                nowMs: nowMs
+            )
+            let queued = await router.send(
+                PopopxOutboundMessage(
+                    messageId: "opt-queued-time",
+                    target: .contactId(165),
+                    text: "queued while offline"
+                )
+            )
+            #expect(queued.outcome == .queuedOffline(.peerUnreachable))
+            let queuedAt = try #require(await router.pendingMessages().first?.queuedAt)
+
+            // The restore lands well after the queue time, so a request stamped at flush time
+            // cannot equal the queue time.
+            try await Task.sleep(nanoseconds: 50_000_000)
+            await parts.network.setConnected(true)
+            try await settled { await router.pendingMessageCount == 0 }
+
+            let flushed = try #require(await parts.core.flushRequests.first)
+            #expect(flushed.messageId == "opt-queued-time")
+            #expect(flushed.sentAt == queuedAt,
+                    "the flushed request keeps the queue time so the re-rendered bubble keeps its time label")
+            #expect(flushed.sentAt.timeIntervalSinceNow < -0.03,
+                    "the sent time is the queue time, not the flush moment")
+        } teardown: {
+            await router.stop()
+        }
+    }
+
     @Test("optimistic outbox: an acknowledged SMP send drops the entry, a refusal drops it too")
     func settledSendsDropTheOptimisticEntry() async throws {
         let sandbox = try MeshTestSandbox()

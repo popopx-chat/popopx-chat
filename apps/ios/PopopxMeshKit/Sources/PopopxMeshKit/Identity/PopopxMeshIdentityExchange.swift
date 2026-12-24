@@ -28,6 +28,18 @@ public enum PopopxMeshIdentityAdoption: Hashable, Sendable {
     case mappingStoreFailed(String)
 }
 
+public enum PopopxMeshSMPIdentityAdoption: Hashable, Sendable {
+    /// `newlyBound` is true only when this call wrote the direct mapping.
+    case adopted(contactId: Int64, meshPublicKeyHex: String, newlyBound: Bool)
+    /// Not a `PPXID1:` frame, a malformed key, or a non-contact target.
+    case invalidPayload
+    /// Relay/anonymous transport contacts never take a friend's mesh identity.
+    case rejectedRelayContact
+    /// The contact (or the table) already pins a different key or fingerprint; nothing is written.
+    case rejectedContactMismatch
+    case mappingStoreFailed(String)
+}
+
 public enum PopopxMeshIdentityExchange {
     public static func identityFrame(meshPublicKeyHex: String) -> PopopxMeshControlFrame? {
         guard let canonical = IdentityMappingStore.canonicalMeshPublicKeyHex(meshPublicKeyHex) else {
@@ -57,6 +69,72 @@ public enum PopopxMeshIdentityExchange {
               key.count == PopopxMeshIdentity.keyByteCount
         else { return nil }
         return PopopxMeshIdentity.fingerprintHex(publicKey: key)
+    }
+
+    /// Mirrors Android's `PopopxMeshIdentityExchange.adoptFromSmp`: a `PPXID1:` frame that arrives
+    /// as ordinary SMP text has no Noise-authenticated sender key, so the SMP contact row itself is
+    /// the pin. A contact with no identity yet (or only a matching `mesh_fp`) adopts the carried
+    /// key. A contact whose stored key is not the announced one takes the new key over when no
+    /// pinned `mesh_fp` contradicts it (pins empty, or the new key's fingerprint is among them):
+    /// the old row is what is stale — a replaced device, or a mapping from a profile that no
+    /// longer exists — and refusing here would leave it sealing to the old key forever. A key or
+    /// fingerprint that belongs to another contact, or a contact whose pinned fingerprints all
+    /// contradict the new key, fails closed without writing anything.
+    public static func adoptFromSMP(
+        contactId: Int64,
+        rawText: String,
+        store: IdentityMappingStore,
+        isRelayContact: (Int64) -> Bool = { _ in false }
+    ) async -> PopopxMeshSMPIdentityAdoption {
+        guard contactId > 0 else { return .invalidPayload }
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix(PopopxMeshControlFrame.meshIdentityPrefix),
+              case let .meshIdentity(carried) = PopopxMeshControlFrame(trimmed),
+              let keyHex = IdentityMappingStore.canonicalMeshPublicKeyHex(carried),
+              let keyData = Data(popopxHex: keyHex),
+              keyData.count == PopopxMeshIdentity.keyByteCount,
+              let fingerprint = fingerprintHex(forMeshPublicKeyHex: keyHex)
+        else { return .invalidPayload }
+        guard !isRelayContact(contactId) else { return .rejectedRelayContact }
+        let ownKeys = await store.meshPublicKeyHexes(forContactId: contactId)
+        if ownKeys.contains(keyHex) {
+            return .adopted(contactId: contactId, meshPublicKeyHex: keyHex, newlyBound: false)
+        }
+        let ownFingerprints = await store.fingerprintBindings(forContactId: contactId).map(\.meshFingerprintHex)
+        if let keyOwner = await store.contactId(forMeshPublicKeyHex: keyHex), keyOwner != contactId {
+            return .rejectedContactMismatch
+        }
+        if let fingerprintOwner = await store.contactId(forMeshFingerprintHex: fingerprint),
+           fingerprintOwner != contactId {
+            return .rejectedContactMismatch
+        }
+        let pinsAgree = ownFingerprints.isEmpty || ownFingerprints.contains(fingerprint)
+        if !ownKeys.isEmpty {
+            guard pinsAgree else { return .rejectedContactMismatch }
+            do {
+                _ = try await store.rebind(
+                    contactId: contactId,
+                    meshPublicKeyHex: keyHex,
+                    nickname: nil,
+                    meshFingerprintHex: fingerprint
+                )
+            } catch {
+                return .mappingStoreFailed(String(describing: error))
+            }
+            return .adopted(contactId: contactId, meshPublicKeyHex: keyHex, newlyBound: true)
+        }
+        guard pinsAgree else { return .rejectedContactMismatch }
+        do {
+            _ = try await store.bind(
+                contactId: contactId,
+                meshPublicKeyHex: keyHex,
+                nickname: nil,
+                meshFingerprintHex: fingerprint
+            )
+        } catch {
+            return .mappingStoreFailed(String(describing: error))
+        }
+        return .adopted(contactId: contactId, meshPublicKeyHex: keyHex, newlyBound: true)
     }
 
     /// Binds the verified sender key to a contact: first through what the table already knows

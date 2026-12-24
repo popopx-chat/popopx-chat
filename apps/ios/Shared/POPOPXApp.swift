@@ -9,6 +9,7 @@
 import SwiftUI
 import OSLog
 import POPOPXChat
+import PopopxMeshKit
 
 let logger = Logger()
 
@@ -52,6 +53,7 @@ struct POPOPXApp: App {
         installSecureEphemeralHost()
         installAntiTheftDuress()
         installCommerceRuntime()
+        installMeshIdentityScope()
         // Anti-debug only really performs `PT_DENY_ATTACH` in Release; under Debug this line only sets a flag
         // (`PopopxAntiDebug.swift:41`), otherwise Xcode cannot attach and the whole feature could not be verified during development.
         PopopxAntiDebug.enableProtection()
@@ -167,6 +169,17 @@ struct POPOPXApp: App {
     private func installAntiTheftDuress() {
         PopopxAntiTheftMotionGuard.shared.sync()
         PopopxBehaviorGuard.shared.sync()
+    }
+
+    /// The mesh identity-mapping row is Keychain state that outlives a reinstall while the chat
+    /// database does not: scoping it to a digest of the current database passphrase keeps a
+    /// rebuilt profile from inheriting the discarded one's `contactId -> mesh key` bindings.
+    /// The closure is read on every access, so a database created or replaced at runtime
+    /// switches the row immediately.
+    private func installMeshIdentityScope() {
+        IdentityMappingStore.setKeychainScopeProvider {
+            kcDatabasePassword.get().map(IdentityMappingStore.keychainScopeDigest(forSecret:))
+        }
     }
 
     var body: some Scene {

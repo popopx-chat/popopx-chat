@@ -204,8 +204,7 @@ private func makeBridgeNode(
     defaultHopTTL: Int = 5,
     bridgeService: PopopxMeshBridgeService,
     anonymousBridgeAllowedProvider: @escaping @Sendable () -> Bool = { true },
-    handshakeTimeout: TimeInterval? = nil,
-    sharedDeduplicator: PopopxSharedMessageDeduplicator = .inMemory()
+    handshakeTimeout: TimeInterval? = nil
 ) async throws -> BridgeTestNode {
     let directory = try bridgeTemporaryDirectory()
     let secrets = BridgeTestSecrets()
@@ -229,8 +228,7 @@ private func makeBridgeNode(
         defaultHopTTL: defaultHopTTL,
         bridgeService: bridgeService,
         anonymousBridgeAllowedProvider: anonymousBridgeAllowedProvider,
-        riskCounters: risk,
-        sharedDeduplicator: sharedDeduplicator
+        riskCounters: risk
     )
     await engine.start(nickname: name)
     return BridgeTestNode(
@@ -1514,7 +1512,7 @@ struct PopopxMeshBridgeEngineBroadcastTests {
         }
     }
 
-    @Test("direct BLE text and the SMP bridge copy share one dedup ledger in both arrival orders")
+    @Test("the engine publishes direct BLE text without claiming the shared dedup ledger; the app claims it after bound-contact validation")
     func directTextAndSMPBridgeShareDedupLedger() async throws {
         let ledger = PopopxSharedMessageDeduplicator.inMemory()
         var nodes: [BridgeTestNode] = []
@@ -1526,14 +1524,44 @@ struct PopopxMeshBridgeEngineBroadcastTests {
             nodes.append(sender)
             let target = try await makeBridgeNode(
                 name: "dedup-target",
-                bridgeService: disabledBridgeService(),
-                sharedDeduplicator: ledger
+                bridgeService: disabledBridgeService()
             )
             nodes.append(target)
             try await completeBridgeHandshake(sender, target)
             let targetKey = await target.engine.localMeshPublicKeyHex
 
-            // Bluetooth copy arrives first: the engine claims the id, so the later SMP carrier cannot.
+            // F3: a direct frame the app cannot bind (no_bound_contact) must leave the dedup slot
+            // free, so the later SMP bridge copy of the same id still claims it and renders.
+            let rescued = "cross-rescued"
+            let beforeRescued = sender.transport.packets(of: .noiseEncrypted).count
+            try await sender.engine.send(
+                envelope: PopopxMeshEnvelope.text(
+                    id: rescued,
+                    body: "direct frame the app drops before the claim",
+                    hopTTL: PopopxMeshHopPolicy.defaultHopTTL,
+                    packetID: "pkt-\(rescued)"
+                ),
+                to: targetKey
+            )
+            #expect(await bridgeWait { sender.transport.packets(of: .noiseEncrypted).count > beforeRescued })
+            let rescuedPacket = try #require(sender.transport.packets(of: .noiseEncrypted).last)
+            target.engine.bleTransport(
+                target.transport,
+                didReceive: try #require(rescuedPacket.encoded(padded: false)),
+                from: target.transport.linkID
+            )
+            #expect(await target.collector.waitForInbound(messageId: rescued))
+            #expect(
+                await ledger.contains(id: rescued) == false,
+                "the engine must not claim the ledger before the app validated the bound contact"
+            )
+            #expect(
+                await ledger.claim(id: rescued),
+                "the later SMP bridge copy must still claim the id after a dropped direct frame"
+            )
+
+            // Bluetooth copy accepted by the app: the app claims after validation, so the later
+            // carrier of the same id is refused by the shared ledger.
             let bleFirst = "cross-ble-first"
             let beforeFirst = sender.transport.packets(of: .noiseEncrypted).count
             try await sender.engine.send(
@@ -1553,10 +1581,12 @@ struct PopopxMeshBridgeEngineBroadcastTests {
                 from: target.transport.linkID
             )
             #expect(await target.collector.waitForInbound(messageId: bleFirst))
-            #expect(await ledger.contains(id: bleFirst))
+            #expect(await ledger.contains(id: bleFirst) == false)
+            #expect(await ledger.claim(id: bleFirst))
             #expect(await ledger.claim(id: bleFirst) == false, "the later SMP carrier must be intercepted")
 
-            // SMP copy arrives first: the BLE copy is dropped before it can reach the event hub.
+            // SMP copy arrives first: the BLE frame still reaches the hub (the engine never
+            // claims), and the app's ledger claim refuses it as a duplicate.
             let smpFirst = "cross-smp-first"
             #expect(await ledger.claim(id: smpFirst))
             let beforeSecond = sender.transport.packets(of: .noiseEncrypted).count
@@ -1576,9 +1606,9 @@ struct PopopxMeshBridgeEngineBroadcastTests {
                 didReceive: try #require(secondPacket.encoded(padded: false)),
                 from: target.transport.linkID
             )
-            let duplicateDelivered = await target.collector.waitForInbound(messageId: smpFirst, timeout: 0.3)
-            #expect(duplicateDelivered == false)
-            #expect(await ledger.count() == 2)
+            #expect(await target.collector.waitForInbound(messageId: smpFirst))
+            #expect(await ledger.claim(id: smpFirst) == false)
+            #expect(await ledger.count() == 3)
         } catch {
             for node in nodes {
                 await node.engine.stop()

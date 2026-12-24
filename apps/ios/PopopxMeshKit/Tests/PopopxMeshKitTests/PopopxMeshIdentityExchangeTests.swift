@@ -545,4 +545,341 @@ struct PopopxMeshIdentityExchangeTests {
         #expect(PopopxMeshWireText.isCarrierText("PPXID1:" + peer.meshPublicKeyHex))
         #expect(!PopopxMeshWireText.isCarrierText("hello " + peer.meshPublicKeyHex))
     }
+
+    // MARK: - SMP-text adoption (cross-OS parity with Android's adoptFromSmp)
+
+    @Test("a PPXID1 frame carried as SMP text binds an unbound contact once and is a no-op afterwards")
+    func adoptFromSMPBindsUnboundContact() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let peer = try exchangeIdentity(0x70)
+
+        let first = await PopopxMeshIdentityExchange.adoptFromSMP(
+            contactId: 9,
+            rawText: "  PPXID1:" + peer.meshPublicKeyHex.uppercased() + "\n",
+            store: fixture.store
+        )
+        #expect(first == .adopted(contactId: 9, meshPublicKeyHex: peer.meshPublicKeyHex, newlyBound: true))
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 9) == [peer.meshPublicKeyHex])
+        #expect(await fixture.store.mapping(forMeshPublicKeyHex: peer.meshPublicKeyHex)?.contactId == 9)
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: peer.meshFingerprintHex) == 9)
+
+        let again = await PopopxMeshIdentityExchange.adoptFromSMP(
+            contactId: 9,
+            rawText: "PPXID1:" + peer.meshPublicKeyHex,
+            store: fixture.store
+        )
+        #expect(again == .adopted(contactId: 9, meshPublicKeyHex: peer.meshPublicKeyHex, newlyBound: false))
+    }
+
+    @Test("a contact that already pins a mesh_fp adopts only the key with that fingerprint")
+    func adoptFromSMPHonorsPinnedFingerprint() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let peer = try exchangeIdentity(0x71)
+        let stranger = try exchangeIdentity(0x72)
+        try await fixture.store.bindFingerprint(contactId: 11, meshFingerprintHex: peer.meshFingerprintHex)
+
+        let refused = await PopopxMeshIdentityExchange.adoptFromSMP(
+            contactId: 11,
+            rawText: "PPXID1:" + stranger.meshPublicKeyHex,
+            store: fixture.store
+        )
+        #expect(refused == .rejectedContactMismatch)
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 11).isEmpty)
+
+        let adopted = await PopopxMeshIdentityExchange.adoptFromSMP(
+            contactId: 11,
+            rawText: "PPXID1:" + peer.meshPublicKeyHex,
+            store: fixture.store
+        )
+        #expect(adopted == .adopted(contactId: 11, meshPublicKeyHex: peer.meshPublicKeyHex, newlyBound: true))
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: peer.meshFingerprintHex) == 11)
+    }
+
+    @Test("a contact whose pinned mesh_fp contradicts the new key refuses the second identity")
+    func adoptFromSMPRefusesContactWithDifferentKey() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let owner = try exchangeIdentity(0x73)
+        let other = try exchangeIdentity(0x74)
+        try await fixture.store.bind(
+            contactId: 12,
+            meshPublicKeyHex: owner.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: owner.meshFingerprintHex
+        )
+
+        let outcome = await PopopxMeshIdentityExchange.adoptFromSMP(
+            contactId: 12,
+            rawText: "PPXID1:" + other.meshPublicKeyHex,
+            store: fixture.store
+        )
+        #expect(outcome == .rejectedContactMismatch)
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 12) == [owner.meshPublicKeyHex])
+        #expect(await fixture.store.mapping(forMeshPublicKeyHex: other.meshPublicKeyHex) == nil)
+    }
+
+    @Test("a key or fingerprint that already belongs to another contact is not rebound")
+    func adoptFromSMPRefusesKeyOwnedByAnotherContact() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let owner = try exchangeIdentity(0x75)
+        let peer = try exchangeIdentity(0x76)
+        try await fixture.store.bind(
+            contactId: 13,
+            meshPublicKeyHex: owner.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: owner.meshFingerprintHex
+        )
+        try await fixture.store.bindFingerprint(contactId: 14, meshFingerprintHex: peer.meshFingerprintHex)
+
+        let keyHijack = await PopopxMeshIdentityExchange.adoptFromSMP(
+            contactId: 15,
+            rawText: "PPXID1:" + owner.meshPublicKeyHex,
+            store: fixture.store
+        )
+        #expect(keyHijack == .rejectedContactMismatch)
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 15).isEmpty)
+        #expect(await fixture.store.mapping(forMeshPublicKeyHex: owner.meshPublicKeyHex)?.contactId == 13)
+
+        let fpHijack = await PopopxMeshIdentityExchange.adoptFromSMP(
+            contactId: 15,
+            rawText: "PPXID1:" + peer.meshPublicKeyHex,
+            store: fixture.store
+        )
+        #expect(fpHijack == .rejectedContactMismatch)
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 15).isEmpty)
+        #expect(await fixture.store.mapping(forMeshPublicKeyHex: peer.meshPublicKeyHex) == nil)
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: peer.meshFingerprintHex) == 14)
+    }
+
+    @Test("a relay contact never adopts a mesh identity over SMP")
+    func adoptFromSMPRejectsRelayContact() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let peer = try exchangeIdentity(0x77)
+
+        let outcome = await PopopxMeshIdentityExchange.adoptFromSMP(
+            contactId: 16,
+            rawText: "PPXID1:" + peer.meshPublicKeyHex,
+            store: fixture.store,
+            isRelayContact: { $0 == 16 }
+        )
+        #expect(outcome == .rejectedRelayContact)
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 16).isEmpty)
+        #expect(await fixture.store.allMappings().isEmpty)
+    }
+
+    @Test("malformed payloads and non-contact targets are refused before anything is written")
+    func adoptFromSMPRejectsMalformedPayloadAndInvalidContact() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let peer = try exchangeIdentity(0x78)
+
+        let payloads = [
+            "",
+            "hello",
+            "PPXID1:",
+            "PPXID1:" + String(peer.meshPublicKeyHex.dropLast()),
+            "PPXID1:" + String(repeating: "z", count: 64),
+            "PPXID1:" + peer.meshPublicKeyHex + " extra",
+            "prefix PPXID1:" + peer.meshPublicKeyHex,
+        ]
+        for payload in payloads {
+            let outcome = await PopopxMeshIdentityExchange.adoptFromSMP(
+                contactId: 17,
+                rawText: payload,
+                store: fixture.store
+            )
+            #expect(outcome == .invalidPayload)
+        }
+        for invalidContact in [Int64(0), -5] {
+            let outcome = await PopopxMeshIdentityExchange.adoptFromSMP(
+                contactId: invalidContact,
+                rawText: "PPXID1:" + peer.meshPublicKeyHex,
+                store: fixture.store
+            )
+            #expect(outcome == .invalidPayload)
+        }
+        #expect(await fixture.store.allMappings().isEmpty)
+        #expect(await fixture.store.allFingerprintBindings().isEmpty)
+    }
+
+    // MARK: - F4: keychain scope isolation and stale-binding replacement
+
+    @Test("a valid new PPXID1 replaces a stale key for the same contact")
+    func adoptFromSMPReplacesStaleBinding() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let stale = try exchangeIdentity(0x7c)
+        let fresh = try exchangeIdentity(0x7d)
+        try await fixture.store.bind(
+            contactId: 6,
+            meshPublicKeyHex: stale.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: stale.meshFingerprintHex
+        )
+        // The new invite was scanned under the rebuilt profile, so its mesh_fp is pinned too.
+        try await fixture.store.bindFingerprint(contactId: 6, meshFingerprintHex: fresh.meshFingerprintHex)
+
+        let outcome = await PopopxMeshIdentityExchange.adoptFromSMP(
+            contactId: 6,
+            rawText: "PPXID1:" + fresh.meshPublicKeyHex,
+            store: fixture.store
+        )
+        #expect(outcome == .adopted(contactId: 6, meshPublicKeyHex: fresh.meshPublicKeyHex, newlyBound: true))
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 6) == [fresh.meshPublicKeyHex])
+        #expect(await fixture.store.contactId(forMeshPublicKeyHex: stale.meshPublicKeyHex) == nil)
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: stale.meshFingerprintHex) == nil)
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: fresh.meshFingerprintHex) == 6)
+    }
+
+    @Test("a stale binding with no fingerprint pin is replaced by a valid PPXID1")
+    func adoptFromSMPReplacesUnpinnedStaleBinding() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let stale = try exchangeIdentity(0x7e)
+        let fresh = try exchangeIdentity(0x7f)
+        try await fixture.store.bind(
+            contactId: 7,
+            meshPublicKeyHex: stale.meshPublicKeyHex,
+            nickname: nil
+        )
+
+        let outcome = await PopopxMeshIdentityExchange.adoptFromSMP(
+            contactId: 7,
+            rawText: "PPXID1:" + fresh.meshPublicKeyHex,
+            store: fixture.store
+        )
+        #expect(outcome == .adopted(contactId: 7, meshPublicKeyHex: fresh.meshPublicKeyHex, newlyBound: true))
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 7) == [fresh.meshPublicKeyHex])
+        #expect(await fixture.store.contactId(forMeshPublicKeyHex: stale.meshPublicKeyHex) == nil)
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: fresh.meshFingerprintHex) == 7)
+    }
+
+    @Test("a scoped store never reads the legacy unscoped identity-map row")
+    func scopedStoreIgnoresLegacyUnscopedRow() async throws {
+        let suiteName = try makeScopedIdentitySuite()
+        defer { resetScopedIdentitySuite(suiteName) }
+        let secrets = MeshTestSecrets()
+        let peer = try exchangeIdentity(0x79)
+
+        // An install from before the scope existed wrote the table into the unscoped account.
+        let legacy = try makeScopedIdentityStore(suiteName: suiteName, secrets: secrets)
+        try await legacy.bind(
+            contactId: 6,
+            meshPublicKeyHex: peer.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: peer.meshFingerprintHex
+        )
+        #expect(await legacy.meshPublicKeyHexes(forContactId: 6) == [peer.meshPublicKeyHex])
+
+        // A reinstalled app with a rebuilt database installs a provider: the old row is invisible,
+        // both before the database exists (no digest yet) and once it has its own digest.
+        let pending = try makeScopedIdentityStore(suiteName: suiteName, secrets: secrets, scopeProvider: { nil })
+        #expect(await pending.allMappings().isEmpty)
+        #expect(await pending.meshPublicKeyHexes(forContactId: 6).isEmpty)
+        let rebuilt = try makeScopedIdentityStore(
+            suiteName: suiteName,
+            secrets: secrets,
+            scopeProvider: { "0123456789abcdef" }
+        )
+        #expect(await rebuilt.allMappings().isEmpty)
+        #expect(await rebuilt.meshPublicKeyHexes(forContactId: 6).isEmpty)
+        #expect(await rebuilt.contactId(forMeshPublicKeyHex: peer.meshPublicKeyHex) == nil)
+        #expect(await rebuilt.fingerprintBindings(forContactId: 6).isEmpty)
+
+        // The legacy row itself is untouched.
+        #expect(await legacy.contactId(forMeshPublicKeyHex: peer.meshPublicKeyHex) == 6)
+    }
+
+    @Test("a scope change swaps the table in memory and returning to the old scope finds its rows")
+    func scopeChangeReloadsTable() async throws {
+        let suiteName = try makeScopedIdentitySuite()
+        defer { resetScopedIdentitySuite(suiteName) }
+        let secrets = MeshTestSecrets()
+        let box = KeychainScopeBox("aaaaaaaaaaaaaaaa")
+        let store = try makeScopedIdentityStore(
+            suiteName: suiteName,
+            secrets: secrets,
+            scopeProvider: { box.current }
+        )
+        let first = try exchangeIdentity(0x7a)
+        let second = try exchangeIdentity(0x7b)
+        try await store.bind(
+            contactId: 6,
+            meshPublicKeyHex: first.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: first.meshFingerprintHex
+        )
+        #expect(await store.meshPublicKeyHexes(forContactId: 6) == [first.meshPublicKeyHex])
+
+        // The database behind the table changed: nothing from the previous scope may be read.
+        box.set("bbbbbbbbbbbbbbbb")
+        #expect(await store.allMappings().isEmpty)
+        #expect(await store.meshPublicKeyHexes(forContactId: 6).isEmpty)
+        #expect(await store.contactId(forMeshPublicKeyHex: first.meshPublicKeyHex) == nil)
+        try await store.bind(
+            contactId: 6,
+            meshPublicKeyHex: second.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: second.meshFingerprintHex
+        )
+        #expect(await store.meshPublicKeyHexes(forContactId: 6) == [second.meshPublicKeyHex])
+
+        box.set("aaaaaaaaaaaaaaaa")
+        #expect(await store.meshPublicKeyHexes(forContactId: 6) == [first.meshPublicKeyHex])
+        #expect(await store.contactId(forMeshPublicKeyHex: second.meshPublicKeyHex) == nil)
+
+        // Both rows really are separate Keychain items.
+        let probeB = try makeScopedIdentityStore(
+            suiteName: suiteName,
+            secrets: secrets,
+            scopeProvider: { "bbbbbbbbbbbbbbbb" }
+        )
+        #expect(await probeB.meshPublicKeyHexes(forContactId: 6) == [second.meshPublicKeyHex])
+    }
+}
+
+private func makeScopedIdentitySuite() throws -> String {
+    let suiteName = "chat.popopx.mesh.identity-scope.\(UUID().uuidString)"
+    guard UserDefaults(suiteName: suiteName) != nil else {
+        throw IdentityExchangeFixtureError("UserDefaults suite unavailable")
+    }
+    return suiteName
+}
+
+private func resetScopedIdentitySuite(_ suiteName: String) {
+    UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName)
+}
+
+private func makeScopedIdentityStore(
+    suiteName: String,
+    secrets: MeshTestSecrets,
+    scopeProvider: IdentityMappingStore.KeychainScopeProvider? = nil
+) throws -> IdentityMappingStore {
+    guard let defaults = UserDefaults(suiteName: suiteName) else {
+        throw IdentityExchangeFixtureError("UserDefaults suite unavailable")
+    }
+    return IdentityMappingStore(defaults: defaults, secrets: secrets, scopeProvider: scopeProvider)
+}
+
+private final class KeychainScopeBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String?
+
+    init(_ value: String?) { self.value = value }
+
+    func set(_ newValue: String?) {
+        lock.lock()
+        value = newValue
+        lock.unlock()
+    }
+
+    var current: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
 }

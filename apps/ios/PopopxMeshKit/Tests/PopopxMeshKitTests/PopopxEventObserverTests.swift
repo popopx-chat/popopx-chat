@@ -289,6 +289,36 @@ struct PopopxEventObserverTests {
         #expect(await store.meshPublicKeyHexes(forContactId: 906) == [hex], "still exactly one binding")
     }
 
+    @Test("a stale binding does not skip the upgrade of a new pending pairing")
+    func staleBindingStillUpgradesNewPendingConnection() async throws {
+        let sandbox = try MeshTestSandbox(label: "observer")
+        defer { sandbox.reset() }
+        let store = try sandbox.makeStore()
+        let stale = meshTestHex("aa91")
+        let fresh = meshTestHex("aa92")
+        // Contact 906 already carries a key left from an older profile …
+        try await store.bind(contactId: 906, meshPublicKeyHex: stale, nickname: nil)
+        // … and the new pairing created its own pending row.
+        _ = try await store.bind(tempConnId: 421, meshPublicKeyHex: fresh, nickname: nil)
+        let (router, parts) = await makeRouterParts(store: store, online: true, ackInTime: true)
+        defer { parts.openLatches() }
+        let observer = PopopxEventObserver(feed: FakeChatFeed(), store: store, router: router)
+
+        // The app forwards neither tempConnId nor peer key; the sole pending row resolves it.
+        let result = await observer.observe(
+            PopopxChatSessionEvent(kind: .contactConnected, contactId: 906)
+        )
+        guard case let .upgraded(tempConnId, contactId, movedBindings, _, _) = result else {
+            Issue.record("expected the pending pairing to upgrade past the stale binding, got \(result)")
+            return
+        }
+        #expect(tempConnId == 421)
+        #expect(contactId == 906)
+        #expect(movedBindings == 1)
+        #expect(await store.contactId(forMeshPublicKeyHex: fresh) == 906)
+        #expect(await store.pendingMappings(forTempConnId: 421).isEmpty)
+    }
+
     @Test("an event with no usable contact id is malformed and changes nothing")
     func malformedEventIsRefused() async throws {
         let sandbox = try MeshTestSandbox(label: "observer")

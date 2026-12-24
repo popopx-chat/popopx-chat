@@ -491,6 +491,10 @@ final class ChatModel: ObservableObject {
 
     static let shared = ChatModel()
 
+    init() {
+        unreadCollector.model = self
+    }
+
     let im = ItemsModel.shared
 
     // ItemsModel for secondary chat view (such as support scope chat), as opposed to ItemsModel.shared used for primary chat
@@ -926,7 +930,15 @@ final class ChatModel: ObservableObject {
     }
 
     private func _updateChatItem(ciIM: ItemsModel, at i: Int, with cItem: ChatItem) {
-        ciIM.reversedChatItems[i] = cItem
+        var ci = cItem
+        // A status/reaction update replaces the whole row with the core copy, whose itemTs is the
+        // flush time for a backlog message; never let an update move an earlier display clock forward,
+        // or the re-rendered bubble loses its original minute label (the same-minute group only labels
+        // the newest row).
+        if ciIM.reversedChatItems[i].meta.itemTs < ci.meta.itemTs {
+            ci.meta.itemTs = ciIM.reversedChatItems[i].meta.itemTs
+        }
+        ciIM.reversedChatItems[i] = ci
         ciIM.reversedChatItems[i].viewTimestamp = .now
     }
 
@@ -1196,25 +1208,59 @@ final class ChatModel: ObservableObject {
                     ids.remove(item.id)
                     if item.id < 0, let key = Self.syntheticUnreadKey(item) {
                         syntheticReadKeys.insert(key)
-                        syntheticUnreadKeys[cInfo.id]?.remove(key)
-                        if syntheticUnreadKeys[cInfo.id]?.isEmpty == true {
-                            syntheticUnreadKeys.removeValue(forKey: cInfo.id)
-                        }
                     }
                 }
                 i += 1
             }
             chatIM.chatState.itemsRead(unreadItemIds, chatIM.reversedChatItems.reversed())
+        } else {
+            // A list-row mark-read passes preview ids: a synthetic preview row is not in an open
+            // timeline, so its shared id has to come from the preview itself.
+            for item in getChat(cInfo.id)?.chatItems ?? [] where item.id < 0 && itemIds.contains(item.id) {
+                if let key = Self.syntheticUnreadKey(item) { syntheticReadKeys.insert(key) }
+            }
         }
         if !syntheticReadKeys.isEmpty {
             let keys = syntheticReadKeys
+            _ = clearSyntheticUnread(cInfo, sharedMessageIds: Array(keys))
             Task {
                 for key in keys {
                     await popopxMarkSyntheticInboxRead(sharedMessageId: key)
                 }
             }
         }
-        self.unreadCollector.changeUnreadCounter(cInfo.id, by: -itemIds.count, unreadMentions: -mentionsRead)
+        // Synthetic rows were accounted for by `clearSyntheticUnread` against the ledger keys; only
+        // core rows go through the debounced collector, otherwise a negative id would subtract a
+        // second time (or, for a row that never existed in the item table, subtract nothing real).
+        let coreCount = itemIds.filter { $0 > 0 }.count
+        if coreCount > 0 {
+            self.unreadCollector.changeUnreadCounter(cInfo.id, by: -coreCount, unreadMentions: -mentionsRead)
+        }
+    }
+
+    /// Releases the +1 unread increments a chat still carries for synthetic rows whose shared ids
+    /// are now read (the timeline marked them read, or the ledger reload rendered them as read).
+    /// Pending increments are cancelled before the debounced write lands; already-applied ones are
+    /// subtracted from the list snapshot right away. Idempotent: a key leaves the ledger on first
+    /// clear, so a second call for the same ids changes nothing and returns 0.
+    @discardableResult
+    func clearSyntheticUnread(_ cInfo: ChatInfo, sharedMessageIds: [String]) -> Int {
+        let keys = Set(sharedMessageIds.compactMap { Self.normalizedSyntheticKey($0) })
+        guard !keys.isEmpty, var tracked = syntheticUnreadKeys[cInfo.id] else { return 0 }
+        let cleared = tracked.intersection(keys)
+        guard !cleared.isEmpty else { return 0 }
+        tracked.subtract(cleared)
+        if tracked.isEmpty {
+            syntheticUnreadKeys.removeValue(forKey: cInfo.id)
+        } else {
+            syntheticUnreadKeys[cInfo.id] = tracked
+        }
+        let taken = unreadCollector.takeBackPending(cInfo.id, unread: cleared.count, mentions: 0)
+        let applied = cleared.count - taken.unread
+        if applied > 0, let i = getChatIndex(cInfo.id) {
+            changeUnreadCounter(i, by: -applied, unreadMentions: 0)
+        }
+        return cleared.count
     }
 
     private let unreadCollector = UnreadCollector()
@@ -1224,22 +1270,29 @@ final class ChatModel: ObservableObject {
     /// or deletes it, the chat clears or the list reloads from core) takes the increment with it.
     private var syntheticUnreadKeys: [ChatId: Set<String>] = [:]
 
-    private static func syntheticUnreadKey(_ item: ChatItem) -> String? {
-        guard let raw = item.meta.itemSharedMsgId else { return nil }
+    private static func normalizedSyntheticKey(_ raw: String?) -> String? {
+        guard let raw else { return nil }
         let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return key.isEmpty ? nil : key
+    }
+
+    private static func syntheticUnreadKey(_ item: ChatItem) -> String? {
+        normalizedSyntheticKey(item.meta.itemSharedMsgId)
     }
 
     class UnreadCollector {
         private let subject = PassthroughSubject<Void, Never>()
         private var bag = Set<AnyCancellable>()
         private var unreadCounts: [ChatId: (unread: Int, mentions: Int)] = [:]
+        /// The model whose snapshot the debounced write lands on. A `ChatModel()` that is not
+        /// `shared` (unit tests) then gets its own counter instead of writing into the global one.
+        weak var model: ChatModel?
 
         init() {
             subject
                 .debounce(for: 1, scheduler: DispatchQueue.main)
-                .sink {
-                    let m = ChatModel.shared
+                .sink { [weak self] in
+                    guard let self, let m = self.model else { return }
                     for (chatId, (unread, mentions)) in self.unreadCounts {
                         if unread != 0 || mentions != 0, let i = m.getChatIndex(chatId) {
                             m.changeUnreadCounter(i, by: unread, unreadMentions: mentions)
@@ -1254,6 +1307,22 @@ final class ChatModel: ObservableObject {
             let (unread, mentions) = self.unreadCounts[chatId] ?? (0, 0)
             self.unreadCounts[chatId] = (unread + count, mentions + unreadMentions)
             subject.send()
+        }
+
+        /// Cancels pending (not yet debounced) increments for a chat and reports how much was taken
+        /// back. A counter that was already applied is not here; the caller subtracts that part.
+        func takeBackPending(_ chatId: ChatId, unread count: Int, mentions: Int) -> (unread: Int, mentions: Int) {
+            guard let (unread, mentions0) = unreadCounts[chatId] else { return (0, 0) }
+            let takenUnread = min(max(0, count), max(0, unread))
+            let takenMentions = min(max(0, mentions), max(0, mentions0))
+            let remainingUnread = unread - takenUnread
+            let remainingMentions = mentions0 - takenMentions
+            if remainingUnread == 0 && remainingMentions == 0 {
+                unreadCounts.removeValue(forKey: chatId)
+            } else {
+                unreadCounts[chatId] = (remainingUnread, remainingMentions)
+            }
+            return (takenUnread, takenMentions)
         }
     }
 

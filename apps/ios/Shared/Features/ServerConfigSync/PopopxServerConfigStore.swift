@@ -256,6 +256,15 @@ enum PopopxSystemConfigChannel {
 /// conversation renamed to the channel's exact name; that direction was chosen over ever exposing the
 /// channel.
 enum PopopxSystemChatFilter {
+    /// A direct contact with a live connection on the user's own (non-incognito) identity is an
+    /// established friend chat, never an anonymous relay leg. Relay hiding only applies to anonymous
+    /// relay temporary contacts — incognito connections and connection-less residue (co-born request
+    /// siblings, prepared transport contacts): an established friend relaying a carrier for someone
+    /// else must stay visible even if a stale relay mark or hidden route names it.
+    static func isEstablishedFriendContact(_ contact: Contact) -> Bool {
+        contact.activeConn != nil && !contact.contactConnIncognito
+    }
+
     static func hides(_ info: ChatInfo, refs: Set<PopopxSystemChatRef>) -> Bool {
         if PopopxSystemConfigChannel.matches(info: info) { return true }
         // A redemption's one-time connection registers its temporary contact here before the core's
@@ -267,8 +276,10 @@ enum PopopxSystemChatFilter {
         }
         // Blind-relay temporary routes and minted one-time return connections: a stranger's carrier
         // is written through an ordinary contact/connection the core creates, and neither it nor the
-        // chat row it would insert may surface in any list, counter or banner.
-        if case let .direct(contact) = info {
+        // chat row it would insert may surface in any list, counter or banner. Established friend
+        // chats are exempt: a friend that carried a carrier for someone else is not a relay leg, and
+        // hiding it loses the real conversation.
+        if case let .direct(contact) = info, !isEstablishedFriendContact(contact) {
             if PopopxMeshRelayContactsStore().isRelayContact(contact.contactId) { return true }
             if PopopxBlindRelayHiddenRoutes.shared.hides(contactId: contact.contactId) { return true }
             if let connId = contact.activeConn?.connId,

@@ -33,15 +33,23 @@ final class PopopxBackgroundRefreshAndReverseReplyTests: XCTestCase {
         XCTAssertTrue(BGManager.canStartBackgroundRefresh(chatInitialized: true, hasController: true))
     }
 
-    func testReverseReplyRouteUsesOnlyRelayContactsNeverTheTypedInChat() {
+    func testReverseReplyRouteTakesOnlyTheHeaderResolvedOwnerNeverTheDeliveringRelay() {
         XCTAssertNil(
             PopopxReverseReplyRoute.localContactId(incomingRelay: nil, resolved: nil),
             "a friend chat has no local relay contact and must use the beacon's anonymous return link"
         )
-        XCTAssertEqual(PopopxReverseReplyRoute.localContactId(incomingRelay: 42, resolved: nil), 42)
+        XCTAssertNil(
+            PopopxReverseReplyRoute.localContactId(incomingRelay: 42, resolved: nil),
+            "the relay contact that delivered the carrier may not own the beacon: the sealed reply must ride the anonymous return link"
+        )
         XCTAssertEqual(PopopxReverseReplyRoute.localContactId(incomingRelay: nil, resolved: 43), 43)
-        XCTAssertEqual(PopopxReverseReplyRoute.localContactId(incomingRelay: 42, resolved: 43), 42)
+        XCTAssertEqual(
+            PopopxReverseReplyRoute.localContactId(incomingRelay: 42, resolved: 43),
+            43,
+            "the header-resolved owner wins over the delivering relay"
+        )
         XCTAssertNil(PopopxReverseReplyRoute.localContactId(incomingRelay: 0, resolved: nil))
+        XCTAssertNil(PopopxReverseReplyRoute.localContactId(incomingRelay: 42, resolved: 0))
         XCTAssertNil(PopopxReverseReplyRoute.localContactId(incomingRelay: nil, resolved: -1))
     }
 
@@ -340,6 +348,9 @@ final class PopopxBackgroundRefreshAndReverseReplyTests: XCTestCase {
 
         var conn = Connection.sampleData
         conn.connId = connId
+        // A one-time return-link connection is incognito: the direct contact built on it is an
+        // anonymous relay leg by construction.
+        conn.customUserProfileId = 1
         var leg = Contact.sampleData
         leg.contactId = contactId
         leg.activeConn = conn
@@ -358,6 +369,152 @@ final class PopopxBackgroundRefreshAndReverseReplyTests: XCTestCase {
 
         connections.remove(connectionId: connId)
         XCTAssertFalse(PopopxSystemChatFilter.hides(direct, refs: []))
+    }
+
+    // MARK: - F5: established friend chats are never hidden by relay marks
+
+    func testEstablishedFriendChatStaysVisibleDespiteRelayMarks() {
+        let contacts = PopopxMeshRelayContactsStore()
+        let connections = PopopxMeshRelayConnectionsStore()
+        let contactId: Int64 = 9_876_521
+        let connId: Int64 = 9_876_522
+        defer {
+            contacts.remove(contactId: contactId)
+            connections.remove(connectionId: connId)
+        }
+
+        var conn = Connection.sampleData
+        conn.connId = connId
+        var friend = Contact.sampleData
+        friend.contactId = contactId
+        friend.activeConn = conn
+        let friendChat = ChatInfo.direct(contact: friend)
+        XCTAssertTrue(PopopxSystemChatFilter.isEstablishedFriendContact(friend))
+        XCTAssertFalse(PopopxSystemChatFilter.hides(friendChat, refs: []), "control: plain friend chat visible")
+
+        // Every relay marker names the friend's contact/connection: neither may hide the chat.
+        XCTAssertTrue(contacts.mark(contactId: contactId))
+        XCTAssertTrue(connections.mark(connectionId: connId))
+        XCTAssertFalse(
+            PopopxSystemChatFilter.hides(friendChat, refs: []),
+            "F5: a stale relay mark must not hide an established friend chat"
+        )
+        XCTAssertFalse(
+            PopopxSystemChatFilter.hides(friendChat, refs: []),
+            "F5: a relay connection marker must not hide an established friend chat"
+        )
+
+        // Controls: anonymous relay legs stay hideable — an incognito connection...
+        var incognitoConn = Connection.sampleData
+        incognitoConn.customUserProfileId = 7
+        var leg = Contact.sampleData
+        leg.contactId = contactId + 10
+        leg.activeConn = incognitoConn
+        XCTAssertFalse(PopopxSystemChatFilter.isEstablishedFriendContact(leg), "incognito connection is not a friend")
+        XCTAssertTrue(contacts.mark(contactId: leg.contactId))
+        XCTAssertTrue(PopopxSystemChatFilter.hides(.direct(contact: leg), refs: []), "a marked incognito relay leg stays hidden")
+        contacts.remove(contactId: leg.contactId)
+
+        // ...and connection-less residue (co-born request sibling / prepared transport contact)...
+        var residue = Contact.sampleData
+        residue.contactId = contactId + 20
+        residue.activeConn = nil
+        XCTAssertFalse(PopopxSystemChatFilter.isEstablishedFriendContact(residue), "no connection is not a friend")
+        XCTAssertTrue(contacts.mark(contactId: residue.contactId))
+        XCTAssertTrue(PopopxSystemChatFilter.hides(.direct(contact: residue), refs: []), "a marked connection-less residue stays hidden")
+        contacts.remove(contactId: residue.contactId)
+    }
+
+    func testSkipRelayMarkForEstablishedFriendHealsStaleMarkOnlyForFriends() {
+        let contacts = PopopxMeshRelayContactsStore()
+        let friendId: Int64 = 9_876_531
+        let legId: Int64 = 9_876_532
+        defer {
+            contacts.remove(contactId: friendId)
+            contacts.remove(contactId: legId)
+        }
+
+        var friend = Contact.sampleData
+        friend.contactId = friendId
+        friend.activeConn = Connection.sampleData
+        XCTAssertTrue(
+            PopopxMeshBridgeProductionDelivery.skipRelayMarkForEstablishedFriend(contact: friend, trigger: "test"),
+            "a friend skips the relay mark"
+        )
+        XCTAssertFalse(contacts.isRelayContact(friendId))
+
+        // A stale mark written by an earlier build is healed.
+        XCTAssertTrue(contacts.mark(contactId: friendId))
+        XCTAssertTrue(PopopxMeshBridgeProductionDelivery.skipRelayMarkForEstablishedFriend(contact: friend, trigger: "test"))
+        XCTAssertFalse(contacts.isRelayContact(friendId), "the stale mark on a friend is removed")
+
+        // An incognito relay leg is not exempt and keeps its mark.
+        var conn = Connection.sampleData
+        conn.customUserProfileId = 3
+        var leg = Contact.sampleData
+        leg.contactId = legId
+        leg.activeConn = conn
+        XCTAssertFalse(PopopxMeshBridgeProductionDelivery.skipRelayMarkForEstablishedFriend(contact: leg, trigger: "test"))
+        XCTAssertTrue(contacts.mark(contactId: legId))
+        XCTAssertFalse(PopopxMeshBridgeProductionDelivery.skipRelayMarkForEstablishedFriend(contact: leg, trigger: "test"))
+        XCTAssertTrue(contacts.isRelayContact(legId), "the relay leg keeps its mark")
+        contacts.remove(contactId: legId)
+
+        // Connection-less residue is not exempt either.
+        var residue = Contact.sampleData
+        residue.contactId = legId
+        residue.activeConn = nil
+        XCTAssertFalse(PopopxMeshBridgeProductionDelivery.skipRelayMarkForEstablishedFriend(contact: residue, trigger: "test"))
+    }
+
+    func testDirectInboundDedupGateLeavesSlotFreeWhenNoBoundContact() async {
+        let ledger = PopopxSharedMessageDeduplicator.inMemory()
+        let droppedId = "f3-direct-no-bound-contact"
+
+        // F3: the direct BLE frame resolved no bound contact, so validation dropped it before the
+        // shared dedup claim: the id must stay out of the ledger.
+        let verdict = await PopopxDirectInboundDedupGate.claim(
+            messageId: droppedId,
+            boundContactId: nil,
+            ledger: ledger
+        )
+        XCTAssertEqual(verdict, .droppedUnbound)
+        let claimedAfterDrop = await ledger.contains(id: droppedId)
+        XCTAssertFalse(claimedAfterDrop, "a no_bound_contact drop must not claim the dedup slot")
+
+        // The SMP bridge copy of the same message arrives later and claims the slot normally.
+        let bridgeClaim = await ledger.claim(id: droppedId)
+        XCTAssertTrue(bridgeClaim, "the bridge copy must still claim the id and render")
+
+        // A zero contact id is the same unbound case.
+        let zeroVerdict = await PopopxDirectInboundDedupGate.claim(
+            messageId: "f3-direct-zero-contact",
+            boundContactId: 0,
+            ledger: ledger
+        )
+        XCTAssertEqual(zeroVerdict, .droppedUnbound)
+
+        // Control: a validated direct frame claims its own id once; a retransmit is a duplicate,
+        // and the later bridge copy of that id is intercepted.
+        let boundId = "f3-direct-bound"
+        let accepted = await PopopxDirectInboundDedupGate.claim(
+            messageId: boundId,
+            boundContactId: 42,
+            ledger: ledger
+        )
+        XCTAssertEqual(accepted, .claimed)
+        let storedAfterClaim = await ledger.contains(id: boundId)
+        XCTAssertTrue(storedAfterClaim)
+        let retransmit = await PopopxDirectInboundDedupGate.claim(
+            messageId: boundId,
+            boundContactId: 42,
+            ledger: ledger
+        )
+        XCTAssertEqual(retransmit, .duplicate)
+        let laterBridgeCopy = await ledger.claim(id: boundId)
+        XCTAssertFalse(laterBridgeCopy, "the bridge copy is intercepted once a direct frame claimed the id")
+        let count = await ledger.count()
+        XCTAssertEqual(count, 2)
     }
 
     func testRelaySiblingHygieneRecognisesCoBornTransportSibling() {
@@ -533,5 +690,155 @@ final class PopopxBackgroundRefreshAndReverseReplyTests: XCTestCase {
         model.applySyntheticListPreviews(previews)
         XCTAssertEqual(chatA?.chatItems.count, 2)
         XCTAssertEqual(model.chats.map(\.id), [aId, bId, cId])
+    }
+
+    // MARK: - 6-node round (F7): a flushed SMP row keeps the original send time
+
+    func testFlushedSMPRowKeepsQueueTimeAsItsDisplayTimestamp() {
+        let core = PopopxMeshChatCore()
+        let queuedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let flushAt = queuedAt.addingTimeInterval(47 * 60 + 12)
+        XCTAssertNotEqual(
+            formatTimestampMeta(queuedAt),
+            formatTimestampMeta(flushAt),
+            "the fixture spans two displayed minutes, so the time label can tell them apart"
+        )
+        // The restore lands ~47 minutes after the tap: the replayed bubble must show the queue
+        // minute, or all four backlog rows share the flush minute and only the newest gets a label.
+        let preserved = core.popopxPreservedFlushedTimestamp(requestSentAt: queuedAt, coreItemTs: flushAt)
+        XCTAssertEqual(preserved, queuedAt)
+        XCTAssertEqual(formatTimestampMeta(preserved), formatTimestampMeta(queuedAt))
+        // A clock that already equals the core time stays put, and a later request time never moves
+        // the row's clock forward.
+        XCTAssertEqual(
+            core.popopxPreservedFlushedTimestamp(requestSentAt: flushAt, coreItemTs: flushAt),
+            flushAt
+        )
+        XCTAssertEqual(
+            core.popopxPreservedFlushedTimestamp(requestSentAt: flushAt, coreItemTs: queuedAt),
+            queuedAt
+        )
+    }
+
+    // MARK: - 6-node round (F15): opening the chat clears the synthetic unread badge
+
+    @MainActor
+    private func makeSyntheticUnreadChat(
+        contactId: Int64,
+        sharedId: String
+    ) -> (ChatModel, ChatInfo, ChatItem) {
+        let model = ChatModel()
+        model.currentUser = User.sampleData
+        var c = Contact.sampleData
+        c.contactId = contactId
+        let chatInfo: ChatInfo = .direct(contact: c)
+        model.addChat_(Chat(chatInfo: chatInfo, chatItems: []), at: 0)
+        var meta = CIMeta.getSample(
+            -contactId,
+            Date(timeIntervalSince1970: 1_800_000_000),
+            "F15-\(sharedId)",
+            .rcvNew,
+            deletable: false,
+            editable: false
+        )
+        meta.itemSharedMsgId = sharedId
+        let item = ChatItem(
+            chatDir: .directRcv,
+            meta: meta,
+            content: .rcvMsgContent(msgContent: .text("F15-\(sharedId)"))
+        )
+        return (model, chatInfo, item)
+    }
+
+    @MainActor
+    func testSyntheticUnreadIncrementIsCancelledBeforeDebounceLands() async throws {
+        let sharedId = "f15-pending-\(UUID().uuidString)"
+        let (model, chatInfo, item) = makeSyntheticUnreadChat(contactId: 9_884_001, sharedId: sharedId)
+        model.addChatItem(chatInfo, item)
+        XCTAssertEqual(model.chats[0].chatStats.unreadCount, 0, "the +1 is still debounced, not in the list yet")
+
+        // Opening the chat right away takes the pending +1 back before the collector lands it.
+        XCTAssertEqual(model.clearSyntheticUnread(chatInfo, sharedMessageIds: [sharedId]), 1)
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        XCTAssertEqual(model.chats[0].chatStats.unreadCount, 0, "the cancelled +1 never reaches the list snapshot")
+        XCTAssertEqual(model.clearSyntheticUnread(chatInfo, sharedMessageIds: [sharedId]), 0, "idempotent: the key left the ledger")
+    }
+
+    @MainActor
+    func testSyntheticUnreadIncrementIsReleasedImmediatelyAfterItLanded() async throws {
+        let sharedId = "f15-applied-\(UUID().uuidString)"
+        let (model, chatInfo, item) = makeSyntheticUnreadChat(contactId: 9_884_002, sharedId: sharedId)
+        model.addChatItem(chatInfo, item)
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        XCTAssertEqual(model.chats[0].chatStats.unreadCount, 1, "the debounced +1 is now in the list snapshot")
+
+        // A reload renders the row as read, so the id is no longer `.rcvNew`; the shared id still
+        // names the tracked increment and the clear lands on the list immediately (no debounce).
+        let cleared = model.clearSyntheticUnread(chatInfo, sharedMessageIds: [sharedId.uppercased()])
+        XCTAssertEqual(cleared, 1, "the shared id matches case-insensitively")
+        XCTAssertEqual(model.chats[0].chatStats.unreadCount, 0, "the list badge clears as soon as the chat is opened")
+        XCTAssertEqual(model.clearSyntheticUnread(chatInfo, sharedMessageIds: [sharedId]), 0)
+        XCTAssertEqual(model.chats[0].chatStats.unreadCount, 0, "a second clear never subtracts twice")
+    }
+
+    @MainActor
+    func testOpeningChatMarksNegativeSyntheticRowReadAndClearsUnreadOnce() async throws {
+        let sharedId = "f15-open-\(UUID().uuidString)"
+        let (model, chatInfo, item) = makeSyntheticUnreadChat(contactId: 9_884_003, sharedId: sharedId)
+        model.addChatItem(chatInfo, item)
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        XCTAssertEqual(model.chats[0].chatStats.unreadCount, 1)
+
+        let im = ItemsModel(secondaryIMFilter: nil)
+        im.reversedChatItems = [item]
+        model.chatId = model.chats[0].id
+        model.markChatItemsRead(im, chatInfo, [item.id], 0)
+        XCTAssertFalse(im.reversedChatItems[0].isRcvNew, "the synthetic row is marked read in the timeline")
+        XCTAssertEqual(model.chats[0].chatStats.unreadCount, 0, "the negative id releases its tracked +1 exactly once")
+        // The old blanket `-itemIds.count` would have queued a second -1 here; it must not.
+        try await Task.sleep(nanoseconds: 1_300_000_000)
+        XCTAssertEqual(model.chats[0].chatStats.unreadCount, 0, "no debounced decrement lands on top of the clear")
+    }
+
+    @MainActor
+    func testStatusUpdateWithLaterCoreTimestampKeepsTheEarlierDisplayClock() {
+        let model = ChatModel()
+        model.currentUser = User.sampleData
+        var c = Contact.sampleData
+        c.contactId = 9_884_010
+        let chatInfo: ChatInfo = .direct(contact: c)
+        model.addChat_(Chat(chatInfo: chatInfo, chatItems: []), at: 0)
+        model.chatId = chatInfo.id
+
+        let itemId: Int64 = 9_884_010_001
+        let queuedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let flushAt = queuedAt.addingTimeInterval(47 * 60 + 12)
+        func makeItem(ts: Date, status: CIStatus) -> ChatItem {
+            ChatItem(
+                chatDir: .directSnd,
+                meta: CIMeta.getSample(itemId, ts, "F7-update", status, deletable: false, editable: false),
+                content: .sndMsgContent(msgContent: .text("F7-update"))
+            )
+        }
+        defer { model.im.reversedChatItems.removeAll { $0.id == itemId } }
+
+        // The flushed row was stamped with the queue time when it was added.
+        model.addChatItem(chatInfo, makeItem(ts: queuedAt, status: .sndNew))
+        guard let addedIndex = model.im.reversedChatItems.firstIndex(where: { $0.id == itemId }) else {
+            return XCTFail("the flushed row should be in the open timeline")
+        }
+        XCTAssertEqual(model.im.reversedChatItems[addedIndex].meta.itemTs, queuedAt)
+
+        // The status push replaces the row with the core copy whose itemTs is the flush minute;
+        // the earlier display clock must survive so the bubble keeps its original time label.
+        model.updateChatItem(chatInfo, makeItem(ts: flushAt, status: .sndRcvd(msgRcptStatus: .ok, sndProgress: .complete)))
+        let updated = model.im.reversedChatItems[addedIndex]
+        XCTAssertEqual(updated.meta.itemStatus, .sndRcvd(msgRcptStatus: .ok, sndProgress: .complete))
+        XCTAssertEqual(updated.meta.itemTs, queuedAt, "an update never moves the bubble's display clock forward")
+
+        // A core row that is already earlier than the update stays on its own earlier clock.
+        let coreEarlier = queuedAt.addingTimeInterval(-60)
+        model.updateChatItem(chatInfo, makeItem(ts: coreEarlier, status: .sndRcvd(msgRcptStatus: .ok, sndProgress: .complete)))
+        XCTAssertEqual(model.im.reversedChatItems[addedIndex].meta.itemTs, coreEarlier)
     }
 }

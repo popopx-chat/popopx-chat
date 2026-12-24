@@ -293,20 +293,28 @@ public actor PopopxEventObserver {
             return .malformed(kind: event.kind)
         }
         // Already upgraded: the second event for the same peer, or the same event delivered twice by a
-        // reconnecting bus. Answered before the resolution below, because after an upgrade there is no
-        // pending connection left to resolve and `.noPendingConnection` would be the wrong story.
-        if await store.meshPublicKeyHexes(forContactId: contactId).isEmpty == false {
-            PopopxMeshLog.offline.info(
-                "⏭ \(event.kind.rawName, privacy: .public) for @\(contactId, privacy: .public) — bindings already upgraded"
-            )
-            return .alreadyUpgraded(contactId: contactId)
-        }
+        // reconnecting bus. A contact that already holds keys may still have a new pending pairing
+        // waiting (a re-pair, or a stale key left from an older profile), so the answer is given
+        // only after resolution found nothing pending — answering before it would skip that upgrade.
+        let alreadyBound = await store.meshPublicKeyHexes(forContactId: contactId).isEmpty == false
         switch await resolveTempConnId(for: event, contactId: contactId) {
         case .none:
+            if alreadyBound {
+                PopopxMeshLog.offline.info(
+                    "⏭ \(event.kind.rawName, privacy: .public) for @\(contactId, privacy: .public) — bindings already upgraded"
+                )
+                return .alreadyUpgraded(contactId: contactId)
+            }
             // An ordinary online contact. The mesh never spoke to this peer over Bluetooth, so there
             // is nothing here to upgrade and nothing to say about it.
             return .noPendingConnection(contactId: contactId)
         case let .ambiguous(count):
+            if alreadyBound {
+                PopopxMeshLog.offline.info(
+                    "⏭ \(event.kind.rawName, privacy: .public) for @\(contactId, privacy: .public) — bindings already upgraded, \(count, privacy: .public) pending left alone"
+                )
+                return .alreadyUpgraded(contactId: contactId)
+            }
             PopopxMeshLog.offline.warning(
                 "🤔 \(event.kind.rawName, privacy: .public) for @\(contactId, privacy: .public) names no pending connection and \(count, privacy: .public) are in flight — refusing to guess"
             )
@@ -326,7 +334,14 @@ public actor PopopxEventObserver {
     /// than no upgrade.
     private func resolveTempConnId(for event: PopopxChatSessionEvent, contactId: Int64) async -> TempResolution {
         if let tempConnId = event.tempConnId, tempConnId > 0 {
-            return .resolved(tempConnId)
+            // Only a still-pending row is an upgrade target: an id whose upgrade already ran must
+            // not resolve here, or a re-delivered event would read as a fresh (empty) upgrade
+            // instead of the already-upgraded answer, and must not fall through to another
+            // pairing's row either.
+            if await store.pendingMappings(forTempConnId: tempConnId).isEmpty == false {
+                return .resolved(tempConnId)
+            }
+            return .none
         }
         if let peerKey = event.canonicalPeerKey,
            let row = await store.mapping(forMeshPublicKeyHex: peerKey), row.isPending,

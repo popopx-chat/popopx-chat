@@ -2339,6 +2339,11 @@ public actor PopopxMessageRouter {
     private func startSMPSend(messageId: String, contactId: Int64, text: String, isQueueFlush: Bool = false) {
         // Not awaited from here on: the window measures the local send return, and abandoning the
         // request to go look at the radio would lose a message that was already leaving the device.
+        // A flushed backlog message carries the time it was queued, not the flush's `attempts`
+        // rewrite, so the host can display the bubble with when it was actually sent.
+        let sentAt = unacknowledgedMeshMessages[messageId]?.queuedAt
+            ?? attempts[messageId]?.startedAt
+            ?? clock.date()
         let core = self.core
         let clock = self.clock
         Task { [weak self] in
@@ -2347,7 +2352,12 @@ public actor PopopxMessageRouter {
             let sharedMsgId: String?
             let settledAt: Date?
             do {
-                let request = PopopxSMPSendRequest(messageId: messageId, contactId: contactId, text: text)
+                let request = PopopxSMPSendRequest(
+                    messageId: messageId,
+                    contactId: contactId,
+                    text: text,
+                    sentAt: sentAt
+                )
                 let onSharedMessageId: @Sendable (String) -> Void = { [weak self] sharedMsgId in
                     Task { [weak self] in
                         await self?.dispatchNearFieldCompanionEarly(

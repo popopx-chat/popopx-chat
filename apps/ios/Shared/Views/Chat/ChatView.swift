@@ -2175,6 +2175,17 @@ struct ChatView: View {
                             if !itemIds.isEmpty {
                                 await apiMarkChatItemsRead(im, chat.chatInfo, itemIds, mentionsRead: unreadMentions)
                             }
+                            if !syntheticIds.isEmpty {
+                                // The rows are shown as read now; release the unread increment
+                                // their arrival added so the list badge clears as soon as the
+                                // chat is opened, including rows the ledger reload rendered as read.
+                                await MainActor.run {
+                                    _ = ChatModel.shared.clearSyntheticUnread(
+                                        chat.chatInfo,
+                                        sharedMessageIds: syntheticIds
+                                    )
+                                }
+                            }
                             for shared in syntheticIds {
                                 await popopxMarkSyntheticInboxRead(sharedMessageId: shared)
                             }
@@ -2186,6 +2197,9 @@ struct ChatView: View {
                     }
                 } else if chatItem.id < 0, let shared = chatItem.meta.itemSharedMsgId {
                     waitToMarkRead {
+                        await MainActor.run {
+                            _ = ChatModel.shared.clearSyntheticUnread(chat.chatInfo, sharedMessageIds: [shared])
+                        }
                         await popopxMarkSyntheticInboxRead(sharedMessageId: shared)
                     }
                 }

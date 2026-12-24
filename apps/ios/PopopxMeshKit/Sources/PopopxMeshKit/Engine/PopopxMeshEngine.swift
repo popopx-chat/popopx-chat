@@ -18,7 +18,7 @@
 import Foundation
 
 public actor PopopxMeshEngine {
-    public static let shared = PopopxMeshEngine(sharedDeduplicator: .shared)
+    public static let shared = PopopxMeshEngine()
 
     private struct PeerRecord {
         let meshPublicKeyHex: String
@@ -53,7 +53,6 @@ public actor PopopxMeshEngine {
     private let riskCounters: PopopxMeshSecurityRiskCounters
     private let bridgeService: PopopxMeshBridgeService
     private let anonymousBridgeAllowedProvider: @Sendable () -> Bool
-    private let sharedDeduplicator: PopopxSharedMessageDeduplicator
     private var defaultHopTTL: Int
 
     private(set) public var identity: PopopxMeshIdentity
@@ -121,8 +120,7 @@ public actor PopopxMeshEngine {
         anonymousBridgeAllowedProvider: @escaping @Sendable () -> Bool = {
             PopopxMeshAdvancedSettings.allowAnonymousBridge()
         },
-        riskCounters: PopopxMeshSecurityRiskCounters = .shared,
-        sharedDeduplicator: PopopxSharedMessageDeduplicator = .inMemory()
+        riskCounters: PopopxMeshSecurityRiskCounters = .shared
     ) {
         self.config = config
         self.transport = transport
@@ -134,7 +132,6 @@ public actor PopopxMeshEngine {
         self.bridgeService = bridgeService ?? PopopxMeshBridgeService(onlineProvider: { false })
         self.anonymousBridgeAllowedProvider = anonymousBridgeAllowedProvider
         self.riskCounters = riskCounters
-        self.sharedDeduplicator = sharedDeduplicator
         self.recentPackets = PopopxMeshDeduplicator(config: config)
         self.fragments = PopopxMeshFragmentAssembler(
             lifetime: config.fragmentLifetime,
@@ -1383,15 +1380,10 @@ public actor PopopxMeshEngine {
         } else {
             isReverseCarrierText = false
         }
-        if case .text = body, !isReverseCarrierText {
-            guard await sharedDeduplicator.claim(id: envelope.id) else {
-                PopopxMeshLog.route.notice(
-                    "PopopxMeshEngine direct text duplicate id=\(envelope.id.prefix(8), privacy: .public) dropped by PopopxSharedMessageDeduplicator"
-                )
-                await acknowledge(messageId: envelope.id, to: meshHex)
-                return true
-            }
-        }
+        // The engine does not claim the shared dedup ledger here: a frame only proves it reached
+        // the device, not that a bound contact can store it. The app claims the id after its
+        // bound-contact validation, so a frame dropped there (no_bound_contact) leaves the slot
+        // free for the SMP bridge copy of the same message.
         await publish(
             .inbound(
                 PopopxMeshInbound(
@@ -1407,7 +1399,7 @@ public actor PopopxMeshEngine {
             )
         )
         // A reverse carrier is claimed by the island receiver only after it authenticates the
-        // ciphertext, then acknowledged explicitly; neither the shared ledger nor BLE_ACK fires here.
+        // ciphertext, then acknowledged explicitly; BLE_ACK does not fire here.
         if isReverseCarrierText { return true }
         // Everything we can read and that is not itself an acknowledgement gets acknowledged:
         // module 4's 5-second guard is waiting on exactly this reply.
