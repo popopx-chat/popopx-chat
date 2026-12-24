@@ -9,7 +9,7 @@
 
 import XCTest
 import PopopxMeshKit
-import POPOPXChat
+@testable import POPOPXChat
 @testable import POPOPX
 
 final class PopopxBackoffTests: XCTestCase {
@@ -269,6 +269,30 @@ final class PopopxConnectFailoverTests: XCTestCase {
         XCTAssertNil(retryableConnectAlert(badCertificate, silentRetries: PopopxConnectFailover.maximumRetries))
         let transient = ChatError.errorAgent(agentError: .BROKER(brokerAddress: "smp1.example.invalid", brokerErr: .TIMEOUT))
         XCTAssertNotNil(retryableConnectAlert(transient, silentRetries: 0))
+    }
+}
+
+final class PopopxConnectPreparedResultTests: XCTestCase {
+    private let user = UserRef(userId: 1, localDisplayName: "alice")
+    private let contact = Contact.popopxBridgeIncoming(contactId: 3, displayName: "A1Node")
+
+    func testStartedConnectionAdoptsTheContact() {
+        let r: APIResult<ChatResponse1> = .result(.startedConnectionToContact(user: user, contact: contact))
+        XCTAssertEqual(connectPreparedContactResult(r)?.contactId, 3)
+    }
+
+    func testAlreadyStartedConnectionAdoptsTheContact() {
+        // A retry after a late answer gets contactAlreadyExists for the connection the first attempt joined.
+        let r: APIResult<ChatResponse1> = .result(.contactAlreadyExists(user: user, contact: contact))
+        XCTAssertEqual(connectPreparedContactResult(r)?.contactId, 3)
+    }
+
+    func testOtherResultsAdoptNothing() {
+        let error: APIResult<ChatResponse1> = .error(.unexpectedResult(type: "contact"))
+        XCTAssertNil(connectPreparedContactResult(error))
+        let invalid: APIResult<ChatResponse1> = .invalid(type: "contact", json: Data())
+        XCTAssertNil(connectPreparedContactResult(invalid))
+        XCTAssertNil(connectPreparedContactResult(nil))
     }
 }
 

@@ -1556,9 +1556,19 @@ func apiChangePreparedGroupUser(groupId: Int64, newUserId: Int64) async throws -
     throw r.unexpected
 }
 
+/// The contact a prepared-contact connect adopts in the model, or nil for any non-outcome response.
+/// A retry that reaches the core after a late answer gets `contactAlreadyExists` (core
+/// `connectViaContact` answers it whenever the contact's activeConn exists in any status other than
+/// ConnPrepared): the request already went out, and the chat must leave "Tap Connect to send request".
+func connectPreparedContactResult(_ r: APIResult<ChatResponse1>?) -> Contact? {
+    if case let .result(.startedConnectionToContact(_, contact)) = r { return contact }
+    if case let .result(.contactAlreadyExists(_, contact)) = r { return contact }
+    return nil
+}
+
 func apiConnectPreparedContact(contactId: Int64, incognito: Bool, msg: MsgContent?) async -> Contact? {
     let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectPreparedContact(contactId: contactId, incognito: incognito, msg: msg), silentRetries: PopopxConnectFailover.maximumRetries)
-    if case let .result(.startedConnectionToContact(_, contact)) = r { return contact }
+    if let contact = connectPreparedContactResult(r) { return contact }
     if let r { await apiConnectResponseAlert(r) }
     return nil
 }
