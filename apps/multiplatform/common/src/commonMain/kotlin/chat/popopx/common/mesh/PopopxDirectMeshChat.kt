@@ -236,6 +236,36 @@ object PopopxDirectMeshChat {
       ?: sentItem(text, messageId, itemId, timestampMillis, status = CIStatus.SndQueued())
   }
 
+  private suspend fun ensureSentLedgerEntry(
+    offlineQueue: PopopxOfflineQueue,
+    contactId: Long,
+    text: String,
+    messageId: String,
+    itemId: Long,
+    timestampMillis: Long,
+  ): ChatItem? = withContext(Dispatchers.IO) {
+    if (contactId > 0L && offlineQueue.entry(messageId) == null) {
+      val appended = offlineQueue.append(
+        PopopxOfflineQueueEntry(
+          messageId = messageId,
+          contactId = contactId,
+          text = text,
+          localItemId = itemId,
+          createdAtMs = timestampMillis,
+          updatedAtMs = timestampMillis,
+          phase = PopopxOfflinePhase.SENT,
+          bleDelivered = true,
+          pendingSmp = false,
+        ),
+        timestampMillis,
+      )
+      if (!appended) {
+        Log.w("POPOPX_MESH", "mesh_sent_ledger_append_failed id=${messageId.take(128)}")
+      }
+    }
+    offlineQueue.entry(messageId)?.toChatItem()
+  }
+
   /**
    * Seals one direct text envelope over the mounted mesh engine. The envelope id is also the message
    * uuid the local row carries, so a copy delivered later over SMP can be deduplicated by the same
@@ -313,7 +343,11 @@ object PopopxDirectMeshChat {
     if (markSentOnTransportSuccess) {
       PopopxOfflineMessaging.markBleSent(messageId, viaBridge = false, store = offlineQueue)
     }
-    val ledgerItem = withContext(Dispatchers.IO) { offlineQueue.entry(messageId)?.toChatItem() }
+    val ledgerItem = if (markSentOnTransportSuccess) {
+      ensureSentLedgerEntry(offlineQueue, link.contactId, text, messageId, itemId, timestampMillis)
+    } else {
+      withContext(Dispatchers.IO) { offlineQueue.entry(messageId)?.toChatItem() }
+    }
     return ledgerItem ?: sentItem(text, messageId, itemId, timestampMillis)
   }
 
@@ -427,7 +461,11 @@ object PopopxDirectMeshChat {
     if (bleOk && markSentOnTransportSuccess) {
       PopopxOfflineMessaging.markBleSent(messageId, viaBridge = false, store = offlineQueue)
     }
-    val ledgerItem = withContext(Dispatchers.IO) { offlineQueue.entry(messageId)?.toChatItem() }
+    val ledgerItem = if (bleOk && markSentOnTransportSuccess) {
+      ensureSentLedgerEntry(offlineQueue, link.contactId, text, messageId, itemId, timestampMillis)
+    } else {
+      withContext(Dispatchers.IO) { offlineQueue.entry(messageId)?.toChatItem() }
+    }
     return ledgerItem ?: sentItem(text, messageId, itemId, timestampMillis)
   }
 
@@ -442,6 +480,8 @@ object PopopxDirectMeshChat {
     allowAnonymousBridge: Boolean = PopopxMeshAdvancedSettings().allowAnonymousBridge(),
     contactLink: String? = null,
     replyBeacon: PopopxReverseReplyBeacon? = null,
+    offlineQueue: PopopxOfflineQueue = PopopxOfflineQueue.shared,
+    markSentOnTransportSuccess: Boolean = true,
   ): ChatItem = sendOverMesh(
     engine = engine,
     link = link,
@@ -453,6 +493,8 @@ object PopopxDirectMeshChat {
     allowAnonymousBridge = allowAnonymousBridge,
     contactLink = contactLink,
     replyBeacon = replyBeacon,
+    offlineQueue = offlineQueue,
+    markSentOnTransportSuccess = markSentOnTransportSuccess,
   )
 }
 

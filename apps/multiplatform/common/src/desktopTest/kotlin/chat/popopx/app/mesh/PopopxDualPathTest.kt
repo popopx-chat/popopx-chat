@@ -14,13 +14,16 @@ import chat.popopx.common.mesh.PopopxMeshEngine
 import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshMessageType
 import chat.popopx.common.mesh.PopopxMeshSMPDeliveryHeader
+import chat.popopx.common.mesh.PopopxOfflinePhase
 import chat.popopx.common.mesh.PopopxOfflineQueue
+import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
 import chat.popopx.common.mesh.PopopxSendRoute
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
 import chat.popopx.common.mesh.PopopxSMPBridgeDelivering
 import chat.popopx.common.mesh.PopopxSMPBridgeReceipt
 import chat.popopx.common.mesh.PopopxMeshBridgeContact
 import chat.popopx.common.mesh.PopopxMeshBridgePayloadKind
+import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.ChatItem
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +36,7 @@ import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -272,6 +276,7 @@ class PopopxDualPathTest {
       )
       val smpDelivered = CopyOnWriteArrayList<Pair<Long, PopopxMeshBridgeEnvelope>>()
       val smpScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+      val queue = PopopxOfflineQueue.inMemory()
       val sent = PopopxDirectMeshChat.sendDualPath(
         engine = pair.a,
         link = binding,
@@ -285,6 +290,7 @@ class PopopxDualPathTest {
           Result.success(PopopxSMPBridgeReceipt("direct-$contactId-${envelope.messageId}"))
         },
         smpScope = smpScope,
+        offlineQueue = queue,
       )
       assertEquals("dual-msg-1", sent.meta.msgUuid)
       assertEquals("dual race hello", sent.meta.itemText)
@@ -348,6 +354,67 @@ class PopopxDualPathTest {
       assertEquals(1, rows.size, "both transports must still render exactly one chat row")
     } finally {
       pair.stop()
+    }
+  }
+
+  @Test
+  fun dualPathPersistsSentLedgerEntryAndRestoresAcrossChatReload() = runBlocking<Unit> {
+    val pair = pair()
+    val queue = PopopxOfflineQueue.inMemory()
+    val smpScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    val now = System.currentTimeMillis()
+    val messageId = "dual-persist-1"
+    try {
+      pair.start()
+      val binding = assertNotNull(
+        PopopxMeshContactLinkStore(FakeMeshSecrets()).bind(
+          49L,
+          pair.b.localMeshFingerprintHex,
+          contactLink,
+          nowMillis = 100L,
+        )
+      )
+      val sent = PopopxDirectMeshChat.sendDualPath(
+        engine = pair.a,
+        link = binding,
+        text = "dual persisted hello",
+        messageId = messageId,
+        itemId = PopopxOfflineQueue.localItemIdFor(messageId),
+        timestampMillis = now,
+        contactLink = contactLink,
+        smpDeliver = { contactId, envelope ->
+          Result.success(PopopxSMPBridgeReceipt("direct-$contactId-${envelope.messageId}"))
+        },
+        smpScope = smpScope,
+        offlineQueue = queue,
+      )
+      val entry = assertNotNull(queue.entry(messageId))
+      assertEquals(49L, entry.contactId)
+      assertEquals("dual persisted hello", entry.text)
+      assertEquals(PopopxOfflineQueue.localItemIdFor(messageId), entry.localItemId)
+      assertEquals(PopopxOfflinePhase.SENT, entry.phase)
+      assertTrue(entry.bleDelivered)
+      assertFalse(entry.pendingSmp)
+      assertEquals(messageId, sent.meta.msgUuid)
+      assertEquals(messageId, sent.meta.itemSharedMsgId)
+      assertIs<CIStatus.SndSent>(sent.meta.itemStatus)
+      assertTrue(queue.pendingSmpEntries(now + 1).isEmpty())
+
+      val restored = PopopxOfflineQueueReconciler.restoreChatItems(
+        store = queue,
+        contactId = 49L,
+        existingItems = emptyList(),
+        nowMs = now + 1,
+      )
+      assertEquals(1, restored.size)
+      assertEquals(messageId, restored.single().meta.msgUuid)
+      assertEquals("dual persisted hello", restored.single().meta.itemText)
+      assertEquals(PopopxOfflineQueue.localItemIdFor(messageId), restored.single().id)
+      assertIs<CIStatus.SndSent>(restored.single().meta.itemStatus)
+    } finally {
+      smpScope.cancel()
+      pair.stop()
+      queue.clear()
     }
   }
 

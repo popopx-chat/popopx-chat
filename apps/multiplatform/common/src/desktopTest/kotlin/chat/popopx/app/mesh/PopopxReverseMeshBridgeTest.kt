@@ -1377,6 +1377,7 @@ class PopopxReverseMeshBridgeTest {
           timestampMillis = now,
           allowAnonymousBridge = true,
           replyBeacon = currentBeacon,
+          offlineQueue = PopopxOfflineQueue.inMemory(),
         )
       }
       withTimeout(5_000) {
@@ -2208,6 +2209,7 @@ class PopopxReverseMeshBridgeTest {
           timestampMillis = now,
           allowAnonymousBridge = true,
           replyBeacon = islandRuntime.outboundReplyBeacon(now),
+          offlineQueue = PopopxOfflineQueue.inMemory(),
         )
       }
       withTimeout(5_000) {
@@ -2247,6 +2249,7 @@ class PopopxReverseMeshBridgeTest {
           timestampMillis = now,
           allowAnonymousBridge = true,
           replyBeacon = islandRuntime.outboundReplyBeacon(now),
+          offlineQueue = PopopxOfflineQueue.inMemory(),
         )
       }
       withTimeout(5_000) {

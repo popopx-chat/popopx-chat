@@ -32,6 +32,7 @@ import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.PopopxOfflinePhase
 import chat.popopx.common.mesh.PopopxOfflineQueue
 import chat.popopx.common.mesh.PopopxOfflineQueueEntry
+import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
 import chat.popopx.common.mesh.PopopxSMPBridgeDelivering
 import chat.popopx.common.mesh.PopopxSMPBridgeReceipt
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
@@ -425,6 +426,7 @@ class PopopxDirectMeshFallbackTest {
           itemId = -99L,
           timestampMillis = 1_700_000_000_123L,
           allowAnonymousBridge = true,
+          offlineQueue = PopopxOfflineQueue.inMemory(),
         )
       }
       assertTrue(sent.chatDir is CIDirection.DirectSnd)
@@ -483,6 +485,7 @@ class PopopxDirectMeshFallbackTest {
           messageId = "live-link-1",
           allowAnonymousBridge = true,
           contactLink = live,
+          offlineQueue = PopopxOfflineQueue.inMemory(),
         )
       }
       awaitMeshText(pair.eventsB, "live link hello")
@@ -522,6 +525,7 @@ class PopopxDirectMeshFallbackTest {
           messageId = "local-1",
           localMeshOnly = true,
           allowAnonymousBridge = true,
+          offlineQueue = PopopxOfflineQueue.inMemory(),
         )
       }
       awaitMeshText(pair.eventsB, "local only")
@@ -539,6 +543,7 @@ class PopopxDirectMeshFallbackTest {
           text = "raw target no bridge",
           messageId = "raw-target-1",
           allowAnonymousBridge = true,
+          offlineQueue = PopopxOfflineQueue.inMemory(),
         )
       }
       awaitMeshText(pair.eventsB, "raw target no bridge")
@@ -556,6 +561,7 @@ class PopopxDirectMeshFallbackTest {
           text = "no bridge target",
           messageId = "no-target-1",
           allowAnonymousBridge = true,
+          offlineQueue = PopopxOfflineQueue.inMemory(),
         )
       }
       awaitMeshText(pair.eventsB, "no bridge target")
@@ -630,6 +636,7 @@ class PopopxDirectMeshFallbackTest {
           text = "gate closed",
           messageId = "gate-off-1",
           allowAnonymousBridge = false,
+          offlineQueue = PopopxOfflineQueue.inMemory(),
         )
       }
       val inbound = awaitMeshText(pair.eventsB, "gate closed")
@@ -720,6 +727,7 @@ class PopopxDirectMeshFallbackTest {
           text = "offline island bridge",
           messageId = "island-1",
           allowAnonymousBridge = true,
+          offlineQueue = PopopxOfflineQueue.inMemory(),
         )
       }
       assertEquals("island-1", sent.meta.msgUuid)
@@ -734,6 +742,76 @@ class PopopxDirectMeshFallbackTest {
     } finally {
       engine.stop()
       engine.shutdown()
+    }
+  }
+
+  @Test
+  fun sendOverMeshPersistsSentLedgerWhenNoQueuedEntryExists() = runBlocking {
+    val pair = pair()
+    val queue = PopopxOfflineQueue.inMemory()
+    val now = System.currentTimeMillis()
+    val messageId = "mesh-persist-1"
+    try {
+      pair.start()
+      val binding = PopopxMeshContactLink(
+        contactId = 79L,
+        meshFingerprint = pair.b.localMeshFingerprintHex,
+        smpIdentity = "smp://peer@relay.example/q",
+        createdAtMillis = now,
+        updatedAtMillis = now,
+      )
+      val item = PopopxDirectMeshChat.sendOverMesh(
+        engine = pair.a,
+        link = binding,
+        text = "online mesh persisted",
+        messageId = messageId,
+        itemId = PopopxOfflineQueue.localItemIdFor(messageId),
+        timestampMillis = now,
+        localMeshOnly = false,
+        allowAnonymousBridge = false,
+        offlineQueue = queue,
+        markSentOnTransportSuccess = true,
+      )
+      val entry = assertNotNull(queue.entry(messageId))
+      assertEquals(79L, entry.contactId)
+      assertEquals("online mesh persisted", entry.text)
+      assertEquals(PopopxOfflineQueue.localItemIdFor(messageId), entry.localItemId)
+      assertEquals(PopopxOfflinePhase.SENT, entry.phase)
+      assertTrue(entry.bleDelivered)
+      assertFalse(entry.pendingSmp)
+      assertEquals(messageId, item.meta.msgUuid)
+      assertEquals(messageId, item.meta.itemSharedMsgId)
+      assertIs<CIStatus.SndSent>(item.meta.itemStatus)
+      assertTrue(queue.pendingSmpEntries(now + 1).isEmpty())
+
+      val restored = PopopxOfflineQueueReconciler.restoreChatItems(
+        store = queue,
+        contactId = 79L,
+        existingItems = emptyList(),
+        nowMs = now + 1,
+      )
+      assertEquals(1, restored.size)
+      assertEquals(messageId, restored.single().meta.msgUuid)
+      assertEquals("online mesh persisted", restored.single().meta.itemText)
+      assertEquals(PopopxOfflineQueue.localItemIdFor(messageId), restored.single().id)
+
+      val holdId = "mesh-hold-no-entry-1"
+      PopopxDirectMeshChat.sendOverMesh(
+        engine = pair.a,
+        link = binding,
+        text = "held without queued row",
+        messageId = holdId,
+        itemId = PopopxOfflineQueue.localItemIdFor(holdId),
+        timestampMillis = now,
+        localMeshOnly = false,
+        allowAnonymousBridge = false,
+        offlineQueue = queue,
+        markSentOnTransportSuccess = false,
+      )
+      assertNull(queue.entry(holdId))
+    } finally {
+      pair.stop()
+      queue.clear()
     }
   }
 
