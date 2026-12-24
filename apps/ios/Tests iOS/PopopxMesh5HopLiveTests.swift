@@ -114,6 +114,40 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    /// Group / channel chats still mount the legacy composer: `SendMessageView` → `NativeTextEditor`
+    /// is a plain `UITextView` (`CustomUITextField`) with no accessibility id, so it only appears in
+    /// `app.textViews`. The identified `popopx.inputBar.textField` belongs to `PopopxInputBar`, which
+    /// mounts only for active 1:1 chats (`popopxBarEligible`).
+    private func legacyComposerTextView() -> XCUIElement? {
+        let h = app.windows.firstMatch.frame.height
+        return app.textViews.allElementsBoundByIndex.first { el in
+            onScreen(el) && el.frame.width > 60 && el.frame.height >= 16 && el.frame.midY > h * 0.55
+        }
+    }
+
+    /// `SendMessageView.sendMessageButton` is an unlabelled icon button (`arrow.up.circle.fill`)
+    /// overlaid at the trailing edge of the legacy composer; the voice / flash keys sit in the same
+    /// slot only while the message is empty, so after typing the right-hand button on the composer
+    /// row is the send key. Located by geometry, not by label.
+    private func legacySendButton(near field: XCUIElement) -> XCUIElement? {
+        let w = app.windows.firstMatch.frame
+        let y = field.frame.midY
+        let candidates = app.buttons.allElementsBoundByIndex.filter { b in
+            b.exists && b.isEnabled && b.isHittable
+                && b.frame.midX > w.width * 0.55
+                && abs(b.frame.midY - y) < 70
+                && b.frame.midX < w.width && b.frame.minY > 0
+                && b.frame.width >= 16 && b.frame.width <= 64
+        }
+        guard !candidates.isEmpty else { return nil }
+        let right = candidates.filter { $0.frame.midX > w.width * 0.7 }
+        let pick = right.first ?? candidates.first
+        NSLog("POPREG[live] legacy send candidates: %@ picked=%@|%@",
+              candidates.map { "\($0.label)|\(rect($0.frame))" }.joined(separator: " ; "),
+              pick?.label ?? "", pick.map { rect($0.frame) } ?? "")
+        return pick
+    }
+
     /// One read of the accessibility tree, flattened, as plain snapshot values. A live XCUIElement
     /// re-resolves its snapshot on every property access, so walking `allElementsBoundByIndex` raises
     /// "Failed to get matching snapshot: No matches found for Element at index N" when the app
@@ -150,6 +184,9 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         let fields = nodes.filter { $0.elementType == .textField && visible($0) }.map {
             ["label": $0.label, "id": $0.identifier, "value": ($0.value as? String) ?? "", "placeholder": $0.placeholderValue ?? "", "enabled": $0.isEnabled, "frame": rect($0.frame)]
         }
+        let views = nodes.filter { $0.elementType == .textView && visible($0) }.map {
+            ["label": $0.label, "id": $0.identifier, "value": ($0.value as? String) ?? "", "placeholder": $0.placeholderValue ?? "", "enabled": $0.isEnabled, "frame": rect($0.frame)]
+        }
         let texts = nodes.filter { $0.elementType == .staticText && visible($0) }.prefix(120).map {
             ["label": $0.label, "id": $0.identifier, "frame": rect($0.frame)]
         }
@@ -163,6 +200,7 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
             "appState": target.state.rawValue,
             "buttons": buttons,
             "textFields": fields,
+            "textViews": views,
             "staticTexts": Array(texts),
             "switches": switches,
             "alerts": alerts.count,
@@ -213,7 +251,11 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
         while Date() < began.addingTimeInterval(12) {
             let candidates = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", prefix))
                 .allElementsBoundByIndex.filter { onScreen($0) && $0.frame.width >= w.width * 0.5 }
-            if let row = candidates.first(where: { $0.isHittable }) ?? candidates.first {
+            // A row the list kept in the accessibility tree but scrolled up under the pinned header
+            // is not hittable: tapping its frame centre lands on the chips (R5 IS: row at y=145,
+            // the tap was a no-op and the composer never opened). Only a hittable row counts;
+            // otherwise scroll the list back to its start and look again.
+            if let row = candidates.first(where: { $0.isHittable }) {
                 NSLog("POPREG[live] tap row prefix=%@ label=%@ frame=%@ after=%ds",
                       prefix, row.label, rect(row.frame), Int(Date().timeIntervalSince(began)))
                 row.tap()
@@ -222,7 +264,7 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
             }
             let texts = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", prefix))
                 .allElementsBoundByIndex.filter { onScreen($0) }
-            if let text = texts.first(where: { $0.isHittable }) ?? texts.first {
+            if let text = texts.first(where: { $0.isHittable }) {
                 NSLog("POPREG[live] tap text prefix=%@ label=%@ frame=%@ after=%ds",
                       prefix, text.label, rect(text.frame), Int(Date().timeIntervalSince(began)))
                 text.tap()
@@ -385,8 +427,8 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
             case "waitForField":
                 let timeout = (step["timeout"] as? Double) ?? 40
                 let field = any("popopx.inputBar.textField")
-                let ok = field.waitForExistence(timeout: timeout)
-                entry["exists"] = ok
+                var ok = field.waitForExistence(timeout: min(timeout, 12))
+                var legacy = false
                 if ok {
                     let deadline = Date().addingTimeInterval(min(timeout, 30))
                     while Date() < deadline {
@@ -396,12 +438,35 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                     entry["hittable"] = field.isHittable
                     entry["enabled"] = field.isEnabled
                     entry["frame"] = rect(field.frame)
+                } else {
+                    let deadline = Date().addingTimeInterval(max(timeout - 12, 5))
+                    while Date() < deadline {
+                        if let tv = legacyComposerTextView(), tv.isHittable && tv.isEnabled { break }
+                        usleep(500_000)
+                    }
+                    if let tv = legacyComposerTextView() {
+                        ok = true
+                        legacy = true
+                        entry["hittable"] = tv.isHittable
+                        entry["enabled"] = tv.isEnabled
+                        entry["frame"] = rect(tv.frame)
+                    }
                 }
+                entry["exists"] = ok
+                entry["legacy"] = legacy
             case "typeAndSend":
                 let text = (step["text"] as? String) ?? "LIVE-EMPTY"
                 let mustSend = step["require"] as? Bool ?? false
-                let field = any("popopx.inputBar.textField")
-                guard field.waitForExistence(timeout: 15), field.isHittable, field.isEnabled else {
+                var legacy = false
+                var field = any("popopx.inputBar.textField")
+                let barReady = field.waitForExistence(timeout: legacyComposerTextView() != nil ? 0.5 : 15)
+                    && field.isHittable && field.isEnabled
+                if barReady {
+                    // reskinned 1:1 bar (`popopx.inputBar.*`)
+                } else if let tv = legacyComposerTextView(), tv.isHittable, tv.isEnabled {
+                    legacy = true
+                    field = tv
+                } else {
                     entry["error"] = "field unavailable"
                     dumpState("type_failed_\(index)")
                     // The send is what every later step measures, so a composer that will not take it
@@ -413,24 +478,64 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                     }
                     break
                 }
-                let clear = any("popopx.inputBar.clearButton")
-                if clear.exists && clear.isHittable {
-                    clear.tap()
-                    usleep(400_000)
+                entry["legacyComposer"] = legacy
+                if !legacy {
+                    let clear = any("popopx.inputBar.clearButton")
+                    if clear.exists && clear.isHittable {
+                        clear.tap()
+                        usleep(400_000)
+                    }
                 }
                 field.tap()
                 usleep(400_000)
-                field.typeText(text)
-                usleep(1_500_000)
-                let send = any("popopx.inputBar.sendButton")
+                var typedValue = ""
+                if legacy {
+                    // Bulk XCUI typeText outruns the legacy composer's deferred caret write-back
+                    // (SwiftUI re-renders on every change while the selection binding lags a
+                    // main-loop turn), so characters land at a stale caret and the text scrambles.
+                    // Type one character per settled turn and check what the field really holds.
+                    let charDelay = useconds_t((step["charDelayMs"] as? Int) ?? 120)
+                    func slowType() {
+                        for ch in text {
+                            field.typeText(String(ch))
+                            usleep(charDelay)
+                        }
+                        usleep(1_000_000)
+                    }
+                    slowType()
+                    typedValue = (field.value as? String) ?? ""
+                    if typedValue != text {
+                        let dels = String(repeating: XCUIKeyboardKey.delete.rawValue, count: typedValue.count + 2)
+                        field.typeText(dels)
+                        usleep(800_000)
+                        slowType()
+                        typedValue = (field.value as? String) ?? ""
+                    }
+                    entry["typedValue"] = typedValue
+                } else {
+                    field.typeText(text)
+                    usleep(1_500_000)
+                    typedValue = (field.value as? String) ?? ""
+                }
                 let keyboard = app.keyboards.firstMatch
                 let screenH = app.windows.firstMatch.frame.height
-                let sendReady = waitUntil(10) {
-                    send.exists && send.isEnabled && send.isHittable && send.frame.minY < screenH * 0.68
+                var send: XCUIElement?
+                var sendReady = false
+                if legacy {
+                    sendReady = waitUntil(10) {
+                        if let b = legacySendButton(near: field) { send = b; return true }
+                        return false
+                    }
+                } else {
+                    let outlined = any("popopx.inputBar.sendButton")
+                    sendReady = waitUntil(10) {
+                        outlined.exists && outlined.isEnabled && outlined.isHittable && outlined.frame.minY < screenH * 0.68
+                    }
+                    if sendReady { send = outlined }
                 }
                 entry["sendReady"] = sendReady
                 entry["fieldValue"] = (field.value as? String) ?? ""
-                if sendReady {
+                if sendReady, let send {
                     entry["sendFrame"] = rect(send.frame)
                     entry["keyboardTop"] = keyboard.exists ? rect(keyboard.frame) : "none"
                     send.tap()
