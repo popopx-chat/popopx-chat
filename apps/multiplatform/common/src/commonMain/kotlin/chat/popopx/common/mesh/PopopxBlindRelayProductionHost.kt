@@ -153,6 +153,10 @@ internal fun popopxIsStaleAnonymousRelayTarget(
   return hiddenContact || premaskedRelay || relayContact
 }
 
+private fun popopxIsTransientRelayReplanFailure(route: PopopxBlindRelayDeliveryRoute): Boolean =
+  route is PopopxBlindRelayDeliveryRoute.Failed &&
+    (route.reason == "unresolved" || route.reason == "plan_error")
+
 internal suspend fun popopxRouteKnownRelayTarget(
   contact: Contact?,
   branch: String,
@@ -161,6 +165,9 @@ internal suspend fun popopxRouteKnownRelayTarget(
   cleanupStaleTarget: suspend (Contact) -> Boolean,
   replan: suspend () -> PopopxBlindRelayDeliveryRoute,
   sendDirect: suspend (Contact) -> PopopxBlindRelayDeliveryRoute,
+  replanAttempts: Int = 3,
+  replanDelayMillis: Long = 2_000L,
+  replanSleep: suspend (Long) -> Unit = { delay(it) },
 ): PopopxBlindRelayDeliveryRoute {
   val target = contact ?: return PopopxBlindRelayDeliveryRoute.Failed("missing_contact")
   if (!isStaleTarget(target.contactId)) return sendDirect(target)
@@ -192,7 +199,23 @@ internal suspend fun popopxRouteKnownRelayTarget(
     "bridge_anonymous_stale_cleanup branch=$branch contact=${target.contactId} " +
       "cleaned=${if (cleaned) 1 else 0}",
   )
-  return replan()
+  val attempts = replanAttempts.coerceAtLeast(1)
+  var route: PopopxBlindRelayDeliveryRoute =
+    PopopxBlindRelayDeliveryRoute.Failed("unresolved")
+  for (attempt in 1..attempts) {
+    route = replan()
+    if (!popopxIsTransientRelayReplanFailure(route)) return route
+    if (attempt == attempts) break
+    val waitMillis = replanDelayMillis.coerceAtLeast(0L) * attempt
+    Log.i(
+      "POPOPX_MESH",
+      "bridge_anonymous_stale_replan_retry branch=$branch attempt=$attempt/$attempts " +
+        "reason=${(route as PopopxBlindRelayDeliveryRoute.Failed).reason.take(32)} " +
+        "wait_ms=$waitMillis",
+    )
+    if (waitMillis > 0L) replanSleep(waitMillis)
+  }
+  return route
 }
 
 /** Production host backend reusing the existing high-level chat commands with their quiet variants. */

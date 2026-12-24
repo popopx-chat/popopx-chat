@@ -7037,6 +7037,73 @@ class PopopxReverseMeshBridgeTest {
       assertEquals(1, replanCalls)
       assertEquals(0, directSends)
 
+      val retryDelays = mutableListOf<Long>()
+      var retryCleanups = 0
+      var retryReplans = 0
+      val transientRoutes = mutableListOf(
+        PopopxBlindRelayDeliveryRoute.Failed("unresolved"),
+        PopopxBlindRelayDeliveryRoute.Failed("plan_error"),
+        PopopxBlindRelayDeliveryRoute.Temporary(24L, 161L),
+      )
+      val retried = popopxRouteKnownRelayTarget(
+        contact = stale,
+        branch = "address_known",
+        allowRetry = true,
+        isStaleTarget = ::staleTarget,
+        cleanupStaleTarget = {
+          retryCleanups += 1
+          true
+        },
+        replan = {
+          retryReplans += 1
+          transientRoutes.removeAt(0)
+        },
+        sendDirect = { error("transient replan must not fall back to direct send") },
+        replanSleep = { retryDelays += it },
+      )
+      assertEquals(PopopxBlindRelayDeliveryRoute.Temporary(24L, 161L), retried)
+      assertEquals(1, retryCleanups)
+      assertEquals(3, retryReplans)
+      assertEquals(listOf(2_000L, 4_000L), retryDelays)
+
+      var exhaustedReplans = 0
+      val exhaustedDelays = mutableListOf<Long>()
+      val exhausted = popopxRouteKnownRelayTarget(
+        contact = stale,
+        branch = "address_known",
+        allowRetry = true,
+        isStaleTarget = ::staleTarget,
+        cleanupStaleTarget = { true },
+        replan = {
+          exhaustedReplans += 1
+          PopopxBlindRelayDeliveryRoute.Failed("unresolved")
+        },
+        sendDirect = { error("exhausted replan must not fall back to direct send") },
+        replanSleep = { exhaustedDelays += it },
+      )
+      assertEquals(PopopxBlindRelayDeliveryRoute.Failed("unresolved"), exhausted)
+      assertEquals(3, exhaustedReplans)
+      assertEquals(listOf(2_000L, 4_000L), exhaustedDelays)
+
+      var definitiveReplans = 0
+      val definitiveDelays = mutableListOf<Long>()
+      val definitive = popopxRouteKnownRelayTarget(
+        contact = stale,
+        branch = "address_known",
+        allowRetry = true,
+        isStaleTarget = ::staleTarget,
+        cleanupStaleTarget = { true },
+        replan = {
+          definitiveReplans += 1
+          PopopxBlindRelayDeliveryRoute.Failed("stale_relay_contact")
+        },
+        sendDirect = { error("definitive replan failure must not fall back to direct send") },
+        replanSleep = { definitiveDelays += it },
+      )
+      assertEquals(PopopxBlindRelayDeliveryRoute.Failed("stale_relay_contact"), definitive)
+      assertEquals(1, definitiveReplans)
+      assertTrue(definitiveDelays.isEmpty())
+
       val blocked = popopxRouteKnownRelayTarget(
         contact = stale,
         branch = "address_known",
