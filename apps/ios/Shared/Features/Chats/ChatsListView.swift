@@ -229,9 +229,6 @@ struct ChatsListView: View {
     /// PECS codes): the NewChat page routes them through the shared `PopopxScanRouter`.
     @State private var desktopHandoffText: String?
     @State private var pendingScanText: String?
-    /// The "Configure relays" row in the create-channel page pushes `NetworkAndServers` by value (`AddChannelView.swift:85`),
-    /// the same policy as the Me tab's stack (`MainTabView.swift:121`): whoever hosts the stack holds the `SaveableSettings`.
-    @StateObject private var serversSettings = SaveableSettings()
     /// The notice dialog for the 3-day pioneer trial badge: asked once only, and closing it stops the interruption.
     /// This flag only means "was it asked"; "has this device claimed it" lives in the Keychain's `trialGuard`
     /// (which is what `PopopxBadgeManager.canClaimPioneerTrial` reads), so clearing this flag cannot grant anyone an extra claim.
@@ -569,22 +566,11 @@ struct ChatsListView: View {
         }
         // Create channel: the same `AddChannelView` (the one in the old "New chat" menu, :97-101), with the mounting copied from
         // the `showsCreateGroup` site above - the same push, the same `ThemedBackground`, the same collapsed bottom bar.
-        // Its internal "Configure relays" row is pushed by `ServersDestination` value (AddChannelView.swift:85),
-        // so these three registrations must hang at the stack root (same policy as MainTabView.swift:159-167: for one type only the registration nearest the root is kept).
         .navigationDestination(isPresented: $showsCreateChannel) {
             AddChannelView()
                 .navigationTitle(Copy.createChannelTitle)
                 .modifier(ThemedBackground(grouped: true))
                 .toolbar(.hidden, for: .tabBar)
-        }
-        .navigationDestination(for: ServersDestination.self) { destination in
-            serversDestination(destination, ss: serversSettings, servers: $serversSettings.servers)
-        }
-        .navigationDestination(for: ProtocolServerSelection.self) { selection in
-            protocolServerDestination(selection, servers: $serversSettings.servers)
-        }
-        .navigationDestination(for: ChatRelaySelection.self) { selection in
-            chatRelayDestination(selection, servers: $serversSettings.servers)
         }
         .sheet(isPresented: $showsAddFriend) {
             PopopxAddFriendView()

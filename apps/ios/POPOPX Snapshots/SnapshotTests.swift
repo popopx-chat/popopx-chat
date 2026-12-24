@@ -3935,9 +3935,15 @@ final class PopopxNativeTextEditorReentrancyTests: XCTestCase {
 // MARK: - Channel creation: fallback deadline, cancel and late answers
 
 /// Pins the P0 repair behind "Creating channel" never ending: the screen owns a generation-based
-/// state machine, the 15 s fallback ends the loading state on its own, and every answer that
+/// state machine, the fallback deadline ends the loading state on its own, and every answer that
 /// arrives after the deadline or after Cancel is rejected instead of navigating a dead screen.
 final class PopopxChannelCreationStateTests: XCTestCase {
+
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent() // POPOPX Snapshots
+        .deletingLastPathComponent() // ios
+        .deletingLastPathComponent() // apps
+        .deletingLastPathComponent() // repo root
 
     func testBeginEntersCreatingWithAFreshGeneration() {
         var state = PopopxChannelCreationState()
@@ -3951,7 +3957,7 @@ final class PopopxChannelCreationStateTests: XCTestCase {
         var state = PopopxChannelCreationState()
         let attempt = state.begin()
         state.expire(attempt)
-        XCTAssertEqual(state.status, .failed, "the 15 s fallback must leave the spinner")
+        XCTAssertEqual(state.status, .failed, "the fallback must leave the spinner")
     }
 
     func testAnOlderDeadlineCannotExpireTheCurrentAttempt() {
@@ -4009,9 +4015,39 @@ final class PopopxChannelCreationStateTests: XCTestCase {
         XCTAssertEqual(state.status, .idle)
     }
 
-    func testTheFallbackDeadlineIsFifteenSeconds() {
-        XCTAssertEqual(PopopxAsyncActionGate.defaultTimeout, .seconds(15),
-                       "AddChannelView arms its fallback from this constant")
+    func testTheFallbackFenceCoversTheWholeCreationChain() {
+        // The chain is the server read + a relay probe round + apiNewPublicGroup through
+        // PopopxCreationFailover: each command waits behind ffiFence (20 s), so the 15 s
+        // action-gate default expired healthy attempts mid-chain. The fallback must sit above
+        // the whole chain, not at the single-wait fence it is built from.
+        XCTAssertEqual(PopopxTimeouts.channelCreateFence, .seconds(120))
+        XCTAssertGreaterThan(PopopxTimeouts.channelCreateFence, PopopxTimeouts.ffiFence)
+    }
+
+    func testTheCreateChannelFallbackArmsOnTheChannelCreateFence() throws {
+        let view = try String(
+            contentsOf: Self.repoRoot.appendingPathComponent("apps/ios/Shared/Views/NewChat/AddChannelView.swift"),
+            encoding: .utf8
+        )
+        let code = PopopxHealthPrivacyTests.strippingComments(view)
+        XCTAssertTrue(
+            code.contains("Task.sleep(for: PopopxTimeouts.channelCreateFence)"),
+            "createChannel must arm its fallback on the channel-create fence"
+        )
+        XCTAssertEqual(
+            code.components(separatedBy: "PopopxAsyncActionGate.defaultTimeout").count - 1, 1,
+            "the 15 s action-gate default stays only on the relay-progress stalled timer"
+        )
+    }
+
+    func testTheCreateChannelProfileStepDoesNotLinkToRelaySettings() throws {
+        let view = try String(
+            contentsOf: Self.repoRoot.appendingPathComponent("apps/ios/Shared/Views/NewChat/AddChannelView.swift"),
+            encoding: .utf8
+        )
+        let code = PopopxHealthPrivacyTests.strippingComments(view)
+        XCTAssertFalse(code.contains("Configure relays"), "the create-channel page must not offer the relay settings row")
+        XCTAssertFalse(code.contains("ServersDestination"), "the page must not push relay settings by value")
     }
 }
 

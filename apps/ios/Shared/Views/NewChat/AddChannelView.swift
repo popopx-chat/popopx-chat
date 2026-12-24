@@ -91,12 +91,6 @@ struct AddChannelView: View {
 
             Section {
                 channelNameTextField()
-                NavigationLink(value: ServersDestination.networkAndServers) {
-                    let color: Color = hasRelays ? .accentColor : .orange
-                    settingsRow("externaldrive.connected.to.line.below", color: color) {
-                        Text("Configure relays").foregroundColor(color)
-                    }
-                }
                 let canCreate = canCreateProfile() && hasRelays && !isCreatingChannel
                 Button(action: createChannel) {
                     settingsRow("checkmark", color: canCreate ? theme.colors.primary : theme.colors.secondary) { Text("Create public channel") }
@@ -246,9 +240,10 @@ struct AddChannelView: View {
             }
         }
         Task { @MainActor in
-            // The 15 s fallback is the cancel affordance's guarantee: a core call that never
+            // The fallback is the cancel affordance's guarantee: a core call that never
             // converges puts the retry surface up instead of leaving "Creating channel" forever.
-            try? await Task.sleep(for: PopopxAsyncActionGate.defaultTimeout)
+            // It bounds the whole chain (server read, probe round, creation failover), not one call.
+            try? await Task.sleep(for: PopopxTimeouts.channelCreateFence)
             creation.expire(attempt)
         }
     }
@@ -678,7 +673,7 @@ struct AddChannelView: View {
 
 }
 
-/// The create-channel screen's state machine, kept apart from the view so the 15 s deadline,
+/// The create-channel screen's state machine, kept apart from the view so the fallback deadline,
 /// the cancel path and late answers are provable without a UI.
 ///
 /// Every attempt gets a generation. `expire` only ends the attempt that is still current, and
@@ -701,7 +696,7 @@ struct PopopxChannelCreationState: Equatable {
         return generation
     }
 
-    /// The 15 s fallback: the loading state ends even when the core never answers.
+    /// The fallback deadline: the loading state ends even when the core never answers.
     mutating func expire(_ attempt: UInt) {
         guard attempt == generation, status == .creating else { return }
         status = .failed

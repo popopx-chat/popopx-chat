@@ -40,6 +40,13 @@ public enum PopopxTimeouts {
     /// wedged lane, not a budget: past it the abandoned job may still hold the serial lane and
     /// apply its effect, so the command is never re-issued.
     public static let connectFence: Duration = .seconds(120)
+    /// Outer fence for the create-channel fallback, the deadline that ends the "Creating channel"
+    /// spinner. The chain it guards is longer than one command: the server read
+    /// (`apiGetUserServers`, `ffiFence`), a relay TLS probe round (3 s ceiling), then
+    /// `apiNewPublicGroup` through `PopopxCreationFailover` (up to 3 attempts, each behind
+    /// `ffiFence`, with backoff) — about 85 s worst case. Measured: the 15 s action-gate default
+    /// expired a healthy creation mid-chain and the Retry surface appeared instead of the link.
+    public static let channelCreateFence: Duration = .seconds(120)
     /// A stack-rooted decode that produced no result for this long has wedged its thread.
     public static let stackDecodeWatchdog: Duration = .seconds(10)
     /// Breather between receive iterations when messages are flowing.
