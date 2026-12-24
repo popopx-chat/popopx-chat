@@ -164,9 +164,14 @@ class PopopxRoundUiContractTest {
     val tabs = stripped("common/src/commonMain/kotlin/chat/popopx/common/views/tabs/PopopxMainTabView.kt")
     for (token in listOf(
       "WindowInsets.navigationBars.asPaddingValues()", "windowInsetsBottomHeight(WindowInsets.navigationBars)",
-      ".popopxGlassBackdrop(", "PopopxGlassSurface(", "PopopxSize.hitTarget",
+      ".background(PopopxSurface)", ".background(PopopxSeparator)", "PopopxSize.hitTarget",
     )) {
-      assertTrue(token in tabs, "bottom bar missing token $token")
+      assertTrue(token in tabs, "bottom bar missing opaque token $token")
+    }
+    for (glass in listOf(
+      ".popopxGlassBackdrop(", "PopopxGlassSurface(", "rememberGraphicsLayer", "PopopxGlassTier",
+    )) {
+      assertFalse(glass in tabs, "bottom bar must be opaque, not glass: $glass")
     }
     val chat = stripped("common/src/commonMain/kotlin/chat/popopx/common/views/chat/ChatView.kt")
     assertTrue(".navigationBarsPadding()" in chat)
@@ -353,10 +358,18 @@ class PopopxRoundUiContractTest {
     for (token in listOf(
       "PopopxWhisperBarCollapse.Saver", "rememberSaveable(sessionKey",
       "PopopxEcoWhisperBarFoldedRow(onExpand = { collapse.expand() })", "collapse.collapse()",
+      "LaunchedEffect(composerFocusSignal)", "collapse.onComposerFocus()", ".animateContentSize()",
     )) {
       assertTrue(token in whisper, "whisper bar missing $token")
     }
-    assertTrue("PopopxEcoWhisperBar(" in stripped("common/src/commonMain/kotlin/chat/popopx/common/views/chat/ComposeView.kt"))
+    val chatComposer = stripped("common/src/commonMain/kotlin/chat/popopx/common/views/chat/ComposeView.kt")
+    assertTrue("PopopxEcoWhisperBar(" in chatComposer)
+    assertTrue("composerFocusSignal = composerFocusSignal" in chatComposer)
+    assertEquals(
+      2,
+      Regex("onMessageFieldFocused = \\{ composerFocusSignal\\+\\+ \\}").findAll(chatComposer).count(),
+      "both Android and desktop composer branches must report field focus",
+    )
 
     val cardUi = stripped("common/src/commonMain/kotlin/chat/popopx/common/business/PopopxBusinessCardUi.kt")
     assertTrue("CommerceSurface" in cardUi)

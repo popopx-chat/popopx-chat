@@ -1,5 +1,6 @@
 package chat.popopx.common.copilot
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -93,11 +94,15 @@ fun PopopxEcoWhisperBar(
    * is a setting key, never a recipient: the only path to the peer stays the confirmed cards.
    */
   autoReplyContactId: Long? = null,
+  composerFocusSignal: Int = 0,
 ) {
   val session = remember(sessionKey) { PopopxEcoAssistantHost.session(sessionKey) } ?: return
-  // Folded state is per session and saveable; only the two tap handlers below write it, so a late
-  // reply or a recomposition cannot reopen the box the user folded.
+  // Folded state is per session and saveable; it starts folded and folds again when the writer
+  // focuses the composer input, so a late reply or a recomposition cannot reopen the box.
   val collapse = rememberSaveable(sessionKey, saver = PopopxWhisperBarCollapse.Saver) { PopopxWhisperBarCollapse() }
+  LaunchedEffect(composerFocusSignal) {
+    if (composerFocusSignal > 0) collapse.onComposerFocus()
+  }
   val scope = rememberCoroutineScope()
   val text = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
   // One summon per distinct draft. Without this, every keystroke after "@助理" would start a new turn
@@ -129,7 +134,8 @@ fun PopopxEcoWhisperBar(
   GlisseGlassCard(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(horizontal = DEFAULT_PADDING_HALF, vertical = 4.dp),
+      .padding(horizontal = DEFAULT_PADDING_HALF, vertical = 4.dp)
+      .animateContentSize(),
     cornerRadius = PopopxRadiusControl,
     tier = PopopxGlassTier.Regular,
     contentPadding = PaddingValues(
@@ -297,10 +303,10 @@ fun PopopxEcoWhisperBar(
 }
 
 /**
- * The bar after the chevron-down tap: the whole assistant box — live pill, answers, cards, the ask
- * field — folds into one row that keeps its name. The row is the single way back; nothing else
- * reopens it. The draft text survives the fold because it lives in `rememberSaveable` above this
- * branch, not inside it.
+ * The bar after the chevron-down tap or composer focus: the whole assistant box — live pill, answers,
+ * cards, the ask field — folds into one row that keeps its name. The row is the single way back;
+ * nothing else reopens it. The draft text survives the fold because it lives in `rememberSaveable`
+ * above this branch, not inside it.
  */
 @Composable
 private fun PopopxEcoWhisperBarFoldedRow(onExpand: () -> Unit) {

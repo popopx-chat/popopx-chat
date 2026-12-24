@@ -670,6 +670,11 @@ fun showWrongProxyConfigAlert() {
   )
 }
 
+internal fun popopxPresetOperatorIsReadOnly(operator: ServerOperator): Boolean =
+  (operator.operatorTag?.let { it in operatorsInfo } == true) ||
+    operator.operatorId == 1L ||
+    operator.tradeName.equals("POPOPX Chat", ignoreCase = true)
+
 @Composable()
 private fun ServerOperatorRow(
   index: Int,
@@ -680,7 +685,9 @@ private fun ServerOperatorRow(
   serverWarnings: MutableState<List<UserServersWarning>>,
   rhId: Long?
 ) {
-  SectionItemView(
+  val openSettings: (() -> Unit)? = if (popopxPresetOperatorIsReadOnly(operator)) {
+    null
+  } else {
     {
       ModalManager.start.showModalCloseable { close ->
         OperatorView(
@@ -693,7 +700,8 @@ private fun ServerOperatorRow(
         )
       }
     }
-  ) {
+  }
+  SectionItemView(openSettings) {
     Image(
       painterResource(operator.logo),
       operator.tradeName,

@@ -207,22 +207,148 @@ class PopopxDiscoverLocalizationTest {
       assertTrue(popopxDiscoverActivationUnsupportedNotice(PopopxNodeServiceId.EdgeComputeMesh, language).isNotBlank())
     }
 
-    for (locale in listOf(PopopxDiscoverLanguage.ZH_CN, PopopxDiscoverLanguage.ZH_TW)) {
+    val en = PopopxDiscoverLanguage.EN
+    for (locale in shippedLanguages.filter { it != en }) {
       for (service in PopopxNodeServiceId.entries) {
-        assertTrue(service.localizedTagline(locale) != service.localizedTagline(PopopxDiscoverLanguage.EN))
-        assertTrue(service.localizedHighlights(locale) != service.localizedHighlights(PopopxDiscoverLanguage.EN))
-        assertTrue(service.localizedMenuActions(locale).map { it.title } != service.localizedMenuActions(PopopxDiscoverLanguage.EN).map { it.title })
+        assertTrue(
+          service.localizedTitle(locale) != service.localizedTitle(en),
+          "title must be translated for ${service.rawValue} in $locale",
+        )
+        assertTrue(
+          service.localizedTagline(locale) != service.localizedTagline(en),
+          "tagline must be translated for ${service.rawValue} in $locale",
+        )
+        assertTrue(
+          service.localizedHighlights(locale) != service.localizedHighlights(en),
+          "highlights must be translated for ${service.rawValue} in $locale",
+        )
+        assertTrue(
+          service.localizedMenuActions(locale).map { it.title } != service.localizedMenuActions(en).map { it.title },
+          "menu actions must be translated for ${service.rawValue} in $locale",
+        )
+        assertTrue(
+          service.cycleCost.localizedPriceLabel(locale) != service.cycleCost.localizedPriceLabel(en),
+          "price label must be translated for ${service.rawValue} in $locale",
+        )
       }
       for (section in PopopxDiscoverSection.entries) {
-        assertTrue(section.localizedTitle(locale) != section.localizedTitle(PopopxDiscoverLanguage.EN))
-        assertTrue(section.localizedFilterTitle(locale) != section.localizedFilterTitle(PopopxDiscoverLanguage.EN))
+        assertTrue(
+          section.localizedTitle(locale) != section.localizedTitle(en),
+          "section title must be translated for ${section.rawValue} in $locale",
+        )
+        assertTrue(
+          section.localizedFilterTitle(locale) != section.localizedFilterTitle(en),
+          "section filter must be translated for ${section.rawValue} in $locale",
+        )
       }
       for (filter in PopopxDiscoverFilter.entries) {
-        assertTrue(filter.localizedTitle(locale) != filter.localizedTitle(PopopxDiscoverLanguage.EN))
+        assertTrue(
+          filter.localizedTitle(locale) != filter.localizedTitle(en),
+          "filter must be translated for ${filter.rawValue} in $locale",
+        )
       }
-      assertTrue(popopxDiscoverPairingNotice(locale) != popopxDiscoverPairingNotice(PopopxDiscoverLanguage.EN))
-      assertTrue(popopxDiscoverPersistenceFailedNotice(locale) != popopxDiscoverPersistenceFailedNotice(PopopxDiscoverLanguage.EN))
+      assertTrue(
+        popopxDiscoverPairingNotice(locale) != popopxDiscoverPairingNotice(en),
+        "pairing notice must be translated in $locale",
+      )
+      assertTrue(
+        popopxDiscoverPersistenceFailedNotice(locale) != popopxDiscoverPersistenceFailedNotice(en),
+        "persistence notice must be translated in $locale",
+      )
+      assertTrue(
+        popopxDiscoverInsufficientCreditsNotice(PopopxNodeServiceId.ShadowCos, 200, 50, locale) !=
+          popopxDiscoverInsufficientCreditsNotice(PopopxNodeServiceId.ShadowCos, 200, 50, en),
+        "insufficient-credits notice must be translated in $locale",
+      )
+      assertTrue(
+        popopxDiscoverActivationUnsupportedNotice(PopopxNodeServiceId.EdgeComputeMesh, locale) !=
+          popopxDiscoverActivationUnsupportedNotice(PopopxNodeServiceId.EdgeComputeMesh, en),
+        "activation-unsupported notice must be translated in $locale",
+      )
     }
+  }
+
+  @Test
+  fun allDiscoverCardModulesResolveEveryResourceInAllSixLocales() {
+    val modules = listOf(
+      "common/src/commonMain/kotlin/chat/popopx/common/views/tabs/PopopxDiscoverTabView.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/discover/PopopxDiscoverLocalization.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/discover/PopopxDiscoverCatalog.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/views/channels/PopopxChannelsDirectory.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/views/channels/PopopxChannelTipSheet.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/channels/PopopxChannelsLocalization.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/channels/PopopxChannelsCatalog.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/channels/PopopxChannelsFeedView.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/views/health/PopopxHealthBriefingView.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/views/localai/PopopxAiEngineView.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/views/localai/PopopxAutoReplySettingsView.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/views/eco/PopopxNodeResultCardView.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/copilot/PopopxEcoWhisperBar.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/copilot/PopopxEcoAssistantHost.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/copilot/PopopxEcoConfirmCard.kt",
+      "common/src/commonMain/kotlin/chat/popopx/common/copilot/PopopxReplyPersonaSheet.kt",
+      "common/src/androidMain/kotlin/chat/popopx/common/channels/PopopxChannelsFeed.android.kt",
+      "common/src/desktopMain/kotlin/chat/popopx/common/channels/PopopxChannelsFeed.desktop.kt",
+    )
+    val keys = linkedSetOf<String>()
+    for (module in modules) {
+      val source = stripKotlinComments(repoFile(module).readText())
+      keys += Regex("MR\\.strings\\.([A-Za-z0-9_]+)").findAll(source).map { it.groupValues[1] }
+    }
+    assertTrue(keys.size > 300, "expected the Discover card modules to reference hundreds of resources, got ${keys.size}")
+    for (anchor in listOf(
+      "discover_service_shadow_cos_title", "discover_section_productivity_title",
+      "discover_filter_all", "channels_default_official_updates_title",
+      "ai_engine_state_dormant", "health_title",
+    )) {
+      assertTrue(anchor in keys, "Discover card module audit lost anchor key $anchor")
+    }
+
+    val allowedSameAsEnglish = setOf(
+      "ai_engine_size_gb", "ai_engine_size_mb", "ai_engine_tier_mac", "commerce_bot_pay_sats",
+      "copilot_schedule_joiner", "discover_duration_ms_format", "discover_menu", "health_hr_value",
+      "health_sleep_hours_only", "health_sleep_minutes_format", "ok", "relay_latency_ms",
+      "tips_route_btc", "tips_route_btcpay", "tips_route_lightning",
+    )
+    val tables = listOf("base", "zh-rCN", "zh-rTW", "ar", "ko", "pt-rBR").associateWith { mokoStrings(it) }
+    val base = tables.getValue("base")
+    for ((locale, table) in tables) {
+      val missing = keys.filter { table[it].isNullOrBlank() }.sorted()
+      assertTrue(missing.isEmpty(), "$locale is missing Discover card resources: $missing")
+    }
+    for ((locale, table) in tables) {
+      if (locale == "base") continue
+      val untranslated = keys.filter { key ->
+        key !in allowedSameAsEnglish && table.getValue(key) == base.getValue(key)
+      }.sorted()
+      assertTrue(
+        untranslated.isEmpty(),
+        "$locale still carries English copy for Discover card resources: $untranslated",
+      )
+    }
+  }
+
+  private fun mokoStrings(locale: String): Map<String, String> {
+    val file = File(mokoResourcesRoot(), "$locale/strings.xml")
+    assertTrue(file.isFile, "missing moko resource file: ${file.path}")
+    return Regex("""<string name="([^"]+)">(.*?)</string>""", setOf(RegexOption.DOT_MATCHES_ALL))
+      .findAll(file.readText())
+      .associate { it.groupValues[1] to it.groupValues[2] }
+  }
+
+  private fun mokoResourcesRoot(): File {
+    var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+    while (dir != null) {
+      for (candidate in listOf(
+        File(dir, "apps/multiplatform/common/src/commonMain/moko-resources"),
+        File(dir, "common/src/commonMain/moko-resources"),
+        File(dir, "src/commonMain/moko-resources"),
+      )) {
+        if (candidate.isDirectory) return candidate
+      }
+      dir = dir.parentFile
+    }
+    error("cannot locate moko-resources from ${System.getProperty("user.dir")}")
   }
 
   @Test
@@ -237,6 +363,8 @@ class PopopxDiscoverLocalizationTest {
     assertEquals("按任务付费", PopopxNodeCycleCost.UsageBased.localizedPriceLabel(zhCn))
     assertEquals("200 算力點 / 30 天", PopopxNodeCycleCost.Credits(200).localizedPriceLabel(zhTw))
     assertEquals("按任務付費", PopopxNodeCycleCost.UsageBased.localizedPriceLabel(zhTw))
+    assertEquals("200 Créditos de Computação / 30 dias", PopopxNodeCycleCost.Credits(200).localizedPriceLabel(PopopxDiscoverLanguage.PT_BR))
+    assertEquals("Pague por tarefa", PopopxNodeCycleCost.UsageBased.localizedPriceLabel(PopopxDiscoverLanguage.PT_BR))
     assertEquals("200 Compute Credits / 30 days", PopopxNodeCycleCost.Credits(200).localizedPriceLabel("en-US"))
     assertEquals("每 30 天 200 算力点", PopopxNodeCycleCost.Credits(200).localizedPriceLabel("zh-Hans"))
     assertEquals("200 算力點 / 30 天", PopopxNodeCycleCost.Credits(200).localizedPriceLabel("zh-Hant"))

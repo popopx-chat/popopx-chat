@@ -74,7 +74,6 @@ fun ModalData.GroupChatInfoView(
   BackHandler(onBack = close)
   val chat = chatModel.chats.value.firstOrNull { ch -> ch.id == chatId && ch.remoteHostId == rhId }
   val currentUser = chatModel.currentUser.value
-  val developerTools = chatModel.controller.appPrefs.developerTools.get()
   if (chat != null && chat.chatInfo is ChatInfo.Group && currentUser != null) {
     val groupInfo = chat.chatInfo.groupInfo
     val sendReceipts = remember(groupInfo.id, groupInfo.chatSettings.sendRcpts, currentUser.sendRcptsSmallGroups) { mutableStateOf(SendReceipts.fromBool(groupInfo.chatSettings.sendRcpts, currentUser.sendRcptsSmallGroups)) }
@@ -106,7 +105,6 @@ fun ModalData.GroupChatInfoView(
         setChatTTLAlert(chatsCtx, chat.remoteHostId, chat.chatInfo, chatItemTTL, previousChatTTL, deletingItems)
       },
       activeSortedMembers = activeSortedMembers,
-      developerTools,
       onLocalAliasChanged = { setGroupAlias(chat, it, chatModel) },
       groupLink,
       groupLinkLoaded,
@@ -519,7 +517,6 @@ fun ModalData.GroupChatInfoLayout(
   chatItemTTL: MutableState<ChatItemTTL?>,
   setChatItemTTL: (ChatItemTTL?) -> Unit,
   activeSortedMembers: List<GroupMember>,
-  developerTools: Boolean,
   onLocalAliasChanged: (String) -> Unit,
   groupLink: GroupLink?,
   groupLinkLoaded: Boolean,
@@ -817,9 +814,6 @@ fun ModalData.GroupChatInfoLayout(
         SectionDividerSpaced()
       }
       SectionView {
-        if (groupInfo.useRelays && (groupInfo.isOwner || activeSortedMembers.any { it.memberRole == GroupMemberRole.Relay })) {
-          ChannelRelaysButton(chat.remoteHostId, groupInfo, showMemberInfo)
-        }
         ClearChatButton(clearChat)
         if (groupInfo.canDelete) {
           val titleId = if (groupInfo.useRelays) MR.strings.button_delete_channel
@@ -847,13 +841,6 @@ fun ModalData.GroupChatInfoLayout(
         }
       }
 
-      if (developerTools) {
-        SectionDividerSpaced()
-        SectionView(title = stringResource(MR.strings.section_title_for_console)) {
-          InfoRow(stringResource(MR.strings.info_row_local_name), groupInfo.localDisplayName)
-          InfoRow(stringResource(MR.strings.info_row_database_id), groupInfo.apiId.toString())
-        }
-      }
       SectionBottomSpacer()
     }
   }
@@ -1324,23 +1311,6 @@ private fun ChannelMembersButton(rhId: Long?, groupInfo: GroupInfo, showMemberIn
 }
 
 @Composable
-private fun ChannelRelaysButton(rhId: Long?, groupInfo: GroupInfo, showMemberInfo: (GroupMember, GroupRelay?) -> Unit) {
-  SettingsActionItem(
-    painterResource(MR.images.ic_wifi_tethering),
-    stringResource(MR.strings.button_channel_relays),
-    click = {
-      withBGApi {
-        setGroupMembers(rhId, groupInfo, chatModel)
-        ModalManager.end.showModalCloseable(true) { close ->
-          ChannelRelaysView(rhId, groupInfo, chatModel, close, showMemberInfo)
-        }
-      }
-    },
-    iconColor = MaterialTheme.colors.secondary
-  )
-}
-
-@Composable
 fun EditGroupProfileButton(titleId: StringResource = MR.strings.button_edit_group_profile, onClick: () -> Unit) {
   SettingsActionItem(
     painterResource(MR.images.ic_edit),
@@ -1465,7 +1435,6 @@ fun PreviewGroupChatInfoLayout() {
       chatItemTTL = remember { mutableStateOf(ChatItemTTL.fromSeconds(0)) },
       setChatItemTTL = {},
       activeSortedMembers = listOf(GroupMember.sampleData, GroupMember.sampleData, GroupMember.sampleData),
-      developerTools = false,
       onLocalAliasChanged = {},
       groupLink = null,
       groupLinkLoaded = true,

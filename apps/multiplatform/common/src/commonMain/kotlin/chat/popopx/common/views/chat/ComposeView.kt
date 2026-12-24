@@ -2432,6 +2432,7 @@ fun ComposeView(
     toolbarActions: @Composable RowScope.() -> Unit = {},
     primaryOverride: (@Composable () -> Unit)? = null,
     transportCapsule: String? = null,
+    onMessageFieldFocused: () -> Unit = {},
   ) {
     val timedMessageAllowed = remember(chat.chatInfo) { chat.chatInfo.featureEnabled(ChatFeature.TimedMessages) }
     val sendButtonColor =
@@ -2490,6 +2491,7 @@ fun ComposeView(
       onMessageChange = ::onMessageChange,
       textStyle = textStyle,
       focusRequester = focusRequester,
+      onMessageFieldFocused = onMessageFieldFocused,
       twoRowLayout = twoRowLayout,
       toolbarActions = toolbarActions,
       primaryOverride = primaryOverride,
@@ -2836,6 +2838,7 @@ fun ComposeView(
         // must close the keyboard too. Every control here consumes its own tap, so this detector
         // only sees the blanks.
         val dismissIme = rememberPopopxChatImeDismiss()
+        var composerFocusSignal by remember { mutableStateOf(0) }
         Column(Modifier.fillMaxWidth().popopxChatImeDismissOnTap(dismissIme, enabled = appPlatform.isAndroid)) {
           // The payment bot's chat counts money, it does not converse: the assistant bar (and with it
           // the @-summon and the per-chat auto-reply controls) is not shown there. Same identity rule
@@ -2859,12 +2862,17 @@ fun ComposeView(
               twoRowLayout = true,
               toolbarActions = { ComposeToolbarActions() },
               primaryOverride = stopSlot,
-              transportCapsule = transportCapsule
+              transportCapsule = transportCapsule,
+              onMessageFieldFocused = { composerFocusSignal++ }
             )
           } else {
             Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
               ComposeActionButtons()
-              SendMsgView_(disableSendButton = disableSendButton, placeholder = broadcastPlaceholder)
+              SendMsgView_(
+                disableSendButton = disableSendButton,
+                placeholder = broadcastPlaceholder,
+                onMessageFieldFocused = { composerFocusSignal++ }
+              )
             }
           }
           if (!payBotChat) {
@@ -2878,6 +2886,7 @@ fun ComposeView(
               draftText = composeState.value.message.text,
               history = { chatsCtx.chatItems.value.takeLast(PopopxEcoAssistantState.CONTEXT_WINDOW).map { it.text } },
               autoReplyContactId = (chat.chatInfo as? ChatInfo.Direct)?.contact?.contactId,
+              composerFocusSignal = composerFocusSignal,
             )
           }
         }

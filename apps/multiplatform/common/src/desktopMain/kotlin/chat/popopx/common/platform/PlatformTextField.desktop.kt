@@ -1,6 +1,8 @@
 package chat.popopx.common.platform
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
@@ -14,6 +16,7 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontStyle
@@ -54,10 +57,12 @@ actual fun PlatformTextField(
   onUpArrow: () -> Unit,
   onFilesPasted: (List<URI>) -> Unit,
   focusRequester: FocusRequester?,
+  onFocused: () -> Unit,
   onDone: () -> Unit,
 ) {
 
   val cs = composeState.value
+  val currentOnFocused by rememberUpdatedState(onFocused)
   val focusManager = LocalFocusManager.current
   val keyboard = LocalSoftwareKeyboardController.current
   val focusReq = focusRequester ?: remember { FocusRequester() }
@@ -120,6 +125,13 @@ actual fun PlatformTextField(
       .offset(y = (-5).dp)
       .fillMaxWidth()
       .focusRequester(focusReq)
+      .onFocusChanged { if (it.isFocused) currentOnFocused() }
+      .pointerInput(Unit) {
+        awaitEachGesture {
+          awaitFirstDown(requireUnconsumed = false)
+          currentOnFocused()
+        }
+      }
       .onPreviewKeyEvent {
         if ((it.key == Key.Enter || it.key == Key.NumPadEnter) && it.type == KeyEventType.KeyDown) {
           if (it.isShiftPressed) {

@@ -66,7 +66,6 @@ fun GroupMemberInfoView(
   val member = remember(groupMember.groupMemberId) {
     derivedStateOf { chatModel.getGroupMember(groupMember.groupMemberId) ?: groupMember }
   }.value
-  val developerTools = chatModel.controller.appPrefs.developerTools.get()
   var progressIndicator by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
 
@@ -95,7 +94,6 @@ fun GroupMemberInfoView(
       scrollToItemId,
       connStats,
       newRole,
-      developerTools,
       connectionCode.value,
       connectionLoaded.value,
       groupRelay = groupRelay,
@@ -373,7 +371,6 @@ fun GroupMemberInfoLayout(
   scrollToItemId: MutableState<Long?>,
   connStats: MutableState<ConnectionStats?>,
   newRole: MutableState<GroupMemberRole>,
-  developerTools: Boolean,
   connectionCode: String?,
   connectionLoaded: Boolean,
   groupRelay: GroupRelay? = null,
@@ -567,9 +564,6 @@ fun GroupMemberInfoLayout(
         if (canSyncConn) {
           SynchronizeConnectionButton(syncMemberConnection)
         }
-//        } else if (developerTools) {
-//          SynchronizeConnectionButtonForce(syncMemberConnectionForce)
-//        }
       }
       SectionDividerSpaced()
     }
@@ -704,35 +698,6 @@ fun GroupMemberInfoLayout(
       NonAdminBlockSection()
     }
 
-    if (developerTools) {
-      SectionDividerSpaced()
-      SectionView(title = stringResource(MR.strings.section_title_for_console)) {
-        InfoRow(stringResource(MR.strings.info_row_local_name), member.localDisplayName)
-        InfoRow(stringResource(MR.strings.info_row_database_id), member.groupMemberId.toString())
-        val conn = member.activeConn
-        if (conn != null) {
-          val connLevelDesc =
-            if (conn.connLevel == 0) stringResource(MR.strings.conn_level_desc_direct)
-            else String.format(generalGetString(MR.strings.conn_level_desc_indirect), conn.connLevel)
-          InfoRow(stringResource(MR.strings.info_row_connection), connLevelDesc)
-        }
-        if (!groupInfo.useRelays || member.memberRole == GroupMemberRole.Relay) {
-          SectionItemView({
-            withBGApi {
-              val info = controller.apiGroupMemberQueueInfo(rhId, groupInfo.apiId, member.groupMemberId)
-              if (info != null) {
-                AlertManager.shared.showAlertMsg(
-                  title = generalGetString(MR.strings.message_queue_info),
-                  text = queueInfoText(info)
-                )
-              }
-            }
-          }) {
-            Text(stringResource(MR.strings.info_row_debug_delivery))
-          }
-        }
-      }
-    }
     SectionBottomSpacer()
   }
 }
@@ -1143,7 +1108,6 @@ fun PreviewGroupMemberInfoLayout() {
       scrollToItemId = remember { mutableStateOf(null) },
       connStats = remember { mutableStateOf(null) },
       newRole = remember { mutableStateOf(GroupMemberRole.Member) },
-      developerTools = false,
       connectionCode = "123",
       connectionLoaded = true,
       getContactChat = { Chat.sampleData },

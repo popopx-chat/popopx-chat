@@ -32,7 +32,6 @@ import chat.popopx.common.views.chat.group.GroupLinkView
 import chat.popopx.common.views.chatlist.openGroupChat
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.usersettings.*
-import chat.popopx.common.views.usersettings.networkAndServers.NetworkAndServersView
 import chat.popopx.common.views.chat.group.hostFromRelayLink
 import chat.popopx.res.*
 import java.net.URI
@@ -316,18 +315,6 @@ private fun ProfileStepView(
           ProfileNameField(displayName, "", { isValidDisplayName(it.trim()) }, focusRequester)
         }
         Spacer(Modifier.height(8.dp))
-
-        SettingsActionItem(
-          painterResource(MR.images.ic_wifi_tethering),
-          generalGetString(MR.strings.configure_relays),
-          click = {
-            ModalManager.start.showCustomModal { close ->
-              NetworkAndServersView(close)
-            }
-          },
-          textColor = if (hasRelays.value) MaterialTheme.colors.primary else WarningOrange,
-          iconColor = if (hasRelays.value) MaterialTheme.colors.primary else WarningOrange
-        )
 
         val canCreate = canCreateProfile(displayName.value) && hasRelays.value && !creationInProgress.value
         SettingsActionItem(

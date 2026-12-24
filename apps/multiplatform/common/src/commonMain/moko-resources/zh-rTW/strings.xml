@@ -3617,4 +3617,8 @@
   <string name="discover_notice_persistence_failed">此設備無法保存這次激活。算力點沒有被扣兩次；請重新打開發現。</string>
   <string name="discover_notice_insufficient_credits_format">%1$s 需要 %2$d 算力點，此錢包當前有 %3$d。</string>
   <string name="discover_notice_activation_unsupported_format">%1$s 按任務結算，無需購買 30 天激活。</string>
+  <string name="copilot_turn_off">關閉</string>
+  <string name="health_sync_denied">權限被拒絕，未讀取任何資料。</string>
+  <string name="health_sync_no_data">暫無可同步的健康資料。</string>
+  <string name="health_sync_unavailable">此手機無法使用 Health Connect，無法同步。</string>
 </resources>

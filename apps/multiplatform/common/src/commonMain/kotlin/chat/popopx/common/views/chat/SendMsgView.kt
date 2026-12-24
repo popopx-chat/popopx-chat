@@ -73,6 +73,7 @@ fun SendMsgView(
   onMessageChange: (ComposeMessage) -> Unit,
   textStyle: MutableState<TextStyle>,
   focusRequester: FocusRequester? = null,
+  onMessageFieldFocused: () -> Unit = {},
   twoRowLayout: Boolean = false,
   toolbarActions: @Composable RowScope.() -> Unit = {},
   primaryOverride: (@Composable () -> Unit)? = null,
@@ -105,7 +106,8 @@ fun SendMsgView(
         onMessageChange,
         editPrevMessage,
         onFilesPasted,
-        focusRequester
+        focusRequester,
+        onFocused = onMessageFieldFocused
       ) {
         if (!cs.inProgress) {
           if (sendToConnect != null) {

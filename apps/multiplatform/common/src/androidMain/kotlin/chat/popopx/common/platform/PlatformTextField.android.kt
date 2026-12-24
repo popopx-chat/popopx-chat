@@ -60,9 +60,11 @@ actual fun PlatformTextField(
   onUpArrow: () -> Unit,
   onFilesPasted: (List<URI>) -> Unit,
   focusRequester: FocusRequester?,
+  onFocused: () -> Unit,
   onDone: () -> Unit,
 ) {
   val cs = composeState.value
+  val currentOnFocused by rememberUpdatedState(onFocused)
   val textColor = MaterialTheme.colors.onBackground
   val hintColor = MaterialTheme.colors.secondary
   val padding = PaddingValues(0.dp, 7.dp, 50.dp, 0.dp)
@@ -156,7 +158,12 @@ actual fun PlatformTextField(
       // it still produce weird animation of closing/opening keyboard but the solution is to replace this Android EditText with Compose BasicTextField
       if (hasFocus) {
         showKeyboard = true
+        currentOnFocused()
       }
+    }
+    editText.setOnTouchListener { _, event ->
+      if (event.actionMasked == MotionEvent.ACTION_DOWN) currentOnFocused()
+      false
     }
     editText.doOnTextChanged { text, _, _, _ ->
       if (!composeState.value.inProgress) {
