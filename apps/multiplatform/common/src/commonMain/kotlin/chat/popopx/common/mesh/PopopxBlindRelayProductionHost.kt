@@ -142,10 +142,66 @@ internal fun popopxLinkMatchesRouteTokens(link: String?, tokens: Set<String>): B
   return false
 }
 
+internal fun popopxIsStaleAnonymousRelayTarget(
+  contactId: Long,
+  activeAnonymousLeg: Boolean,
+  hiddenContact: Boolean,
+  premaskedRelay: Boolean,
+  relayContact: Boolean,
+): Boolean {
+  if (contactId <= 0L || activeAnonymousLeg) return false
+  return hiddenContact || premaskedRelay || relayContact
+}
+
+internal suspend fun popopxRouteKnownRelayTarget(
+  contact: Contact?,
+  branch: String,
+  allowRetry: Boolean,
+  isStaleTarget: (Long) -> Boolean,
+  cleanupStaleTarget: suspend (Contact) -> Boolean,
+  replan: suspend () -> PopopxBlindRelayDeliveryRoute,
+  sendDirect: suspend (Contact) -> PopopxBlindRelayDeliveryRoute,
+): PopopxBlindRelayDeliveryRoute {
+  val target = contact ?: return PopopxBlindRelayDeliveryRoute.Failed("missing_contact")
+  if (!isStaleTarget(target.contactId)) return sendDirect(target)
+  Log.w(
+    "POPOPX_MESH",
+    "bridge_anonymous_known_stale branch=$branch contact=${target.contactId}",
+  )
+  if (!allowRetry) {
+    Log.w(
+      "POPOPX_MESH",
+      "bridge_anonymous_direct_rejected branch=$branch contact=${target.contactId} reason=stale_relay",
+    )
+    return PopopxBlindRelayDeliveryRoute.Failed("stale_relay_contact")
+  }
+  val cleaned = try {
+    cleanupStaleTarget(target)
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: Throwable) {
+    Log.w(
+      "POPOPX_MESH",
+      "bridge_anonymous_stale_cleanup_failed branch=$branch contact=${target.contactId} " +
+        "reason=${e::class.simpleName}",
+    )
+    false
+  }
+  Log.i(
+    "POPOPX_MESH",
+    "bridge_anonymous_stale_cleanup branch=$branch contact=${target.contactId} " +
+      "cleaned=${if (cleaned) 1 else 0}",
+  )
+  return replan()
+}
+
 /** Production host backend reusing the existing high-level chat commands with their quiet variants. */
 class PopopxChatBlindRelayHostBackend(
   private val remoteHostId: () -> Long? = { ChatModel.currentUser.value?.remoteHostId },
   private val pollIntervalMillis: Long = 100L,
+  private val activeAnonymousLeg: (Long) -> Boolean = { contactId ->
+    PopopxBlindRelayProductionHost.shared.isAnonymousRelayLeg(contactId)
+  },
 ) : PopopxBlindRelayHostBackend {
   private val lock = Any()
   private val pendingConnections = HashMap<Long, PendingContactConnection>()
@@ -201,7 +257,15 @@ class PopopxChatBlindRelayHostBackend(
       Log.w("POPOPX_MESH", "bridge_anonymous_prepare_failed reason=empty_link")
       return PopopxBlindRelayDeliveryRoute.Failed("empty_link")
     }
-    val rhId = remoteHostId()
+    return planDelivery(remoteHostId(), link, text, allowRetry = true)
+  }
+
+  private suspend fun planDelivery(
+    rhId: Long?,
+    link: String,
+    text: String,
+    allowRetry: Boolean,
+  ): PopopxBlindRelayDeliveryRoute {
     val plan = try {
       ChatModel.controller.apiConnectPlan(
         rhId,
@@ -229,7 +293,14 @@ class PopopxChatBlindRelayHostBackend(
             prepareTemporary(rhId, plan.connLink, data, plan.planPopopxName?.nameDomain)
           }
         }
-        is InvitationLinkPlan.Known -> sendDirect(rhId, branch.contact ?: return PopopxBlindRelayDeliveryRoute.Failed("missing_contact"), text, "invitation_known")
+        is InvitationLinkPlan.Known -> routeKnownContact(
+          rhId,
+          branch.contact,
+          text,
+          "invitation_known",
+          allowRetry,
+          link,
+        )
         else -> rejectAnonymousPlan("invitation", branch::class.simpleName ?: "unknown")
       }
       is ConnectionPlan.ContactAddress -> when (val branch = connectionPlan.contactAddressPlan) {
@@ -242,13 +313,114 @@ class PopopxChatBlindRelayHostBackend(
             prepareTemporary(rhId, plan.connLink, data, plan.planPopopxName?.nameDomain)
           }
         }
-        is ContactAddressPlan.Known -> sendDirect(rhId, branch.contact ?: return PopopxBlindRelayDeliveryRoute.Failed("missing_contact"), text, "address_known")
-        is ContactAddressPlan.ContactViaAddress ->
-          sendDirect(rhId, branch.contact ?: return PopopxBlindRelayDeliveryRoute.Failed("missing_contact"), text, "address_via")
+        is ContactAddressPlan.Known -> routeKnownContact(
+          rhId,
+          branch.contact,
+          text,
+          "address_known",
+          allowRetry,
+          link,
+        )
+        is ContactAddressPlan.ContactViaAddress -> routeKnownContact(
+          rhId,
+          branch.contact,
+          text,
+          "address_via",
+          allowRetry,
+          link,
+        )
         else -> rejectAnonymousPlan("contact", branch::class.simpleName ?: "unknown")
       }
       else -> rejectAnonymousPlan("other", connectionPlan::class.simpleName ?: "unknown")
     }
+  }
+
+  private suspend fun routeKnownContact(
+    rhId: Long?,
+    contact: Contact?,
+    text: String,
+    branch: String,
+    allowRetry: Boolean,
+    link: String,
+  ): PopopxBlindRelayDeliveryRoute =
+    popopxRouteKnownRelayTarget(
+      contact = contact,
+      branch = branch,
+      allowRetry = allowRetry,
+      isStaleTarget = ::isStaleAnonymousTarget,
+      cleanupStaleTarget = ::cleanupStaleAnonymousTarget,
+      replan = { planDelivery(rhId, link, text, allowRetry = false) },
+      sendDirect = { target -> sendDirect(rhId, target, text, branch) },
+    )
+
+  private fun isStaleAnonymousTarget(contactId: Long): Boolean =
+    popopxIsStaleAnonymousRelayTarget(
+      contactId = contactId,
+      activeAnonymousLeg = activeAnonymousLeg(contactId),
+      hiddenContact = PopopxSilentChatMask.hidesContactWithoutPremask(contactId),
+      premaskedRelay = PopopxSilentChatMask.isPremaskedRelayContact(contactId),
+      relayContact = PopopxMeshRelayContactsStore.shared.isRelayContact(contactId),
+    )
+
+  private suspend fun cleanupStaleAnonymousTarget(contact: Contact): Boolean {
+    val contactId = contact.contactId
+    val connectionId = contact.activeConn?.connId?.takeIf { it > 0L }
+    try {
+      PopopxSilentSignalingRouter.shared.retireAnonymousRelayIds(contactId, connectionId)
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_stale_retire_failed contact=$contactId reason=${e::class.simpleName}",
+      )
+    }
+    val contactDeleted = try {
+      deleteContact(contactId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_stale_delete_contact_failed contact=$contactId reason=${e::class.simpleName}",
+      )
+      false
+    }
+    val connectionDeleted = if (connectionId != null) {
+      try {
+        deleteConnection(connectionId)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w(
+          "POPOPX_MESH",
+          "bridge_anonymous_stale_delete_connection_failed contact=$contactId conn=$connectionId " +
+            "reason=${e::class.simpleName}",
+        )
+        false
+      }
+    } else {
+      true
+    }
+    val legCleaned = try {
+      cleanupTemporaryLeg(contact.contactLink ?: "", null, connectionId, contactId)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_stale_cleanup_leg_failed contact=$contactId reason=${e::class.simpleName}",
+      )
+      false
+    }
+    if (!contactDeleted || !connectionDeleted || !legCleaned) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_stale_cleanup_deferred contact=$contactId conn=${connectionId ?: 0L} " +
+          "contact_deleted=${if (contactDeleted) 1 else 0} " +
+          "conn_deleted=${if (connectionDeleted) 1 else 0} " +
+          "leg_cleaned=${if (legCleaned) 1 else 0}",
+      )
+    }
+    return contactDeleted && connectionDeleted && legCleaned
   }
 
   private fun rejectAnonymousPlan(kind: String, branch: String): PopopxBlindRelayDeliveryRoute {
@@ -431,6 +603,13 @@ class PopopxChatBlindRelayHostBackend(
     if (contactId <= 0L) {
       Log.w("POPOPX_MESH", "bridge_anonymous_direct_rejected branch=$branch reason=invalid_contact")
       return PopopxBlindRelayDeliveryRoute.Failed("invalid_contact")
+    }
+    if (isStaleAnonymousTarget(contactId)) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_direct_rejected branch=$branch contact=$contactId reason=stale_relay",
+      )
+      return PopopxBlindRelayDeliveryRoute.Failed("stale_relay_contact")
     }
     if (ChatModel.getContactChat(contactId) == null) {
       try {

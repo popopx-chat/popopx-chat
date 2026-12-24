@@ -21,6 +21,8 @@ import chat.popopx.common.mesh.PopopxBlindRelayInvitation
 import chat.popopx.common.mesh.PopopxBlindRelayMintedQueue
 import chat.popopx.common.mesh.PopopxBlindRelayProductionHost
 import chat.popopx.common.mesh.PopopxMeshBlindRelayBridge
+import chat.popopx.common.mesh.popopxIsStaleAnonymousRelayTarget
+import chat.popopx.common.mesh.popopxRouteKnownRelayTarget
 import chat.popopx.common.mesh.PopopxMeshBlindRelayGrantRecord
 import chat.popopx.common.mesh.PopopxMeshBlindRelayIsland
 import chat.popopx.common.mesh.PopopxMeshBlindRelayIslandReceiver
@@ -6969,6 +6971,101 @@ class PopopxReverseMeshBridgeTest {
       assertFalse(PopopxSilentChatMask.hidesContact(912L))
       assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute(fullLink))
       assertFalse(PopopxSilentChatMask.hidesBlindRelayRoute("reply-a"))
+    } finally {
+      PopopxSilentChatMask.clear()
+    }
+  }
+
+  @Test
+  fun staleHiddenRelayContactReplansToFreshTemporaryLegInsteadOfDirectSend() = runBlocking<Unit> {
+    PopopxSilentChatMask.clear()
+    PopopxSilentChatMask.setRetired(setOf(13L), setOf(157L))
+    try {
+      val stale = Contact.sampleData.copy(
+        contactId = 13L,
+        activeConn = Contact.sampleData.activeConn?.copy(connId = 157L),
+      )
+      assertTrue(
+        popopxIsStaleAnonymousRelayTarget(
+          contactId = 13L,
+          activeAnonymousLeg = false,
+          hiddenContact = PopopxSilentChatMask.hidesContactWithoutPremask(13L),
+          premaskedRelay = false,
+          relayContact = false,
+        ),
+      )
+      assertTrue(popopxIsStaleAnonymousRelayTarget(13L, false, false, true, false))
+      assertTrue(popopxIsStaleAnonymousRelayTarget(13L, false, false, false, true))
+      assertFalse(popopxIsStaleAnonymousRelayTarget(13L, true, true, true, true))
+      assertFalse(popopxIsStaleAnonymousRelayTarget(20L, false, false, false, false))
+      assertFalse(popopxIsStaleAnonymousRelayTarget(0L, false, true, false, false))
+
+      fun staleTarget(contactId: Long): Boolean =
+        popopxIsStaleAnonymousRelayTarget(
+          contactId = contactId,
+          activeAnonymousLeg = false,
+          hiddenContact = PopopxSilentChatMask.hidesContactWithoutPremask(contactId),
+          premaskedRelay = false,
+          relayContact = false,
+        )
+
+      var cleanupCalls = 0
+      var replanCalls = 0
+      var directSends = 0
+      val route = popopxRouteKnownRelayTarget(
+        contact = stale,
+        branch = "address_known",
+        allowRetry = true,
+        isStaleTarget = ::staleTarget,
+        cleanupStaleTarget = { target ->
+          cleanupCalls += 1
+          assertEquals(13L, target.contactId)
+          assertEquals(157L, target.activeConn?.connId)
+          true
+        },
+        replan = {
+          replanCalls += 1
+          PopopxBlindRelayDeliveryRoute.Temporary(23L, 160L)
+        },
+        sendDirect = {
+          directSends += 1
+          PopopxBlindRelayDeliveryRoute.DirectSent(it.contactId, listOf(999L))
+        },
+      )
+      assertEquals(PopopxBlindRelayDeliveryRoute.Temporary(23L, 160L), route)
+      assertEquals(1, cleanupCalls)
+      assertEquals(1, replanCalls)
+      assertEquals(0, directSends)
+
+      val blocked = popopxRouteKnownRelayTarget(
+        contact = stale,
+        branch = "address_known",
+        allowRetry = false,
+        isStaleTarget = ::staleTarget,
+        cleanupStaleTarget = { error("retry-disabled path must not clean up again") },
+        replan = { error("retry-disabled path must not replan") },
+        sendDirect = { error("retry-disabled path must not send direct") },
+      )
+      assertEquals(PopopxBlindRelayDeliveryRoute.Failed("stale_relay_contact"), blocked)
+
+      val visible = stale.copy(
+        contactId = 20L,
+        activeConn = Contact.sampleData.activeConn?.copy(connId = 170L),
+      )
+      val direct = popopxRouteKnownRelayTarget(
+        contact = visible,
+        branch = "address_known",
+        allowRetry = true,
+        isStaleTarget = ::staleTarget,
+        cleanupStaleTarget = { error("visible friend must not be cleaned up") },
+        replan = { error("visible friend must not be replanned") },
+        sendDirect = { target ->
+          directSends += 1
+          PopopxBlindRelayDeliveryRoute.DirectSent(target.contactId, listOf(42L))
+        },
+      )
+      assertEquals(PopopxBlindRelayDeliveryRoute.DirectSent(20L, listOf(42L)), direct)
+      assertEquals(1, directSends)
     } finally {
       PopopxSilentChatMask.clear()
     }
