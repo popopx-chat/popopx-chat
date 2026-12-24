@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
@@ -382,8 +381,6 @@ private fun PopopxDiscoverTierHeader(index: String, title: String) {
       title,
       style = PopopxTypeScale.headline,
       color = MaterialTheme.colors.onBackground,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
       modifier = Modifier.alignByBaseline()
     )
   }
@@ -405,9 +402,7 @@ private fun PopopxDiscoverCapabilityCard(
     Text(
       deviceLabel,
       style = PopopxTypeScale.headline,
-      color = MaterialTheme.colors.onBackground,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis
+      color = MaterialTheme.colors.onBackground
     )
     Spacer(Modifier.height(PopopxSpace.xxs))
     Row(
@@ -448,8 +443,7 @@ private fun PopopxDiscoverCapabilityCard(
           Text(
             popopxCapabilityTitle(capability),
             style = PopopxTypeScale.caption,
-            color = if (isMounted) PopopxBrand else PopopxLabelHint,
-            maxLines = 1
+            color = if (isMounted) PopopxBrand else PopopxLabelHint
           )
         }
       }
@@ -538,11 +532,9 @@ private fun PopopxDiscoverFollowedRow(
         Text(
           service.localizedTitle(),
           style = PopopxTypeScale.headline,
-          color = MaterialTheme.colors.onBackground,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
+          color = MaterialTheme.colors.onBackground
         )
-        Text(popopxDiscoverStatusLabel(status), style = PopopxTypeScale.caption, color = PopopxLabelHint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(popopxDiscoverStatusLabel(status), style = PopopxTypeScale.caption, color = PopopxLabelHint)
       }
       PopopxDiscoverTag(stringResource(MR.strings.discover_follows_badge))
       Icon(painterResource(MR.images.ic_chevron_right), null, Modifier.size(PopopxSize.iconS), tint = PopopxLabelHint)
@@ -569,11 +561,14 @@ private fun PopopxDiscoverDirectoryShelf(
     )
     Column(verticalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
       services.chunked(2).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
+        Row(
+          Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+          horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s)
+        ) {
           row.forEach { service ->
-            PopopxDiscoverDirectoryCard(service, Modifier.weight(1f), refreshKey, onOpen)
+            PopopxDiscoverDirectoryCard(service, Modifier.weight(1f).fillMaxHeight(), refreshKey, onOpen)
           }
-          if (row.size == 1) Spacer(Modifier.weight(1f))
+          if (row.size == 1) Spacer(Modifier.weight(1f).fillMaxHeight())
         }
       }
     }
@@ -605,23 +600,17 @@ private fun PopopxDiscoverDirectoryCard(
       Text(
         service.localizedTitle(),
         style = PopopxTypeScale.headline,
-        color = MaterialTheme.colors.onBackground,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
+        color = MaterialTheme.colors.onBackground
       )
       Text(
         service.localizedTagline(),
         style = PopopxTypeScale.caption,
-        color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
+        color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
       )
       Text(
         priceLabel,
         style = PopopxTypeScale.metricSmall,
-        color = PopopxBrand,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
+        color = PopopxBrand
       )
       // The on-device chip (PopopxDiscoverView.swift:1322-1331): every shelf card names the Mac
       // as where the work runs, so "official" never reads as "cloud".
@@ -634,7 +623,7 @@ private fun PopopxDiscoverDirectoryCard(
           .padding(horizontal = 6.dp, vertical = 3.dp)
       ) {
         Icon(painterResource(MR.images.ic_desktop), null, Modifier.size(9.dp), tint = PopopxMeshInk)
-        Text(stringResource(MR.strings.discover_edge_badge), style = PopopxTypeScale.micro, color = PopopxMeshInk, maxLines = 1)
+        Text(stringResource(MR.strings.discover_edge_badge), style = PopopxTypeScale.micro, color = PopopxMeshInk)
       }
     }
   }
@@ -680,7 +669,6 @@ private fun PopopxDiscoverTag(text: String) {
     text,
     style = PopopxTypeScale.micro,
     color = PopopxBrand,
-    maxLines = 1,
     modifier = Modifier
       .clip(RoundedCornerShape(PopopxRadiusChip))
       .background(PopopxBrand.copy(alpha = PopopxAlpha.wash))
@@ -718,7 +706,7 @@ private fun PopopxDiscoverStatusBadge(status: PopopxDiscoverServiceStatus) {
         .clip(CircleShape)
         .background(dot)
     )
-    Text(popopxDiscoverStatusLabel(status), style = PopopxTypeScale.micro, color = ink, maxLines = 1)
+    Text(popopxDiscoverStatusLabel(status), style = PopopxTypeScale.micro, color = ink)
   }
 }
 
@@ -928,12 +916,6 @@ private fun PopopxDiscoverServiceDetailPage(service: PopopxNodeServiceId, onEngi
               color = MaterialTheme.colors.onBackground,
               modifier = Modifier.weight(1f)
             )
-            Text(
-              "${service.rawValue} · ${action.action}",
-              style = PopopxTypeScale.metricSmall,
-              color = PopopxLabelHint,
-              maxLines = 1
-            )
           }
         }
         Text(
@@ -1101,7 +1083,7 @@ private fun PopopxDiscoverDetailHero(service: PopopxNodeServiceId, status: Popop
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)) {
       PopopxDiscoverStatusBadge(status)
-      Text(serviceTitle, style = PopopxTypeScale.metricSmall, color = PopopxLabelHint, maxLines = 1)
+      Text(serviceTitle, style = PopopxTypeScale.metricSmall, color = PopopxLabelHint)
     }
     Text(
       stringResource(MR.strings.discover_detail_runs_on_node),
@@ -1280,9 +1262,7 @@ private fun PopopxDiscoverRoomHeader(
           Text(
             expiryLine,
             style = PopopxTypeScale.caption,
-            color = PopopxLabelHint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = PopopxLabelHint
           )
         }
       }
@@ -1346,7 +1326,7 @@ private fun PopopxDiscoverResultCardRow(card: PopopxNodeResultCard) {
         color = MaterialTheme.colors.onBackground,
         modifier = Modifier.weight(1f)
       )
-      Text(popopxDiscoverTimestamp(card.receivedAtMs), style = PopopxTypeScale.metricSmall, color = PopopxLabelHint, maxLines = 1)
+      Text(popopxDiscoverTimestamp(card.receivedAtMs), style = PopopxTypeScale.metricSmall, color = PopopxLabelHint)
     }
     if (card.detail.isNotEmpty()) {
       Text(
@@ -1377,7 +1357,7 @@ private fun PopopxDiscoverResultCardRow(card: PopopxNodeResultCard) {
       horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
       Icon(painterResource(MR.images.ic_desktop), null, Modifier.size(9.dp), tint = PopopxMeshInk)
-      Text(card.serviceId.localizedTitle(), style = PopopxTypeScale.micro, color = PopopxMeshInk, maxLines = 1)
+      Text(card.serviceId.localizedTitle(), style = PopopxTypeScale.micro, color = PopopxMeshInk)
     }
   }
 }
@@ -1477,10 +1457,9 @@ private fun PopopxDiscoverBlockedBar(
       copy,
       style = PopopxTypeScale.caption,
       color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-      modifier = Modifier.weight(1f),
-      maxLines = 2
+      modifier = Modifier.weight(1f)
     )
-    Text(actionTitle, style = PopopxTypeScale.metric, color = PopopxBrand, maxLines = 1)
+    Text(actionTitle, style = PopopxTypeScale.metric, color = PopopxBrand)
   }
 }
 
@@ -1569,14 +1548,12 @@ private fun PopopxDiscoverAssistantRow() {
         Text(
           stringResource(MR.strings.discover_private_assistant),
           style = PopopxTypeScale.headline,
-          color = MaterialTheme.colors.onBackground,
-          maxLines = 1
+          color = MaterialTheme.colors.onBackground
         )
         Text(
           stringResource(MR.strings.copilot_local_only_note),
           style = PopopxTypeScale.subheadline,
-          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-          maxLines = 2
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
         )
       }
     }
@@ -1642,16 +1619,12 @@ private fun PopopxDiscoverNodeBanner(binding: PopopxMacNodeBinding?) {
         Text(
           headline,
           style = PopopxTypeScale.headline,
-          color = MaterialTheme.colors.onBackground,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis
+          color = MaterialTheme.colors.onBackground
         )
         Text(
           subline,
           style = PopopxTypeScale.subheadline,
-          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
         )
       }
       Spacer(Modifier.width(PopopxSpace.xxs))
@@ -1707,16 +1680,12 @@ private fun PopopxDiscoverGuideRow(binding: PopopxMacNodeBinding?) {
           Text(
             stringResource(MR.strings.discover_guide_card_title),
             style = PopopxTypeScale.headline,
-            color = MaterialTheme.colors.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            color = MaterialTheme.colors.onBackground
           )
           Text(
             stringResource(MR.strings.discover_guide_card_subtitle),
             style = PopopxTypeScale.subheadline,
-            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
+            color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
           )
         }
         Spacer(Modifier.width(PopopxSpace.xxs))
@@ -1739,8 +1708,7 @@ private fun PopopxDiscoverGuideRow(binding: PopopxMacNodeBinding?) {
           Text(
             stringResource(MR.strings.discover_guide_chip),
             style = PopopxTypeScale.subheadline,
-            color = PopopxBrand,
-            maxLines = 1
+            color = PopopxBrand
           )
         }
       }
@@ -2119,8 +2087,7 @@ private fun PopopxNodeContactPicker(binding: PopopxMacNodeBinding) {
             Text(
               contact.displayName,
               style = PopopxTypeScale.headline,
-              color = MaterialTheme.colors.onBackground,
-              maxLines = 1
+              color = MaterialTheme.colors.onBackground
             )
             Text(
               stringResource(MR.strings.discover_node_chat_picker_confirm),
@@ -2251,8 +2218,7 @@ private fun PopopxNodeFeedRow(item: PopopxNodeFeedItem) {
         Text(
           item.summary,
           style = PopopxTypeScale.caption,
-          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-          maxLines = 3
+          color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
         )
       }
       Text(
@@ -2260,8 +2226,7 @@ private fun PopopxNodeFeedRow(item: PopopxNodeFeedItem) {
           .filter { it.isNotEmpty() }
           .joinToString(" · "),
         style = PopopxTypeScale.metricSmall,
-        color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
-        maxLines = 1
+        color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary)
       )
     }
   }
@@ -2387,9 +2352,7 @@ private fun PopopxOfficialShelfRow(
         Text(
           if (busy) stringResource(MR.strings.in_progress) else detail,
           style = PopopxTypeScale.caption,
-          color = MaterialTheme.colors.secondary,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis
+          color = MaterialTheme.colors.secondary
         )
       }
       Spacer(Modifier.width(PopopxSpace.xs))

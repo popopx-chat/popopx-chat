@@ -5585,4 +5585,7 @@
   <string name="discover_notice_persistence_failed">تعذّر على هذا الجهاز تخزين التفعيل. ولم تُنفق الأرصدة مرتين؛ أعد فتح Discover.</string>
   <string name="discover_notice_insufficient_credits_format">يكلّف %1$s مبلغ %2$d من أرصدة الحوسبة، بينما تحتوي هذه المحفظة على %3$d.</string>
   <string name="discover_notice_activation_unsupported_format">تتم تسوية %1$s لكل مهمة، لذا لا يوجد تفعيل لمدة 30 يومًا يمكن شراؤه.</string>
+  <string name="popopx_e2e_encryption_row_label">التعمية بين الطرفين</string>
+  <string name="popopx_e2e_quantum_resistant_value">مقاوم للكم</string>
+  <string name="popopx_e2e_standard_value">قياسي</string>
 </resources>

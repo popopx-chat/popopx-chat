@@ -5585,4 +5585,7 @@
   <string name="discover_notice_persistence_failed">Este dispositivo não conseguiu armazenar a ativação. Os créditos não foram gastos duas vezes; abra o Descobrir novamente.</string>
   <string name="discover_notice_insufficient_credits_format">%1$s custa %2$d Créditos de Computação e esta carteira tem %3$d.</string>
   <string name="discover_notice_activation_unsupported_format">%1$s é cobrado por tarefa, então não há ativação de 30 dias para comprar.</string>
+  <string name="popopx_e2e_encryption_row_label">Criptografia de ponta a ponta</string>
+  <string name="popopx_e2e_quantum_resistant_value">Resistente à computação quântica</string>
+  <string name="popopx_e2e_standard_value">Padrão</string>
 </resources>

@@ -448,6 +448,29 @@ class PopopxDiscoverLocalizationTest {
     assertFalse("section.title" in tab)
     assertFalse("filter.title" in tab)
     assertFalse("status.label" in tab)
+    assertFalse("service.rawValue" in tab, "detail menu must not expose raw wire tokens")
+    assertFalse("action.action" in tab, "detail menu must not expose raw wire tokens")
+    assertFalse("TextOverflow" in tab, "Discover cards must show full localized copy without ellipsis")
+    assertTrue("height(IntrinsicSize.Min)" in tab, "two-column card rows must share the tallest card's height")
+    assertTrue("fillMaxHeight()" in tab, "two-column cards must stretch to the row height")
+    fun composableBlock(name: String): String {
+      val start = tab.indexOf("private fun $name(")
+      assertTrue(start >= 0, "missing composable $name")
+      val end = listOf(
+        tab.indexOf("\n@Composable", start + 1),
+        tab.indexOf("\nprivate fun ", start + 1),
+      ).filter { it > start }.minOrNull() ?: tab.length
+      return tab.substring(start, end)
+    }
+    for (name in listOf(
+      "PopopxDiscoverNodeBanner", "PopopxDiscoverGuideRow", "PopopxDiscoverAssistantRow",
+      "PopopxDiscoverFollowedRow", "PopopxDiscoverDirectoryCard", "PopopxDiscoverDirectoryShelf",
+      "PopopxDiscoverTierHeader", "PopopxDiscoverCapabilityCard", "PopopxDiscoverBlockedBar",
+    )) {
+      val block = composableBlock(name)
+      assertFalse("maxLines" in block, "$name must not clamp localized copy with maxLines")
+      assertFalse("TextOverflow" in block, "$name must not truncate localized copy")
+    }
     assertTrue("popopxCurrentDiscoverLanguage()" in tab)
     assertTrue("localizedTitle()" in tab)
     assertTrue("localizedTagline()" in tab)

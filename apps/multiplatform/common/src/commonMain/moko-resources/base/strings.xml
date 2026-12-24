@@ -5930,4 +5930,7 @@
   <string name="discover_notice_persistence_failed">This device could not store the activation. The credits were not spent twice; reopen Discover.</string>
   <string name="discover_notice_insufficient_credits_format">%1$s costs %2$d Compute Credits and this wallet holds %3$d.</string>
   <string name="discover_notice_activation_unsupported_format">%1$s is paid per task, so there is no 30-day plan to buy.</string>
+  <string name="popopx_e2e_encryption_row_label">E2E encryption</string>
+  <string name="popopx_e2e_quantum_resistant_value">Quantum resistant</string>
+  <string name="popopx_e2e_standard_value">Standard</string>
 </resources>

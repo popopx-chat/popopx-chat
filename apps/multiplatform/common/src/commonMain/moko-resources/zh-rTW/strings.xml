@@ -3555,7 +3555,7 @@
   <string name="discover_service_zerotrace_studio_tagline">移除照片裡的隱藏指紋，還能換用虛擬主播，全部在你的 Mac 上完成</string>
   <string name="discover_service_solo_autopilot_title">單人自動駕駛</string>
   <string name="discover_service_solo_autopilot_tagline">從選題到成片，全程無人值守</string>
-  <string name="discover_service_creator_paywall_hub_title">創作者付費牆中心</string>
+  <string name="discover_service_creator_paywall_hub_title">創作者付費牆</string>
   <string name="discover_service_creator_paywall_hub_tagline">訂閲門檻、帶指紋的送達與算力點紅包</string>
   <string name="discover_service_edge_compute_mesh_title">邊緣運算網格</string>
   <string name="discover_service_edge_compute_mesh_tagline">發布付費任務，或分享閒置算力換取點數</string>
@@ -3621,4 +3621,7 @@
   <string name="health_sync_denied">權限被拒絕，未讀取任何資料。</string>
   <string name="health_sync_no_data">暫無可同步的健康資料。</string>
   <string name="health_sync_unavailable">此手機無法使用 Health Connect，無法同步。</string>
+  <string name="popopx_e2e_encryption_row_label">端對端加密</string>
+  <string name="popopx_e2e_quantum_resistant_value">抗量子</string>
+  <string name="popopx_e2e_standard_value">標準</string>
 </resources>

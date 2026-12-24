@@ -638,7 +638,13 @@ fun ChatInfoLayout(
     val conn = contact.activeConn
     if (conn != null) {
       SectionView {
-        InfoRow("E2E encryption", if (conn.connPQEnabled) "Quantum resistant" else "Standard")
+        InfoRow(
+          stringResource(MR.strings.popopx_e2e_encryption_row_label),
+          stringResource(
+            if (conn.connPQEnabled) MR.strings.popopx_e2e_quantum_resistant_value
+            else MR.strings.popopx_e2e_standard_value
+          )
+        )
       }
       SectionDividerSpaced()
     }

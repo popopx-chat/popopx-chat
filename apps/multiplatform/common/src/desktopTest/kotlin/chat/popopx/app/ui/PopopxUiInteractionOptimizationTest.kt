@@ -134,6 +134,56 @@ class PopopxUiInteractionOptimizationTest {
   }
 
   @Test
+  fun settingsDropdownsDoNotDoubleToggleTheExposedDropdownBox() {
+    val dropdown = stripped(
+      "common/src/commonMain/kotlin/chat/popopx/common/views/helpers/ExposedDropDownSettingRow.kt"
+    )
+    assertTrue("ExposedDropdownMenuBox(" in dropdown, "settings dropdowns must keep the Material box")
+    assertTrue("onExpandedChange = {" in dropdown)
+    assertFalse(
+      "clickable(enabled = enabled.value) { expanded.value = !expanded.value }" in dropdown,
+      "ExposedDropdownMenuBox already toggles in the Initial pass; an inner clickable cancels it out",
+    )
+    assertFalse(
+      "onClick = { if (enabled.value) expanded.value = !expanded.value }" in dropdown,
+      "ExposedDropdownMenuBox already toggles in the Initial pass; an inner clickable cancels it out",
+    )
+  }
+
+  @Test
+  fun contactInfoE2ELabelsUseLocalizedResourcesInEveryShippedLocaleTable() {
+    val info = stripped("common/src/commonMain/kotlin/chat/popopx/common/views/chat/ChatInfoView.kt")
+    for (literal in listOf("\"E2E encryption\"", "\"Quantum resistant\"", "\"Standard\"")) {
+      assertFalse(literal in info, "ChatInfoView must not hardcode $literal")
+    }
+    assertTrue("MR.strings.popopx_e2e_encryption_row_label" in info)
+    assertTrue("MR.strings.popopx_e2e_quantum_resistant_value" in info)
+    assertTrue("MR.strings.popopx_e2e_standard_value" in info)
+    val keys = listOf(
+      "popopx_e2e_encryption_row_label",
+      "popopx_e2e_quantum_resistant_value",
+      "popopx_e2e_standard_value",
+    )
+    for (locale in listOf("base", "zh-rCN", "zh-rTW", "ar", "ko", "pt-rBR")) {
+      val xml = repoFile("common/src/commonMain/moko-resources/$locale/strings.xml").readText()
+      for (key in keys) {
+        assertTrue(
+          Regex("<string name=\"$key\">[^<]+</string>").containsMatchIn(xml),
+          "$locale is missing $key",
+        )
+      }
+    }
+    val zh = repoFile("common/src/commonMain/moko-resources/zh-rCN/strings.xml").readText()
+    assertTrue("<string name=\"popopx_e2e_encryption_row_label\">端到端加密</string>" in zh)
+    assertTrue("<string name=\"popopx_e2e_quantum_resistant_value\">抗量子</string>" in zh)
+    assertTrue("<string name=\"popopx_e2e_standard_value\">标准</string>" in zh)
+    assertTrue(
+      "<string name=\"discover_service_creator_paywall_hub_title\">创作者付费墙</string>" in zh,
+      "the directory card title must fit one card width without an orphaned character",
+    )
+  }
+
+  @Test
   fun assistantPanelStartsCollapsedAndFocusingComposerFoldsItOnEveryPlatform() {
     val collapse = stripped(
       "common/src/commonMain/kotlin/chat/popopx/common/copilot/PopopxWhisperBarCollapse.kt"

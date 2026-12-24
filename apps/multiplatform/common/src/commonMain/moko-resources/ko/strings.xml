@@ -5585,4 +5585,7 @@
   <string name="discover_notice_persistence_failed">이 기기가 활성화를 저장하지 못했어요. 크레딧이 두 번 차감되지는 않았어요. 디스커버를 다시 여세요.</string>
   <string name="discover_notice_insufficient_credits_format">%1$s에는 컴퓨트 크레딧 %2$d이 필요하고, 이 지갑에는 %3$d이 있어요.</string>
   <string name="discover_notice_activation_unsupported_format">%1$s는 작업마다 정산되므로 구매할 30일 활성화가 없어요.</string>
+  <string name="popopx_e2e_encryption_row_label">종단 간 암호화</string>
+  <string name="popopx_e2e_quantum_resistant_value">양자 내성</string>
+  <string name="popopx_e2e_standard_value">표준</string>
 </resources>
