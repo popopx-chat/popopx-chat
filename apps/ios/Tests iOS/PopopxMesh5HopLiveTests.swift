@@ -630,14 +630,25 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
                 let identifier = (step["id"] as? String) ?? ""
                 let el = any(identifier)
                 let timeout = (step["timeout"] as? Double) ?? 8
-                if el.waitForExistence(timeout: timeout), el.isHittable {
-                    entry["frame"] = rect(el.frame)
-                    el.tap()
-                    entry["tapped"] = true
-                    usleep(1_200_000)
-                } else {
-                    entry["error"] = "id not hittable"
-                }
+                let deadline = Date().addingTimeInterval(timeout)
+                var tapped = false
+                repeat {
+                    if el.exists && el.isHittable {
+                        entry["frame"] = rect(el.frame)
+                        el.tap()
+                        entry["tapped"] = true
+                        tapped = true
+                        usleep(1_200_000)
+                        break
+                    }
+                    // A chat list left scrolled (a re-tap of the Messages tab jumps to the unread)
+                    // reports the pinned header's "+" as not hittable until the list is back at
+                    // its start (R5 IS: list scrolled two rows, plus existed but the tap was a
+                    // no-op and the menu never opened).
+                    if identifier == "popopx.header.plus" { swipeToStart() }
+                    usleep(300_000)
+                } while Date() < deadline
+                if !tapped { entry["error"] = "id not hittable" }
             case "tapButton":
                 var labels: [String] = []
                 if let list = step["labels"] as? [String], !list.isEmpty { labels = list }
