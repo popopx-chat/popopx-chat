@@ -279,6 +279,68 @@ class PopopxCrossChannelDedupTest {
   }
 
   @Test
+  fun meshIngressRoutesSharedFingerprintToNewestUpdatedLinkRow() = runBlocking {
+    val peer = PopopxMeshIdentity.generate()
+    val keyBytes = requireNotNull(peer.meshPublicKeyHex.meshHexToBytes())
+    val store = PopopxMeshContactLinkStore(FakeMeshSecrets())
+    assertNotNull(
+      store.bind(
+        4L,
+        peer.meshFingerprintHex,
+        "smp://old@relay.example.invalid/q",
+        nowMillis = 100L,
+        meshPublicKeyHex = peer.meshPublicKeyHex,
+      )
+    )
+    assertNotNull(
+      store.bind(
+        11L,
+        peer.meshFingerprintHex,
+        "smp://fresh@relay.example.invalid/q",
+        nowMillis = 500L,
+        meshPublicKeyHex = peer.meshPublicKeyHex,
+      )
+    )
+    val delivered = CopyOnWriteArrayList<Pair<Long, String>>()
+    val ingress = PopopxDirectMeshIngress(
+      hub = PopopxMeshEventHub(),
+      links = { store },
+      dedup = PopopxSharedMessageDeduplicator.inMemory(),
+      deliver = { contactId, item ->
+        delivered.add(contactId to item.meta.itemText.orEmpty())
+        true
+      },
+    )
+    fun inbound(id: String, text: String) = PopopxMeshEvent.Inbound(
+      PopopxMeshInbound(
+        messageId = id,
+        sender = PopopxMeshPeerID.fromPublicKey(keyBytes),
+        senderMeshPublicKey = keyBytes,
+        recipient = null,
+        hopCount = 0,
+        isBroadcast = false,
+        receivedAtMillis = 5_000L,
+        body = PopopxMeshBody.Text(text),
+      )
+    )
+
+    assertTrue(ingress.ingest(inbound("rebind-1", "fresh sender")))
+    assertEquals(listOf(11L to "fresh sender"), delivered)
+
+    assertNotNull(
+      store.bind(
+        4L,
+        peer.meshFingerprintHex,
+        "smp://old@relay.example.invalid/q",
+        nowMillis = 900L,
+        meshPublicKeyHex = peer.meshPublicKeyHex,
+      )
+    )
+    assertTrue(ingress.ingest(inbound("rebind-2", "old sender")))
+    assertEquals(listOf(11L to "fresh sender", 4L to "old sender"), delivered)
+  }
+
+  @Test
   fun ordinarySmpSharedMsgIdAndBleShareLedgerInBothArrivalOrders() = runBlocking {
     val peer = PopopxMeshIdentity.generate()
     val keyBytes = requireNotNull(peer.meshPublicKeyHex.meshHexToBytes())

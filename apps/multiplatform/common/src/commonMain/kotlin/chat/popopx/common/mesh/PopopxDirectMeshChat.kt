@@ -626,7 +626,7 @@ class PopopxDirectMeshIngress(
       return false
     }
     val store = links()
-    val link = store.forFingerprint(fingerprint).firstOrNull()
+    val link = PopopxDirectMeshChat.newestLink(store.forFingerprint(fingerprint))
     if (link == null) {
       Log.i(
         "POPOPX_MESH",

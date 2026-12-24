@@ -159,7 +159,7 @@ class PopopxMeshIdentityExchangeTest {
         rawText = "PPXID1:$key",
         store = reloaded,
         nowMillis = 400L,
-        isLiveContact = { true },
+        isLiveContact = { it == 51L || it == 52L },
         onAdopted = { callbacks += it },
       )
     )
@@ -198,6 +198,82 @@ class PopopxMeshIdentityExchangeTest {
     assertEquals(peer.meshFingerprintHex, persisted.meshFingerprint)
     assertEquals(peer.meshPublicKeyHex, persisted.meshPublicKeyHex)
     assertEquals(1, reloaded.forFingerprint(peer.meshFingerprintHex).count { it.contactId == 52L })
+  }
+
+  @Test
+  fun adoptFromSmpForksLiveSenderPastOtherLiveContactSharingFingerprint() {
+    val peer = PopopxMeshIdentity.generate()
+    val secrets = FakeMeshSecrets()
+    val store = PopopxMeshContactLinkStore(secrets)
+    assertNotNull(store.bind(4L, peer.meshFingerprintHex, "smp://old@relay.example/q", nowMillis = 100L))
+    val callbacks = mutableListOf<Long>()
+
+    val adopted = assertNotNull(
+      PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 11L,
+        rawText = "PPXID1:${peer.meshPublicKeyHex}",
+        store = store,
+        nowMillis = 500L,
+        isLiveContact = { it == 4L || it == 11L },
+        onAdopted = { callbacks += it },
+      )
+    )
+    assertEquals(11L, adopted.contactId)
+    assertEquals(peer.meshFingerprintHex, adopted.meshFingerprint)
+    assertEquals(peer.meshPublicKeyHex, adopted.meshPublicKeyHex)
+    assertEquals(500L, adopted.updatedAtMillis)
+    assertEquals(listOf(11L), callbacks)
+    assertEquals(100L, store.forContact(4L).single().updatedAtMillis)
+    assertEquals(2, store.forFingerprint(peer.meshFingerprintHex).size)
+
+    val again = assertNotNull(
+      PopopxMeshIdentityExchange.adoptFromSmp(
+        contactId = 11L,
+        rawText = "PPXID1:${peer.meshPublicKeyHex}",
+        store = store,
+        nowMillis = 600L,
+        isLiveContact = { it == 4L || it == 11L },
+        onAdopted = { callbacks += it },
+      )
+    )
+    assertEquals(11L, again.contactId)
+    assertEquals(600L, again.updatedAtMillis)
+    assertEquals(100L, store.forContact(4L).single().updatedAtMillis)
+    assertEquals(listOf(11L, 11L), callbacks)
+  }
+
+  @Test
+  fun staleStoreSnapshotDoesNotClobberRowsBoundByAnotherInstance() {
+    val peer = PopopxMeshIdentity.generate()
+    val secrets = FakeMeshSecrets()
+    val engineStore = PopopxMeshContactLinkStore(secrets)
+    assertNotNull(engineStore.bind(4L, peer.meshFingerprintHex, "smp://old@relay.example/q", nowMillis = 100L))
+    assertEquals(1, engineStore.all().size)
+
+    val exchangeStore = PopopxMeshContactLinkStore(secrets)
+    assertNotNull(
+      exchangeStore.bind(
+        11L,
+        peer.meshFingerprintHex,
+        "smp://fresh@relay.example/q",
+        nowMillis = 500L,
+        meshPublicKeyHex = peer.meshPublicKeyHex,
+      )
+    )
+
+    val adopted = assertNotNull(
+      engineStore.adoptPublicKey(
+        meshPublicKeyHex = peer.meshPublicKeyHex,
+        expectedFingerprint = peer.meshFingerprintHex,
+        nowMillis = 900L,
+      )
+    )
+    assertEquals(11L, adopted.contactId)
+    assertEquals(900L, adopted.updatedAtMillis)
+    val reloaded = PopopxMeshContactLinkStore(secrets)
+    assertEquals(2, reloaded.forFingerprint(peer.meshFingerprintHex).size)
+    assertEquals(900L, reloaded.forContact(11L).single().updatedAtMillis)
+    assertEquals(100L, reloaded.forContact(4L).single().updatedAtMillis)
   }
 
   @Test

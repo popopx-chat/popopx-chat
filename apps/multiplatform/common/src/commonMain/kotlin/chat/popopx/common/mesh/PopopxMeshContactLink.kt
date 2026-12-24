@@ -36,8 +36,9 @@ class PopopxMeshContactLinkStore(
 
   private fun key(contactId: Long, meshFingerprint: String): String = "$contactId|$meshFingerprint"
 
-  private fun ensureLoaded(): Boolean {
-    if (loaded) return !corrupt
+  private fun load(): Boolean {
+    links.clear()
+    corrupt = false
     loaded = true
     val data = secrets.data(
       PopopxMeshSecretStore.CONTACT_LINK_SERVICE,
@@ -75,14 +76,18 @@ class PopopxMeshContactLinkStore(
     return true
   }
 
-  fun isCorrupt(): Boolean {
-    ensureLoaded()
-    return corrupt
+  private fun ensureLoaded(): Boolean {
+    if (loaded) return !corrupt
+    return load()
   }
 
-  fun all(): List<PopopxMeshContactLink> {
-    if (!ensureLoaded()) return emptyList()
-    return links.values.toList()
+  fun isCorrupt(): Boolean = synchronized(processLock) {
+    ensureLoaded()
+    corrupt
+  }
+
+  fun all(): List<PopopxMeshContactLink> = synchronized(processLock) {
+    if (!ensureLoaded()) emptyList() else links.values.toList()
   }
 
   fun bind(
@@ -101,19 +106,21 @@ class PopopxMeshContactLinkStore(
       requestedPublicKey.isNullOrEmpty() -> null
       else -> validPublicKeyForFingerprint(requestedPublicKey, fingerprint) ?: return null
     }
-    if (!ensureLoaded()) return null
-    val previous = links[key(contactId, fingerprint)]
-    val link = PopopxMeshContactLink(
-      contactId = contactId,
-      meshFingerprint = fingerprint,
-      smpIdentity = identity,
-      createdAtMillis = previous?.createdAtMillis ?: nowMillis,
-      updatedAtMillis = nowMillis,
-      meshPublicKeyHex = publicKey ?: previous?.meshPublicKeyHex,
-    )
-    links[key(contactId, fingerprint)] = link
-    persist()
-    return link
+    return synchronized(processLock) {
+      if (!load()) return null
+      val previous = links[key(contactId, fingerprint)]
+      val link = PopopxMeshContactLink(
+        contactId = contactId,
+        meshFingerprint = fingerprint,
+        smpIdentity = identity,
+        createdAtMillis = previous?.createdAtMillis ?: nowMillis,
+        updatedAtMillis = nowMillis,
+        meshPublicKeyHex = publicKey ?: previous?.meshPublicKeyHex,
+      )
+      links[key(contactId, fingerprint)] = link
+      persist()
+      link
+    }
   }
 
   /**
@@ -131,14 +138,16 @@ class PopopxMeshContactLinkStore(
     val bytes = publicKey.meshHexToBytes() ?: return null
     if (bytes.size != PopopxMeshIdentity.KEY_BYTE_COUNT) return null
     val fingerprint = PopopxMeshFingerprint.normalize(PopopxMeshIdentity.fingerprintHex(bytes)) ?: return null
-    if (!ensureLoaded()) return null
-    val id = key(contactId, fingerprint)
-    val previous = links[id] ?: return null
-    if (previous.meshPublicKeyHex == publicKey) return previous
-    val link = previous.copy(meshPublicKeyHex = publicKey, updatedAtMillis = nowMillis)
-    links[id] = link
-    persist()
-    return link
+    return synchronized(processLock) {
+      if (!load()) return null
+      val id = key(contactId, fingerprint)
+      val previous = links[id] ?: return null
+      if (previous.meshPublicKeyHex == publicKey) return previous
+      val link = previous.copy(meshPublicKeyHex = publicKey, updatedAtMillis = nowMillis)
+      links[id] = link
+      persist()
+      link
+    }
   }
 
   /**
@@ -165,50 +174,52 @@ class PopopxMeshContactLinkStore(
     if (expected != null && expected != fingerprint) return null
     val authenticated = authenticatedPublicKeyHex?.trim()?.lowercase()
     if (authenticated != null && authenticated != publicKey) return null
-    if (!ensureLoaded()) return null
-    val matching = links.values.filter { it.meshFingerprint == fingerprint }
-    if (matching.isEmpty()) return null
-    val preferred = preferredContactId?.takeIf { it > 0L }
-    val target = matching.firstOrNull { preferred != null && it.contactId == preferred }
-      ?: matching.maxByOrNull { it.updatedAtMillis }
-      ?: return null
-    for (link in matching) {
-      val rebound = link.contactId == target.contactId
-      val updatedKey = publicKey.takeIf { link.meshPublicKeyHex != publicKey }
-      if (rebound || updatedKey != null) {
-        links[key(link.contactId, link.meshFingerprint)] = link.copy(
-          meshPublicKeyHex = publicKey,
-          updatedAtMillis = if (rebound) maxOf(link.updatedAtMillis, nowMillis) else link.updatedAtMillis,
-        )
+    return synchronized(processLock) {
+      if (!load()) return null
+      val matching = links.values.filter { it.meshFingerprint == fingerprint }
+      if (matching.isEmpty()) return null
+      val preferred = preferredContactId?.takeIf { it > 0L }
+      val target = matching.firstOrNull { preferred != null && it.contactId == preferred }
+        ?: matching.maxByOrNull { it.updatedAtMillis }
+        ?: return null
+      for (link in matching) {
+        val rebound = link.contactId == target.contactId
+        val updatedKey = publicKey.takeIf { link.meshPublicKeyHex != publicKey }
+        if (rebound || updatedKey != null) {
+          links[key(link.contactId, link.meshFingerprint)] = link.copy(
+            meshPublicKeyHex = publicKey,
+            updatedAtMillis = if (rebound) maxOf(link.updatedAtMillis, nowMillis) else link.updatedAtMillis,
+          )
+        }
       }
+      persist()
+      links[key(target.contactId, target.meshFingerprint)]
     }
-    persist()
-    return links[key(target.contactId, target.meshFingerprint)]
   }
 
-  fun forContact(contactId: Long): List<PopopxMeshContactLink> {
-    if (!ensureLoaded()) return emptyList()
-    return links.values.filter { it.contactId == contactId }.sortedByDescending { it.updatedAtMillis }
+  fun forContact(contactId: Long): List<PopopxMeshContactLink> = synchronized(processLock) {
+    if (!ensureLoaded()) emptyList()
+    else links.values.filter { it.contactId == contactId }.sortedByDescending { it.updatedAtMillis }
   }
 
-  fun forFingerprint(meshFingerprint: String): List<PopopxMeshContactLink> {
+  fun forFingerprint(meshFingerprint: String): List<PopopxMeshContactLink> = synchronized(processLock) {
     val normalized = PopopxMeshFingerprint.normalize(meshFingerprint) ?: return emptyList()
     if (!ensureLoaded()) return emptyList()
-    return links.values.filter { it.meshFingerprint == normalized }
+    links.values.filter { it.meshFingerprint == normalized }
   }
 
-  fun removeContact(contactId: Long): Boolean {
-    if (!ensureLoaded()) return false
+  fun removeContact(contactId: Long): Boolean = synchronized(processLock) {
+    if (!load()) return false
     val removed = links.entries.removeAll { it.value.contactId == contactId }
     if (removed) persist()
-    return removed
+    removed
   }
 
-  fun clear(): Boolean {
+  fun clear(): Boolean = synchronized(processLock) {
     links.clear()
     loaded = true
     corrupt = false
-    return runCatching {
+    runCatching {
       secrets.remove(
         PopopxMeshSecretStore.CONTACT_LINK_SERVICE,
         PopopxMeshSecretStore.CONTACT_LINK_ACCOUNT,
@@ -243,6 +254,8 @@ class PopopxMeshContactLinkStore(
 
   companion object {
     const val MAX_SMP_IDENTITY_LENGTH: Int = 2048
+
+    private val processLock = Any()
 
     internal fun validPublicKeyForFingerprint(publicKeyHex: String?, fingerprint: String): String? {
       val key = publicKeyHex?.trim()?.lowercase() ?: return null

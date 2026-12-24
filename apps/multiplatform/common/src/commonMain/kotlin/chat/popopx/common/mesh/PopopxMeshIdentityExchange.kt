@@ -255,8 +255,10 @@ object PopopxMeshIdentityExchange {
       return null
     }
     val liveMatching = matching.filter { isLiveContact(it.contactId) }
-    if (liveMatching.isNotEmpty()) {
-      val senderIsLive = liveMatching.any { it.contactId == contactId }
+    val senderIsLive = isLiveContact(contactId)
+    // A live authenticated sender with no own link is authoritative for this session; fork its row
+    // instead of adopting another live contact that shares the key.
+    if (liveMatching.isNotEmpty() && !(senderIsLive && own.isEmpty())) {
       val preferred = contactId.takeIf { senderIsLive }
         ?: liveMatching.maxByOrNull { it.updatedAtMillis }?.contactId
       val adopted = store.adoptPublicKey(
