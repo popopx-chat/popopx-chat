@@ -106,10 +106,14 @@ final class PopopxHealthPrivacyTests: XCTestCase {
         let plist = try Self.propertyList(at: Self.repoRoot.appendingPathComponent("apps/ios/POPOPX--iOS--Info.plist"))
         let share = try XCTUnwrap(plist["NSHealthShareUsageDescription"] as? String)
         XCTAssertFalse(share.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        XCTAssertNil(
-            plist["NSHealthUpdateUsageDescription"],
-            "the app never writes health samples; a write string would advertise a capability it does not need"
-        )
+        // App Store validation requires the update key whenever HealthKit's
+        // requestAuthorization(toShare:read:) is linked, even with an empty toShare set. The copy
+        // must keep the read-only contract explicit so the key cannot be read as write capability.
+        let update = try XCTUnwrap(plist["NSHealthUpdateUsageDescription"] as? String)
+        let trimmed = update.trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertFalse(trimmed.isEmpty)
+        XCTAssertTrue(trimmed.localizedCaseInsensitiveContains("does not write"), "the update string must state that POPOPX never writes health data")
+        XCTAssertTrue(trimmed.localizedCaseInsensitiveContains("read-only"), "the update string must describe the user-triggered read-only access")
     }
 
     // MARK: - Route and classifier
