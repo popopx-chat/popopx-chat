@@ -57,6 +57,7 @@ struct OnboardingButtonStyle: ButtonStyle {
 struct OnboardingConditionsView: View {
     @EnvironmentObject var m: ChatModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     @AppStorage(DEFAULT_PERFORM_LA) private var prefPerformLA = false
 
@@ -125,6 +126,15 @@ struct OnboardingConditionsView: View {
         .onAppear {
             var error: NSError? = nil
             biometricAvailable = LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+            PopopxOnboardingCompletion.recoverIfCompleted()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // A system alert (biometric prompt, Bluetooth, notifications) that interrupted the
+            // finish chain takes the scene through `.inactive`; on return the stored completion
+            // wins over a stage swap that was lost while the scene was away.
+            if phase == .active {
+                PopopxOnboardingCompletion.recoverIfCompleted()
+            }
         }
         .sheet(item: $document) { doc in
             PopopxLegalDocumentSheet(document: doc)
@@ -641,15 +651,16 @@ struct OnboardingConditionsView: View {
 
     private func completeOnboarding() {
         let m = ChatModel.shared
-        onboardingStageDefault.set(.onboardingComplete)
-        // defer the stage swap off the finish button's call stack so the deep onboarding nav stack
-        // isn't torn down from inside its own event handling (UIKit crash on completion); the inner
-        // async guarantees this even if dismissAllSheets runs its completion synchronously.
-        dismissAllSheets(animated: false) {
-            DispatchQueue.main.async {
-                m.onboardingStage = .onboardingComplete
-            }
-        }
+        // The stage swap is deferred off the finish button's call stack so the deep onboarding nav
+        // stack isn't torn down from inside its own event handling (UIKit crash on completion), and
+        // it does not depend on UIKit calling the dismissal completion: PopopxOnboardingCompletion
+        // applies the same once-only swap from a deadline when that callback is lost (nothing
+        // presented, a rebuilt hierarchy around a system alert, an inactive scene at the swap).
+        PopopxOnboardingCompletion.shared.complete(
+            persist: { onboardingStageDefault.set(.onboardingComplete) },
+            dismiss: { completion in dismissAllSheets(animated: false, completion: completion) },
+            applyStage: { m.onboardingStage = .onboardingComplete }
+        )
     }
 
     private func enabledOperators(_ operators: [ServerOperator]) -> [ServerOperator]? {

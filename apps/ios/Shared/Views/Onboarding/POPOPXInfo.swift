@@ -278,7 +278,7 @@ struct POPOPXInfo: View {
         guard onboarding, m.currentUser != nil, m.chatDbStatus == .ok else { return }
         let saved = onboardingStageDefault.get()
         switch saved {
-        case .step3_ChooseServerOperators, .step4_NetworkCommitments:
+        case .step3_ChooseServerOperators, .step4_NetworkCommitments, .onboardingComplete:
             if m.onboardingStage != saved {
                 m.onboardingStage = saved
             }

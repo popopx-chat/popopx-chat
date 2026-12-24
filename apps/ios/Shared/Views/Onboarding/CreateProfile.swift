@@ -226,7 +226,12 @@ struct CreateFirstProfile: View {
     @State private var showTakePhoto = false
     @State private var nextStepNavLinkActive = false
     @State private var showMigrateSheet = false
-    @State private var isCreatingProfile = false
+    @StateObject private var creation: PopopxOnboardingProfileCreation
+
+    @MainActor
+    init() {
+        _creation = StateObject(wrappedValue: PopopxOnboardingProfileCreation())
+    }
 
     // Onboarding screen 2: create the first anonymous identity.
     private static let avatarSize: CGFloat = 112
@@ -495,11 +500,11 @@ struct CreateFirstProfile: View {
 
     private var nextButton: some View {
         PopopxButton(PopopxOnboardingCopy.next, systemImage: "arrow.right",
-                     isLoading: isCreatingProfile,
+                     isLoading: creation.isLoading,
                      loadingTitle: NSLocalizedString("Entering…", comment: "onboarding in-flight")) {
             await createProfile()
         }
-        .disabled(!nameIsUsable || !noteFitsLimit || isCreatingProfile)
+        .disabled(!nameIsUsable || !noteFitsLimit || creation.isLoading)
         .navigationDestination(isPresented: $nextStepNavLinkActive) {
             nextStepDestinationView()
         }
@@ -517,13 +522,12 @@ struct CreateFirstProfile: View {
 
     // Identity creation is local: the user row is written to the local database and the screen
     // advances immediately. Chat start (network config, server connections, notification token)
-    // runs afterwards off the navigation path via PopopxOnboardingRuntime. Each attempt is raced
-    // against the 8 s watchdog so a stuck FFI call can never hold the spinner forever.
+    // runs afterwards off the navigation path via PopopxOnboardingRuntime. The state machine
+    // (`PopopxOnboardingProfileCreation`) bounds each attempt with the 8 s watchdog and clears
+    // its loading latch on every exit path, so a stuck FFI call can never hold the spinner.
     @MainActor
     private func createProfile() async {
-        guard !isCreatingProfile else { return }
-        isCreatingProfile = true
-        defer { isCreatingProfile = false }
+        guard !creation.isLoading else { return }
         hideKeyboard()
         let profile = Profile(
             displayName: trimmedName,
@@ -533,27 +537,25 @@ struct CreateFirstProfile: View {
         )
         let m = ChatModel.shared
         AppChatState.shared.set(.active)
-        let outcome = await PopopxOnboardingWatchdog.run { () -> Result<User, Error> in
-            do {
-                let user = try await apiCreateActiveUserAsync(profile)
-                return .success(user)
-            } catch let error as ChatError {
+        let outcome = await creation.run(
+            operation: {
                 // A timed-out first attempt may still have created the user in Core; a retry then
                 // gets userExists and the existing active user is the success we came for.
-                if case .error(.userExists) = error, let existing = try? await apiGetActiveUserAsync() {
-                    return .success(existing)
+                await PopopxOnboardingProfileCreation.attempt(
+                    create: { try await apiCreateActiveUserAsync(profile) },
+                    activeUser: { try await apiGetActiveUserAsync() }
+                )
+            },
+            onAttempt: { attempt, attemptOutcome in
+                switch attemptOutcome {
+                case .success: logger.debug("createProfile: attempt \(attempt) succeeded")
+                case let .failed(error): logger.error("createProfile: attempt \(attempt) failed: \(responseError(error))")
+                case .timedOut: logger.error("createProfile: attempt \(attempt) timed out after \(Int(PopopxOnboardingWatchdog.stepTimeout.components.seconds)) s")
                 }
-                return .failure(error)
-            } catch {
-                return .failure(error)
             }
-        } onAttempt: { attempt, attemptOutcome in
-            switch attemptOutcome {
-            case .success: logger.debug("createProfile: attempt \(attempt) succeeded")
-            case let .failed(error): logger.error("createProfile: attempt \(attempt) failed: \(responseError(error))")
-            case .timedOut: logger.error("createProfile: attempt \(attempt) timed out after \(Int(PopopxOnboardingWatchdog.stepTimeout.components.seconds)) s")
-            }
-        }
+        )
+        // nil means another run is already in flight; the loading latch belongs to that run.
+        guard let outcome else { return }
         switch outcome {
         case let .success(user):
             m.currentUser = user

@@ -280,3 +280,281 @@ final class PopopxCommitmentsGuideStateTests: XCTestCase {
         XCTAssertEqual(PopopxCommitmentsGuideState.focus(relay: true, routing: true, wipe: true, agreed: true), .confirm)
     }
 }
+
+@MainActor
+private func popopxWaitUntil(_ timeout: Duration = .seconds(10), _ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while ContinuousClock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return condition()
+}
+
+/// Pins screen 2's profile-creation state machine: every way a creation run can end exits the
+/// loading latch, a duplicate tap while one runs is rejected, and a late answer from a run
+/// that already timed out never touches a later run.
+final class PopopxOnboardingProfileCreationTests: XCTestCase {
+    @MainActor
+    func testRunClearsLoadingOnSuccess() async {
+        let creation = PopopxOnboardingProfileCreation()
+        XCTAssertFalse(creation.isLoading)
+        let outcome = await creation.run { .success(User.sampleData) }
+        XCTAssertEqual(outcome?.value?.userId, User.sampleData.userId)
+        XCTAssertFalse(creation.isLoading)
+    }
+
+    @MainActor
+    func testRunClearsLoadingOnFailure() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let outcome = await creation.run { .failure(RuntimeError("create failed")) }
+        if case .failed = outcome {} else { XCTFail("expected .failed, got \(String(describing: outcome))") }
+        XCTAssertFalse(creation.isLoading, "a failed attempt must return the latch to idle")
+    }
+
+    @MainActor
+    func testRunClearsLoadingWhenEveryAttemptHangs() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let counter = PopopxTestAttemptCounter()
+        let outcome = await creation.run(timeout: .milliseconds(40), attempts: 2, retryDelay: .milliseconds(10)) { () -> Result<User, Error> in
+            _ = counter.next()
+            try? await Task.sleep(for: .seconds(2))
+            return .success(User.sampleData)
+        }
+        if case .timedOut = outcome {} else { XCTFail("expected .timedOut, got \(String(describing: outcome))") }
+        XCTAssertEqual(counter.count, 2)
+        XCTAssertFalse(creation.isLoading, "the latch must be idle after the watchdog gives up")
+    }
+
+    @MainActor
+    func testSecondRunIsRejectedWhileTheFirstIsInFlight() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let counter = PopopxTestAttemptCounter()
+        let first = Task { @MainActor in
+            await creation.run(timeout: .seconds(2), attempts: 1) { () -> Result<User, Error> in
+                _ = counter.next()
+                try? await Task.sleep(for: .milliseconds(80))
+                return .success(User.sampleData)
+            }
+        }
+        let loading = await popopxWaitUntil { creation.isLoading }
+        XCTAssertTrue(loading, "the first run must take the latch")
+        let second = await creation.run { () -> Result<User, Error> in
+            _ = counter.next()
+            return .success(User.sampleData)
+        }
+        XCTAssertNil(second, "a tap while a run is in flight must not start a second run")
+        let firstOutcome = await first.value
+        XCTAssertEqual(firstOutcome?.value?.userId, User.sampleData.userId)
+        XCTAssertEqual(counter.count, 1)
+        XCTAssertFalse(creation.isLoading)
+    }
+
+    @MainActor
+    func testRunCanStartAgainAfterATimeout() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let hung = await creation.run(timeout: .milliseconds(30), attempts: 1) { () -> Result<User, Error> in
+            try? await Task.sleep(for: .seconds(2))
+            return .success(User.sampleData)
+        }
+        if case .timedOut = hung {} else { XCTFail("expected the first run to time out") }
+        XCTAssertFalse(creation.isLoading)
+
+        let retried = await creation.run(timeout: .seconds(1), attempts: 1) { .success(User.sampleData) }
+        XCTAssertEqual(retried?.value?.userId, User.sampleData.userId, "a run after a timeout starts clean")
+        XCTAssertFalse(creation.isLoading)
+    }
+
+    @MainActor
+    func testLateAnswerFromATimedOutRunNeverTouchesALaterRun() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let firstOutcome = await creation.run(timeout: .milliseconds(30), attempts: 1) { () -> Result<User, Error> in
+            try? await Task.sleep(for: .milliseconds(120))
+            return .failure(RuntimeError("late failure"))
+        }
+        if case .timedOut = firstOutcome {} else { XCTFail("expected the first run to time out") }
+
+        let secondOutcome = await creation.run(timeout: .seconds(1), attempts: 1) { .success(User.sampleData) }
+        XCTAssertEqual(secondOutcome?.value?.userId, User.sampleData.userId)
+        XCTAssertFalse(creation.isLoading)
+
+        // Let the discarded first operation finish; its late failure must not flip the latch.
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(creation.isLoading)
+    }
+
+    func testAttemptReturnsTheCreatedUser() async {
+        let outcome = await PopopxOnboardingProfileCreation.attempt(
+            create: { User.sampleData },
+            activeUser: { nil }
+        )
+        XCTAssertEqual((try? outcome.get())?.userId, User.sampleData.userId)
+    }
+
+    func testAttemptAdoptsTheActiveUserWhenCreateReportsUserExists() async {
+        let outcome = await PopopxOnboardingProfileCreation.attempt(
+            create: { throw ChatError.error(errorType: .userExists) },
+            activeUser: { User.sampleData }
+        )
+        if case let .success(user) = outcome {
+            XCTAssertEqual(user.userId, User.sampleData.userId, "userExists with an active user is the success a timed-out attempt went looking for")
+        } else {
+            XCTFail("expected the existing active user to be adopted")
+        }
+    }
+
+    func testAttemptFailsWhenUserExistsButNoActiveUserAnswers() async {
+        let outcome = await PopopxOnboardingProfileCreation.attempt(
+            create: { throw ChatError.error(errorType: .userExists) },
+            activeUser: { nil }
+        )
+        if case .failure = outcome {} else { XCTFail("userExists without an active user must stay a failure") }
+    }
+
+    func testAttemptFailsOnOtherErrorsWithoutAskingForTheActiveUser() async {
+        let activeCalls = PopopxTestAttemptCounter()
+        let outcome = await PopopxOnboardingProfileCreation.attempt(
+            create: { throw RuntimeError("boom") },
+            activeUser: { _ = activeCalls.next(); return User.sampleData }
+        )
+        if case .failure = outcome {} else { XCTFail("a plain error must pass through as .failure") }
+        XCTAssertEqual(activeCalls.count, 0)
+    }
+}
+
+/// Pins the screen-4 finish hand-off: the persisted stage, the once-only stage swap through
+/// either the dismissal completion or the deadline, and the stored-completion recovery that
+/// runs when the scene returns from a system alert or the fourth screen appears again.
+final class PopopxOnboardingCompletionTests: XCTestCase {
+    @MainActor
+    func testCompletePersistsAndAppliesStageThroughTheDismissalCompletion() async {
+        let completion = PopopxOnboardingCompletion()
+        let persist = PopopxTestAttemptCounter()
+        let applied = PopopxTestAttemptCounter()
+        completion.complete(
+            persist: { _ = persist.next() },
+            dismiss: { done in done() },
+            applyStage: { _ = applied.next() },
+            deadline: .seconds(30)
+        )
+        XCTAssertTrue(completion.isCompleted)
+        XCTAssertEqual(persist.count, 1)
+        let appliedOnce = await popopxWaitUntil { applied.count == 1 }
+        XCTAssertTrue(appliedOnce)
+        XCTAssertEqual(applied.count, 1)
+    }
+
+    @MainActor
+    func testCompleteAppliesStageFromTheDeadlineWhenDismissalNeverCallsBack() async {
+        let completion = PopopxOnboardingCompletion()
+        let persist = PopopxTestAttemptCounter()
+        let applied = PopopxTestAttemptCounter()
+        completion.complete(
+            persist: { _ = persist.next() },
+            dismiss: { _ in /* the dismissal completion is lost */ },
+            applyStage: { _ = applied.next() },
+            deadline: .milliseconds(40)
+        )
+        XCTAssertEqual(persist.count, 1)
+        let appliedByDeadline = await popopxWaitUntil { applied.count == 1 }
+        XCTAssertTrue(appliedByDeadline, "the deadline must apply the stage when the dismissal completion is lost")
+        XCTAssertEqual(applied.count, 1)
+    }
+
+    @MainActor
+    func testLateDismissalCallbackAfterTheDeadlineAppliesNothing() async {
+        let completion = PopopxOnboardingCompletion()
+        let applied = PopopxTestAttemptCounter()
+        var savedDone: (() -> Void)?
+        completion.complete(
+            persist: {},
+            dismiss: { done in savedDone = done },
+            applyStage: { _ = applied.next() },
+            deadline: .milliseconds(40)
+        )
+        let appliedByDeadline = await popopxWaitUntil { applied.count == 1 }
+        XCTAssertTrue(appliedByDeadline)
+        savedDone?()
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(applied.count, 1, "the late dismissal completion must not apply the stage again")
+    }
+
+    @MainActor
+    func testConcurrentDismissalAndDeadlineApplyExactlyOnce() async {
+        let completion = PopopxOnboardingCompletion()
+        let applied = PopopxTestAttemptCounter()
+        completion.complete(
+            persist: {},
+            dismiss: { done in done() },
+            applyStage: { _ = applied.next() },
+            deadline: .milliseconds(20)
+        )
+        let appliedOnce = await popopxWaitUntil { applied.count == 1 }
+        XCTAssertTrue(appliedOnce)
+        try? await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(applied.count, 1)
+    }
+
+    @MainActor
+    func testSecondCompleteIsIgnored() async {
+        let completion = PopopxOnboardingCompletion()
+        let persist = PopopxTestAttemptCounter()
+        let applied = PopopxTestAttemptCounter()
+        let dismiss: (@escaping () -> Void) -> Void = { done in done() }
+        completion.complete(persist: { _ = persist.next() }, dismiss: dismiss, applyStage: { _ = applied.next() }, deadline: .milliseconds(10))
+        completion.complete(persist: { _ = persist.next() }, dismiss: dismiss, applyStage: { _ = applied.next() }, deadline: .milliseconds(10))
+        let appliedOnce = await popopxWaitUntil { applied.count == 1 }
+        XCTAssertTrue(appliedOnce)
+        try? await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(persist.count, 1)
+        XCTAssertEqual(applied.count, 1)
+    }
+
+    @MainActor
+    func testRecoverAppliesTheStoredCompletionWhenTheLiveStageIsStillOnboarding() {
+        var stage: OnboardingStage? = .step4_NetworkCommitments
+        let recovered = PopopxOnboardingCompletion.recoverIfCompleted(
+            stored: { .onboardingComplete },
+            currentUser: { true },
+            currentStage: { stage },
+            applyStage: { stage = $0 }
+        )
+        XCTAssertTrue(recovered)
+        XCTAssertEqual(stage, .onboardingComplete)
+    }
+
+    @MainActor
+    func testRecoverLeavesAnUnfinishedOnboardingAlone() {
+        var stage: OnboardingStage? = .step2_CreateProfile
+        let recovered = PopopxOnboardingCompletion.recoverIfCompleted(
+            stored: { .step4_NetworkCommitments },
+            currentUser: { true },
+            currentStage: { stage },
+            applyStage: { stage = $0 }
+        )
+        XCTAssertFalse(recovered)
+        XCTAssertEqual(stage, .step2_CreateProfile)
+    }
+
+    @MainActor
+    func testRecoverNeedsAnActiveUserAndAnUnfinishedLiveStage() {
+        var stage: OnboardingStage? = .step4_NetworkCommitments
+        var applied = 0
+        XCTAssertFalse(PopopxOnboardingCompletion.recoverIfCompleted(
+            stored: { .onboardingComplete },
+            currentUser: { false },
+            currentStage: { stage },
+            applyStage: { applied += 1; stage = $0 }
+        ))
+        XCTAssertEqual(stage, .step4_NetworkCommitments)
+
+        stage = .onboardingComplete
+        XCTAssertFalse(PopopxOnboardingCompletion.recoverIfCompleted(
+            stored: { .onboardingComplete },
+            currentUser: { true },
+            currentStage: { stage },
+            applyStage: { applied += 1; stage = $0 }
+        ), "an already-complete stage is not applied again")
+        XCTAssertEqual(applied, 0)
+    }
+}
