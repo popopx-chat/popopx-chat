@@ -973,7 +973,7 @@ public actor PopopxMeshReverseBeaconTable {
         guard abs(registration.issuedAt - nowMs) <= PopopxMeshReverseLimits.clockSkewMs else {
             return .failure(.staleRegistration)
         }
-        guard let islandPublicKey = registration.islandPublicKey, let nonce = registration.nonceBytes else {
+        guard let islandPublicKey = registration.islandPublicKey, let _ = registration.nonceBytes else {
             return .failure(.invalidRegistration)
         }
         let replayKey = "\(source)|\(registration.beaconId)|\(registration.nonce)"

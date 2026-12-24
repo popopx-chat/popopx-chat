@@ -31,7 +31,7 @@ public extension PopopxMeshAdvancedSettings {
     /// Links the anonymous blind relay to the mesh fuse: turning the mesh on turns the anonymous
     /// bridge and the blind relay on with it, unless the owner already switched the relay off — an
     /// explicit `false` on either key is remembered and is never overwritten here.
-    public static func enableAnonymousRelayWhenMeshTurnsOn(defaults: UserDefaults = .standard) {
+    static func enableAnonymousRelayWhenMeshTurnsOn(defaults: UserDefaults = .standard) {
         let explicitlyOff = defaults.object(forKey: allowAnonymousBridgeKey) as? Bool == false
             || defaults.object(forKey: allowAnonymousBlindRelayKey) as? Bool == false
         guard !explicitlyOff else {
