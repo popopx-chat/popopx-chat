@@ -1301,4 +1301,34 @@ final class PopopxChannelsLocalizationTests: XCTestCase {
         let sheetsCode = PopopxHealthPrivacyTests.strippingComments(sheets)
         XCTAssertTrue(sheetsCode.contains("popopxChannelLocalizedTitle("), "the channel sheets must resolve localized titles")
     }
+
+    // MARK: - Open-chat alert subscriber count
+
+    func testSubscriberCountStrFollowsTheLocalizedFormat() {
+        XCTAssertEqual(
+            subscriberCountStr(1),
+            String.localizedStringWithFormat(NSLocalizedString("%d subscriber", comment: "channel subscriber count"), 1)
+        )
+        XCTAssertEqual(
+            subscriberCountStr(4),
+            String.localizedStringWithFormat(NSLocalizedString("%d subscribers", comment: "channel subscriber count"), 4)
+        )
+        XCTAssertTrue(subscriberCountStr(4).contains("4"))
+    }
+
+    func testOpenChatAlertSubscriberCountsUseTheLocalizedHelper() throws {
+        let view = try String(
+            contentsOf: Self.repoRoot.appendingPathComponent("apps/ios/Shared/Views/NewChat/NewChatView.swift"),
+            encoding: .utf8
+        )
+        let code = PopopxHealthPrivacyTests.strippingComments(view)
+        XCTAssertGreaterThanOrEqual(
+            code.components(separatedBy: "subscriberCountStr(").count - 1, 2,
+            "the link and known-group open alerts must render the subscriber count through subscriberCountStr"
+        )
+        XCTAssertFalse(
+            code.contains("subscribers\""),
+            "the open-chat alert must not interpolate a hard-coded English subscribers suffix"
+        )
+    }
 }

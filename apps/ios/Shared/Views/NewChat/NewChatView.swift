@@ -1348,7 +1348,7 @@ private func showPrepareGroupAlert(
     cleanup: (() -> Void)?
 ) {
     let isChannel = !(groupShortLinkInfo?.direct ?? true)
-    let subscriberCount = groupShortLinkData.publicGroupData.map { "\($0.publicMemberCount) subscribers" }
+    let subscriberCount = groupShortLinkData.publicGroupData.map { subscriberCountStr($0.publicMemberCount) }
     showOpenChatAlert(
         profileName: groupShortLinkData.groupProfile.displayName,
         profileFullName: groupShortLinkData.groupProfile.fullName,
@@ -1450,7 +1450,7 @@ private func showOpenKnownGroupAlert(
     connectOtherButton: String? = nil,
     connectOtherLink: String? = nil
 ) {
-    let subscriberCount = groupInfo.groupSummary.publicMemberCount.map { "\($0) subscribers" }
+    let subscriberCount = groupInfo.groupSummary.publicMemberCount.map { subscriberCountStr($0) }
     showOpenChatAlert(
         profileName: groupInfo.groupProfile.displayName,
         profileFullName: groupInfo.groupProfile.fullName,
