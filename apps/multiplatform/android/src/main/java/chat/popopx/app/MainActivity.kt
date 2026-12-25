@@ -2,6 +2,7 @@ package com.popopxchat.popopx
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.*
 import android.view.MotionEvent
@@ -177,6 +178,19 @@ class MainActivity: FragmentActivity() {
     }
     PopopxApp.context.schedulePeriodicServiceRestartWorker()
     PopopxApp.context.schedulePeriodicWakeUp()
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    val pref = ChatModel.controller.appPrefs.appLanguage
+    if (pref.get() == null) return
+    // In-place uiMode changes keep this Activity, and the framework rewrites its resources with the
+    // system locale. Once that pass lands, restore the saved language and dispatch the corrected
+    // configuration to the view tree so Compose's LocalConfiguration/LocalContext resolve it too.
+    window.decorView.post {
+      applyAppLocale(pref)
+      window.decorView.dispatchConfigurationChanged(Configuration(resources.configuration))
+    }
   }
 
   override fun onNewIntent(intent: Intent) {

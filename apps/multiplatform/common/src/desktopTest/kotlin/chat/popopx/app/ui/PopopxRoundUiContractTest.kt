@@ -450,4 +450,21 @@ class PopopxRoundUiContractTest {
       assertTrue(token in groups, "Cabin groups view missing $token")
     }
   }
+
+  @Test
+  fun configurationChangeKeepsSavedLanguage() {
+    val activity = stripped("android/src/main/java/chat/popopx/app/MainActivity.kt")
+    val marker = "override fun onConfigurationChanged(newConfig: Configuration)"
+    val start = activity.indexOf(marker)
+    assertTrue(start >= 0, "MainActivity must keep a saved app language across in-place uiMode changes")
+    val next = activity.indexOf("override fun onNewIntent", start)
+    val body = activity.substring(start, if (next > start) next else activity.length)
+    assertTrue("super.onConfigurationChanged(newConfig)" in body)
+    assertTrue("if (pref.get() == null) return" in body)
+    assertTrue("window.decorView.post {" in body)
+    assertTrue("applyAppLocale(pref)" in body)
+    assertTrue("window.decorView.dispatchConfigurationChanged(Configuration(resources.configuration))" in body)
+    val onCreate = activity.substring(activity.indexOf("override fun onCreate"), start)
+    assertTrue("applyAppLocale(ChatModel.controller.appPrefs.appLanguage)" in onCreate)
+  }
 }

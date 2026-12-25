@@ -6,6 +6,7 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -13,6 +14,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.*
@@ -647,25 +649,30 @@ fun CIMarkdownText(
   } else if (profilePayload != null) {
     PopopxProfileCardMount(profilePayload, chat, ci)
   } else if (commerceFirst) {
-    PopopxCommerceCard(
-      commerce!!,
-      PopopxCommerceCardContext(
-        // `chatInfo.id` is iOS's `chat.chatId` — the same "#5"/"@2" string the core gives both apps — and it is
-        // the key the ticket is stored under, so the empty-string hole iOS closes cannot open here.
-        target = when (chatInfo) {
-          is ChatInfo.Direct -> PopopxSignalTarget.Contact(chatInfo.apiId)
-          is ChatInfo.Group -> PopopxSignalTarget.Group(chatInfo.apiId)
-          else -> null
-        },
-        incoming = !ci.chatDir.sent,
-        chatId = chatInfo.id,
-        chatTitle = chatInfo.displayName,
-        // Carried verbatim as iOS carries `groupInfo?.isChannel == true` (:1137). It is false at every site this
-        // mount can reach, because the gate above excludes channels — which is iOS's behaviour too, since
-        // `groupBody` returns before `detect` when `isChannel` holds. The field is passed, not invented.
-        isChannel = isChannel,
-      ),
-    )
+    Column {
+      PopopxCommerceCard(
+        commerce!!,
+        PopopxCommerceCardContext(
+          // `chatInfo.id` is iOS's `chat.chatId` — the same "#5"/"@2" string the core gives both apps — and it is
+          // the key the ticket is stored under, so the empty-string hole iOS closes cannot open here.
+          target = when (chatInfo) {
+            is ChatInfo.Direct -> PopopxSignalTarget.Contact(chatInfo.apiId)
+            is ChatInfo.Group -> PopopxSignalTarget.Group(chatInfo.apiId)
+            else -> null
+          },
+          incoming = !ci.chatDir.sent,
+          chatId = chatInfo.id,
+          chatTitle = chatInfo.displayName,
+          // Carried verbatim as iOS carries `groupInfo?.isChannel == true` (:1137). It is false at every site this
+          // mount can reach, because the gate above excludes channels — which is iOS's behaviour too, since
+          // `groupBody` returns before `detect` when `isChannel` holds. The field is passed, not invented.
+          isChannel = isChannel,
+        ),
+      )
+      CommerceCardMetaReserve(terminal) {
+        CIMetaView(ci, chatTTL, Color.Transparent, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+      }
+    }
   } else if (agentCard != null) {
     PopopxAgentTaskCardView(agentCard, incoming = !ci.chatDir.sent, contactId = (chatInfo as? ChatInfo.Direct)?.apiId)
   } else if (scheduleCard != null) {
@@ -706,6 +713,23 @@ fun CIMarkdownText(
       cardColor = if (ci.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
     )
   }
+  }
+}
+
+private val COMMERCE_CARD_FOOTER_GAP = 4.dp
+
+/** Reserves the footer band under a commerce card; classic frames bottom-align `bubbleMeta()`, terminal frames subtract `TERMINAL_META_GAP`. */
+@Composable
+internal fun CommerceCardMetaReserve(terminal: Boolean, meta: @Composable () -> Unit) {
+  val bottom = if (terminal) with(LocalDensity.current) { TERMINAL_META_GAP.toDp() } else 0.dp
+  Box(
+    Modifier
+      .padding(top = COMMERCE_CARD_FOOTER_GAP, bottom = bottom)
+      .then(if (terminal) Modifier else Modifier.bubbleMeta())
+      .alpha(0f)
+      .clearAndSetSemantics {}
+  ) {
+    meta()
   }
 }
 
