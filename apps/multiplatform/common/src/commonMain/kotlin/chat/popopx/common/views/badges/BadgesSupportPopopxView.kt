@@ -29,6 +29,7 @@ import chat.popopx.common.views.newchat.lightStops
 import chat.popopx.common.views.newchat.planAndConnect
 import chat.popopx.common.views.onboarding.HowItWorks
 import chat.popopx.common.views.onboarding.OnboardingActionButton
+import chat.popopx.common.views.onboarding.PopopxLegalDocument
 import chat.popopx.common.views.onboarding.TextButtonBelowOnboardingButton
 import chat.popopx.res.*
 
@@ -82,18 +83,17 @@ fun BadgesSupportPopopxView(modalManager: ModalManager, unwindToDepth: Int) {
   }
 }
 
-/** The dual legal links every store review asks of a purchase screen; plain text, opens in the browser. */
+/** The dual legal links every store review asks of a purchase screen; both open the offline legal reader. */
 @Composable
 private fun LegalLinksRow() {
-  val uriHandler = LocalUriHandler.current
   Row(
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.l),
     verticalAlignment = Alignment.CenterVertically
   ) {
-    TextButton({ uriHandler.openUriCatching("https://popopx.chat/privacy") }) {
+    TextButton({ showPopopxLocalLegalDocument(PopopxLegalDocument.PRIVACY) }) {
       Text(stringResource(MR.strings.legal_privacy_policy), style = PopopxTypeScale.caption, color = MaterialTheme.colors.secondary)
     }
-    TextButton({ uriHandler.openUriCatching("https://popopx.chat/terms") }) {
+    TextButton({ showPopopxLocalLegalDocument(PopopxLegalDocument.TERMS) }) {
       Text(stringResource(MR.strings.legal_terms_of_use), style = PopopxTypeScale.caption, color = MaterialTheme.colors.secondary)
     }
   }

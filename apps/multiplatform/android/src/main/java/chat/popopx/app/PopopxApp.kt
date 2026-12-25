@@ -3,11 +3,16 @@ package com.popopxchat.popopx
 import android.annotation.SuppressLint
 import android.app.*
 import android.content.Context
+import android.content.ComponentCallbacks2
 import chat.popopx.common.platform.Log
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.pm.ActivityInfo
 import android.os.*
 import android.view.View
+import android.view.WindowManager
 import androidx.compose.animation.core.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -25,13 +30,26 @@ import chat.popopx.common.helpers.*
 import chat.popopx.common.cfgsec.PopopxServerConfigForeground
 import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
 import chat.popopx.common.media.PopopxIncomingFileUnpacker
+import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.mesh.PopopxBlePowerMode
+import chat.popopx.common.memory.PopopxBackgroundMemoryManager
+import chat.popopx.common.memory.PopopxInactiveUiCacheRegistry
+import chat.popopx.common.views.helpers.WallpaperType
 import chat.popopx.common.commerce.popopxInstallCommerceLedger
+import chat.popopx.common.antitheft.PopopxAntiTheftEngines
+import chat.popopx.common.secure.PopopxCameraGuardAndroid
 import chat.popopx.common.copilot.installPopopxEcoCopilot
 import chat.popopx.common.copilot.popopxEcoEnteredBackground
+import chat.popopx.common.localai.PopopxAIRuntime
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
+import chat.popopx.common.commerce.PopopxBillingChannel
+import chat.popopx.common.commerce.PopopxBillingProduct
+import chat.popopx.common.commerce.PopopxBillingRestoreResult
+import chat.popopx.common.commerce.PopopxBillingResult
+import chat.popopx.common.commerce.PopopxBillingSku
 import chat.popopx.common.views.badges.BadgeProduct
 import chat.popopx.common.views.badges.BadgePurchaseOutcome
 import chat.popopx.common.views.badges.BadgeStore
@@ -55,6 +73,15 @@ class PopopxApp: Application(), LifecycleEventObserver {
     get() = chatController.chatModel
 
   val chatController: ChatController = ChatController
+
+  private val screenReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+      when (intent?.action) {
+        Intent.ACTION_SCREEN_OFF -> PopopxBlePowerMode.setScreenOffMode(true)
+        Intent.ACTION_SCREEN_ON -> PopopxBlePowerMode.setScreenOffMode(false)
+      }
+    }
+  }
 
   override fun onCreate() {
     super.onCreate()
@@ -86,6 +113,8 @@ class PopopxApp: Application(), LifecycleEventObserver {
     runMigrations()
     tmpDir.deleteRecursively()
     tmpDir.mkdir()
+    // Load the durable cross-channel ledger before the SMP receiver or mesh ingress can start.
+    PopopxSharedMessageDeduplicator.shared.preload()
     deleteOldChatArchive()
 
     // Present screen for continue migration if it wasn't finished yet
@@ -102,7 +131,27 @@ class PopopxApp: Application(), LifecycleEventObserver {
     // The schedule cards and the composer reach the same calendar through their own seam; installed
     // beside the copilot so a permission grant observed here is the grant those surfaces use.
     installPopopxScheduleCalendar(this)
+    // Sensors + warning haptic for the anti-theft guards, installed before any UI exists so a feature
+    // switched on in an earlier session resumes listening from the first frame (the call re-applies the
+    // persisted switches; without it a lock-enabled install would stay inert until the settings page runs).
+    PopopxAntiTheftEngines.install(this)
+    // The front-camera watch behind the secure viewer's interrupt overlay (second face / viewer left /
+    // lens glare). The seam is installed here and started only by an open security window.
+    PopopxCameraGuardAndroid.install(this)
+    PopopxInactiveUiCacheRegistry.register { WallpaperType.cachedImages.clear() }
+    val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+    PopopxBlePowerMode.setScreenOffMode(powerManager?.isInteractive == false)
+    ContextCompat.registerReceiver(
+      this,
+      screenReceiver,
+      IntentFilter().apply {
+        addAction(Intent.ACTION_SCREEN_OFF)
+        addAction(Intent.ACTION_SCREEN_ON)
+      },
+      ContextCompat.RECEIVER_NOT_EXPORTED,
+    )
     ProcessLifecycleOwner.get().lifecycle.addObserver(this@PopopxApp)
+    PopopxMeshKeepAliveService.onAppStart(this)
   }
 
   override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
@@ -111,6 +160,11 @@ class PopopxApp: Application(), LifecycleEventObserver {
       when (event) {
         Lifecycle.Event.ON_START -> {
           isAppOnForeground = true
+          PopopxBlePowerMode.setBackgroundMode(false)
+          PopopxBackgroundMemoryManager.onEnterForeground()
+          // A model released during the background grace window reloads on the next completion;
+          // this cancels the pending 30-second timer so a quick switch away and back stays warm.
+          PopopxAIRuntime.onAppForegrounded()
           // The cluster handler's own copy of the same fact: a probe window that expires while the app is not
           // visible leaves the staged frame alone rather than judging it, and that test has to read this process.
           PopopxServerConfigForeground.active = true
@@ -137,6 +191,8 @@ class PopopxApp: Application(), LifecycleEventObserver {
         }
         Lifecycle.Event.ON_RESUME -> {
           isAppOnForeground = true
+          PopopxBlePowerMode.setBackgroundMode(false)
+          PopopxBackgroundMemoryManager.onEnterForeground()
           PopopxServerConfigForeground.active = true
           // iOS promotes from `onChange(of: scenePhase) == .active` (MainTabView.swift:233-239): a frame that
           // arrived while the app was backgrounded waited out its install window, and coming back to the
@@ -163,6 +219,8 @@ class PopopxApp: Application(), LifecycleEventObserver {
         }
         Lifecycle.Event.ON_STOP -> {
           isAppOnForeground = false
+          PopopxBlePowerMode.setBackgroundMode(true)
+          PopopxBackgroundMemoryManager.onEnterBackground()
           PopopxServerConfigForeground.active = false
           // iOS purges on `didEnterBackgroundNotification`; ON_STOP is the same moment here, and it lands inside
           // [withLongRunningApi] so deleting scratch never runs on the main thread. The engine rebuilds both
@@ -171,12 +229,25 @@ class PopopxApp: Application(), LifecycleEventObserver {
           // 「离开会话或退到后台即释放模型」: the copilot drops its loaded weights and expires every
           // outstanding confirm card, so coming back cannot write against a calendar changed elsewhere.
           popopxEcoEnteredBackground()
+          // The local AI tier keeps its weights for a 30-second grace window, then releases them —
+          // iOS `PopopxMNNEngine.Reclaimer` semantics; a quick return to the app cancels the timer.
+          PopopxAIRuntime.onAppBackgrounded()
         }
         else -> {
           isAppOnForeground = false
           PopopxServerConfigForeground.active = false
         }
       }
+    }
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    PopopxBackgroundMemoryManager.onTrimMemory(level)
+    // The OS is under pressure NOW: the local AI tier's gigabytes are the largest allocatable
+    // object this process holds, so they go before the system decides to kill the process for us.
+    if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+      PopopxAIRuntime.onTrimMemory()
     }
   }
 
@@ -331,6 +402,19 @@ class PopopxApp: Application(), LifecycleEventObserver {
         uiModeManager.setApplicationNightMode(mode)
       }
 
+      override fun androidApplyScreenProtection(on: Boolean) {
+        val window = mainActivity.get()?.window ?: return
+        if (on) window.setFlags(
+          WindowManager.LayoutParams.FLAG_SECURE,
+          WindowManager.LayoutParams.FLAG_SECURE
+        )
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      }
+
+      override fun androidApplyAppLanguage(languageCode: String?) {
+        mainActivity.get()?.saveAppLocale(appPrefs.appLanguage, languageCode)
+      }
+
       override fun androidSetStatusAndNavigationBarAppearance(isLightStatusBar: Boolean, isLightNavBar: Boolean, blackNavBar: Boolean, themeBackgroundColor: Color) {
         val window = mainActivity.get()?.window ?: return
         @Suppress("DEPRECATION")
@@ -404,6 +488,20 @@ class PopopxApp: Application(), LifecycleEventObserver {
 
       override fun androidManageBadgeSubscription(productId: String) = manageBadgeSubscription(productId)
 
+      override val androidPopopxBillingChannel: PopopxBillingChannel get() = popopxBillingChannel()
+      override fun androidPopopxBillingReady(): Boolean = popopxBillingReady()
+      override suspend fun androidPopopxProbeStoreReadiness(): Boolean = popopxProbeBillingReadiness()
+      override suspend fun androidPopopxLoadCatalog(): List<PopopxBillingProduct> = loadPopopxBillingCatalog()
+      override suspend fun androidPopopxPurchase(sku: PopopxBillingSku): PopopxBillingResult = purchasePopopxBillingSku(sku)
+      override suspend fun androidPopopxFinishPurchase(purchase: PopopxBillingResult.Purchased) = finishPopopxBillingPurchase(purchase)
+      override suspend fun androidPopopxUnfinishedPurchases(): List<PopopxBillingResult.Purchased> = unfinishedPopopxBillingPurchases()
+      override suspend fun androidPopopxRestorePurchases(): PopopxBillingRestoreResult = restorePopopxBillingPurchases()
+
+      // The scan router's HealthSync route lands here; the activity owns the permission dialog and
+      // the single read. No other caller exists — nothing may read health data without this tap.
+      override fun androidPopopxRequestHealthSync(): Boolean =
+        (mainActivity.get() as? MainActivity)?.requestPopopxHealthSync() ?: false
+
       @SuppressLint("SourceLockedOrientationActivity")
       @Composable
       override fun androidLockPortraitOrientation() {
@@ -435,6 +533,32 @@ class PopopxApp: Application(), LifecycleEventObserver {
       override val androidApiLevel: Int get() = Build.VERSION.SDK_INT
 
       override val androidIsPlayStoreBuild: Boolean get() = BuildConfig.PLAY_STORE
+
+      override fun androidStartupAppUpdateCheck() {
+        PopopxAppUpdater.startupCheck()
+      }
+
+      override fun androidCheckForAppUpdate(manual: Boolean) {
+        PopopxAppUpdater.checkForUpdate(manual)
+      }
+
+      override fun androidMeshKeepAliveEnabled(): Boolean =
+        PopopxMeshKeepAliveService.isEnabled(androidAppContext)
+
+      override fun androidSetMeshKeepAliveEnabled(enabled: Boolean) {
+        PopopxMeshKeepAliveService.setEnabled(androidAppContext, enabled)
+      }
+
+      override fun androidIsIgnoringBatteryOptimizations(): Boolean =
+        PopopxMeshKeepAliveService.isIgnoringBatteryOptimizations(androidAppContext)
+
+      override fun androidRequestIgnoreBatteryOptimizations() {
+        PopopxMeshKeepAliveService.requestIgnoreBatteryOptimizations(androidAppContext)
+      }
+
+      override fun androidNetworkRestored() {
+        PopopxMeshKeepAliveService.onNetworkRestored(androidAppContext)
+      }
     }
     // eco, discover and the channel rotation each ask for a wallet through their own seam and all of them default to
     // "there is none"; this is where the single ledger is handed to all three. See PopopxCommerceMount.kt.

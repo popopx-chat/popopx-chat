@@ -1,8 +1,6 @@
 package chat.popopx.common.views.helpers
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.*
@@ -13,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import chat.popopx.res.*
@@ -106,18 +103,10 @@ fun <T> ExposedDropDownSettingWithIcon(
       expanded.value = !expanded.value && enabled.value
     }
   ) {
-    val ripple = remember { ripple(bounded = false, radius = boxSize / 2, color = background.lighter(0.1f)) }
     Box(
       Modifier
         .background(background, CircleShape)
-        .size(boxSize)
-        .clickable(
-          onClick = {},
-          role = Role.Button,
-          interactionSource = remember { MutableInteractionSource() },
-          indication = ripple,
-          enabled = enabled.value
-        ),
+        .size(boxSize),
       contentAlignment = Alignment.Center
     ) {
       val choice = values.firstOrNull { it.first == selection.value }

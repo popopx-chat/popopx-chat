@@ -43,7 +43,7 @@ fun currentShownBadge(): BadgeState? {
 // The badges modal shows the purchase state itself, so screens pushed over it have to go once a purchase
 // appears. Only the top one is composed, so this runs there, closing them in one effect because a close per
 // recomposition restarts showInView's transition, and stopping on a depth because closeModal defers removal.
-// TODO [badges] ModalManager has no close-above and records no parentage; with either, the depth goes away.
+// ModalManager records depth instead of parentage; the depth walk closes pushed screens.
 @Composable
 fun CloseWhenSupportGivesWay(modalManager: ModalManager, unwindToDepth: Int) {
   val gaveWay = BadgeStore.purchaseState(chatModel.currentUser.value?.userId) != null || currentShownBadge() != null

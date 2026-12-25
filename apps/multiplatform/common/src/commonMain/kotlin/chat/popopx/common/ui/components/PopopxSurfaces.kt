@@ -23,14 +23,20 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.ui.theme.PopopxAlpha
+import chat.popopx.common.ui.theme.PopopxBrand
+import chat.popopx.common.ui.theme.PopopxDangerFill
 import chat.popopx.common.ui.theme.PopopxElevation
 import chat.popopx.common.ui.theme.PopopxHairlineStrong
 import chat.popopx.common.ui.theme.PopopxHairlineInner
+import chat.popopx.common.ui.theme.PopopxOnBrand
+import chat.popopx.common.ui.theme.PopopxOnDanger
+import chat.popopx.common.ui.theme.PopopxOnSuccess
 import chat.popopx.common.ui.theme.PopopxRadiusCard
 import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.theme.PopopxSpace
+import chat.popopx.common.ui.theme.PopopxSuccess
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.isInDarkTheme
@@ -116,15 +122,33 @@ fun PopopxIconBadge(
   modifier: Modifier = Modifier,
   side: Dp = PopopxSize.iconBadge,
   iconSide: Dp = PopopxSize.iconL,
+  solid: Boolean = false,
 ) {
   Box(
     modifier
       .size(side)
-      .background(tint.copy(alpha = PopopxAlpha.wash), RoundedCornerShape(PopopxRadiusChip)),
+      .background(
+        if (solid) tint else tint.copy(alpha = PopopxAlpha.wash),
+        RoundedCornerShape(PopopxRadiusChip)
+      ),
     contentAlignment = Alignment.Center
   ) {
-    Icon(painterResource(icon), null, Modifier.size(iconSide), tint = tint)
+    Icon(
+      painterResource(icon), null,
+      Modifier.size(iconSide),
+      // iOS `PopopxIconTint.ink`: the ink that clears AA on the fill, not the fill itself.
+      tint = if (solid) popopxBadgeInk(tint) else tint
+    )
   }
+}
+
+/** The ink of a solid icon badge (`PopopxIconTint.ink`); a neutral fill keeps the label colour. */
+@Composable
+private fun popopxBadgeInk(fill: Color): Color = when (fill) {
+  PopopxBrand -> PopopxOnBrand
+  PopopxDangerFill -> PopopxOnDanger
+  PopopxSuccess -> PopopxOnSuccess
+  else -> MaterialTheme.colors.onSurface
 }
 
 /** The out-of-line card an empty shelf or empty tab draws, without inventing a second section shape. */

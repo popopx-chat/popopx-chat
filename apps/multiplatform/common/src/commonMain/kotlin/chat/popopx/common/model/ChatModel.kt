@@ -8,12 +8,16 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
+import chat.popopx.common.cfgsec.popopxHiddenChat
+import chat.popopx.common.cfgsec.popopxServerConfigHiddenChatId
+import chat.popopx.common.mesh.PopopxMeshBridgeInboundRouting
+import chat.popopx.common.mesh.PopopxSyntheticInboxStore
+import chat.popopx.common.signal.popopxHidesSilentChat
 import chat.popopx.common.model.MsgFilter.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.call.*
 import chat.popopx.common.views.chat.*
-import chat.popopx.common.views.chat.item.contentModerationPostLink
 import chat.popopx.common.views.chatlist.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.migration.MigrationToDeviceState
@@ -65,6 +69,12 @@ object ConnectProgressManager {
     connectInProgress.value = null
     onCancel = null
     connectProgressByTimeout.value = false
+  }
+
+  /** The silent relay failover's live attempt line; ignored once the progress was dismissed or
+   * finished, so a late attempt event cannot resurrect a closed progress. */
+  fun updateProgressText(text: String) {
+    if (connectInProgress.value != null) connectInProgress.value = text
   }
 
   fun cancelConnectProgress() {
@@ -285,6 +295,8 @@ object ChatModel {
   fun remoteHostId(): Long? = currentRemoteHost.value?.remoteHostId
   val remoteHostPairing = mutableStateOf<Pair<RemoteHostInfo?, RemoteHostSessionState>?>(null)
   val remoteCtrlSession = mutableStateOf<RemoteCtrlSession?>(null)
+  /** The `host:port` a raw desktop-address connect attempt aimed at; the stop dialog names it. */
+  val remoteCtrlAttemptedEndpoint = mutableStateOf<String?>(null)
 
   val processedCriticalError: ProcessedErrors<AgentErrorType.CRITICAL> = ProcessedErrors(60_000)
   val processedInternalError: ProcessedErrors<AgentErrorType.INTERNAL> = ProcessedErrors(20_000)
@@ -324,7 +336,9 @@ object ChatModel {
     val newPresetTags = mutableMapOf<PresetTagKind, Int>()
     val newUnreadTags = mutableMapOf<Long, Int>()
 
-    for (chat in chats.value.filter { it.remoteHostId == rhId }) {
+    // The filter menu must not count conversations the list will not show: a tag whose count comes from a
+    // hidden configuration chat opens a filter that is guaranteed to render empty.
+    for (chat in chats.value.filter { it.remoteHostId == rhId && !popopxHiddenChat(it) }) {
       for (tag in PresetTagKind.entries) {
         if (presetTagMatchesChat(tag, chat.chatInfo, chat.chatStats)) {
           newPresetTags[tag] = (newPresetTags[tag] ?: 0) + 1
@@ -362,6 +376,8 @@ object ChatModel {
   }
 
   private fun addPresetChatTags(chatInfo: ChatInfo, chatStats: Chat.ChatStats) {
+    val userId = currentUser.value?.userId ?: return
+    if (popopxServerConfigHiddenChatId(userId, chatInfo.chatType, chatInfo.apiId) || popopxHidesSilentChat(chatInfo)) return
     for (tag in PresetTagKind.entries) {
       if (presetTagMatchesChat(tag, chatInfo, chatStats)) {
         presetTags[tag] = (presetTags[tag] ?: 0) + 1
@@ -395,7 +411,6 @@ object ChatModel {
       }
     }
   }
-  // TODO pass rhId?
   fun getChat(id: String): Chat? = chats.value.firstOrNull { it.id == id }
   fun getContactChat(contactId: Long): Chat? = chats.value.firstOrNull { it.chatInfo is ChatInfo.Direct && it.chatInfo.apiId == contactId }
   fun getGroupChat(groupId: Long): Chat? = chats.value.firstOrNull { it.chatInfo is ChatInfo.Group && it.chatInfo.apiId == groupId }
@@ -426,7 +441,10 @@ object ChatModel {
   }
 
   // Spec: spec/state.md#ChatsContext
-  class ChatsContext(val secondaryContextFilter: SecondaryContextFilter?) {
+  class ChatsContext(
+    val secondaryContextFilter: SecondaryContextFilter?,
+    private val syntheticInbox: PopopxSyntheticInboxStore = PopopxSyntheticInboxStore.shared,
+  ) {
     val chats = mutableStateOf(SnapshotStateList<Chat>())
     /** if you modify the items by adding/removing them, use helpers methods like [addToChatItems], [removeLastChatItems], [removeAllAndNotify], [clearAndNotify] and so on.
      * If some helper is missing, create it. Notify is needed to track state of items that we added manually (not via api call). See [apiLoadMessages].
@@ -435,6 +453,51 @@ object ChatModel {
     val chatItems = mutableStateOf(SnapshotStateList<ChatItem>())
     // set listener here that will be notified on every add/delete of a chat item
     val chatState = ActiveChatState()
+    private val syntheticUnreadKeys = HashMap<ChatId, MutableSet<String>>()
+    private val chatsLoaded = MutableStateFlow(false)
+
+    private fun syntheticUnreadKey(item: ChatItem): String? =
+      item.meta.itemSharedMsgId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+
+    private fun trackSyntheticUnread(chatId: ChatId, item: ChatItem) {
+      if (item.id >= 0L) return
+      val key = syntheticUnreadKey(item) ?: return
+      syntheticUnreadKeys.getOrPut(chatId) { HashSet() }.add(key)
+    }
+
+    private fun dropSyntheticUnreadKey(chatId: ChatId, item: ChatItem) {
+      if (item.id >= 0L) return
+      val key = syntheticUnreadKey(item) ?: return
+      val keys = syntheticUnreadKeys[chatId] ?: return
+      keys.remove(key)
+      if (keys.isEmpty()) syntheticUnreadKeys.remove(chatId)
+    }
+
+    /**
+     * A negative-id synthetic row contributed +1 unread when it was rendered; when the main SMP copy
+     * supersedes it, or the row is removed, that stale increment leaves with the row.
+     */
+    fun removeSyntheticUnreadKeys(keys: Set<String>) {
+      if (secondaryContextFilter != null || keys.isEmpty()) return
+      for (chatId in syntheticUnreadKeys.keys.toList()) {
+        val tracked = syntheticUnreadKeys[chatId] ?: continue
+        val removed = tracked.count { it in keys }
+        if (removed == 0) continue
+        tracked.removeAll(keys)
+        if (tracked.isEmpty()) syntheticUnreadKeys.remove(chatId)
+        val chatIndex = chats.value.indexOfFirst { it.id == chatId }
+        if (chatIndex < 0) continue
+        val chat = chats.value[chatIndex]
+        val nextUnread = kotlin.math.max(chat.chatStats.unreadCount - removed, 0)
+        val delta = chat.chatStats.unreadCount - nextUnread
+        if (delta > 0) {
+          val wasUnread = chat.unreadTag
+          currentUser.value?.let { decreaseUnreadCounter(chat.remoteHostId, it, delta) }
+          chats[chatIndex] = chat.copy(chatStats = chat.chatStats.copy(unreadCount = nextUnread))
+          updateChatTagReadInPrimaryContext(chats[chatIndex], wasUnread)
+        }
+      }
+    }
 
     fun hasChat(rhId: Long?, id: String): Boolean = chats.value.firstOrNull { it.id == id && it.remoteHostId == rhId } != null
     fun getChat(id: String): Chat? = chats.value.firstOrNull { it.id == id }
@@ -540,7 +603,9 @@ object ChatModel {
       } else {
         chats.replaceAll(newChats)
       }
+      syntheticUnreadKeys.clear()
       popChatCollector.clear()
+      chatsLoaded.value = true
 
       val cId = chatId.value
       // If chat is null, it was deleted in background after apiGetChats call
@@ -548,6 +613,13 @@ object ChatModel {
         chatId.value = null
       }
     }
+
+    /** True once the chat list has loaded and [contactId] has no direct chat row (deleted contact). */
+    fun isContactDeleted(contactId: Long): Boolean =
+      contactId > 0L &&
+        chatsLoaded.value &&
+        !PopopxMeshBridgeInboundRouting.isBridgeIncomingContactId(contactId) &&
+        chats.value.none { it.chatInfo is ChatInfo.Direct && it.chatInfo.apiId == contactId }
 
     suspend fun replaceChat(rhId: Long?, id: String, chat: Chat) {
       val i = getChatIndex(rhId, id)
@@ -615,11 +687,16 @@ object ChatModel {
             else -> cItem
           }
           val wasUnread = chat.unreadTag
+          // iOS closes the same hole at this counter (`ChatModel.swift:1175-1185`): a hidden operator
+          // conversation must not raise its own unread count or the profile's stored total, because the
+          // lists filter the row but the number would still be read by the badge and identity rows.
+          val hiddenSysCfg = popopxHiddenChat(chat)
           chats[i] = chat.copy(
             chatItems = arrayListOf(newPreviewItem),
             chatStats =
-            if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null) {
+            if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null && !hiddenSysCfg) {
               increaseUnreadCounter(rhId, currentUser.value!!)
+              trackSyntheticUnread(chat.id, cItem)
               chat.chatStats.copy(unreadCount = chat.chatStats.unreadCount + 1, unreadMentions = if (cItem.meta.userMention) chat.chatStats.unreadMentions + 1 else chat.chatStats.unreadMentions)
             } else
               chat.chatStats
@@ -684,6 +761,7 @@ object ChatModel {
             if (pItem.isRcvNew && !cItem.isRcvNew) {
               // status changed from New to Read, update counter
               decreaseCounterInPrimaryContext(rhId, cInfo.id)
+              dropSyntheticUnreadKey(cInfo.id, pItem)
             }
           }
         } else {
@@ -735,6 +813,7 @@ object ChatModel {
         if (cItem.isRcvNew) {
           decreaseCounterInPrimaryContext(rhId, cInfo.id)
         }
+        dropSyntheticUnreadKey(cInfo.id, cItem)
         // update preview
         val i = getChatIndex(rhId, cInfo.id)
         val chat: Chat
@@ -779,7 +858,7 @@ object ChatModel {
       val fullDeletePref = groupInfo.fullGroupPreferences.fullDelete
       val fullDelete = fullDeletePref.on &&
         byMember.memberRole >= (fullDeletePref.role ?: GroupMemberRole.Observer)
-      val cInfo = ChatInfo.Group(groupInfo, groupChatScope = null) // TODO [knocking] review
+      val cInfo = ChatInfo.Group(groupInfo, groupChatScope = null)
       if (chatId.value == groupInfo.id) {
         if (fullDelete) {
           for (item in chatItems.value) {
@@ -827,6 +906,7 @@ object ChatModel {
     }
 
     fun clearChat(rhId: Long?, cInfo: ChatInfo) {
+      syntheticUnreadKeys.remove(cInfo.id)
       // clear preview
       val i = getChatIndex(rhId, cInfo.id)
       if (i >= 0) {
@@ -843,7 +923,6 @@ object ChatModel {
 
     val popChatCollector = PopChatCollector(this)
 
-    // TODO [contexts] no reason for this to be nested?
     class PopChatCollector(chatsCtx: ChatsContext) {
       private val subject = MutableSharedFlow<Unit>()
       private var remoteHostId: Long? = null
@@ -892,7 +971,25 @@ object ChatModel {
       }
     }
 
+    private fun persistSyntheticRead(id: ChatId, itemIds: List<Long>?) {
+      val chat = getChat(id) ?: return
+      val contactId = (chat.chatInfo as? ChatInfo.Direct)?.apiId ?: return
+      if (contactId <= 0L) return
+      // A chat-level read or a read of real (positive id) main-copy rows covers the contact's
+      // unread synthetic ledger rows too, so their stored read flag cannot stay stale.
+      if (itemIds == null || itemIds.any { it > 0L }) {
+        syntheticInbox.markReadForContact(contactId)
+        return
+      }
+      val negativeIds = itemIds.filterTo(HashSet()) { it < 0L }
+      if (negativeIds.isNotEmpty()) syntheticInbox.markReadForContact(contactId, negativeIds)
+    }
+
     fun markChatItemsRead(remoteHostId: Long?, id: ChatId, itemIds: List<Long>? = null) {
+      persistSyntheticRead(id, itemIds)
+      if (itemIds == null) {
+        syntheticUnreadKeys.remove(id)
+      }
       val (markedRead, mentionsMarkedRead) = markItemsReadInCurrentChat(id, itemIds)
       // update preview
       val chatIdx = getChatIndex(remoteHostId, id)
@@ -934,6 +1031,7 @@ object ChatModel {
               )
             }
             markedReadIds.add(item.id)
+            dropSyntheticUnreadKey(id, item)
             markedRead++
             if (item.meta.userMention) {
               mentionsMarkedRead++
@@ -971,6 +1069,7 @@ object ChatModel {
     }
 
     fun removeChat(rhId: Long?, id: String) {
+      syntheticUnreadKeys.remove(id)
       var groupId: Long? = null
       val i = getChatIndex(rhId, id)
       if (i != -1) {
@@ -3773,11 +3872,12 @@ data class ChatItem (
       itemTimed: CITimed? = null,
       itemLive: Boolean = false,
       deletable: Boolean = true,
-      editable: Boolean = true
+      editable: Boolean = true,
+      msgUuid: String? = null
     ) =
       ChatItem(
         chatDir = dir,
-        meta = CIMeta.getSample(id, ts, text, status, sentViaProxy, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, deletable, editable),
+        meta = CIMeta.getSample(id, ts, text, status, sentViaProxy, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, deletable, editable, msgUuid),
         content = CIContent.SndMsgContent(msgContent = MsgContent.MCText(text)),
         quotedItem = quotedItem,
         reactions = listOf(),
@@ -3944,7 +4044,6 @@ fun MutableState<SnapshotStateList<Chat>>.removeAll(block: (Chat) -> Boolean) {
   value = SnapshotStateList<Chat>().apply { addAll(value); removeAll(block) }
 }
 
-// TODO [contexts] operates with both contexts?
 // Removes item(s) from chatItems and notifies a listener about removed item(s)
 fun MutableState<SnapshotStateList<ChatItem>>.removeAllAndNotify(block: (ChatItem) -> Boolean) {
   val toRemove = ArrayList<Triple<Long, Int, Boolean>>()
@@ -3980,7 +4079,6 @@ fun MutableState<SnapshotStateList<Chat>>.clear() {
   value = SnapshotStateList()
 }
 
-// TODO [contexts] operates with both contexts?
 // Removes all chatItems and notifies a listener about it
 fun MutableState<SnapshotStateList<ChatItem>>.clearAndNotify() {
   value = SnapshotStateList()
@@ -4046,7 +4144,11 @@ data class CIMeta (
   val deletable: Boolean,
   val editable: Boolean,
   val showGroupAsSender: Boolean,
-  val msgVerified: MsgVerified? = null
+  val msgVerified: MsgVerified? = null,
+  /** Sender-assigned message uuid, shared by the SMP and BLE mesh ingress paths for idempotent dedup. */
+  val msgUuid: String? = null,
+  /** Core-generated id the SMP wire actually carries; the near-field BLE companion reuses it. */
+  val itemSharedMsgId: String? = null
 ) {
   val timestampText: String get() = getTimestampText(itemTs, true)
 
@@ -4070,7 +4172,8 @@ data class CIMeta (
     fun getSample(
       id: Long, ts: Instant, text: String, status: CIStatus = CIStatus.SndNew(), sentViaProxy: Boolean? = null,
       itemForwarded: CIForwardedFrom? = null, itemDeleted: CIDeleted? = null, itemEdited: Boolean = false,
-      itemTimed: CITimed? = null, itemLive: Boolean = false, deletable: Boolean = true, editable: Boolean = true
+      itemTimed: CITimed? = null, itemLive: Boolean = false, deletable: Boolean = true, editable: Boolean = true,
+      msgUuid: String? = null, itemSharedMsgId: String? = null
     ): CIMeta =
       CIMeta(
         itemId = id,
@@ -4088,7 +4191,9 @@ data class CIMeta (
         deletable = deletable,
         editable = editable,
         userMention = false,
-        showGroupAsSender = false
+        showGroupAsSender = false,
+        msgUuid = msgUuid,
+        itemSharedMsgId = itemSharedMsgId
       )
 
     fun invalidJSON(): CIMeta =
@@ -4198,6 +4303,7 @@ fun localDate(t: Instant): String {
 @Serializable
 sealed class CIStatus {
   @Serializable @SerialName("sndNew") class SndNew: CIStatus()
+  @Serializable @SerialName("sndQueued") class SndQueued: CIStatus()
   @Serializable @SerialName("sndSent") class SndSent(val sndProgress: SndCIStatusProgress): CIStatus()
   @Serializable @SerialName("sndRcvd") class SndRcvd(val msgRcptStatus: MsgReceiptStatus, val sndProgress: SndCIStatusProgress): CIStatus()
   @Serializable @SerialName("sndErrorAuth") class SndErrorAuth: CIStatus()
@@ -4210,6 +4316,7 @@ sealed class CIStatus {
   // as in corresponds to SENT response from agent
   fun isSent(): Boolean = when(this) {
     is SndNew -> false
+    is SndQueued -> false
     is SndSent -> true
     is SndRcvd -> false
     is SndErrorAuth -> true
@@ -4227,6 +4334,7 @@ sealed class CIStatus {
   ): Pair<ImageResource, Color>? =
     when (this) {
       is SndNew -> null
+      is SndQueued -> MR.images.ic_schedule to metaColor
       is SndSent -> when (this.sndProgress) {
         SndCIStatusProgress.Complete -> MR.images.ic_check_filled to metaColor
         SndCIStatusProgress.Partial -> MR.images.ic_check_filled to paleMetaColor
@@ -4248,6 +4356,7 @@ sealed class CIStatus {
 
   val statusInto: Pair<String, String>? get() = when (this) {
     is SndNew -> null
+    is SndQueued -> null
     is SndSent -> null
     is SndRcvd -> null
     is SndErrorAuth -> generalGetString(MR.strings.message_delivery_error_title) to generalGetString(MR.strings.message_delivery_error_desc)
@@ -4262,7 +4371,8 @@ sealed class CIStatus {
 fun shouldKeepOldSndCIStatus(oldStatus: CIStatus, newStatus: CIStatus): Boolean =
   when {
     oldStatus is CIStatus.SndRcvd && newStatus !is CIStatus.SndRcvd -> true
-    oldStatus.isSent() && newStatus is CIStatus.SndNew -> true
+    oldStatus is CIStatus.SndSent && newStatus is CIStatus.SndQueued -> true
+    (oldStatus.isSent() || oldStatus is CIStatus.SndQueued) && newStatus is CIStatus.SndNew -> true
     else -> false
   }
 
@@ -4990,10 +5100,7 @@ sealed class FileError {
     is Other -> generalGetString(MR.strings.ci_status_other_error).format(fileError)
   }
 
-  val moreInfoButton: Pair<String, String>? get() = when(this) {
-    is Blocked -> generalGetString(MR.strings.how_it_works) to contentModerationPostLink
-    else -> null
-  }
+  val hasMoreInfoButton: Boolean get() = this is Blocked
 }
 
 @Suppress("SERIALIZER_TYPE_INCOMPATIBLE")

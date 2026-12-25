@@ -215,11 +215,15 @@ class PickFromGallery: ActivityResultContract<Int, Uri?>() {
   override fun parseResult(resultCode: Int, intent: Intent?): Uri? = intent?.data
 }
 
-class PickMultipleImagesFromGallery: ActivityResultContract<Int, List<Uri>>() {
+/** The mixed media picker behind "Choose from library": images and videos in one pass, mirroring the
+ * iOS `PHPickerFilter.any(of: [.images, .videos])`. `ACTION_GET_CONTENT` with both MIME types is the
+ * portable form; the media-store `ACTION_PICK` variants only ever carry one type. */
+class PickMultipleMediaFromGallery: ActivityResultContract<Int, List<Uri>>() {
   override fun createIntent(context: Context, input: Int) =
-    Intent(Intent.ACTION_PICK, MediaStore.Images.Media.INTERNAL_CONTENT_URI).apply {
+    Intent(Intent.ACTION_GET_CONTENT).apply {
       putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-      type = "image/*"
+      type = "*/*"
+      putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
     }
 
   override fun parseResult(resultCode: Int, intent: Intent?): List<Uri> =
@@ -234,33 +238,6 @@ class PickMultipleImagesFromGallery: ActivityResultContract<Int, List<Uri>>() {
         }
         if (itemCount > 10) {
           AlertManager.shared.showAlertMsg(MR.strings.images_limit_title, MR.strings.images_limit_desc)
-        }
-        uris
-      }
-    else
-      emptyList()
-}
-
-
-class PickMultipleVideosFromGallery: ActivityResultContract<Int, List<Uri>>() {
-  override fun createIntent(context: Context, input: Int) =
-    Intent(Intent.ACTION_PICK, MediaStore.Video.Media.INTERNAL_CONTENT_URI).apply {
-      putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-      type = "video/*"
-    }
-
-  override fun parseResult(resultCode: Int, intent: Intent?): List<Uri> =
-    if (intent?.data != null)
-      listOf(intent.data!!)
-    else if (intent?.clipData != null)
-      with(intent.clipData!!) {
-        val uris = ArrayList<Uri>()
-        for (i in 0 until kotlin.math.min(itemCount, 10)) {
-          val uri = getItemAt(i).uri
-          if (uri != null) uris.add(uri)
-        }
-        if (itemCount > 10) {
-          AlertManager.shared.showAlertMsg(MR.strings.videos_limit_title, MR.strings.videos_limit_desc)
         }
         uris
       }

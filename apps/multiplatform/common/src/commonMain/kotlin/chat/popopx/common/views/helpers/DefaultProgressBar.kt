@@ -8,9 +8,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.ui.theme.DEFAULT_PADDING
+import chat.popopx.common.ui.theme.DEFAULT_PADDING_HALF
 
 @Composable
-fun DefaultProgressView(description: String?) {
+fun DefaultProgressView(description: String?, detail: String? = null) {
   Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
       CircularProgressIndicator(
@@ -22,6 +23,14 @@ fun DefaultProgressView(description: String?) {
       )
       if (description != null) {
         Text(description, textAlign = TextAlign.Center)
+      }
+      if (detail != null) {
+        Text(
+          detail,
+          modifier = Modifier.padding(top = DEFAULT_PADDING_HALF),
+          textAlign = TextAlign.Center,
+          color = MaterialTheme.colors.secondary
+        )
       }
     }
   }

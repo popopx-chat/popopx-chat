@@ -55,7 +55,6 @@ private fun sendCommand(chatModel: ChatModel, composeState: MutableState<Compose
   } else {
     withBGApi {
       // show "in progress"
-      // TODO show active remote host in chat console?
       chatModel.controller.sendCmd(chatModel.remoteHostId(), CC.Console(s.text))
       composeState.value = ComposeState(useLinkPreviews = false)
       // hide "in progress"

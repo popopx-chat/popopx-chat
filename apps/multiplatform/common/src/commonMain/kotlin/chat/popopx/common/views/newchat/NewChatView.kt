@@ -33,6 +33,11 @@ import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.business.PopopxBusinessConnectSheet
+import chat.popopx.common.embedded.PopopxDevicePairOffer
+import chat.popopx.common.embedded.PopopxDevicePairRequests
+import chat.popopx.common.linking.PopopxLinkDeviceRequests
+import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel.controller
@@ -42,6 +47,7 @@ import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.item.CIFileViewScope
 import chat.popopx.common.views.chat.topPaddingToContent
 import chat.popopx.common.views.helpers.*
+import chat.popopx.common.views.remote.ConnectDesktopView
 import chat.popopx.common.views.usersettings.*
 import chat.popopx.common.BuildConfigCommon
 import chat.popopx.common.invite.PopopxInviteShareForm
@@ -55,13 +61,28 @@ enum class NewChatOption {
 }
 
 @Composable
-fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRCodeScanner: Boolean = false, onboarding: Boolean = false, close: () -> Unit) {
+fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRCodeScanner: Boolean = false, onboarding: Boolean = false, close: () -> Unit, initialScanText: String? = null) {
   val selection = remember { stateGetOrPut("selection") { selection } }
   val showQRCodeScanner = remember { stateGetOrPut("showQRCodeScanner") { showQRCodeScanner } }
   val contactConnection: MutableState<PendingContactConnection?> = rememberSaveable(stateSaver = serializableSaver()) { mutableStateOf(chatModel.showingInvitation.value?.conn) }
   val connLinkInvitation by remember { derivedStateOf { chatModel.showingInvitation.value?.connLink ?: CreatedConnLink("", null) } }
   val creatingConnReq = rememberSaveable { mutableStateOf(false) }
+  // The live attempt counter the silent SMP failover reports while the link is being created,
+  // and the job that owns the poll so leaving the screen can abort it.
+  val creatingProgress = remember { mutableStateOf<Pair<Int, Int>?>(null) }
+  val createJob = remember { mutableStateOf<Job?>(null) }
   val pastedLink = rememberSaveable { mutableStateOf("") }
+  // Handoff from another entry ("Use from desktop" closing itself and reopening this page): the text is
+  // routed once, exactly as if it had been scanned here.
+  LaunchedEffect(Unit) {
+    val initial = initialScanText?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+    routePopopxText(rh?.remoteHostId, initial, showQRCodeScanner, pastedLink, close) {
+      AlertManager.shared.showAlertMsg(
+        title = generalGetString(MR.strings.invalid_qr_code),
+        text = generalGetString(MR.strings.code_you_scanned_is_not_popopx_link_qr_code)
+      )
+    }
+  }
   LaunchedEffect(selection.value) {
     if (
       selection.value == NewChatOption.INVITE
@@ -69,11 +90,17 @@ fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRC
       && contactConnection.value == null
       && !creatingConnReq.value
     ) {
-      createInvitation(rh?.remoteHostId, creatingConnReq, connLinkInvitation, contactConnection)
+      createInvitation(rh?.remoteHostId, creatingConnReq, connLinkInvitation, contactConnection, creatingProgress, createJob)
     }
   }
   DisposableEffect(Unit) {
     onDispose {
+      // Backing out of the screen is a cancellation: the poll aborts between attempts and the
+      // progress state is cleared, so no dialog can fire after the user left.
+      createJob.value?.cancel()
+      createJob.value = null
+      creatingConnReq.value = false
+      creatingProgress.value = null
       /** When [AddContactLearnMore] is open, we don't need to drop [ChatModel.showingInvitation].
        * Otherwise, it will be called here AFTER [AddContactLearnMore] is launched and will clear the value too soon.
        * It will be dropped automatically when connection established or when user goes away from this screen.
@@ -116,7 +143,7 @@ fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRC
     ColumnWithScrollBar {
       Spacer(Modifier.height(DEFAULT_PADDING))
       when (selection.value) {
-        NewChatOption.INVITE -> PrepareAndInviteView(rh?.remoteHostId, contactConnection, connLinkInvitation, creatingConnReq, onboarding = true)
+        NewChatOption.INVITE -> PrepareAndInviteView(rh?.remoteHostId, contactConnection, connLinkInvitation, creatingConnReq, creatingProgress, createJob, onboarding = true)
         NewChatOption.CONNECT -> ConnectView(rh?.remoteHostId, showQRCodeScanner, pastedLink, close, onboarding = true)
       }
       SectionBottomSpacer()
@@ -169,7 +196,7 @@ fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRC
             Spacer(Modifier.height(DEFAULT_PADDING))
             when (index) {
               NewChatOption.INVITE.ordinal -> {
-                PrepareAndInviteView(rh?.remoteHostId, contactConnection, connLinkInvitation, creatingConnReq)
+                PrepareAndInviteView(rh?.remoteHostId, contactConnection, connLinkInvitation, creatingConnReq, creatingProgress, createJob)
               }
               NewChatOption.CONNECT.ordinal -> {
                 ConnectView(rh?.remoteHostId, showQRCodeScanner, pastedLink, close)
@@ -184,7 +211,7 @@ fun ModalData.NewChatView(rh: RemoteHostInfo?, selection: NewChatOption, showQRC
 }
 
 @Composable
-private fun PrepareAndInviteView(rhId: Long?, contactConnection: MutableState<PendingContactConnection?>, connLinkInvitation: CreatedConnLink, creatingConnReq: MutableState<Boolean>, onboarding: Boolean = false) {
+private fun PrepareAndInviteView(rhId: Long?, contactConnection: MutableState<PendingContactConnection?>, connLinkInvitation: CreatedConnLink, creatingConnReq: MutableState<Boolean>, creatingProgress: MutableState<Pair<Int, Int>?>, createJob: MutableState<Job?>, onboarding: Boolean = false) {
   if (connLinkInvitation.connFullLink.isNotEmpty()) {
     InviteView(
       rhId,
@@ -193,15 +220,18 @@ private fun PrepareAndInviteView(rhId: Long?, contactConnection: MutableState<Pe
       onboarding = onboarding,
     )
   } else if (creatingConnReq.value) {
-    CreatingLinkProgressView()
+    CreatingLinkProgressView(creatingProgress.value)
   } else {
-    RetryButton { createInvitation(rhId, creatingConnReq, connLinkInvitation, contactConnection) }
+    RetryButton { createInvitation(rhId, creatingConnReq, connLinkInvitation, contactConnection, creatingProgress, createJob) }
   }
 }
 
 @Composable
-private fun CreatingLinkProgressView() {
-  DefaultProgressView(stringResource(MR.strings.creating_link))
+private fun CreatingLinkProgressView(progress: Pair<Int, Int>?) {
+  DefaultProgressView(
+    stringResource(MR.strings.creating_link),
+    detail = progress?.let { (index, total) -> stringResource(MR.strings.smp_failover_progress_format, index, total) },
+  )
 }
 
 private fun updateShownConnection(conn: PendingContactConnection) {
@@ -220,7 +250,7 @@ private fun RetryButton(onClick: () -> Unit) {
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.Center
   ) {
-    IconButton(onClick, Modifier.size(30.dp)) {
+    IconButton(onClick, Modifier.size(48.dp)) {
       Icon(painterResource(MR.images.ic_refresh), null)
     }
     Spacer(Modifier.height(DEFAULT_PADDING))
@@ -471,10 +501,9 @@ fun ActiveProfilePicker(
 
 @Composable
 private fun InviteView(rhId: Long?, connLinkInvitation: CreatedConnLink, contactConnection: MutableState<PendingContactConnection?>, onboarding: Boolean = false) {
-  val showShortLink = remember { mutableStateOf(true) }
-  // The single form this screen prints, encodes as a QR and shares. Computed per composition and cheap
-  // to compute: the seal behind it is memoised by address, so text, code and share sheet carry one link.
-  val shareForm = PopopxInviteShareForm.make(connLinkInvitation, showShortLink.value)
+  // The single sealed short form this screen prints, encodes as a QR and shares. The raw server
+  // address is never exposed: the seal is memoised by address, so text, code and share carry one link.
+  val shareForm = PopopxInviteShareForm.make(connLinkInvitation, short = true)
 
   if (BuildConfigCommon.POPOPX_ASSETS) {
     Image(
@@ -498,25 +527,15 @@ private fun InviteView(rhId: Long?, connLinkInvitation: CreatedConnLink, contact
       style = MaterialTheme.typography.body1
     )
     LinkTextView(shareForm.display, true)
-    PopopxOriginalLinkFold(shareForm)
-    Text(
-      stringResource(MR.strings.onboarding_or_show_qr_code),
-      Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
-      style = MaterialTheme.typography.body1
-    )
-    POPOPXCreatedLinkQRCode(connLinkInvitation, short = showShortLink.value, encodedURI = shareForm.display, onShare = { chatModel.markShowingInvitationUsed() })
+    POPOPXCreatedLinkQRCode(connLinkInvitation, short = true, encodedURI = shareForm.display, onShare = { chatModel.markShowingInvitationUsed() })
   } else {
     SectionView(stringResource(MR.strings.share_this_1_time_link), headerBottomPadding = 5.dp) {
       LinkTextView(shareForm.display, true)
-      PopopxOriginalLinkFold(shareForm)
     }
 
     Spacer(Modifier.height(DEFAULT_PADDING))
 
-    SectionViewWithButton(
-      stringResource(MR.strings.or_show_this_qr_code).uppercase(),
-      titleButton = if (connLinkInvitation.connShortLink != null) {{ ToggleShortLinkButton(showShortLink) }} else null
-    ) {
+    SectionView(stringResource(MR.strings.one_time_link)) {
       // The link row above already carries the copy/share pair, so the plate prints the link and the
       // code only; showing the two actions a second time inside the same screen would be noise.
       PopopxQRPlate(shareForm.display, withActions = false)
@@ -531,8 +550,7 @@ private fun InviteView(rhId: Long?, connLinkInvitation: CreatedConnLink, contact
             showPopopxQRCardSheet(
               shareForm.display,
               chatModel.currentUser.value?.displayName?.takeIf { it.isNotBlank() }
-                ?: generalGetString(MR.strings.profile_qr_identity_fallback),
-              shareForm.original.takeIf { shareForm.isSealed }
+                ?: generalGetString(MR.strings.profile_qr_identity_fallback)
             )
           }
         )
@@ -611,20 +629,6 @@ private fun InviteView(rhId: Long?, connLinkInvitation: CreatedConnLink, contact
 }
 
 @Composable
-fun ToggleShortLinkButton(short: MutableState<Boolean>) {
-  if (appPrefs.developerTools.state.value) {
-    Text(
-      stringResource(if (short.value) MR.strings.full_link_button_text else MR.strings.short_link_button_text),
-      modifier = Modifier.clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null
-      ) { short.value = !short.value },
-      style = MaterialTheme.typography.body2, fontSize = 14.sp, color = MaterialTheme.colors.primary
-    )
-  }
-}
-
-@Composable
 fun IncognitoOptionImage() {
   Spacer(Modifier.width(8.dp))
   Icon(
@@ -660,6 +664,10 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
       connectProgressManager.cancelConnectProgress()
     }
   }
+  // The scan row, the paste row and an initial text handed over by another entry share one router
+  // call: the classifier decides the route, this function executes it. A `popopx://link-device` or
+  // PECS code lands on its global confirmation bus (rendered from App()), `xrcp:/…` opens the desktop
+  // pairing page, and only a chat link or a direct contact name is handed to the connection funnel.
 
   if (BuildConfigCommon.POPOPX_ASSETS) {
     Image(
@@ -683,14 +691,12 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
 
     SectionView(stringResource(MR.strings.or_scan_qr_code), headerBottomPadding = 5.dp) {
       QRCodeScanner(showQRCodeScanner) { text ->
-        val linkVerified = verifyOnly(text)
-        if (!linkVerified) {
+        routePopopxText(rhId, text, showQRCodeScanner, pastedLink, close) {
           AlertManager.shared.showAlertMsg(
             title = generalGetString(MR.strings.invalid_qr_code),
             text = generalGetString(MR.strings.code_you_scanned_is_not_popopx_link_qr_code)
           )
         }
-        verifyAndConnect(rhId, text, close)
       }
     }
   }
@@ -702,18 +708,8 @@ private fun PasteLinkView(rhId: Long?, pastedLink: MutableState<String>, showQRC
     val clipboard = LocalClipboardManager.current
     SectionItemView({
       val str = clipboard.getText()?.text ?: return@SectionItemView
-      when (val target = strConnectTarget(str.trim())) {
-        is ConnectTarget.Link -> {
-          pastedLink.value = target.text
-          showQRCodeScanner.value = false
-          withBGApi { connect(rhId, target.text, close) { pastedLink.value = "" } }
-        }
-        is ConnectTarget.Name -> {
-          pastedLink.value = target.text
-          showQRCodeScanner.value = false
-          withBGApi { connect(rhId, target.text, close) { pastedLink.value = "" } }
-        }
-        null -> AlertManager.shared.showAlertMsg(
+      routePopopxText(rhId, str, showQRCodeScanner, pastedLink, close) {
+        AlertManager.shared.showAlertMsg(
           title = generalGetString(MR.strings.invalid_contact_link),
           text = generalGetString(MR.strings.the_text_you_pasted_is_not_a_link)
         )
@@ -780,66 +776,16 @@ fun LinkTextView(link: String, share: Boolean) {
       IconButton({
         chatModel.markShowingInvitationUsed()
         clipboard.setText(AnnotatedString(link))
-      }, Modifier.size(20.dp)) {
+      }, Modifier.size(48.dp)) {
         Icon(painterResource(MR.images.ic_content_copy), null, tint = MaterialTheme.colors.primary)
       }
       Spacer(Modifier.width(DEFAULT_PADDING))
       IconButton({
         chatModel.markShowingInvitationUsed()
         clipboard.shareText(popopxInviteShareText(link))
-      }, Modifier.size(20.dp)) {
+      }, Modifier.size(48.dp)) {
         Icon(painterResource(MR.images.ic_share_filled), null, tint = MaterialTheme.colors.primary)
       }
-    }
-  }
-}
-
-/** The "show the original server link" fold: the plain address, host included, behind an opt-in.
- *
- * It renders only for a link that was actually sealed, so an address the codec refuses leaves the
- * screen exactly as it was; every form a core hands out - full and short alike - is sealed, so both
- * get the fold. Revealing the original is opt-in because some users
- * verify a link by its host, and because a recipient on a build without this codec needs the plain form.
- * The copy names it an "original server link" and never an encrypted one: v1 hides the host from
- * previews, screenshots and forwards, it does not protect the invitation from someone who reads it.
- */
-@Composable
-fun PopopxOriginalLinkFold(form: PopopxInviteShareForm) {
-  if (!form.isSealed) return
-  val showingOriginal = remember { mutableStateOf(false) }
-  Column(Modifier.fillMaxWidth()) {
-    Row(
-      Modifier
-        .fillMaxWidth()
-        .clickable { showingOriginal.value = !showingOriginal.value }
-        .padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Text(
-        stringResource(if (showingOriginal.value) MR.strings.invite_hide_original_link else MR.strings.invite_show_original_link),
-        style = MaterialTheme.typography.body2,
-        fontSize = 14.sp,
-        color = MaterialTheme.colors.secondary
-      )
-      Spacer(Modifier.width(4.dp))
-      Icon(
-        painterResource(if (showingOriginal.value) MR.images.ic_chevron_up else MR.images.ic_chevron_down),
-        null,
-        tint = MaterialTheme.colors.secondary,
-        modifier = Modifier.size(16.dp)
-      )
-    }
-    if (showingOriginal.value) {
-      LinkTextView(form.original, true)
-      Text(
-        stringResource(MR.strings.invite_original_link_note),
-        Modifier
-          .fillMaxWidth()
-          .padding(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
-        style = MaterialTheme.typography.body2,
-        fontSize = 12.sp,
-        color = MaterialTheme.colors.secondary
-      )
     }
   }
 }
@@ -856,16 +802,71 @@ private fun filteredProfiles(users: List<User>, searchTextOrPassword: String): L
   }
 }
 
-private fun verifyOnly(text: String?): Boolean = text != null && strIsPopopxLink(text)
-
-private suspend fun verifyAndConnect(rhId: Long?, text: String?, close: () -> Unit): Boolean {
-  if (text != null && strIsPopopxLink(text)) {
-    return withContext(Dispatchers.Default) {
-      connect(rhId, text, close)
+private fun routePopopxText(
+  rhId: Long?,
+  raw: String,
+  showQRCodeScanner: MutableState<Boolean>,
+  pastedLink: MutableState<String>,
+  close: () -> Unit,
+  showInvalidAlert: () -> Unit,
+): Boolean =
+  when (val payload = PopopxScanRouter.classify(raw)) {
+    is PopopxScannedPayload.RemoteCtrl -> {
+      // A desktop pairing invitation: the desktop page verifies it and owns its error dialogs.
+      showQRCodeScanner.value = false
+      ModalManager.start.showCustomModal { closeDesktop ->
+        ConnectDesktopView(
+          close = closeDesktop,
+          initialAddress = payload.text,
+          onScannedNonDesktopPayload = { p ->
+            // Reverse fusion, the UserPicker pattern: the desktop page hands every code it does
+            // not own back here. Close it and this scan page first, then route the payload as if
+            // it had been scanned on the generic page — never as a desktop address.
+            closeDesktop()
+            close()
+            routePopopxText(rhId, p.text, showQRCodeScanner, pastedLink, close, showInvalidAlert)
+          }
+        )
+      }
+      true
+    }
+    is PopopxScannedPayload.DeviceLink -> {
+      showQRCodeScanner.value = false
+      PopopxLinkDeviceRequests.pending = payload.offer
+      true
+    }
+    is PopopxScannedPayload.PecsPairing -> {
+      showQRCodeScanner.value = false
+      PopopxDevicePairRequests.pending = payload.offer
+      true
+    }
+    is PopopxScannedPayload.HealthSync -> {
+      // A hand-scanned sync code is the same user-triggered read as the launcher shortcut; the
+      // platform answers false (and says why) when this host has no Health Connect.
+      showQRCodeScanner.value = false
+      platform.androidPopopxRequestHealthSync()
+      true
+    }
+    is PopopxScannedPayload.BusinessLink -> {
+      // A merchant join link opens the verification sheet; nothing touches the network until the
+      // user presses Connect, and nothing persists until they confirm the signed identity card.
+      showQRCodeScanner.value = false
+      ModalManager.start.showModalCloseable(cardScreen = true) { closeBusiness ->
+        PopopxBusinessConnectSheet(payload.link, closeBusiness)
+      }
+      true
+    }
+    is PopopxScannedPayload.ChatLink, is PopopxScannedPayload.ContactName -> {
+      pastedLink.value = payload.text
+      showQRCodeScanner.value = false
+      withBGApi { connect(rhId, payload.text, close) { pastedLink.value = "" } }
+      true
+    }
+    PopopxScannedPayload.Invalid -> {
+      showInvalidAlert()
+      false
     }
   }
-  return false
-}
 
 private suspend fun connect(rhId: Long?, link: String, close: () -> Unit, cleanup: (() -> Unit)? = null): Boolean =
   planAndConnect(
@@ -879,17 +880,27 @@ private fun createInvitation(
   rhId: Long?,
   creatingConnReq: MutableState<Boolean>,
   connLinkInvitation: CreatedConnLink,
-  contactConnection: MutableState<PendingContactConnection?>
+  contactConnection: MutableState<PendingContactConnection?>,
+  creatingProgress: MutableState<Pair<Int, Int>?>,
+  createJob: MutableState<Job?>,
 ) {
   if (connLinkInvitation.connFullLink.isNotEmpty() || contactConnection.value != null || creatingConnReq.value) return
   creatingConnReq.value = true
-  withBGApi {
+  creatingProgress.value = null
+  createJob.value = withBGApi {
     try {
       // The 15 s ceiling releases the create button even when the request never answers,
-      // the same fallback as the iOS `PopopxAsyncActionGate`.
+      // the same fallback as the iOS `PopopxAsyncActionGate`. The silent failover reports each
+      // attempt as it starts; the counter is cleared the moment the call answers, and the
+      // screen's dispose cancels the job so leaving is a cancellation, not a background poll.
       val outcome = withTimeoutOrNull(POPOPX_ASYNC_ACTION_TIMEOUT_MS) {
-        controller.apiAddContact(rhId, incognito = controller.appPrefs.incognito.get())
+        controller.apiAddContact(
+          rhId,
+          incognito = controller.appPrefs.incognito.get(),
+          onProgress = { index, total -> creatingProgress.value = index to total },
+        )
       }
+      creatingProgress.value = null
       if (outcome == null) {
         creatingConnReq.value = false
         return@withBGApi
@@ -910,24 +921,11 @@ private fun createInvitation(
     } catch (e: Throwable) {
       creatingConnReq.value = false
       throw e
+    } finally {
+      creatingProgress.value = null
+      createJob.value = null
     }
   }
-}
-
-fun strIsPopopxLink(str: String): Boolean {
-  // Asked before the classifier, which only knows the plain shapes: an /i/v1/ share is an invitation
-  // precisely because its address is not readable here. A share of that shape which will not open is
-  // not an invitation this app can vouch for, so it is answered as any other unrecognised text is.
-  if (looksLikePopopxInviteLink(str)) {
-    val opened = popopxInviteLinkURI(str) ?: return false
-    return markdownSinglePopopxLink(opened)
-  }
-  return markdownSinglePopopxLink(str)
-}
-
-private fun markdownSinglePopopxLink(str: String): Boolean {
-  val parsedMd = parseToMarkdown(str)
-  return parsedMd != null && parsedMd.size == 1 && parsedMd[0].format is Format.PopopxLink
 }
 
 sealed class ConnectTarget {

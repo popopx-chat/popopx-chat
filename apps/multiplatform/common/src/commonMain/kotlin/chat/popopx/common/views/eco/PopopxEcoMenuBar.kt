@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,8 @@ import chat.popopx.common.eco.PopopxChannelPublicURI
 import chat.popopx.common.eco.PopopxH5Launcher
 import chat.popopx.common.eco.PopopxH5OpenOutcome
 import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
+import chat.popopx.common.ui.glass.PopopxGlassSurface
+import chat.popopx.common.ui.glass.PopopxGlassTier
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
@@ -213,23 +216,28 @@ private fun PopopxEcoMenuKey(item: PopopxEcoMenu.Item, isOpen: Boolean, enabled:
 
 @Composable
 private fun PopopxEcoMenuPopup(rows: List<PopopxEcoMenu.Item>, onSelect: (PopopxEcoMenu.Item) -> Unit) {
-  val shape = RoundedCornerShape(16.dp)
-  Column(
-    Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colors.surface)
-      .border(0.5.dp, PopopxSeparator, shape)
-      .padding(vertical = 4.dp)
+  // Sheet stratum: the popup is a floating layer over the chat, so it takes the menu material's tier
+  // even though it renders frost (a page-inline popup sits inside the recorded shell backdrop).
+  PopopxGlassSurface(
+    tier = PopopxGlassTier.Elevated,
+    cornerRadius = 16.dp,
+    backdrop = null,
+    backdropOrigin = Offset.Unspecified,
+    modifier = Modifier.fillMaxWidth()
   ) {
+    Column(Modifier.padding(vertical = 4.dp)) {
     rows.forEachIndexed { index, item ->
       if (index > 0) Spacer(Modifier.height(0.5.dp).fillMaxWidth().background(PopopxSeparator))
       Row(
         Modifier.fillMaxWidth().clickable { onSelect(item) }
-          .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+          .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(item.title, fontSize = 15.sp, color = MaterialTheme.colors.onSurface, maxLines = 2, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
         Icon(painterResource(ecoMenuGlyph(item)), null, Modifier.size(14.dp), tint = MaterialTheme.colors.secondary)
       }
+    }
     }
   }
 }
@@ -249,15 +257,19 @@ private fun PopopxEcoMenuPlainRow(onHideKeyboard: () -> Unit) {
 @Composable
 private fun PopopxEcoMenuCollapseKey(onHideKeyboard: () -> Unit) {
   val shape = RoundedCornerShape(12.dp)
-  Icon(
-    painterResource(MR.images.ic_keyboard),
-    generalGetString(MR.strings.eco_menu_collapse),
-    Modifier.size(44.dp).clip(shape).background(MaterialTheme.colors.surface)
+  Box(
+    Modifier.size(48.dp).clip(shape).background(MaterialTheme.colors.surface)
       .border(0.5.dp, PopopxSeparator, shape)
-      .clickable { onHideKeyboard() }
-      .padding(11.dp),
-    tint = MaterialTheme.colors.secondary
-  )
+      .clickable { onHideKeyboard() },
+    contentAlignment = Alignment.Center
+  ) {
+    Icon(
+      painterResource(MR.images.ic_keyboard),
+      generalGetString(MR.strings.eco_menu_collapse),
+      Modifier.size(26.dp),
+      tint = MaterialTheme.colors.secondary
+    )
+  }
 }
 
 private fun ecoMenuGlyph(item: PopopxEcoMenu.Item): ImageResource = when (item.kind) {

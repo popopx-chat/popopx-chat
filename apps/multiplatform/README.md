@@ -18,14 +18,14 @@ git submodule update --init --recursive
 ## Build Commands
 
 ```bash
-# Android debug APK, assembleGoogleDebug builds the flavor with the Play Billing dependency
+# Android debug APK, assemblePlayDebug builds the flavor with the Play Billing dependency
 ./gradlew assembleFossDebug
 
 # Android release APK, distributed via F-Droid and GitHub
 ./gradlew assembleFossRelease
 
 # Android app bundle, distributed via Google Play, includes Play Billing
-./gradlew bundleGoogleRelease
+./gradlew bundlePlayRelease
 
 # Always name the flavor for releases. The aggregate tasks (build, assemble, assembleRelease,
 # bundle, bundleRelease) fail on purpose: they would package a release APK with Play Billing,

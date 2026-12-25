@@ -73,6 +73,7 @@ object PopopxCommerceGrants {
 class PopopxCommerceSignalGate(
   private val vault: PopopxP2PVoucherVault = PopopxP2PVoucherVault.shared,
   private val credits: PopopxCreditsManager = PopopxCreditsManager.shared,
+  private val badge: PopopxBadgeManager = PopopxBadgeManager.shared,
   private val engine: PopopxSubscriptionEngine = PopopxSubscriptionEngine.shared,
   /** This device's in-flight voucher for that chat, or null when it never asked. Supplied by the router. */
   private val awaitingVoucherId: (chatId: Long) -> String? = { null },
@@ -152,6 +153,14 @@ class PopopxCommerceSignalGate(
     // "This device has redeemed this voucher" is written BEFORE the terminal state, so a process killed in
     // between restarts showing a spent card rather than a button that can be tapped once more.
     credits.markRedeemed(grant.voucherId)
+    // The ACK is the delivery: the signed grant lights the badge here, through the same stacking writer every
+    // other source uses. A failed record write reports Failed (the grant row survives), so the caller can retry
+    // instead of celebrating a voucher that never lit anything.
+    try {
+      badge.activate(grant)
+    } catch (e: PopopxBadgeCreditsError) {
+      return PopopxSignalDisposition.SettleAck(grant.voucherId, PopopxRedemptionOutcome.Failed(failedOf(e)))
+    }
     return PopopxSignalDisposition.SettleAck(grant.voucherId, PopopxRedemptionOutcome.Completed(grant.voucherId))
   }
 

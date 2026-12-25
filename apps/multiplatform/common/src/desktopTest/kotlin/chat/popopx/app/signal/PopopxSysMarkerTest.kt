@@ -5,6 +5,7 @@ import chat.popopx.common.signal.PopopxSignalKind
 import chat.popopx.common.signal.PopopxSignalLimits
 import chat.popopx.common.signal.PopopxSignalParseResult
 import chat.popopx.common.signal.PopopxSysMarker
+import chat.popopx.common.signal.popopxSysSignalSuppression
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -151,6 +152,43 @@ class PopopxSysMarkerTest {
     assertNull(PopopxSysMarker.parse("::popopx_sys::NODE_CMD::"))
     // A must-be-false control: ordinary prose quoting the marker mid-sentence stays visible.
     assertFalse(PopopxSysMarker.isSignalText("the marker ::popopx_sys:: quoted mid-sentence"))
+  }
+
+  @Test
+  fun bridgeAckPrefixIsSuppressedFromEveryChatSurface() {
+    val frame = "PPXBRG1_ACK:eyJhY2tlZF9tZXNzYWdlX2lkIjoibXNnLTEiLCJ2IjoxfQ"
+    assertTrue(PopopxSysMarker.isSignalText(frame))
+    assertTrue(PopopxSysMarker.isSignalText(" \t\n$frame\r\n"))
+    assertTrue(PopopxSysMarker.isSignalText("PPXBRG1_ACK:"))
+    assertNull(PopopxSysMarker.parse(frame))
+    assertTrue(popopxSysSignalSuppression().suppresses(frame))
+    assertTrue(popopxSysSignalSuppression { false }.suppresses(" \n$frame"))
+    assertFalse(PopopxSysMarker.isSignalText("quoted PPXBRG1_ACK:$frame mid-sentence"))
+  }
+
+  @Test
+  fun reverseBeaconNackPrefixIsSuppressedFromEveryChatSurface() {
+    val frame =
+      "PPXREV1_REG_NACK:eyJiZWFjb25faWQiOiJiZWFjb24tbmFjay0wMDAxIiwicmVhc29uIjoibWludF91bmF2YWlsYWJsZSIsInYiOjF9"
+    assertTrue(PopopxSysMarker.isSignalText(frame))
+    assertTrue(PopopxSysMarker.isSignalText(" \t\n$frame\r\n"))
+    assertTrue(PopopxSysMarker.isSignalText("PPXREV1_REG_NACK:"))
+    assertNull(PopopxSysMarker.parse(frame))
+    assertTrue(popopxSysSignalSuppression().suppresses(frame))
+    assertTrue(popopxSysSignalSuppression { false }.suppresses(" \n$frame"))
+    assertFalse(PopopxSysMarker.isSignalText("quoted PPXREV1_REG_NACK:$frame mid-sentence"))
+  }
+
+  @Test
+  fun meshIdentityPrefixIsSuppressedFromEveryChatSurface() {
+    val frame = "PPXID1:${"ab".repeat(32)}"
+    assertTrue(PopopxSysMarker.isSignalText(frame))
+    assertTrue(PopopxSysMarker.isSignalText(" \t\n$frame\r\n"))
+    assertTrue(PopopxSysMarker.isSignalText("PPXID1:"))
+    assertNull(PopopxSysMarker.parse(frame))
+    assertTrue(popopxSysSignalSuppression().suppresses(frame))
+    assertTrue(popopxSysSignalSuppression { false }.suppresses(" \n$frame"))
+    assertFalse(PopopxSysMarker.isSignalText("quoted PPXID1:$frame mid-sentence"))
   }
 
   @Test

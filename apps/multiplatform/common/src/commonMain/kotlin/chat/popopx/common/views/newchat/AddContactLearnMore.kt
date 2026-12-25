@@ -9,8 +9,9 @@ import chat.popopx.common.ui.theme.DEFAULT_PADDING
 import dev.icerock.moko.resources.compose.stringResource
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.KeyChangeEffect
+import chat.popopx.common.views.helpers.PopopxLocalLinkText
+import chat.popopx.common.views.helpers.PopopxLocalInfoTopic
 import chat.popopx.common.views.onboarding.ReadableText
-import chat.popopx.common.views.onboarding.ReadableTextWithLink
 import chat.popopx.res.*
 
 @Composable
@@ -19,7 +20,7 @@ fun AddContactLearnMore(close: () -> Unit) {
     AppBarTitle(stringResource(MR.strings.one_time_link), withPadding = false)
     ReadableText(MR.strings.scan_qr_to_connect_to_contact)
     ReadableText(MR.strings.if_you_cant_meet_in_person)
-    ReadableTextWithLink(MR.strings.read_more_in_user_guide_with_link, "https://popopx.chat/docs/guide/readme.html#connect-to-friends")
+    PopopxLocalLinkText(MR.strings.read_more_in_user_guide_with_link, PopopxLocalInfoTopic.CONNECT_FRIENDS)
   }
   KeyChangeEffect(chatModel.chatId.value) {
     close()

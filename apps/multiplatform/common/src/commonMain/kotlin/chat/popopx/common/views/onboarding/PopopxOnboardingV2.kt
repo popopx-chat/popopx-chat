@@ -1,24 +1,38 @@
 package chat.popopx.common.views.onboarding
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -26,6 +40,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,6 +51,8 @@ import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.components.PopopxSwitch
 import chat.popopx.common.ui.theme.*
+import chat.popopx.common.views.helpers.AppBarHeight
+import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 
@@ -248,6 +265,111 @@ fun PopopxOnboardingGhostButton(
   )
 }
 
+enum class OnboardingHandGuideMode { TAP, SWIPE_DOWN }
+
+/**
+ * Lightweight looping affordance for the onboarding steps: a pulsing fingertip for tap targets and
+ * a downward sliding chevron for content that continues below the fold.
+ */
+@Composable
+fun OnboardingHandGuide(
+  mode: OnboardingHandGuideMode,
+  modifier: Modifier = Modifier,
+  tint: Color = PopopxBrand,
+) {
+  val transition = rememberInfiniteTransition(label = "onboarding-hand-guide")
+  val phase by transition.animateFloat(
+    initialValue = 0f,
+    targetValue = 1f,
+    animationSpec = infiniteRepeatable(
+      animation = tween(
+        durationMillis = if (mode == OnboardingHandGuideMode.TAP) 1100 else 1300,
+        easing = LinearEasing
+      ),
+      repeatMode = RepeatMode.Restart
+    ),
+    label = "onboarding-hand-guide-phase"
+  )
+  Canvas(modifier.size(32.dp)) {
+    val w = size.width
+    val h = size.height
+    when (mode) {
+      OnboardingHandGuideMode.TAP -> {
+        val tip = Offset(w * 0.5f, h * 0.34f)
+        drawCircle(
+          color = tint.copy(alpha = (1f - phase) * 0.45f),
+          radius = w * (0.18f + 0.30f * phase),
+          center = tip
+        )
+        drawCircle(color = tint, radius = w * 0.13f, center = tip)
+        drawRoundRect(
+          color = tint,
+          topLeft = Offset(w * 0.40f, h * 0.44f),
+          size = Size(w * 0.20f, h * 0.42f),
+          cornerRadius = CornerRadius(w * 0.10f, w * 0.10f)
+        )
+      }
+      OnboardingHandGuideMode.SWIPE_DOWN -> {
+        val shift = h * 0.16f * phase
+        drawCircle(color = tint, radius = w * 0.13f, center = Offset(w * 0.5f, h * 0.20f + shift))
+        drawRoundRect(
+          color = tint,
+          topLeft = Offset(w * 0.40f, h * 0.30f + shift),
+          size = Size(w * 0.20f, h * 0.34f),
+          cornerRadius = CornerRadius(w * 0.10f, w * 0.10f)
+        )
+        val chevronY = h * (0.72f + 0.14f * phase)
+        val chevronAlpha = 0.35f + 0.65f * (1f - phase)
+        drawLine(
+          color = tint.copy(alpha = chevronAlpha),
+          start = Offset(w * 0.30f, chevronY - h * 0.08f),
+          end = Offset(w * 0.50f, chevronY),
+          strokeWidth = w * 0.07f,
+          cap = StrokeCap.Round
+        )
+        drawLine(
+          color = tint.copy(alpha = chevronAlpha),
+          start = Offset(w * 0.70f, chevronY - h * 0.08f),
+          end = Offset(w * 0.50f, chevronY),
+          strokeWidth = w * 0.07f,
+          cap = StrokeCap.Round
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Shared scrolling body for the four onboarding steps and the legal reader. It reserves the status
+ * bar once and starts the content after a compact 16/24dp gap; `underAppBar` adds the single
+ * ModalView app-bar height only on screens that actually show that bar. The old
+ * `ColumnWithScrollBar` path added its own status-bar + app-bar spacer on top of the screen's
+ * insets, which is what left the oversized blank band above the onboarding headers.
+ */
+@Composable
+fun PopopxOnboardingScrollColumn(
+  modifier: Modifier = Modifier,
+  underAppBar: Boolean = false,
+  topPadding: Dp = PopopxSpace.m,
+  scrollState: ScrollState = rememberScrollState(),
+  horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+  verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  Column(
+    modifier
+      .fillMaxWidth()
+      .statusBarsPadding()
+      .then(if (underAppBar) Modifier.padding(top = AppBarHeight * fontSizeSqrtMultiplier) else Modifier)
+      .imePadding()
+      .verticalScroll(scrollState)
+      .padding(top = topPadding),
+    verticalArrangement = verticalArrangement,
+    horizontalAlignment = horizontalAlignment,
+    content = content
+  )
+}
+
 /** The opaque bottom action bar: content scrolls underneath, a single hairline marks the top edge. */
 @Composable
 fun PopopxOnboardingBottomBar(content: @Composable ColumnScope.() -> Unit) {
@@ -255,6 +377,7 @@ fun PopopxOnboardingBottomBar(content: @Composable ColumnScope.() -> Unit) {
     Modifier
       .fillMaxWidth()
       .background(PopopxCanvas)
+      .navigationBarsPadding()
       .padding(horizontal = PopopxSpace.m)
       .padding(top = PopopxSpace.xs, bottom = PopopxSpace.xs),
     verticalArrangement = Arrangement.spacedBy(PopopxSpace.s),
@@ -386,7 +509,7 @@ fun PopopxOnboardingToggleRow(
   Row(
     Modifier
       .fillMaxWidth()
-      .heightIn(min = PopopxSize.control)
+      .heightIn(min = PopopxSize.hitTarget)
       .clickable(enabled = enabled) { onCheckedChange(!checked) }
       .padding(vertical = PopopxSpace.xs),
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.s),

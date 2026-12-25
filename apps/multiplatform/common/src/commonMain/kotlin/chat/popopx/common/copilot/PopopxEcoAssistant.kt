@@ -37,6 +37,13 @@ data class PopopxEcoReply(
   val proposals: List<PopopxEcoProposal> = emptyList(),
   /** True when the bundled engine could not be loaded and the deterministic engine answered. */
   val usedFallback: Boolean = false,
+  /** The structured answer to an availability question; the bar localizes it. */
+  val schedule: PopopxEcoSchedule? = null,
+  /**
+   * True when the turn needed the calendar but the OS permission is missing: the platform must open
+   * the system dialog instead of the bar pretending 「没有安排」 over a calendar it cannot read.
+   */
+  val permissionsNeeded: Boolean = false,
 )
 
 /**
@@ -76,18 +83,44 @@ class PopopxEcoAssistant(
    */
   suspend fun onMessage(text: String, history: List<String>): PopopxEcoReply = turnLock.withLock {
     val facts = PopopxEcoFacts.now()
-    val windowStart = facts.now.epochMinutes
-    val windowEnd = windowStart + facts.defaultWindowHours.toLong() * PopopxTimePreferences.DAY_MINUTES
     val loaded = state.ensureEngineLoaded()
     val envelope = state.engine.parse(state.contextWindow(history, text).joinToString("\n"), facts)
+    val suggestions = envelope.suggestions()
+
+    // A turn that needs the calendar must not answer from a blind one: with the OS permission
+    // missing, reading would return an empty store and the bar would say 「没有安排」 about a schedule
+    // it never saw. The platform asks for the permission instead of answering.
+    if (suggestions.any { it !is EcoDispatchTask } && !calendar.permissionsGranted()) {
+      return@withLock PopopxEcoReply(
+        text = null,
+        proposals = emptyList(),
+        usedFallback = !loaded || state.engine.kind == PopopxEdgeCopilotEngine.Kind.Deterministic,
+        permissionsNeeded = true,
+      )
+    }
+
+    // The availability answer reads the window THE CALL named (「今天有什么安排」 → today, not
+    // now..+24h); every other turn keeps the default horizon it always had.
+    val defaultStart = facts.now.epochMinutes
+    val defaultEnd = defaultStart + facts.defaultWindowHours.toLong() * PopopxTimePreferences.DAY_MINUTES
+    val (windowStart, windowEnd) = suggestions.filterIsInstance<EcoGetAvailability>().firstOrNull()
+      ?.let { call ->
+        val from = EcoDateTime.parse(call.from)?.epochMinutes
+        val to = EcoDateTime.parse(call.to)?.epochMinutes
+        if (from != null && to != null && to > from) from to to else defaultStart to defaultEnd
+      } ?: (defaultStart to defaultEnd)
 
     val busy = PopopxCalendarPrivacy.busySlots(calendar.rawEvents(windowStart, windowEnd), windowStart, windowEnd)
 
     var answer: String? = null
+    var schedule: PopopxEcoSchedule? = null
     val proposals = ArrayList<PopopxEcoProposal>()
-    for (call in envelope.suggestions()) {
+    for (call in suggestions) {
       when (val plan = PopopxEcoPlanner.plan(call, facts, busy)) {
-        is PopopxEcoPlan.Answer -> answer = plan.text
+        is PopopxEcoPlan.Answer -> {
+          answer = plan.text
+          schedule = plan.schedule
+        }
         is PopopxEcoPlan.Reject -> Unit
         is PopopxEcoPlan.Card -> proposals.add(plan.proposal.withResolvedRef(calendar, windowStart, windowEnd) ?: continue)
         is PopopxEcoPlan.Conflict -> proposals.add(plan.proposal.withResolvedRef(calendar, windowStart, windowEnd) ?: continue)
@@ -99,6 +132,7 @@ class PopopxEcoAssistant(
       text = answer ?: if (proposals.isEmpty() && !envelope.isEmpty) envelope.reasoning else null,
       proposals = proposals,
       usedFallback = !loaded || state.engine.kind == PopopxEdgeCopilotEngine.Kind.Deterministic,
+      schedule = schedule,
     )
   }
 

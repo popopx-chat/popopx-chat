@@ -1,5 +1,6 @@
 package chat.popopx.app.invite
 
+import chat.popopx.common.invite.PopopxInviteMeshAttachment
 import chat.popopx.common.invite.PopopxInviteShareForm
 import chat.popopx.common.invite.PopopxOpaqueInviteCodec
 import chat.popopx.common.invite.looksLikePopopxInviteLink
@@ -7,6 +8,8 @@ import chat.popopx.common.invite.popopxConnectURI
 import chat.popopx.common.invite.popopxInviteLinkURI
 import chat.popopx.common.invite.popopxSharedLink
 import chat.popopx.common.model.CreatedConnLink
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -41,6 +44,17 @@ private const val OPAQUE_PREFIX = "https://popopx.chat/i/v1/"
 private val invitation = CreatedConnLink(FULL, SHORT)
 
 class PopopxInviteShareFormTest {
+  private val savedMeshAttachment = PopopxInviteMeshAttachment.local
+
+  @BeforeTest
+  fun pinNoMeshFingerprint() {
+    PopopxInviteMeshAttachment.local = { null }
+  }
+
+  @AfterTest
+  fun restoreMeshFingerprint() {
+    PopopxInviteMeshAttachment.local = savedMeshAttachment
+  }
 
   /** Every literal a share must never carry, taken from the address it was made from. Full hostnames
    * only: a 4-letter fragment can occur inside the base64 ciphertext by chance, a hostname cannot. */

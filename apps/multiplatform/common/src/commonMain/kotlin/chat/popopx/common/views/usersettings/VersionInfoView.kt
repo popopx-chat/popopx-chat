@@ -2,10 +2,12 @@ package chat.popopx.common.views.usersettings
 
 import SectionBottomSpacer
 import SectionDividerSpaced
+import SectionItemView
 import SectionView
 import itemHPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -16,6 +18,7 @@ import chat.popopx.common.model.CoreVersionInfo
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
+import chat.popopx.common.platform.platform
 import chat.popopx.common.ui.theme.DEFAULT_PADDING_HALF
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.res.*
@@ -48,6 +51,15 @@ fun VersionInfoView(
       }
     }
     SectionDividerSpaced()
+
+    if (appPlatform.isAndroid && !platform.androidIsPlayStoreBuild) {
+      SectionView {
+        SectionItemView({ platform.androidCheckForAppUpdate(manual = true) }) {
+          Text(stringResource(MR.strings.app_check_for_updates), color = MaterialTheme.colors.primary)
+        }
+      }
+      SectionDividerSpaced()
+    }
 
     AdvancedSettingsAppSection(showSettingsModal, withAuth)
     SectionBottomSpacer()

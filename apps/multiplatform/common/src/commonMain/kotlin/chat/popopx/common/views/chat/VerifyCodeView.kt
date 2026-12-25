@@ -89,7 +89,7 @@ private fun VerifyCodeLayout(
       }
       Box(Modifier.weight(1f)) {
         val clipboard = LocalClipboardManager.current
-        IconButton({ clipboard.shareText(connectionCode) }, Modifier.size(20.dp).align(Alignment.CenterStart)) {
+        IconButton({ clipboard.shareText(connectionCode) }, Modifier.size(48.dp).align(Alignment.CenterStart)) {
           Icon(painterResource(MR.images.ic_share_filled), null, tint = MaterialTheme.colors.primary)
         }
       }
@@ -112,8 +112,11 @@ private fun VerifyCodeLayout(
       } else {
         if (appPlatform.isAndroid) {
           SimpleButton(generalGetString(MR.strings.scan_code), painterResource(MR.images.ic_qr_code)) {
-            ModalManager.end.showModal {
-              ScanCodeView(verifyCode) { }
+            // `showModal` hands the content no close callback, so the old `{ }` left the scan sheet
+            // stacked above the one it had just verified for. Closeable form so a successful scan
+            // dismisses its own sheet (ScanCodeView.swift dismiss() on success).
+            ModalManager.end.showModalCloseable { closeScan ->
+              ScanCodeView(verifyCode, closeScan)
             }
           }
         }

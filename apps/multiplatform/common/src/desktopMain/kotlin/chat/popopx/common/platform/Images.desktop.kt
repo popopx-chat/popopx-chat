@@ -130,10 +130,12 @@ actual fun ImageBitmap.hasAlpha(): Boolean {
   return false
 }
 
+// Same recipe as the Android actual and iOS QRCode.swift:105-116: white circle of l + m
+// (m = 0.005w) with icon-light at exactly l = w * size centred on it.
 actual fun ImageBitmap.addLogo(size: Float): ImageBitmap {
-  val radius = (width * size).toInt()
-  val logoSize = (width * size * 1.5).toInt()
-  val logo: BufferedImage = MR.images.icon_foreground_common.image
+  val circle = (width * (size + 0.005f)).toInt()
+  val logoSize = (width * size).toInt()
+  val logo: BufferedImage = MR.images.icon_light.image
   val original = toAwtImage()
   val withLogo = BufferedImage(width, height, original.type)
   val g = withLogo.createGraphics()
@@ -142,7 +144,8 @@ actual fun ImageBitmap.addLogo(size: Float): ImageBitmap {
     RenderingHints.VALUE_INTERPOLATION_BILINEAR
   )
   g.drawImage(original, 0, 0, width, height, 0, 0, original.width, original.height, null)
-  g.fillRoundRect(width / 2 - radius / 2, height / 2 - radius / 2, radius, radius, radius, radius)
+  g.color = java.awt.Color.WHITE
+  g.fillOval((width - circle) / 2, (height - circle) / 2, circle, circle)
   g.drawImage(logo, (width - logoSize) / 2, (height - logoSize) / 2, logoSize, logoSize, null)
   g.dispose()
 

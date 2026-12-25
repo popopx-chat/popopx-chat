@@ -210,7 +210,6 @@ fun ModalData.NetworkAndServersView(closeNetworkAndServers: () -> Unit) {
     val showCustomModal = { it: @Composable (close: () -> Unit) -> Unit -> ModalManager.start.showCustomModal { close -> it(close) } }
 
     AppBarTitle(stringResource(MR.strings.network_and_advanced))
-    // TODO: Review this and socks.
     if (!chatModel.desktopNoUserNoRemote) {
       SectionView(generalGetString(MR.strings.network_preset_servers_title)) {
         userServers.value.forEachIndexed { index, srv ->
@@ -671,6 +670,11 @@ fun showWrongProxyConfigAlert() {
   )
 }
 
+internal fun popopxPresetOperatorIsReadOnly(operator: ServerOperator): Boolean =
+  (operator.operatorTag?.let { it in operatorsInfo } == true) ||
+    operator.operatorId == 1L ||
+    operator.tradeName.equals("POPOPX Chat", ignoreCase = true)
+
 @Composable()
 private fun ServerOperatorRow(
   index: Int,
@@ -681,7 +685,9 @@ private fun ServerOperatorRow(
   serverWarnings: MutableState<List<UserServersWarning>>,
   rhId: Long?
 ) {
-  SectionItemView(
+  val openSettings: (() -> Unit)? = if (popopxPresetOperatorIsReadOnly(operator)) {
+    null
+  } else {
     {
       ModalManager.start.showModalCloseable { close ->
         OperatorView(
@@ -694,7 +700,8 @@ private fun ServerOperatorRow(
         )
       }
     }
-  ) {
+  }
+  SectionItemView(openSettings) {
     Image(
       painterResource(operator.logo),
       operator.tradeName,
@@ -762,8 +769,6 @@ fun UsageConditionsView(
 
   @Composable
   fun ConditionsDiffButton() {
-    val uriHandler = LocalUriHandler.current
-    val commit = chatModel.conditions.value.currentConditions.conditionsCommit
     Column (
       modifier = Modifier.fillMaxWidth(),
       horizontalAlignment = Alignment.CenterHorizontally
@@ -771,17 +776,14 @@ fun UsageConditionsView(
       Row(
         modifier = Modifier
           .clip(shape = CircleShape)
-          .clickable {
-            val commitUrl = "https://github.com/popopx-chat/popopx-chat/commit/$commit"
-            uriHandler.openExternalLink(commitUrl)
-          }
+          .clickable { showPopopxLocalInfoAlert(PopopxLocalInfoTopic.OPERATOR_CHANGES) }
           .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
       ) {
         Text(stringResource(MR.strings.operator_open_changes), color = MaterialTheme.colors.primary)
         Spacer(Modifier.width(8.dp))
-        Icon(painterResource(MR.images.ic_outbound), contentDescription = null, tint = MaterialTheme.colors.primary)
+        Icon(painterResource(MR.images.ic_info), contentDescription = null, tint = MaterialTheme.colors.primary)
       }
     }
   }

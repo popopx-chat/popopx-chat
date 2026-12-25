@@ -233,6 +233,12 @@ class PopopxService: Service() {
   // restart on reboot
   class StartReceiver: BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+      // Only BOOT_COMPLETED is this receiver's job; anything else is an explicit intent that nothing in
+      // the app sends, so it is refused rather than allowed to start the service on demand.
+      if (intent.action != Intent.ACTION_BOOT_COMPLETED) {
+        Log.d(TAG, "StartReceiver: ignoring action ${intent.action}")
+        return
+      }
       Log.d(TAG, "StartReceiver: onReceive called")
       scheduleStart(context)
     }

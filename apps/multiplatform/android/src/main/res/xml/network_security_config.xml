@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's network-security-config cannot express CIDR ranges (<domain> matches DNS names or exact
+     IP literals), so cleartext sockets are permitted here and the app layer enforces the split:
+     PopopxHttpPolicy + PopopxBusinessClient + PopopxEcoWebView + PopopxRemoteImage allow http:// only
+     for loopback/RFC1918 LAN hosts (127.0.0.1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), which is what
+     a phone on Wi-Fi needs to reach a local popopx-mac-node gateway, and refuse every public-host
+     cleartext URL (public traffic stays HTTPS-only). -->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

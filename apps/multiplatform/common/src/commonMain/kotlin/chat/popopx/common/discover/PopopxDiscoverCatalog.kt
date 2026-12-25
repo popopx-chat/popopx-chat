@@ -4,15 +4,16 @@ package chat.popopx.common.discover
 // edge services, the billing vocabulary of the 30-day cycle, and the display-only console text.
 //
 // Every string that leaves or re-enters this device as data — service ids, action tokens, the
-// node's result-card names, ledger remarks, the pairing notice — is a WIRE LITERAL here, kept as
-// a plain Kotlin constant rather than a resource lookup: iOS states the same rule for
-// `nodeDisplayName` (DiscoverCatalogModels.swift:249-250, "**Never localized** — it is a wire
-// literal, and `PopopxNodeResultCard.detect` matches on it") and for the ledger remarks
+// node's result-card names, the pairing notice — is a WIRE LITERAL here, kept as a plain Kotlin
+// constant rather than a resource lookup: iOS states the same rule for `nodeDisplayName`
+// (DiscoverCatalogModels.swift:249-250, "**Never localized** — it is a wire literal, and
+// `PopopxNodeResultCard.detect` matches on it") and for the ledger remarks
 // (DiscoverSubscriptionManager.swift:619-621, "the sentence is frozen at the moment of the
-// charge"). Marketing strings that iOS feeds to `NSLocalizedString` with the English text as the
-// key are ported as that key verbatim: with no resource layer in this module, iOS's own fallback
-// for a missing locale entry (`title = NSLocalizedString(nodeDisplayName)`,
-// DiscoverCatalogModels.swift:268) is exactly "the English key is the value".
+// charge"). User-visible catalogue copy (section/filter names, service titles and taglines,
+// highlights, menu-button titles, price chips and notices) lives in moko resources and resolves
+// through PopopxDiscoverLocalization. The canonical English properties below resolve the base
+// resources so the subscription engine's stored remarks and existing English contracts stay
+// deterministic, while the UI calls the locale-aware helpers.
 //
 // Character counts are UTF-16 code units. On every field this module measures (ASCII ids, tokens,
 // JSON payloads) that equals Swift's grapheme count; they diverge only off-ASCII, where the Kotlin
@@ -74,21 +75,13 @@ enum class PopopxDiscoverSection(val rawValue: String) {
 
   val id: String get() = rawValue
 
-  /** The shelf heading (`title`, DiscoverCatalogModels.swift:175-181). */
+  /** The shelf heading (`title`, DiscoverCatalogModels.swift:175-181), canonical English. */
   val title: String
-    get() = when (this) {
-      PRODUCTIVITY -> "Work & Productivity"
-      COMPUTE -> "Computing power & sharing"
-      SANCTUARY -> "Home & wellbeing"
-    }
+    get() = localizedTitle(PopopxDiscoverLanguage.EN)
 
-  /** The filter chip, deliberately shorter than the heading (:183-191). */
+  /** The filter chip, deliberately shorter than the heading (:183-191), canonical English. */
   val filterTitle: String
-    get() = when (this) {
-      PRODUCTIVITY -> "Productivity"
-      COMPUTE -> "Computing power"
-      SANCTUARY -> "Home"
-    }
+    get() = localizedFilterTitle(PopopxDiscoverLanguage.EN)
 
   val symbol: String
     get() = when (this) {
@@ -112,13 +105,9 @@ enum class PopopxDiscoverFilter(val rawValue: String) {
 
   val id: String get() = rawValue
 
+  /** Canonical English title; the UI resolves the current locale through [localizedTitle]. */
   val title: String
-    get() = when (this) {
-      ALL -> "All"
-      PRODUCTIVITY -> PopopxDiscoverSection.PRODUCTIVITY.filterTitle
-      COMPUTE -> PopopxDiscoverSection.COMPUTE.filterTitle
-      SANCTUARY -> PopopxDiscoverSection.SANCTUARY.filterTitle
-    }
+    get() = localizedTitle(PopopxDiscoverLanguage.EN)
 
   fun matches(section: PopopxDiscoverSection): Boolean =
     this == ALL || rawValue == section.rawValue
@@ -143,12 +132,9 @@ sealed class PopopxNodeCycleCost {
 
   val isRenewable: Boolean get() = renewalCredits != null
 
-  /** The price chip, formatted the way the iOS key does (`cyclePriceFormat`, :696; `usageBasedPrice`, :697). */
+  /** The canonical English price chip; the UI resolves the locale through [localizedPriceLabel]. */
   val priceLabel: String
-    get() = when (this) {
-      is Credits -> "$amount Compute Credits / ${PopopxDiscoverLimits.CYCLE_DAYS} days"
-      UsageBased -> "Pay per task"
-    }
+    get() = localizedPriceLabel(PopopxDiscoverLanguage.EN)
 }
 
 /** One button of a service's bottom menu (DiscoverCatalogModels.swift:427-435). */
@@ -171,183 +157,115 @@ enum class PopopxNodeServiceId(
    * [PopopxNodeResultCard.detect], never localized (DiscoverCatalogModels.swift:248-263).
    */
   val nodeDisplayName: String,
-  val tagline: String,
   val symbol: String,
   val section: PopopxDiscoverSection,
   val cycleCost: PopopxNodeCycleCost,
-  val highlights: List<String>,
 ) {
   ShadowCos(
     rawValue = "shadow_cos",
     nodeDisplayName = "Shadow Chief of Staff",
-    tagline = "A daily briefing and live meeting hints, all on your Mac",
     symbol = "brain.head.profile",
     section = PopopxDiscoverSection.PRODUCTIVITY,
     cycleCost = PopopxNodeCycleCost.Credits(200),
-    highlights = listOf(PopopxDiscoverHighlight.RUNS_ON_YOUR_MACHINE, PopopxDiscoverHighlight.READS_ONLY_AUTHORISED_FOLDERS, PopopxDiscoverHighlight.WORKS_WITH_NO_ACCOUNT),
   ),
   ZeroTrustWarroom(
     rawValue = "zero_trust_warroom",
     nodeDisplayName = "Zero-Trust War Room",
-    tagline = "Physically isolated team room with blind watermark tracing",
     symbol = "water.waves",
     section = PopopxDiscoverSection.PRODUCTIVITY,
     cycleCost = PopopxNodeCycleCost.Credits(500),
-    highlights = listOf(PopopxDiscoverHighlight.RUNS_ON_YOUR_MACHINE, PopopxDiscoverHighlight.BLIND_WATERMARK_PER_COPY, PopopxDiscoverHighlight.WORKS_WITH_NO_ACCOUNT),
   ),
   ZerotraceStudio(
     rawValue = "zerotrace_studio",
     nodeDisplayName = "Zero-Trace Studio",
-    tagline = "Removes hidden photo fingerprints and can swap in a virtual presenter, all on your Mac",
     symbol = "eye.slash",
     section = PopopxDiscoverSection.PRODUCTIVITY,
     cycleCost = PopopxNodeCycleCost.Credits(300),
-    highlights = listOf(PopopxDiscoverHighlight.REMOVES_CAMERA_FINGERPRINTS, PopopxDiscoverHighlight.RUNS_ON_YOUR_MACHINE, PopopxDiscoverHighlight.WORKS_WITH_NO_ACCOUNT),
   ),
   SoloAutopilot(
     rawValue = "solo_autopilot",
     nodeDisplayName = "Solo Autopilot",
-    tagline = "From topic to finished clip, unattended",
     symbol = "film.stack",
     section = PopopxDiscoverSection.PRODUCTIVITY,
     cycleCost = PopopxNodeCycleCost.Credits(500),
-    highlights = listOf(PopopxDiscoverHighlight.QUEUES_OVERNIGHT, PopopxDiscoverHighlight.RUNS_ON_YOUR_MACHINE, PopopxDiscoverHighlight.WORKS_WITH_NO_ACCOUNT),
   ),
   CreatorPaywallHub(
     rawValue = "creator_paywall_hub",
     nodeDisplayName = "Creator Paywall Hub",
-    tagline = "Subscription threshold, fingerprinted delivery and credit red packets",
     symbol = "play.tv",
     section = PopopxDiscoverSection.PRODUCTIVITY,
     cycleCost = PopopxNodeCycleCost.Credits(300),
-    highlights = listOf(PopopxDiscoverHighlight.YOU_SET_THE_PRICE, PopopxDiscoverHighlight.BLIND_WATERMARK_PER_COPY, PopopxDiscoverHighlight.RUNS_ON_YOUR_MACHINE),
   ),
   EdgeComputeMesh(
     rawValue = "edge_compute_mesh",
     nodeDisplayName = "Edge Compute Mesh",
-    tagline = "Publish paid tasks, or share spare computing power for credit",
     symbol = "point.3.connected.trianglepath.dotted",
     section = PopopxDiscoverSection.COMPUTE,
     cycleCost = PopopxNodeCycleCost.UsageBased,
-    highlights = listOf(PopopxDiscoverHighlight.SETTLED_PER_JOB, PopopxDiscoverHighlight.YOU_DECIDE_WHAT_TO_LEND, PopopxDiscoverHighlight.RUNS_ON_YOUR_MACHINE),
   ),
   MorningTv(
     rawValue = "morning_tv",
     nodeDisplayName = "Morning TV",
-    tagline = "A five-minute private morning bulletin, no tracking",
     symbol = "sun.horizon",
     section = PopopxDiscoverSection.COMPUTE,
     cycleCost = PopopxNodeCycleCost.Credits(100),
-    highlights = listOf(PopopxDiscoverHighlight.NO_RECOMMENDATION_FEED, PopopxDiscoverHighlight.FIRES_ON_YOUR_CLOCK, PopopxDiscoverHighlight.WORKS_WITH_NO_ACCOUNT),
   ),
   PhantomSentinel(
     rawValue = "phantom_sentinel",
     nodeDisplayName = "Phantom Sentinel",
-    tagline = "Deterministic one-tap lockdown and daily security brief",
     symbol = "lock.shield",
     section = PopopxDiscoverSection.SANCTUARY,
     cycleCost = PopopxNodeCycleCost.Credits(100),
-    highlights = listOf(PopopxDiscoverHighlight.NO_MODEL_IN_THE_PATH, PopopxDiscoverHighlight.ONE_TAP_STATE_MACHINE, PopopxDiscoverHighlight.RUNS_ON_YOUR_MACHINE),
   ),
   ChronoArk(
     rawValue = "chrono_ark",
     nodeDisplayName = "Chrono Ark",
-    tagline = "Encrypted family vault with a time-locked capsule",
     symbol = "hourglass",
     section = PopopxDiscoverSection.SANCTUARY,
     cycleCost = PopopxNodeCycleCost.Credits(200),
-    highlights = listOf(PopopxDiscoverHighlight.ENCRYPTED_AT_REST, PopopxDiscoverHighlight.OPENS_AFTER_YOUR_DATE, PopopxDiscoverHighlight.RUNS_ON_YOUR_MACHINE),
   ),
   HealthSentinel(
     rawValue = "health_sentinel",
     nodeDisplayName = "Health Sentinel",
-    tagline = "Offline report reading and sleep soundscapes",
     symbol = "heart.text.square",
     section = PopopxDiscoverSection.SANCTUARY,
     cycleCost = PopopxNodeCycleCost.Credits(200),
-    highlights = listOf(PopopxDiscoverHighlight.REPORTS_PARSED_OFFLINE, PopopxDiscoverHighlight.WORKS_WITH_NO_ACCOUNT, PopopxDiscoverHighlight.RUNS_ON_YOUR_MACHINE),
   ),
   ;
 
   val id: String get() = rawValue
 
-  /**
-   * The plaza name. iOS runs this through `NSLocalizedString` keyed by [nodeDisplayName]
-   * (:265-268), and a locale without an entry falls back to exactly that key — which is the only
-   * behaviour this module has, and the reason it stays identity here rather than a TODO.
-   */
-  val title: String get() = nodeDisplayName
+  /** The canonical English plaza name; the UI resolves the current locale via [localizedTitle]. */
+  val title: String get() = localizedTitle(PopopxDiscoverLanguage.EN)
+
+  /** The canonical English tagline; the UI resolves the current locale via [localizedTagline]. */
+  val tagline: String get() = localizedTagline(PopopxDiscoverLanguage.EN)
+
+  /** The canonical English selling points; the UI resolves the current locale via [localizedHighlights]. */
+  val highlights: List<String> get() = localizedHighlights(PopopxDiscoverLanguage.EN)
 
   /**
-   * Three buttons per service, and every token is in that engine's accepted set on the host
+   * Three action tokens per service, and every token is in that engine's accepted set on the host
    * (`TenBusinessEngines.swift:2199-2325`, transcribed at DiscoverCatalogModels.swift:330-393).
    * A token outside that table is answered by the node's `unsupported(...)` card, which is a
-   * protocol deviation, not a feature. Computed, not a constructor argument, because a menu
-   * action names the entry it belongs to.
+   * protocol deviation, not a feature. Titles live in resources and resolve per locale.
    */
-  val menuActions: List<PopopxNodeMenuAction>
+  internal val menuActionTokens: List<String>
     get() = when (this) {
-      ShadowCos ->
-        listOf(
-          PopopxNodeMenuAction("Today's action brief", "briefing", this),
-          PopopxNodeMenuAction("Live meeting prompts", "negotiation_prompt", this),
-          PopopxNodeMenuAction("Ask the local knowledge base", "generate", this),
-        )
-      ZeroTrustWarroom ->
-        listOf(
-          PopopxNodeMenuAction("Create isolated room", "assign", this),
-          PopopxNodeMenuAction("Trace a leaked copy", "trace", this),
-          PopopxNodeMenuAction("Audit member access", "registry", this),
-        )
-      ZerotraceStudio ->
-        listOf(
-          PopopxNodeMenuAction("Sanitise source media", "strip", this),
-          PopopxNodeMenuAction("Switch virtual presenter", "anchor", this),
-          PopopxNodeMenuAction("Distribute to channels", "broadcast", this),
-        )
-      SoloAutopilot ->
-        listOf(
-          PopopxNodeMenuAction("Today's finished clips", "run", this),
-          PopopxNodeMenuAction("Set trending keywords", "script", this),
-          PopopxNodeMenuAction("Generate support QR", "generate", this),
-        )
-      CreatorPaywallHub ->
-        listOf(
-          PopopxNodeMenuAction("New paid channel", "grant", this),
-          PopopxNodeMenuAction("Send credit red packet", "red_packet", this),
-          PopopxNodeMenuAction("Channel earnings", "ledger", this),
-        )
-      EdgeComputeMesh ->
-        listOf(
-          PopopxNodeMenuAction("Publish a compute job", "offer", this),
-          PopopxNodeMenuAction("Connect your Mac, accept tasks", "enable", this),
-          PopopxNodeMenuAction("Earnings statement", "settle", this),
-        )
-      MorningTv ->
-        listOf(
-          PopopxNodeMenuAction("Play today's bulletin", "broadcast", this),
-          PopopxNodeMenuAction("Choose feeds", "digest", this),
-          PopopxNodeMenuAction("Change broadcast window", "schedule", this),
-        )
-      PhantomSentinel ->
-        listOf(
-          PopopxNodeMenuAction("Lock down the house", PopopxNodeWire.DETERMINISTIC_LOCK_ACTION, this),
-          PopopxNodeMenuAction("Capture a snapshot", "probe", this),
-          PopopxNodeMenuAction("Build the security brief", "status", this),
-        )
-      ChronoArk ->
-        listOf(
-          PopopxNodeMenuAction("Confirm safety heartbeat", "heartbeat", this),
-          PopopxNodeMenuAction("Seal a time capsule", "seal", this),
-          PopopxNodeMenuAction("Manage trusted contacts", "check", this),
-        )
-      HealthSentinel ->
-        listOf(
-          PopopxNodeMenuAction("Read a health report", "read", this),
-          PopopxNodeMenuAction("Compose a sleep soundscape", "binaural", this),
-          PopopxNodeMenuAction("Household trend", "report", this),
-        )
+      ShadowCos -> listOf("briefing", "negotiation_prompt", "generate")
+      ZeroTrustWarroom -> listOf("assign", "trace", "registry")
+      ZerotraceStudio -> listOf("strip", "anchor", "broadcast")
+      SoloAutopilot -> listOf("run", "script", "generate")
+      CreatorPaywallHub -> listOf("grant", "red_packet", "ledger")
+      EdgeComputeMesh -> listOf("offer", "enable", "settle")
+      MorningTv -> listOf("broadcast", "digest", "schedule")
+      PhantomSentinel -> listOf(PopopxNodeWire.DETERMINISTIC_LOCK_ACTION, "probe", "status")
+      ChronoArk -> listOf("heartbeat", "seal", "check")
+      HealthSentinel -> listOf("read", "binaural", "report")
     }
+
+  val menuActions: List<PopopxNodeMenuAction>
+    get() = localizedMenuActions(PopopxDiscoverLanguage.EN)
 
   companion object {
     /** The host's `EngineKind` lookup: an unknown id is not a service, as on the wire. */
@@ -393,24 +311,40 @@ enum class PopopxNodeCapability(val rawValue: String) {
   }
 }
 
-/** The 15 selling-point sentences, one constant each (DiscoverCatalogModels.swift:797-812). */
+/** The 16 selling-point sentences, one property each (DiscoverCatalogModels.swift:797-812), canonical English. */
 object PopopxDiscoverHighlight {
-  const val RUNS_ON_YOUR_MACHINE = "Runs on your own Mac"
-  const val READS_ONLY_AUTHORISED_FOLDERS = "Reads only the folders you authorise"
-  const val WORKS_WITH_NO_ACCOUNT = "Works with no account"
-  const val BLIND_WATERMARK_PER_COPY = "Hidden watermark in every copy"
-  const val REMOVES_CAMERA_FINGERPRINTS = "Removes hidden photo fingerprints"
-  const val QUEUES_OVERNIGHT = "Queues overnight, reports in the morning"
-  const val YOU_SET_THE_PRICE = "You set the price per member"
-  const val SETTLED_PER_JOB = "Paid per task, with a 10 percent service fee"
-  const val YOU_DECIDE_WHAT_TO_LEND = "Your machine decides what to lend"
-  const val NO_RECOMMENDATION_FEED = "No recommendation feed"
-  const val FIRES_ON_YOUR_CLOCK = "Fires on your own clock"
-  const val NO_MODEL_IN_THE_PATH = "No AI model involved"
-  const val ONE_TAP_STATE_MACHINE = "One tap, and you always see the state"
-  const val ENCRYPTED_AT_REST = "Encrypted at rest on your Mac"
-  const val OPENS_AFTER_YOUR_DATE = "Opens only after the date you set"
-  const val REPORTS_PARSED_OFFLINE = "Reports are parsed offline"
+  val RUNS_ON_YOUR_MACHINE: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.RUNS_ON_YOUR_MACHINE, PopopxDiscoverLanguage.EN)
+  val READS_ONLY_AUTHORISED_FOLDERS: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.READS_ONLY_AUTHORISED_FOLDERS, PopopxDiscoverLanguage.EN)
+  val WORKS_WITH_NO_ACCOUNT: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.WORKS_WITH_NO_ACCOUNT, PopopxDiscoverLanguage.EN)
+  val BLIND_WATERMARK_PER_COPY: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.BLIND_WATERMARK_PER_COPY, PopopxDiscoverLanguage.EN)
+  val REMOVES_CAMERA_FINGERPRINTS: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.REMOVES_CAMERA_FINGERPRINTS, PopopxDiscoverLanguage.EN)
+  val QUEUES_OVERNIGHT: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.QUEUES_OVERNIGHT, PopopxDiscoverLanguage.EN)
+  val YOU_SET_THE_PRICE: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.YOU_SET_THE_PRICE, PopopxDiscoverLanguage.EN)
+  val SETTLED_PER_JOB: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.SETTLED_PER_JOB, PopopxDiscoverLanguage.EN)
+  val YOU_DECIDE_WHAT_TO_LEND: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.YOU_DECIDE_WHAT_TO_LEND, PopopxDiscoverLanguage.EN)
+  val NO_RECOMMENDATION_FEED: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.NO_RECOMMENDATION_FEED, PopopxDiscoverLanguage.EN)
+  val FIRES_ON_YOUR_CLOCK: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.FIRES_ON_YOUR_CLOCK, PopopxDiscoverLanguage.EN)
+  val NO_MODEL_IN_THE_PATH: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.NO_MODEL_IN_THE_PATH, PopopxDiscoverLanguage.EN)
+  val ONE_TAP_STATE_MACHINE: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.ONE_TAP_STATE_MACHINE, PopopxDiscoverLanguage.EN)
+  val ENCRYPTED_AT_REST: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.ENCRYPTED_AT_REST, PopopxDiscoverLanguage.EN)
+  val OPENS_AFTER_YOUR_DATE: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.OPENS_AFTER_YOUR_DATE, PopopxDiscoverLanguage.EN)
+  val REPORTS_PARSED_OFFLINE: String
+    get() = popopxDiscoverHighlightText(PopopxDiscoverHighlightKey.REPORTS_PARSED_OFFLINE, PopopxDiscoverLanguage.EN)
 }
 
 /** The plaza catalogue: the ten services, their shelves, and the search the plaza runs over them. */
@@ -427,14 +361,31 @@ object PopopxDiscoverCatalog {
    * underscores turned into spaces, and the menu-button titles. Matching [PopopxNodeServiceId.nodeDisplayName]
    * is what lets a user who has read a result card find the tile that produced it.
    */
-  fun matchesSearch(service: PopopxNodeServiceId, query: String): Boolean {
+  fun matchesSearch(service: PopopxNodeServiceId, query: String): Boolean =
+    matchesSearch(service, query, PopopxDiscoverLanguage.EN)
+
+  /**
+   * Locale-aware search: matches both the localized visible copy and the canonical English / wire
+   * strings, so a Chinese query finds the Chinese tile and an English result-card name still finds
+   * the service that produced it.
+   */
+  fun matchesSearch(service: PopopxNodeServiceId, query: String, language: PopopxDiscoverLanguage): Boolean {
     val needle = query.lowercase()
+    val localizedTitle = service.localizedTitle(language).lowercase()
+    val localizedTagline = service.localizedTagline(language).lowercase()
+    val localizedActions = service.localizedMenuActions(language)
     return service.title.lowercase().contains(needle) ||
       service.nodeDisplayName.lowercase().contains(needle) ||
       service.tagline.lowercase().contains(needle) ||
+      localizedTitle.contains(needle) ||
+      localizedTagline.contains(needle) ||
       service.rawValue.lowercase().replace('_', ' ').contains(needle) ||
-      service.menuActions.any { it.title.lowercase().contains(needle) }
+      service.menuActions.any { it.title.lowercase().contains(needle) } ||
+      localizedActions.any { it.title.lowercase().contains(needle) }
   }
+
+  fun matchesSearch(service: PopopxNodeServiceId, query: String, localeTag: String): Boolean =
+    matchesSearch(service, query, popopxDiscoverLanguageForTag(localeTag))
 
   /** One shelf that still holds something after filter and search (PopopxDiscoverView.swift:95-104). */
   data class Shelf(val section: PopopxDiscoverSection, val services: List<PopopxNodeServiceId>) {
@@ -442,14 +393,24 @@ object PopopxDiscoverCatalog {
   }
 
   /** The plaza's visible shelves: filter first, then search, empty shelves dropped whole. */
-  fun visibleSections(filter: PopopxDiscoverFilter, query: String): List<Shelf> {
+  fun visibleSections(filter: PopopxDiscoverFilter, query: String): List<Shelf> =
+    visibleSections(filter, query, PopopxDiscoverLanguage.EN)
+
+  fun visibleSections(
+    filter: PopopxDiscoverFilter,
+    query: String,
+    language: PopopxDiscoverLanguage,
+  ): List<Shelf> {
     val trimmed = query.trim { it.isWhitespace() }
     return PopopxDiscoverSection.entries.mapNotNull { section ->
       if (!filter.matches(section)) return@mapNotNull null
-      val services = grouped(section).filter { trimmed.isEmpty() || matchesSearch(it, trimmed) }
+      val services = grouped(section).filter { trimmed.isEmpty() || matchesSearch(it, trimmed, language) }
       if (services.isEmpty()) null else Shelf(section, services)
     }
   }
+
+  fun visibleSections(filter: PopopxDiscoverFilter, query: String, localeTag: String): List<Shelf> =
+    visibleSections(filter, query, popopxDiscoverLanguageForTag(localeTag))
 }
 
 /**

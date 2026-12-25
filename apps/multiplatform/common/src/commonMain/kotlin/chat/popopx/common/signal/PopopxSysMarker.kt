@@ -91,8 +91,25 @@ object PopopxSysMarker {
    * wire syntax. Suppression-only, exactly as on iOS: [parse] keeps its whole-string meaning, so a
    * sentence that merely quotes the marker mid-text still stays visible.
    */
-  fun isSignalText(text: String): Boolean =
-    parse(text) != null || text.trim { it.isWhitespace() }.startsWith(MARKER)
+  fun isSignalText(text: String): Boolean {
+    val trimmed = text.trim { it.isWhitespace() }
+    return parse(text) != null ||
+      trimmed.startsWith(MARKER) ||
+      WIRE_PREFIXES.any { trimmed.startsWith(it) }
+  }
+
+  /** Internal mesh carrier/relay wire prefixes; suppressed from every chat surface. */
+  private val WIRE_PREFIXES: List<String> = listOf(
+    "PPXBRG1:",
+    "PPXBRG1_ACK:",
+    "PPXBRG1_BIND:",
+    "PPXREV1:",
+    "PPXREV1_ACK:",
+    "PPXREV1_REG:",
+    "PPXREV1_REG_ACK:",
+    "PPXREV1_REG_NACK:",
+    "PPXID1:",
+  )
 }
 
 /**

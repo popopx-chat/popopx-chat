@@ -32,15 +32,37 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import chat.popopx.common.AppLock
 import chat.popopx.common.BuildConfigCommon
-import chat.popopx.common.cfgsec.popopxServerConfigHiddenChat
+import chat.popopx.common.cfgsec.popopxHiddenChat
+import chat.popopx.common.business.PopopxBusinessConnectSheet
+import chat.popopx.common.business.PopopxBusinessLink
 import chat.popopx.common.eco.popopxEcoOpenLink
+import chat.popopx.common.embedded.PopopxDevicePairOffer
+import chat.popopx.common.embedded.PopopxDevicePairRequests
+import chat.popopx.common.health.PopopxHealthBriefRequests
+import chat.popopx.common.health.popopxHealthBriefFromLink
+import chat.popopx.common.health.popopxHealthSyncFromLink
+import chat.popopx.common.linking.PopopxLinkDeviceRequests
+import chat.popopx.common.linking.PopopxLinkOffer
+import chat.popopx.common.mesh.PopopxChatListLedger
+import chat.popopx.common.mesh.PopopxChatListLedgerSnapshot
+import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.mesh.PopopxOfflineQueue
+import chat.popopx.common.mesh.PopopxSyntheticInboxStore
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatController.stopRemoteHostAndReloadHosts
+import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
+import chat.popopx.common.commerce.popopxExpiredHomeBadgeVisible
 import chat.popopx.common.ui.theme.*
 import SectionItemView
 import chat.popopx.common.views.agent.PopopxActiveAgentBar
 import chat.popopx.common.views.agent.PopopxAgentTaskStore
+import chat.popopx.common.views.commerce.PopopxMembershipExpiredBanner
+import chat.popopx.common.views.commerce.PopopxTrialWelcomeTrigger
+import chat.popopx.common.views.commerce.rememberPopopxMembershipPhase
+import chat.popopx.common.views.commerce.showPopopxBadgePanel
+import chat.popopx.common.views.commerce.showPopopxBadgePaywall
+import chat.popopx.common.views.contacts.showPopopxArchivedContacts
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.call.Call
@@ -50,6 +72,7 @@ import chat.popopx.common.views.chat.item.*
 import chat.popopx.common.views.chat.topPaddingToContent
 import chat.popopx.common.views.badges.*
 import chat.popopx.common.views.newchat.*
+import chat.popopx.common.views.remote.ConnectDesktopView
 import chat.popopx.common.views.onboarding.*
 import chat.popopx.common.views.usersettings.*
 import chat.popopx.common.views.usersettings.networkAndServers.UsageConditionsView
@@ -88,7 +111,7 @@ private fun BadgeAlertBanner(title: String, subtitle: String, warning: Boolean =
     title = title,
     subtitle = subtitle,
     warning = warning,
-    onTap = { ModalManager.start.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(ModalManager.start, close) } },
+    onTap = { showPopopxBadgePanel() },
     onDismiss = { showBadgeAlertDismissAlert(title) }
   )
 }
@@ -194,17 +217,21 @@ fun ToggleChatListCard() {
         activeBg = activeBg,
         modifier = Modifier.fillMaxSize()
       ) { appPrefs.oneHandUI.set(false) }
-      Icon(
-        painterResource(MR.images.ic_close), null,
+      Box(
         Modifier
           .align(Alignment.CenterEnd)
           .padding(end = 4.dp)
+          .size(48.dp)
           .clip(CircleShape)
-          .clickable(onClick = onClose)
-          .padding(8.dp)
-          .size(16.dp),
-        tint = MaterialTheme.colors.secondary
-      )
+          .clickable(onClick = onClose),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          painterResource(MR.images.ic_close), null,
+          Modifier.size(16.dp),
+          tint = MaterialTheme.colors.secondary
+        )
+      }
     }
   }
 }
@@ -242,7 +269,7 @@ private fun ToolbarSegment(
 
 // Spec: spec/client/chat-list.md#ChatListView
 @Composable
-fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<AnimatedViewState>, setPerformLA: (Boolean) -> Unit, stopped: Boolean) {
+fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<AnimatedViewState>, setPerformLA: (Boolean) -> Unit, stopped: Boolean, chatsTabClickSignal: Int = 0) {
   val oneHandUI = remember { appPrefs.oneHandUI.state }
   // The header's brand mark is iOS's second entry point into the panic wipe; the confirmation sheet it
   // arms is mounted below, over the list, because the Me page's copy is not on screen here.
@@ -284,7 +311,7 @@ fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<Animate
   val topBarLayout = appPlatform.isAndroid || !oneHandUI.value
   Box(Modifier.fillMaxSize()) {
     if (!topBarLayout) {
-      ChatListWithLoadingScreen(searchText, listState)
+      ChatListWithLoadingScreen(searchText, listState, chatsTabClickSignal)
       Column(Modifier.align(Alignment.BottomCenter)) {
         ChatListToolbar(
           userPickerState,
@@ -295,7 +322,7 @@ fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<Animate
         )
       }
     } else {
-      ChatListWithLoadingScreen(searchText, listState)
+      ChatListWithLoadingScreen(searchText, listState, chatsTabClickSignal)
       Column {
         ChatListToolbar(
           userPickerState,
@@ -336,6 +363,9 @@ fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<Animate
         setPerformLA = AppLock::setPerformLA
       )
     }
+    // First-launch-only pioneer trial notice (`ChatsListView.swift:816-824`): asked once per
+    // install, only while the trial is still claimable — after the onboarding claim this no-ops.
+    PopopxTrialWelcomeTrigger()
   }
 }
 
@@ -495,34 +525,18 @@ private fun ConnectBannerCard() {
 }
 
 @Composable
-private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFieldValue>, listState: LazyListState) {
+private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFieldValue>, listState: LazyListState, chatsTabClickSignal: Int = 0) {
   if (chatModel.chatRunning.value == null) {
     Text(stringResource(MR.strings.loading_chats), Modifier.align(Alignment.Center), color = MaterialTheme.colors.secondary)
-  } else if (shouldShowOnboarding()) {
-    if (appPlatform.isAndroid) AndroidOnboardingCards()
   } else {
     if (!chatModel.desktopNoUserNoRemote) {
-      ChatList(searchText = searchText, listState)
+      ChatList(searchText = searchText, listState = listState, chatsTabClickSignal = chatsTabClickSignal)
     }
     if (chatModel.chats.value.isEmpty() && !chatModel.switchingUsersAndHosts.value && !chatModel.desktopNoUserNoRemote) {
       if (!appPlatform.isAndroid) {
         Text(stringResource(MR.strings.you_have_no_chats), Modifier.align(Alignment.Center), color = MaterialTheme.colors.secondary)
       }
     }
-  }
-}
-
-@Composable
-private fun AndroidOnboardingCards() {
-  val oneHandUI = remember { appPrefs.oneHandUI.state }
-  val topPad = topPaddingToContent(false) + if (appPlatform.isAndroid) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
-  val bottomPad = if (oneHandUI.value && !appPlatform.isAndroid) {
-    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier
-  } else {
-    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-  }
-  Box(Modifier.fillMaxSize().padding(top = topPad, bottom = bottomPad)) {
-    ConnectOnboardingView()
   }
 }
 
@@ -703,9 +717,9 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
           }
         }
       } else {
-        PopopxIdentityCapsule(chatModel.currentUser.value?.displayName) {
-          userPickerState.value = AnimatedViewState.VISIBLE
-        }
+        // iOS `PopopxIdentitySwitcher` takes `chatModel.users.map(\.user)` and its own menu is the
+        // picker; the capsule switches identities in place instead of raising the legacy overlay.
+        PopopxIdentityCapsule(chatModel.users.map { it.user })
       }
     }
     val openNewChat = { option: NewChatOption, scanner: Boolean ->
@@ -723,11 +737,6 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
     PopopxMessagesHeader(
       identity = androidIdentity,
       panicWipe = panicWipe,
-      statusBadge = {
-        if (!shouldShowOnboarding()) {
-          SubscriptionStatusIndicator(click = showServersSummary)
-        }
-      },
       buttons = barButtons,
       showNewChat = !stopped,
       onAddFriend = openNewChat(NewChatOption.CONNECT, false),
@@ -744,6 +753,11 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
       onScan = openNewChat(NewChatOption.CONNECT, true),
       onMyQR = { showPopopxMyAddress(chatModel) },
       onMintLink = openNewChat(NewChatOption.INVITE, false),
+      // `ChatModel.hasArchivedContacts` (iOS ChatModel.swift:1591): archived contacts are Direct
+      // chats whose contact carries chatDeleted. Absent row when there is nothing to open.
+      onArchivedContacts = if (chatModel.chats.value.any { val c = it.chatInfo; c is ChatInfo.Direct && c.chatDeleted }) {
+        { showPopopxArchivedContacts() }
+      } else null,
     )
   } else {
     DefaultAppBar(
@@ -876,10 +890,59 @@ private fun ToggleFilterEnabledButton() {
 @Composable
 expect fun ActiveCallInteractiveArea(call: Call)
 
-fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel) {
+/**
+ * Hands a tapped link to its destination. A connection link goes to the planner, and the returned
+ * handle completes when that flow does - confirmed, cancelled or failed - so the surface that took
+ * the tap can stay locked while the dialogs are open (Discover's official shelf). Every other link
+ * shape routes elsewhere and returns null: there is no flow to wait for.
+ */
+fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel): CompletableDeferred<Boolean>? {
   Log.d(TAG, "connectIfOpenedViaUri: opened via link")
+  // A `popopx://link-device` offer is a device pairing, not a contact link: it goes to the
+  // authorization-card bus that App() renders, and never into the connection planner.
+  val linkOffer = PopopxLinkOffer.parse(uri)
+  // A `popopx://device-pair` code is a PECS embedded-node pairing: same bus pattern, and it must
+  // never reach the planner either (the grant is signed from the sheet, nowhere else).
+  val pairOffer = PopopxDevicePairOffer.parse(uri)
+  // A `popopx://health-brief` link is a locally-pushed morning briefing (MacroDroid / Tasker /
+  // 华为智慧场景): it opens the import sheet and never the connection planner.
+  val healthOffer = popopxHealthBriefFromLink(uri)
+  // A `popopx://health/sync` link asks for ONE on-device Health Connect read; like the briefing it
+  // must never reach the connection planner, and on a host without the Android lane it is a no-op.
+  val healthSync = popopxHealthSyncFromLink(uri)
+  // A `popopx://service/<id>?fp=…&channel=…` merchant join link opens the verification sheet and
+  // must never reach the connection planner. `claims` (not `parse`) decides: a claimed-but-invalid
+  // code is still this sheet's honest "invalid service code", not a chat-link misroute.
+  val businessClaimed = PopopxBusinessLink.claims(uri)
+  val businessLink = if (businessClaimed) PopopxBusinessLink.parse(uri) else null
   if (chatModel.currentUser.value == null) {
     chatModel.appOpenUrl.value = rhId to uri
+  } else if (PopopxScanRouter.isDesktopPairingInvitation(uri)) {
+    // A Mac desktop pairing invitation (`xrcp:/<id>@host:port#/?v=…`): the same page the scan
+    // flow reaches. Codes the desktop page does not own are handed straight back into this router —
+    // the page must never try to open them as a desktop address.
+    ModalManager.start.showCustomModal { closeDesktop ->
+      ConnectDesktopView(
+        close = closeDesktop,
+        initialAddress = uri,
+        onScannedNonDesktopPayload = { p ->
+          closeDesktop()
+          connectIfOpenedViaUri(rhId, p.text, chatModel)
+        }
+      )
+    }
+  } else if (healthSync) {
+    platform.androidPopopxRequestHealthSync()
+  } else if (businessClaimed) {
+    ModalManager.start.showModalCloseable(cardScreen = true) { closeBusiness ->
+      PopopxBusinessConnectSheet(businessLink, closeBusiness)
+    }
+  } else if (healthOffer != null) {
+    PopopxHealthBriefRequests.pending = healthOffer
+  } else if (pairOffer != null) {
+    PopopxDevicePairRequests.pending = pairOffer
+  } else if (linkOffer != null) {
+    PopopxLinkDeviceRequests.pending = linkOffer
   } else if (isAppLink(uri)) {
     // branched on the scheme before the connection dispatch, which an app link must never reach
     // an app link must not tear down a redemption in flight
@@ -888,11 +951,20 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel) {
     // an eco link carries a payload beside its address, so it owns its own connection:
     // the generic branch below would plan the address and silently lose the payload
   } else {
+    val finished = CompletableDeferred<Boolean>()
+    chatModel.appOpenUrlConnecting.value = true
     withBGApi {
-      chatModel.appOpenUrlConnecting.value = true
-      planAndConnect(rhId, uri, close = { ModalManager.closeAllModalsEverywhere() }, cleanup = { chatModel.appOpenUrlConnecting.value = false })
+      try {
+        finished.complete(
+          planAndConnect(rhId, uri, close = { ModalManager.closeAllModalsEverywhere() }, cleanup = { chatModel.appOpenUrlConnecting.value = false }).await()
+        )
+      } finally {
+        finished.cancel()
+      }
     }
+    return finished
   }
+  return null
 }
 
 // the app's own scheme, for every link that is not a connection link, which stays on popopx:
@@ -925,11 +997,13 @@ private fun openAppLink(rhId: Long?, uri: String) {
 }
 
 @Composable
-private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState<TextFieldValue>, searchShowingPopopxLink: MutableState<Boolean>, searchChatFilteredByPopopxLink: MutableState<Set<String>>, connectNameCandidate: MutableState<String?>) {
+private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState<TextFieldValue>, searchShowingPopopxLink: MutableState<Boolean>, searchChatFilteredByPopopxLink: MutableState<Set<String>>, connectNameCandidate: MutableState<String?>, onClose: (() -> Unit)? = null) {
   Box {
-    // `PopopxChatSearchRow` (ChatsListView.swift:934-985): a card on the page, radius 12, minimum 44 high,
-    // 16pt outer margins and 12pt inner padding. Desktop keeps its full-bleed row so the snapshot baseline
-    // and the window layout are unchanged.
+    // `PopopxChatSearchRow` (ChatsListView.swift:1159-1215): a card on the page, radius 12, minimum 44 high,
+    // 16pt outer margins and 12pt inner padding, and the brand "Close search" on its trailing edge. On
+    // Android the row is collapsible (opened by the filter bar's pinned magnifier), so `onClose` is
+    // non-null there; desktop keeps its full-bleed always-mounted row so the snapshot baseline and the
+    // window layout are unchanged.
     val androidCard = appPlatform.isAndroid
     Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -947,6 +1021,11 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
     ) {
       val focusRequester = remember { FocusRequester() }
       var focused by remember { mutableStateOf(false) }
+      // `PopopxChatSearchRow.onAppear { focused = true }`: expanding focuses the field, so "open
+      // search" and "start typing" are one operation. Desktop keeps its old focus behaviour.
+      LaunchedEffect(Unit) {
+        if (onClose != null) focusRequester.requestFocus()
+      }
       Icon(
         painterResource(MR.images.ic_search),
         contentDescription = null,
@@ -966,7 +1045,34 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
         searchText.value = searchText.value.copy(it)
       }
       val hasText = remember { derivedStateOf { searchText.value.text.isNotEmpty() } }
-      if (hasText.value) {
+      if (onClose != null) {
+        // `Copy.searchClose` (`ChatsListView.swift:1201-1211`): the brand-text collapse entry on the
+        // row's trailing edge; closing hands the keyboard back with the row.
+        val closeSearch: () -> Unit = {
+          searchText.value = TextFieldValue()
+          onClose()
+        }
+        BackHandler(onBack = closeSearch)
+        KeyChangeEffect(chatModel.currentRemoteHost.value) {
+          searchText.value = TextFieldValue()
+        }
+        Text(
+          stringResource(MR.strings.search_close),
+          style = PopopxTypeScale.callout.copy(fontWeight = FontWeight.Medium),
+          color = PopopxBrand,
+          maxLines = 1,
+          modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = LocalIndication.current,
+              onClickLabel = stringResource(MR.strings.search_close),
+              onClick = closeSearch
+            )
+            .padding(horizontal = 4.dp)
+            .wrapContentHeight(Alignment.CenterVertically)
+        )
+      } else if (hasText.value) {
         val hideSearchOnBack: () -> Unit = { searchText.value = TextFieldValue() }
         BackHandler(onBack = hideSearchOnBack)
         KeyChangeEffect(chatModel.currentRemoteHost.value) {
@@ -1106,7 +1212,7 @@ fun BoxScope.NavigationBarBackground(modifier: Modifier, color: Color = PopopxCa
 }
 
 @Composable
-private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listState: LazyListState) {
+private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listState: LazyListState, chatsTabClickSignal: Int = 0) {
   var scrollDirection by remember { mutableStateOf(ScrollDirection.Idle) }
   var previousIndex by remember { mutableStateOf(0) }
   var previousScrollOffset by remember { mutableStateOf(0) }
@@ -1146,10 +1252,106 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val searchShowingPopopxLink = remember { mutableStateOf(false) }
   val searchChatFilteredByPopopxLink = remember { mutableStateOf<Set<String>>(emptySet()) }
   val connectNameCandidate = remember { mutableStateOf<String?>(null) }
-  val chats = filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), activeFilter.value)
+  // `PopopxChatSearchRow` is collapsible: the filter bar's pinned magnifier opens it, "Close search"
+  // collapses it (and clears the text with it), the way the iOS top bar round 2 ruled.
+  val showsSearchRow = rememberSaveable { mutableStateOf(false) }
+  // `entries` is the search-scoped list before either filter axis — iOS `searchedEntries()`. The route
+  // capsules and the list axis are orthogonal, and each axis' counts use the other axis' denominator
+  // (ChatsListView.swift:543-548). Desktop keeps its original call untouched.
+  val entries = filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), null)
+  val routeFilter = remember { mutableStateOf(PopopxChatFilter.ALL) }
+  val ledgerSnapshot by if (appPlatform.isAndroid) {
+    val syntheticRevision by PopopxSyntheticInboxStore.shared.revision.collectAsState()
+    val offlineRevision by PopopxOfflineQueue.shared.revision.collectAsState()
+    produceState(
+      PopopxChatListLedgerSnapshot.Empty,
+      syntheticRevision,
+      offlineRevision,
+    ) {
+      value = PopopxChatListLedgerSnapshot.loadAsync()
+    }
+  } else {
+    remember { mutableStateOf(PopopxChatListLedgerSnapshot.Empty) }
+  }
+  val chats = if (appPlatform.isAndroid) {
+    PopopxChatListLedger.sortByEffectiveTimestamp(
+      entries.filter { popopxChatFilterMatches(routeFilter.value, it) && filtered(it, activeFilter.value) },
+      ledgerSnapshot,
+    )
+  } else {
+    filteredChats(searchShowingPopopxLink, searchChatFilteredByPopopxLink, searchText.value.text, allChats.value.toList(), activeFilter.value)
+  }
+  val entriesForChannelCounts = if (activeFilter.value == null) entries else entries.filter { filtered(it, activeFilter.value) }
+  val channelCounts = mapOf(
+    PopopxChatFilter.ALL to entriesForChannelCounts.size,
+    PopopxChatFilter.ONLINE to entriesForChannelCounts.count { popopxChatFilterMatches(PopopxChatFilter.ONLINE, it) },
+    PopopxChatFilter.MESH_OFFLINE to entriesForChannelCounts.count { popopxChatFilterMatches(PopopxChatFilter.MESH_OFFLINE, it) },
+    PopopxChatFilter.CHANNEL to entriesForChannelCounts.count { popopxChatFilterMatches(PopopxChatFilter.CHANNEL, it) },
+  )
+  val listOptions = if (appPlatform.isAndroid) {
+    val entriesForListCounts = if (routeFilter.value == PopopxChatFilter.ALL) entries else entries.filter { popopxChatFilterMatches(routeFilter.value, it) }
+    listOf(
+      PopopxListOption(null, stringResource(MR.strings.chat_list_all), null, entriesForListCounts.size),
+      PopopxListOption(ActiveFilter.Unread, stringResource(MR.strings.chats_filter_unread), null, entriesForListCounts.count { it.unreadTag })
+    ) + chatModel.userTags.value.map { tag ->
+      PopopxListOption(ActiveFilter.UserTag(tag), tag.chatTagText, tag.chatTagEmoji, entriesForListCounts.count { it.chatInfo.chatTags?.contains(tag.chatTagId) == true })
+    }
+  } else emptyList()
   val topBarLayout = appPlatform.isAndroid || !oneHandUI.value
-  val topPaddingToContent = topPaddingToContent(false) + if (appPlatform.isAndroid) AppBarHeight * fontSizeSqrtMultiplier else 0.dp
+  // On Android the Messages chrome is always drawn (PopopxMessagesHeader = status bar + AppBarHeight),
+  // so the list's leading spacer must match exactly that height. The one-hand preference never moves
+  // the Android top bar; the old formula added a second AppBarHeight when it was off, which left a
+  // ~56dp hole between the header and the filter capsules.
+  val topPaddingToContent = if (appPlatform.isAndroid) {
+    WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + AppBarHeight * fontSizeSqrtMultiplier
+  } else {
+    topPaddingToContent(false)
+  }
   val blankSpaceSize = if (!topBarLayout) WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + AppBarHeight * fontSizeSqrtMultiplier else topPaddingToContent
+  // Read outside the LazyColumn DSL: the phase needs Compose state, the list lambda is not @Composable.
+  val membershipPhase = rememberPopopxMembershipPhase()
+  val membershipExpiredBannerVisible = popopxExpiredHomeBadgeVisible(membershipPhase)
+  val agentIndex = PopopxAgentTaskStore.index(chats)
+  val searchingNow = searchText.value.text.isNotBlank()
+  val hasConversationChats = popopxHasConversationChats(entries)
+  val icebreakerDismissed = appPrefs.popopxIcebreakerDismissedProfiles.state
+  val showsIcebreaker = popopxShowsIcebreaker(
+    isAndroid = appPlatform.isAndroid,
+    searching = searchingNow,
+    hasConversationChats = hasConversationChats,
+    filtered = activeFilter.value != null,
+    dismissed = popopxIcebreakerDismissedFor(icebreakerDismissed.value, chatModel.currentUser.value?.userId),
+  )
+  var lastUnreadTargetChatId by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(chatsTabClickSignal) {
+    if (chatsTabClickSignal <= 0) return@LaunchedEffect
+    val unreadIndex = popopxNextUnreadChatIndex(chats, lastUnreadTargetChatId)
+    if (unreadIndex == null) {
+      lastUnreadTargetChatId = null
+      try {
+        listState.animateScrollToItem(0)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "chats tab scroll to top failed: ${e.message}")
+      }
+    } else {
+      lastUnreadTargetChatId = chats[unreadIndex].id
+      val target = popopxChatRowLazyIndex(
+        chatIndex = unreadIndex,
+        membershipExpiredBannerVisible = membershipExpiredBannerVisible,
+        hasAgentBar = !agentIndex.isEmpty,
+        showsIcebreaker = showsIcebreaker,
+      )
+      try {
+        listState.animateScrollToItem(target)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "chats tab scroll to unread failed: ${e.message}")
+      }
+    }
+  }
   LazyColumnWithScrollBar(
     if (topBarLayout) Modifier.imePadding() else Modifier,
     listState,
@@ -1162,7 +1364,7 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
           .zIndex(1f)
           .offset {
             val offsetMultiplier = if (!topBarLayout) 1 else -1
-            val y = if (searchText.value.text.isNotEmpty() || (appPlatform.isAndroid && keyboardState == KeyboardState.Opened) || scrollDirection == ScrollDirection.Up) {
+            val y = if (searchText.value.text.isNotEmpty() || (appPlatform.isAndroid && showsSearchRow.value) || (appPlatform.isAndroid && keyboardState == KeyboardState.Opened) || scrollDirection == ScrollDirection.Up) {
               if (listState.firstVisibleItemIndex == 0) -offsetMultiplier * listState.firstVisibleItemScrollOffset
               else -offsetMultiplier * blankSpaceSize.roundToPx()
             } else {
@@ -1189,66 +1391,118 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
             Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
           }
         } else {
-          ChatListSearchBar(listState, searchText, searchShowingPopopxLink, searchChatFilteredByPopopxLink, connectNameCandidate)
-          // top toolbar: search bar above, so on desktop the connect row goes above the tags
-          TagsOrConnectByName(searchText, connectNameCandidate) { candidate ->
-            ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
-            Divider()
-            TagsView(searchText)
+          // top toolbar. Android runs the iOS chrome: the collapsible search row sits in the filter
+          // bar's place once its pinned magnifier opens it; the name-connect row takes the bar's
+          // place while a candidate is pending, exactly like the desktop branch above. Desktop keeps
+          // its original tree byte-identical.
+          if (appPlatform.isAndroid) {
+            val candidate = connectNameCandidate.value
+            if (showsSearchRow.value) {
+              ChatListSearchBar(listState, searchText, searchShowingPopopxLink, searchChatFilteredByPopopxLink, connectNameCandidate,
+                onClose = { showsSearchRow.value = false })
+              if (candidate != null) {
+                ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
+              }
+            } else if (candidate != null) {
+              ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
+            } else {
+              PopopxChatFilterBar(
+                selection = routeFilter.value,
+                onSelect = { routeFilter.value = it },
+                channelCounts = channelCounts,
+                lists = listOptions,
+                listSelection = activeFilter.value,
+                onSelectList = { activeFilter.value = it },
+                onCreateList = {
+                  ModalManager.start.showModalCloseable { close ->
+                    TagListEditor(rhId = chatModel.remoteHostId(), close = close)
+                  }
+                },
+                rhId = chatModel.remoteHostId(),
+                hasUserLists = chatModel.userTags.value.isNotEmpty(),
+                onSearch = { showsSearchRow.value = true },
+              )
+            }
+          } else {
+            ChatListSearchBar(listState, searchText, searchShowingPopopxLink, searchChatFilteredByPopopxLink, connectNameCandidate)
+            TagsOrConnectByName(searchText, connectNameCandidate) { candidate ->
+              ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null)
+              Divider()
+              TagsView(searchText)
+            }
           }
           Divider()
-          // The plain-words connection tier, where iOS puts it in the home chrome: the app bar's status
-          // pill has no room for words on a phone, so the home page states the sentence here instead.
-          PopopxChatConnectivityStrip()
+          // The iOS home chrome's status row: relay capsule, Cabin pill, device-network pill and the
+          // membership capsule in one 4dp-gapped line, gutter-padded. Desktop keeps its plain-words strip.
+          if (appPlatform.isAndroid) {
+            PopopxHomeStatusRow(onBadgeClick = { showPopopxBadgePanel() })
+          } else {
+            PopopxChatConnectivityStrip()
+          }
         }
       }
     }
-    if (!oneHandUICardShown.value) {
+    // iOS has no one-hand control and Android now always uses the top bar, so the card would be a
+    // switch that cannot change anything. Desktop keeps it.
+    if (!oneHandUICardShown.value && !appPlatform.isAndroid) {
       item {
         ToggleChatListCard()
       }
     }
-    // one slot: an alert about a badge the user paid for outranks the pitch to get one
-    val alert = bannerBadgeAlert()
-    if (alert != null) {
-      item {
-        SideEffect { chatModel.chatListBanner = ChatListBanner.BadgeAlert }
-        Box(Modifier.zIndex(1f).padding(16.dp)) {
-          when (alert.kind) {
-            is BadgeAlertKind.SupportEnded ->
-              BadgeAlertBanner(stringResource(MR.strings.badges_support_ended), String.format(stringResource(MR.strings.badges_support_ended_on), alert.dateText))
-            is BadgeAlertKind.IssueFailed ->
-              BadgeAlertBanner(stringResource(MR.strings.badges_renewal_failed), renewalFailure(), warning = true)
-            is BadgeAlertKind.SubscriptionEnded ->
-              BadgeAlertBanner(stringResource(MR.strings.badges_subscription_ended_title), String.format(stringResource(MR.strings.badges_subscription_ended_on), alert.dateText))
-            is BadgeAlertKind.PaymentIssue ->
-              BadgeAlertBanner(stringResource(MR.strings.badges_payment_problem_title), stringResource(MR.strings.badges_payment_problem_subtitle), warning = true)
-            is BadgeAlertKind.SubscriptionCancelled ->
-              BadgeAlertBanner(stringResource(MR.strings.badges_subscription_cancelled_title), String.format(stringResource(MR.strings.badges_stays_until), alert.dateText))
-            is BadgeAlertKind.RenewalApproaching -> {
-              val price = renewalPrice()
-              if (price != null) {
-                BadgeAlertBanner(stringResource(MR.strings.badges_renews_soon), String.format(stringResource(MR.strings.badges_renews_on_for), alert.dateText, price))
-              } else {
-                BadgeAlertBanner(stringResource(MR.strings.badges_renews_soon), String.format(stringResource(MR.strings.badges_renews_on), alert.dateText))
+    // iOS has no list-top support banner, so Android shows none (ruling ①); desktop keeps the slot it
+    // has always rendered. One slot: an alert about a badge the user paid for outranks the pitch to get one.
+    if (!appPlatform.isAndroid) {
+      val alert = bannerBadgeAlert()
+      if (alert != null) {
+        item {
+          SideEffect { chatModel.chatListBanner = ChatListBanner.BadgeAlert }
+          Box(Modifier.zIndex(1f).padding(16.dp)) {
+            when (alert.kind) {
+              is BadgeAlertKind.SupportEnded ->
+                BadgeAlertBanner(stringResource(MR.strings.badges_support_ended), String.format(stringResource(MR.strings.badges_support_ended_on), alert.dateText))
+              is BadgeAlertKind.IssueFailed ->
+                BadgeAlertBanner(stringResource(MR.strings.badges_renewal_failed), renewalFailure(), warning = true)
+              is BadgeAlertKind.SubscriptionEnded ->
+                BadgeAlertBanner(stringResource(MR.strings.badges_subscription_ended_title), String.format(stringResource(MR.strings.badges_subscription_ended_on), alert.dateText))
+              is BadgeAlertKind.PaymentIssue ->
+                BadgeAlertBanner(stringResource(MR.strings.badges_payment_problem_title), stringResource(MR.strings.badges_payment_problem_subtitle), warning = true)
+              is BadgeAlertKind.SubscriptionCancelled ->
+                BadgeAlertBanner(stringResource(MR.strings.badges_subscription_cancelled_title), String.format(stringResource(MR.strings.badges_stays_until), alert.dateText))
+              is BadgeAlertKind.RenewalApproaching -> {
+                val price = renewalPrice()
+                if (price != null) {
+                  BadgeAlertBanner(stringResource(MR.strings.badges_renews_soon), String.format(stringResource(MR.strings.badges_renews_on_for), alert.dateText, price))
+                } else {
+                  BadgeAlertBanner(stringResource(MR.strings.badges_renews_soon), String.format(stringResource(MR.strings.badges_renews_on), alert.dateText))
+                }
               }
+              is BadgeAlertKind.PrepaidEnding, is BadgeAlertKind.Unknown -> {}
             }
-            is BadgeAlertKind.PrepaidEnding, is BadgeAlertKind.Unknown -> {}
+          }
+        }
+      } else if (chatModel.bannerSlotFree(ChatListBanner.BadgePitch) && !supporterBannerShown.value && noShownBadge() && chatModel.chats.value.size > 3) {
+        item {
+          SideEffect { chatModel.chatListBanner = ChatListBanner.BadgePitch }
+          Box(Modifier.zIndex(1f).padding(16.dp)) {
+            SupportPOPOPXBanner(
+              showDismiss = supporterBannerTapped.value,
+              onTap = {
+                appPrefs.supporterBannerTapped.set(true)
+                showPopopxBadgePanel()
+              },
+              onDismiss = ::showSupportPOPOPXDismissAlert
+            )
           }
         }
       }
-    } else if (chatModel.bannerSlotFree(ChatListBanner.BadgePitch) && !supporterBannerShown.value && noShownBadge() && chatModel.chats.value.size > 3) {
-      item {
-        SideEffect { chatModel.chatListBanner = ChatListBanner.BadgePitch }
-        Box(Modifier.zIndex(1f).padding(16.dp)) {
-          SupportPOPOPXBanner(
-            showDismiss = supporterBannerTapped.value,
-            onTap = {
-              appPrefs.supporterBannerTapped.set(true)
-              ModalManager.start.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(ModalManager.start, close) }
-            },
-            onDismiss = ::showSupportPOPOPXDismissAlert
-          )
+    }
+    // The expired-membership warning: Android renders no other list banner (ruling ①), so this slot is
+    // this round's own. It scrolls with the list while the status row's expired capsule stays pinned
+    // in the sticky header above. The words are the phase's (trial vs subscription).
+    if (membershipExpiredBannerVisible) {
+      item(key = "popopxMembershipExpiredBanner") {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
+          PopopxMembershipExpiredBanner(membershipPhase, onActivate = { showPopopxBadgePaywall(notice = true) })
         }
       }
     }
@@ -1256,7 +1510,6 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     // banners. Its index covers every running, awaiting and completed task — the bar is the task centre
     // now, so completed receipts keep the entry mounted; only a fully settled index hides it. Tapping a
     // row opens that conversation, where the card holds the buttons.
-    val agentIndex = PopopxAgentTaskStore.index(chats)
     if (!agentIndex.isEmpty) {
       item(key = "popopxActiveAgentBar") {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
@@ -1272,12 +1525,11 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     // "Empty" means no real conversation among the visible rows: the core seeds the local "Private notes"
     // folder, a demo contact with no messages, and hidden service chats, and none of them counts —
     // counting any of them would leave the card unreachable forever.
-    val searchingNow = searchText.value.text.isNotBlank()
-    val hasConversationChats = chats.any { chat ->
-      chat.chatInfo !is ChatInfo.Local && chat.chatItems.isNotEmpty()
-    }
-    val showsIcebreaker = appPlatform.isAndroid && !searchingNow && !hasConversationChats &&
-      activeFilter.value == null && !appPrefs.popopxIcebreakerDismissed.state.value
+    //
+    // The dismissal is per profile: a stale device-global boolean from an earlier install used to hide
+    // the guide for every account on the device, new profiles included. The pre-upgrade flag is
+    // deliberately not read — it cannot be attributed to a profile, and honouring it would keep the
+    // reported state (no guide, ever) for exactly the installs that hit it.
     if (showsIcebreaker) {
       item(key = "popopxIcebreaker") {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -1285,37 +1537,57 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
             onGuide = { connectIfOpenedViaUri(null, popopxTeamUri, chatModel) },
             onTools = { showPopopxPrivateToolsSheet() },
             onMyQR = { showPopopxMyAddress(chatModel) },
-            onDismiss = { appPrefs.popopxIcebreakerDismissed.set(true) },
+            onDismiss = {
+              appPrefs.popopxIcebreakerDismissedProfiles.set(
+                popopxDismissIcebreaker(icebreakerDismissed.value, chatModel.currentUser.value?.userId)
+              )
+            },
           )
         }
       }
     }
-    if (appPlatform.isAndroid && !showsIcebreaker && chats.isEmpty() && (searchingNow || allChats.value.isEmpty())) {
+    // The iOS empty state is content of the list, not a centred banner, and it answers "why is it
+    // empty" for three states: no search hit, no chats at all, no chats under the current route or
+    // list axis. `listScoped` runs on the opposite (list) axis so a stocked list is never described
+    // as an empty one — the same distinction iOS draws (ChatsListView.swift:2081-2145).
+    if (appPlatform.isAndroid && !showsIcebreaker && chats.isEmpty()) {
       item {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        val fuseOn by remember { PopopxMeshKillSwitch.shared.isEnabled }.collectAsState()
+        val radioUsable = rememberPopopxMessagesStatus().radio.isUsable
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
           PopopxChatsEmptyState(
             searching = searchingNow,
-            query = searchText.value.text.trim()
+            query = searchText.value.text.trim(),
+            hasAnyChat = allChats.value.isNotEmpty(),
+            filter = routeFilter.value,
+            listScoped = if (activeFilter.value == null) null else entries.count { filtered(it, activeFilter.value) },
+            fuseOn = fuseOn,
+            radioUsable = radioUsable,
           )
         }
       }
     }
-    itemsIndexed(chats, key = { _, chat -> chat.remoteHostId to chat.id }) { index, chat ->
+    itemsIndexed(chats, key = { _, chat -> chat.remoteHostId to chat.id }, contentType = { _, _ -> "chatRow" }) { index, chat ->
       val nextChatSelected = remember(chat.id, chats) { derivedStateOf {
         chatModel.chatId.value != null && chats.getOrNull(index + 1)?.id == chatModel.chatId.value
       } }
-      ChatListNavLinkView(chat, nextChatSelected)
+      ChatListNavLinkView(chat, nextChatSelected, ledgerSnapshot)
     }
-    if (!addressCreationCardShown.value) {
+    // The legacy two-tile "create link / connect" card is not on iOS; Android drops it too (the actions
+    // live in the new-chat flow there). Desktop keeps it.
+    if (!addressCreationCardShown.value && !appPlatform.isAndroid) {
       item {
         ChatListFeatureCards()
       }
     }
     if (appPlatform.isAndroid) {
-      item { Spacer(if (!topBarLayout) Modifier.windowInsetsTopHeight(WindowInsets.statusBars) else Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
+      // The floating glass tab bar covers the window bottom now, so the list's trailing band is the
+      // bar reserve (already navigation-inset inclusive) instead of the bare navigation inset.
+      item { Spacer(if (!topBarLayout) Modifier.windowInsetsTopHeight(WindowInsets.statusBars) else Modifier.height(LocalPopopxTabBarReserve.current)) }
     }
   }
-  if (chats.isEmpty() && chatModel.chats.value.isNotEmpty() && !(appPlatform.isAndroid && searchText.value.text.isNotBlank())) {
+  // Android draws emptiness as the in-list card above; the centred banner survives for desktop only.
+  if (!appPlatform.isAndroid && chats.isEmpty() && chatModel.chats.value.isNotEmpty() && !(appPlatform.isAndroid && searchText.value.text.isNotBlank())) {
     Box(Modifier.fillMaxSize().imePadding().padding(horizontal = DEFAULT_PADDING), contentAlignment = Alignment.Center) {
       NoChatsView(searchText = searchText)
     }
@@ -1337,6 +1609,28 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     searchText.value = TextFieldValue("")
   }
 }
+
+internal fun popopxChatHasUnread(chat: Chat): Boolean =
+  chat.chatStats.unreadCount > 0 || chat.unreadTag
+
+internal fun popopxNextUnreadChatIndex(chats: List<Chat>, lastScrolledChatId: String?): Int? {
+  val unreadIndices = chats.indices.filter { popopxChatHasUnread(chats[it]) }
+  if (unreadIndices.isEmpty()) return null
+  if (lastScrolledChatId == null) return unreadIndices.first()
+  val previous = unreadIndices.indexOfFirst { chats[it].id == lastScrolledChatId }
+  if (previous < 0) return unreadIndices.first()
+  return unreadIndices[(previous + 1) % unreadIndices.size]
+}
+
+internal fun popopxChatRowLazyIndex(
+  chatIndex: Int,
+  membershipExpiredBannerVisible: Boolean,
+  hasAgentBar: Boolean,
+  showsIcebreaker: Boolean,
+): Int = chatIndex + 2 +
+  (if (membershipExpiredBannerVisible) 1 else 0) +
+  (if (hasAgentBar) 1 else 0) +
+  (if (showsIcebreaker) 1 else 0)
 
 // Default top-level part used to complete a bare name typed in the search field (search field only;
 // the message parser and the wire format are unchanged).
@@ -1748,13 +2042,15 @@ fun filteredChats(
   searchText: String,
   chats: List<Chat>,
   activeFilter: ActiveFilter? = null,
+  hidden: (Chat) -> Boolean = ::popopxHiddenChat,
 ): List<Chat> {
   // The official configuration conversations never enter this list, whichever branch builds it. iOS states the
   // exclusion once for the same reason: its Messages list and its search results are both produced by
   // `searchedEntries` (ChatsListView.swift:494-501), so a rule that lives in only one of the two branches would
   // leak the conversation through the other. The predicate answers false before it reads anything on desktop,
-  // where no such conversation can exist.
-  val visible = chats.filterNot(::popopxServerConfigHiddenChat)
+  // where no such conversation can exist. `hidden` is a parameter so the exclusion can be pinned by a test that
+  // cannot mint a store-recorded id off Android.
+  val visible = chats.filterNot(hidden)
   val linkChatIds = searchChatFilteredByPopopxLink.value
   return if (linkChatIds.isNotEmpty()) {
     visible.filter { it.id in linkChatIds }

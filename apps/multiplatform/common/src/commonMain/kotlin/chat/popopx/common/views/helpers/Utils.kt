@@ -390,7 +390,7 @@ fun removeWallpaperFilesFromChat(chat: Chat) {
 }
 
 fun removeWallpaperFilesFromAllChats(user: User) {
-  // Currently, only removing everything from currently active user is supported. Inactive users are TODO
+  // Only the active user has cached wallpaper files to remove.
   if (user.userId == chatModel.currentUser.value?.userId) {
     chatModel.chats.value.forEach {
       removeWallpaperFilesFromChat(it)

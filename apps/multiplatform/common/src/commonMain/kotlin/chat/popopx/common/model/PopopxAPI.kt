@@ -1,8 +1,32 @@
 package chat.popopx.common.model
 
+import chat.popopx.common.mesh.PopopxAckBoundaryNormalizer
+import chat.popopx.common.mesh.PopopxBlindRelayProductionHost
+import chat.popopx.common.mesh.PopopxBridgeRelaySource
+import chat.popopx.common.mesh.PopopxMeshBridgeAck
+import chat.popopx.common.mesh.PopopxMeshBridgeCarrier
+import chat.popopx.common.mesh.PopopxMessageRouter
+import chat.popopx.common.mesh.PopopxOfflineQueueReconciler
+import chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery
+import chat.popopx.common.mesh.PopopxMeshCarrierStartupScrub
+import chat.popopx.common.mesh.PopopxMeshContactLinkStore
+import chat.popopx.common.mesh.PopopxMeshControlFrame
+import chat.popopx.common.mesh.PopopxMeshIdentityExchange
+import chat.popopx.common.mesh.PopopxMeshSecretStore
+import chat.popopx.common.mesh.PopopxMeshWireBinding
+import chat.popopx.common.mesh.PopopxReverseMeshBridgeCodec
+import chat.popopx.common.mesh.PopopxReverseMeshBridgeWire
+import chat.popopx.common.mesh.PopopxReverseMeshRuntime
+import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.mesh.PopopxSyntheticInboxReconciler
+import chat.popopx.common.mesh.PopopxSyntheticInboxStore
+import chat.popopx.common.mesh.PopopxSyntheticInboxWireBindingResult
 import SectionItemView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
+import chat.popopx.common.cfgsec.PopopxShortLinkPin
+import chat.popopx.common.cfgsec.PopopxShortLinkRosterCache
+import chat.popopx.common.cfgsec.popopxServerConfigHiddenChatId
 import chat.popopx.common.views.helpers.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -17,10 +41,15 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.commerce.PopopxMembershipAction
+import chat.popopx.common.commerce.PopopxMembershipGate
+import chat.popopx.common.commerce.PopopxBotOrders
+import chat.popopx.common.commerce.popopxMembershipAllowsSend
 import chat.popopx.common.model.ChatController.getNetCfg
 import chat.popopx.common.model.ChatController.setNetCfg
 import chat.popopx.common.model.ChatModel.changingActiveUserMutex
 import chat.popopx.common.model.GroupFeature.Files
+import chat.popopx.common.autoreply.popopxAutoReplyObserveIncoming
 import chat.popopx.common.eco.PopopxEcoRuntime
 import chat.popopx.common.eco.popopxEcoObserveIncoming
 import chat.popopx.common.eco.popopxNodeArtifact
@@ -31,11 +60,13 @@ import chat.popopx.common.model.SMPProxyFallback.AllowProtected
 import chat.popopx.common.model.SMPProxyMode.Always
 import dev.icerock.moko.resources.compose.painterResource
 import chat.popopx.common.platform.*
+import chat.popopx.common.signal.PopopxSilentChatMask
+import chat.popopx.common.signal.PopopxSilentSignalingRouter
+import chat.popopx.common.signal.popopxHidesSilentChat
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.badges.BadgeStore
 import chat.popopx.common.views.badges.BadgeStoreError
 import chat.popopx.common.views.call.*
-import chat.popopx.common.views.chat.item.contentModerationPostLink
 import chat.popopx.common.views.chat.item.showContentBlockedAlert
 import chat.popopx.common.views.chat.item.showQuotedItemDoesNotExistAlert
 import chat.popopx.common.views.chatlist.openGroupChat
@@ -43,8 +74,6 @@ import chat.popopx.common.views.database.deleteDatabaseBackups
 import chat.popopx.common.views.migration.MigrationFileLinkData
 import chat.popopx.common.views.onboarding.OnboardingStage
 import chat.popopx.common.views.usersettings.*
-import chat.popopx.common.views.usersettings.networkAndServers.defaultConditionsLink
-import chat.popopx.common.views.usersettings.networkAndServers.serverHostname
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration
 import chat.popopx.res.*
@@ -135,7 +164,7 @@ class AppPreferences {
   val privacyVerifyPopopxNames = mkBoolPreference(SHARED_PREFS_PRIVACY_VERIFY_POPOPX_NAMES, false)
   val privacyLinkPreviewsShowAlert = mkBoolPreference(SHARED_PREFS_PRIVACY_LINK_PREVIEWS_SHOW_ALERT, true)
   val privacySanitizeLinks = mkBoolPreference(SHARED_PREFS_PRIVACY_SANITIZE_LINKS, false)
-  // TODO remove
+  // Legacy preference retained for existing installs.
   val privacyChatListOpenLinks = mkEnumPreference(SHARED_PREFS_PRIVACY_CHAT_LIST_OPEN_LINKS, PrivacyChatListOpenLinksMode.ASK) { PrivacyChatListOpenLinksMode.values().firstOrNull { it.name == this } }
   val popopxLinkMode: SharedPreference<PopopxLinkMode> = mkSafeEnumPreference(SHARED_PREFS_PRIVACY_POPOPX_LINK_MODE, PopopxLinkMode.default)
   val privacyShowChatPreviews = mkBoolPreference(SHARED_PREFS_PRIVACY_SHOW_CHAT_PREVIEWS, true)
@@ -205,8 +234,12 @@ class AppPreferences {
   val addressCreationCardShown = mkBoolPreference(SHARED_PREFS_ADDRESS_CREATION_CARD_SHOWN, false)
   val supporterBannerShown = mkBoolPreference(SHARED_PREFS_SUPPORTER_BANNER_SHOWN, false)
   val supporterBannerTapped = mkBoolPreference(SHARED_PREFS_SUPPORTER_BANNER_TAPPED, false)
-  /** The first-run icebreaker card on the empty Messages page; dismissed once, never shown again. */
-  val popopxIcebreakerDismissed = mkBoolPreference(SHARED_PREFS_POPOPX_ICEBREAKER_DISMISSED, false)
+  /**
+   * The first-run icebreaker card on the empty Messages page, stored as the comma-separated ids of the
+   * profiles that dismissed it. A device-global boolean here used to hide the guide for every account
+   * on the install, so a new profile never saw it — the dismissal belongs to the account that made it.
+   */
+  val popopxIcebreakerDismissedProfiles = mkStrPreference(SHARED_PREFS_POPOPX_ICEBREAKER_DISMISSED_PROFILES, null)
   /** The Cabin tab's first-use guide card; dismissed once, never shown again. */
   val popopxCabinGuideSeen = mkBoolPreference(SHARED_PREFS_POPOPX_CABIN_GUIDE_SEEN, false)
   val showMuteProfileAlert = mkBoolPreference(SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT, true)
@@ -215,6 +248,9 @@ class AppPreferences {
   val appUpdateChannel = mkEnumPreference(SHARED_PREFS_APP_UPDATE_CHANNEL, AppUpdatesChannel.DISABLED) { AppUpdatesChannel.entries.firstOrNull { it.name == this } }
   val appSkippedUpdate = mkStrPreference(SHARED_PREFS_APP_SKIPPED_UPDATE, "")
   val appUpdateNoticeShown = mkBoolPreference(SHARED_PREFS_APP_UPDATE_NOTICE_SHOWN, false)
+  val androidSkippedUpdateVersion = mkStrPreference(SHARED_PREFS_ANDROID_SKIPPED_UPDATE_VERSION, "")
+  val androidUpdateRateLimitUntil = mkLongPreference(SHARED_PREFS_ANDROID_UPDATE_RATE_LIMIT_UNTIL, 0L)
+  val meshKeepAliveEnabled = mkBoolPreference(SHARED_PREFS_MESH_KEEP_ALIVE_ENABLED, false)
 
   val onboardingStage = mkEnumPreference(SHARED_PREFS_ONBOARDING_STAGE, OnboardingStage.OnboardingComplete) { OnboardingStage.values().firstOrNull { it.name == this } }
   val migrationToStage = mkStrPreference(SHARED_PREFS_MIGRATION_TO_STAGE, null)
@@ -284,7 +320,14 @@ class AppPreferences {
   val iosCallKitEnabled = mkBoolPreference(SHARED_PREFS_IOS_CALL_KIT_ENABLED, true)
   val iosCallKitCallsInRecents = mkBoolPreference(SHARED_PREFS_IOS_CALL_KIT_CALLS_IN_RECENTS, false)
 
-  val oneHandUI = mkBoolPreference(SHARED_PREFS_ONE_HAND_UI, true)
+  // iOS parity (Phase 2 ruling, 2026-12-05): conversations and pushed pages always use the standard
+  // top navigation bar, so Android reads this as false even for installs that stored `true` — the
+  // one-hand arrangement is what pinned the chat toolbar, the address page and the badge panel to
+  // the bottom. Desktop keeps its stored/default value; the snapshot suite drives it explicitly.
+  val oneHandUI = SharedPreference(
+    get = fun() = if (appPlatform.isAndroid) false else settings.getBoolean(SHARED_PREFS_ONE_HAND_UI, true),
+    set = fun(value) = settings.putBoolean(SHARED_PREFS_ONE_HAND_UI, value)
+  )
   val chatBottomBar = mkBoolPreference(SHARED_PREFS_CHAT_BOTTOM_BAR, true)
   val chatLayout = SharedPreference(
     get = fun() = ChatLayoutMode.fromText(settings.getString(SHARED_PREFS_CHAT_LAYOUT, ChatLayoutMode.Classic.text)),
@@ -429,7 +472,7 @@ class AppPreferences {
     private const val SHARED_PREFS_PRIVACY_VERIFY_POPOPX_NAMES = "PrivacyVerifyPopopxNames"
     private const val SHARED_PREFS_PRIVACY_LINK_PREVIEWS_SHOW_ALERT = "PrivacyLinkPreviewsShowAlert"
     private const val SHARED_PREFS_PRIVACY_SANITIZE_LINKS = "PrivacySanitizeLinks"
-    private const val SHARED_PREFS_PRIVACY_CHAT_LIST_OPEN_LINKS = "ChatListOpenLinks" // TODO remove
+    private const val SHARED_PREFS_PRIVACY_CHAT_LIST_OPEN_LINKS = "ChatListOpenLinks"
     private const val SHARED_PREFS_PRIVACY_POPOPX_LINK_MODE = "PrivacyPopopxLinkMode"
     private const val SHARED_PREFS_PRIVACY_SHOW_CHAT_PREVIEWS = "PrivacyShowChatPreviews"
     private const val SHARED_PREFS_PRIVACY_SHOW_SIGNATURE = "PrivacyShowSignature"
@@ -448,6 +491,9 @@ class AppPreferences {
     private const val SHARED_PREFS_CHAT_ARCHIVE_TIME = "ChatArchiveTime"
     private const val SHARED_PREFS_APP_LANGUAGE = "AppLanguage"
     private const val SHARED_PREFS_APP_UPDATE_CHANNEL = "AppUpdateChannel"
+    private const val SHARED_PREFS_ANDROID_SKIPPED_UPDATE_VERSION = "AndroidSkippedUpdateVersion"
+    private const val SHARED_PREFS_ANDROID_UPDATE_RATE_LIMIT_UNTIL = "AndroidUpdateRateLimitUntil"
+    private const val SHARED_PREFS_MESH_KEEP_ALIVE_ENABLED = "MeshKeepAliveEnabled"
     private const val SHARED_PREFS_APP_SKIPPED_UPDATE = "AppSkippedUpdate"
     private const val SHARED_PREFS_APP_UPDATE_NOTICE_SHOWN = "AppUpdateNoticeShown"
     private const val SHARED_PREFS_ONBOARDING_STAGE = "OnboardingStage"
@@ -491,7 +537,7 @@ class AppPreferences {
     private const val SHARED_PREFS_ADDRESS_CREATION_CARD_SHOWN = "AddressCreationCardShown"
     private const val SHARED_PREFS_SUPPORTER_BANNER_SHOWN = "SupporterBannerShown"
     private const val SHARED_PREFS_SUPPORTER_BANNER_TAPPED = "SupporterBannerTapped"
-    private const val SHARED_PREFS_POPOPX_ICEBREAKER_DISMISSED = "PopopxIcebreakerDismissed"
+    private const val SHARED_PREFS_POPOPX_ICEBREAKER_DISMISSED_PROFILES = "PopopxIcebreakerDismissedProfiles"
     private const val SHARED_PREFS_POPOPX_CABIN_GUIDE_SEEN = "PopopxCabinGuideSeen"
     private const val SHARED_PREFS_SHOW_MUTE_PROFILE_ALERT = "ShowMuteProfileAlert"
     private const val SHARED_PREFS_SHOW_REPORTS_IN_SUPPORT_CHAT_ALERT = "ShowReportsInSupportChatAlert"
@@ -547,6 +593,25 @@ class AppPreferences {
 
 private const val MESSAGE_TIMEOUT: Int = 300_000_000
 
+/** iOS `appChatItemDedupID`: one stable row identity shared by every inbound channel. */
+internal fun popopxAppChatItemDedupId(
+  userId: Long,
+  chatType: ChatType,
+  apiId: Long,
+  itemId: Long,
+  updatedMs: Long,
+): String = "app:$userId:${chatType.type}:$apiId:$itemId:$updatedMs"
+
+/** Result of a send that must not raise a modal dialog; the caller decides how to recover. */
+sealed class PopopxSendOutcome {
+  class Sent(val chatItems: List<AChatItem>) : PopopxSendOutcome()
+  class Failed(
+    val contactNotReady: Boolean,
+    val membershipRefused: Boolean,
+    val responseType: String,
+  ) : PopopxSendOutcome()
+}
+
 object ChatController {
   private var chatCtrl: ChatCtrl? = -1
   // Spec: spec/state.md#appPrefs
@@ -555,6 +620,7 @@ object ChatController {
   val messagesChannel: Channel<API> = Channel()
 
   val chatModel = ChatModel
+  private val shortLinkRoster = PopopxShortLinkRosterCache()
   private var receiverJob: Job? = null
   var lastMsgReceivedTimestamp: Long = System.currentTimeMillis()
     private set
@@ -729,6 +795,10 @@ object ChatController {
         getUserChatData(null)
         appPrefs.chatLastStart.set(Clock.System.now())
         chatModel.chatRunning.value = true
+        // Restore the silent-signalling pending table (and mask the connections it names) before the
+        // receiver starts: a redemption leg interrupted by a process death resumes here, and its temp
+        // rows must not flash into a list while the events below are already flowing.
+        PopopxSilentSignalingRouter.shared.loadIfNeeded()
         startReceiver()
         setLocalDeviceName(appPrefs.deviceNameForRemoteAccess.get()!!)
         if (appPreferences.onboardingStage.get() == OnboardingStage.OnboardingComplete && !chatModel.controller.appPrefs.privacyDeliveryReceiptsSet.get()) {
@@ -739,6 +809,7 @@ object ChatController {
         withContext(Dispatchers.Main) {
           val chats = apiGetChats(null)
           chatModel.chatsContext.updateChats(chats)
+          PopopxMeshBridgeProductionDelivery.restoreBridgeIncomingChatRows()
         }
         Log.d(TAG, "startChat: running")
       }
@@ -764,6 +835,7 @@ object ChatController {
       chatModel.localUserCreated.value = false
       appPrefs.chatLastStart.set(Clock.System.now())
       chatModel.chatRunning.value = true
+      PopopxSilentSignalingRouter.shared.loadIfNeeded()
       startReceiver()
       setLocalDeviceName(appPrefs.deviceNameForRemoteAccess.get()!!)
       Log.d(TAG, "startChat: started without user")
@@ -828,6 +900,9 @@ object ChatController {
     withContext(Dispatchers.Main) {
       val chats = apiGetChats(rhId)
       chatModel.chatsContext.updateChats(chats, keepingChatId = keepingChatId)
+      if (rhId == null) {
+        PopopxMeshBridgeProductionDelivery.restoreBridgeIncomingChatRows()
+      }
     }
     chatModel.userTags.value = if (hasUser) apiGetChatTags(rhId) ?: emptyList() else emptyList()
     chatModel.activeChatTagFilter.value = null
@@ -838,6 +913,7 @@ object ChatController {
   // Spec: spec/api.md#startReceiver
   private fun startReceiver() {
     Log.d(TAG, "ChatController startReceiver")
+    PopopxSharedMessageDeduplicator.shared.preload()
     if (receiverJob != null || chatCtrl == null) return
     receiverJob = CoroutineScope(Dispatchers.IO).launch {
       var releaseLock: (() -> Unit) = {}
@@ -934,6 +1010,47 @@ object ChatController {
     }
   }
 
+  /**
+   * Silent SMP failover for the creation/connect flows: the command is re-issued while the answer
+   * stays a retryable network failure, with no dialog between attempts (see [PopopxSmpFailover]).
+   * The terminal outcome is the caller's: an answer passes through exactly as [sendCmdWithRetry]
+   * would return it, an exhausted run returns null after raising the caller's single aggregated
+   * notice, and a cancelled operation returns null silently.
+   */
+  private suspend fun sendCmdSilentlyFailover(
+    rhId: Long?,
+    cmd: CC,
+    isActive: () -> Boolean = { true },
+    onProgress: ((index: Int, total: Int) -> Unit)? = null,
+    onExhausted: ((attempts: Int) -> Unit)? = null,
+    log: Boolean = true,
+  ): API? {
+    val outcome = PopopxSmpFailover.run(
+      attempt = { sendCmd(rhId, cmd, log = log) },
+      isRetryable = { r -> r is API.Error && retryableNetworkErrorAlert(r.err) != null },
+      isActive = isActive,
+      onAttempt = onProgress,
+      onExhausted = onExhausted,
+    )
+    return when (outcome) {
+      is SmpFailoverOutcome.Answered -> outcome.result
+      is SmpFailoverOutcome.Exhausted -> {
+        Log.i(TAG, "silent SMP failover exhausted after ${outcome.attempts} attempts: ${cmd.cmdType}")
+        null
+      }
+      SmpFailoverOutcome.Cancelled -> null
+    }
+  }
+
+  /** The one aggregated notice a silent failover raises after every attempt failed: no server
+   * named, just what the user can act on (the iOS twin's host-free copy rule). */
+  private fun smpFailoverExhaustedAlert() {
+    AlertManager.shared.showAlertMsg(
+      generalGetString(MR.strings.connection_error),
+      generalGetString(MR.strings.smp_servers_unreachable_try_later)
+    )
+  }
+
   private fun showRetryAlert(alert: Pair<StringResource, String>, onCancel: () -> Unit, onRetry: () -> Unit) {
     AlertManager.shared.showAlertDialog(
       title = generalGetString(alert.first),
@@ -950,7 +1067,7 @@ object ChatController {
     val e = err.agentError
     when (e) {
       is AgentErrorType.BROKER -> {
-        val message = { String.format(generalGetString(MR.strings.network_error_desc), serverHostname(e.brokerAddress)) }
+        val message = { String.format(generalGetString(MR.strings.network_error_desc), popopxDisplayServer(e.brokerAddress)) }
         return when (e.brokerErr) {
           is BrokerErrorType.TIMEOUT -> MR.strings.connection_timeout to message()
           is BrokerErrorType.NETWORK -> if (e.brokerErr.networkError is NetworkError.UnknownCAError) null else MR.strings.connection_error to message()
@@ -959,7 +1076,7 @@ object ChatController {
       }
       is AgentErrorType.SMP ->
         if (e.smpErr is SMPErrorType.PROXY && e.smpErr.proxyErr is ProxyError.BROKER) {
-          val message = { String.format(generalGetString(MR.strings.smp_proxy_error_connecting), serverHostname(e.serverAddress)) }
+          val message = { String.format(generalGetString(MR.strings.smp_proxy_error_connecting), popopxDisplayServer(e.serverAddress)) }
           return when (e.smpErr.proxyErr.brokerErr) {
             is BrokerErrorType.TIMEOUT -> MR.strings.private_routing_timeout to message()
             is BrokerErrorType.NETWORK -> if (e.smpErr.proxyErr.brokerErr.networkError is NetworkError.UnknownCAError) null else MR.strings.private_routing_error to message()
@@ -968,7 +1085,7 @@ object ChatController {
         }
       is AgentErrorType.PROXY ->
         if (e.proxyErr is ProxyClientError.ProxyProtocolError && e.proxyErr.protocolErr is SMPErrorType.PROXY) {
-          val message = { String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), serverHostname(e.proxyServer), serverHostname(e.relayServer)) }
+          val message = { String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), popopxDisplayServer(e.proxyServer), popopxDisplayServer(e.relayServer)) }
           return when (e.proxyErr.protocolErr.proxyErr) {
             is ProxyError.BROKER ->
               when (e.proxyErr.protocolErr.proxyErr.brokerErr) {
@@ -1207,6 +1324,7 @@ object ChatController {
 
   suspend fun apiGetChats(rh: Long?): List<Chat> {
     val userId = kotlin.runCatching { currentUserId("apiGetChats") }.getOrElse { return emptyList() }
+    PopopxMeshCarrierStartupScrub.ensure(rh)
     val r = sendCmd(rh, CC.ApiGetChats(userId))
     if (r is API.Result && r.res is CR.ApiChats) return if (rh == null) r.res.chats else r.res.chats.map { it.copy(remoteHostId = rh) }
     Log.e(TAG, "failed getting the list of chats: ${r.responseType} ${r.details}")
@@ -1224,6 +1342,7 @@ object ChatController {
   }
 
   suspend fun apiGetChat(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, contentTag: MsgContentTag? = null, pagination: ChatPagination, search: String = ""): Pair<Chat, NavigationInfo>? {
+    PopopxMeshCarrierStartupScrub.ensure(rh)
     val r = sendCmd(rh, CC.ApiGetChat(type, id, scope, contentTag, pagination, search))
     if (r is API.Result && r.res is CR.ApiChat) return if (rh == null) r.res.chat to r.res.navInfo else r.res.chat.copy(remoteHostId = rh) to r.res.navInfo
     Log.e(TAG, "apiGetChat bad response: ${r.responseType} ${r.details}")
@@ -1267,8 +1386,27 @@ object ChatController {
   suspend fun apiReorderChatTags(rh: Long?, tagIds: List<Long>) = sendCommandOkResp(rh, CC.ApiReorderChatTags(tagIds))
 
   suspend fun apiSendMessages(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, sendAsGroup: Boolean = false, live: Boolean = false, ttl: Int? = null, sign: Boolean = false, composedMessages: List<ComposedMessage>): List<AChatItem>? {
+    // The fail-closed guard of the expired trial sits at this dispatch, not only in the composer:
+    // share intents, notification replies and internal senders all funnel through here, and a
+    // refused send must never reach SMP. A blocked call answers the "trial expired" error state
+    // (null result + the paywall requested by the gate). Protocol machine lines (redemption
+    // REQ/ACK receipts, badge grants) are exempt inside the predicate — a locked trial must still
+    // be able to redeem its way out.
+    if (!popopxMembershipAllowsSend(type, composedMessages = composedMessages)) return null
     val cmd = CC.ApiSendMessages(type, id, scope, sendAsGroup, live, ttl, sign, composedMessages)
     return processSendMessageCmd(rh, cmd)
+  }
+
+  suspend fun apiSendMessagesQuiet(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, sendAsGroup: Boolean = false, live: Boolean = false, ttl: Int? = null, sign: Boolean = false, composedMessages: List<ComposedMessage>): PopopxSendOutcome {
+    if (!popopxMembershipAllowsSend(type, composedMessages = composedMessages)) {
+      return PopopxSendOutcome.Failed(contactNotReady = false, membershipRefused = true, responseType = "membership")
+    }
+    val cmd = CC.ApiSendMessages(type, id, scope, sendAsGroup, live, ttl, sign, composedMessages)
+    val r = sendCmd(rh, cmd, log = false)
+    if (r is API.Result && r.res is CR.NewChatItems) return PopopxSendOutcome.Sent(r.res.chatItems)
+    val notReady = ((r as? API.Error)?.err as? ChatError.ChatErrorChat)?.errorType is ChatErrorType.ContactNotReady
+    Log.w(TAG, "apiSendMessagesQuiet failed contactNotReady=$notReady response=${r.responseType}")
+    return PopopxSendOutcome.Failed(contactNotReady = notReady, membershipRefused = false, responseType = r.responseType)
   }
 
   private suspend fun processSendMessageCmd(rh: Long?, cmd: CC): List<AChatItem>? {
@@ -1326,11 +1464,13 @@ object ChatController {
   }
 
   suspend fun apiForwardChatItems(rh: Long?, toChatType: ChatType, toChatId: Long, toScope: GroupChatScope?, sendAsGroup: Boolean = false, fromChatType: ChatType, fromChatId: Long, fromScope: GroupChatScope?, itemIds: List<Long>, ttl: Int?): List<ChatItem>? {
+    if (!popopxMembershipAllowsSend(toChatType)) return null
     val cmd = CC.ApiForwardChatItems(toChatType, toChatId, toScope, sendAsGroup, fromChatType, fromChatId, fromScope, itemIds, ttl)
     return processSendMessageCmd(rh, cmd)?.map { it.chatItem }
   }
 
   suspend fun apiShareChatMsgContent(rh: Long?, shareChatType: ChatType, shareChatId: Long, toChatType: ChatType, toChatId: Long, toScope: GroupChatScope?, sendAsGroup: Boolean): MsgContent? {
+    if (!popopxMembershipAllowsSend(toChatType)) return null
     val r = sendCmd(rh, CC.ApiShareChatMsgContent(shareChatType, shareChatId, toChatType, toChatId, toScope, sendAsGroup))
     if (r is API.Result && r.res is CR.ChatMsgContent) return r.res.msgContent
     apiErrorAlert("apiShareChatMsgContent", generalGetString(MR.strings.error_sharing_channel), r)
@@ -1338,6 +1478,7 @@ object ChatController {
   }
 
   suspend fun apiShareMyAddress(rh: Long?, toChatType: ChatType, toChatId: Long, toScope: GroupChatScope?, sendAsGroup: Boolean): MsgContent? {
+    if (!popopxMembershipAllowsSend(toChatType)) return null
     val r = sendCmd(rh, CC.ApiShareMyAddress(toChatType, toChatId, toScope, sendAsGroup))
     if (r is API.Result && r.res is CR.ChatMsgContent) return r.res.msgContent
     apiErrorAlert("apiShareMyAddress", generalGetString(MR.strings.error_sharing_address), r)
@@ -1352,6 +1493,8 @@ object ChatController {
   }
 
   suspend fun apiUpdateChatItem(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemId: Long, updatedMessage: UpdatedMessage, live: Boolean = false): AChatItem? {
+    // An edit re-sends the updated message to SMP — same guard as a new send.
+    if (!popopxMembershipAllowsSend(type)) return null
     val r = sendCmd(rh, CC.ApiUpdateChatItem(type, id, scope, itemId, updatedMessage, live))
     when {
       r is API.Result && r.res is CR.ChatItemUpdated -> return r.res.chatItem
@@ -1393,6 +1536,14 @@ object ChatController {
     val r = sendCmd(rh, CC.ApiDeleteChatItem(type, id, scope, itemIds, mode))
     if (r is API.Result && r.res is CR.ChatItemsDeleted) return r.res.chatItemDeletions
     apiErrorAlert("apiDeleteChatItems", generalGetString(MR.strings.error_deleting_message), r)
+    return null
+  }
+
+  /** Internal deletion for silent host legs: no terminal/UI noise and no alert on a lost race. */
+  suspend fun apiDeleteChatItemsQuiet(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemIds: List<Long>, mode: CIDeleteMode): List<ChatItemDeletion>? {
+    val r = sendCmd(rh, CC.ApiDeleteChatItem(type, id, scope, itemIds, mode), log = false)
+    if (r is API.Result && r.res is CR.ChatItemsDeleted) return r.res.chatItemDeletions
+    Log.w(TAG, "apiDeleteChatItemsQuiet failed response=${r.responseType}")
     return null
   }
 
@@ -1664,15 +1815,37 @@ object ChatController {
     return null
   }
 
-  suspend fun apiAddContact(rh: Long?, incognito: Boolean): Pair<Pair<CreatedConnLink, PendingContactConnection>?, (() -> Unit)?> {
+  suspend fun apiAddContact(rh: Long?, incognito: Boolean, onProgress: ((index: Int, total: Int) -> Unit)? = null): Pair<Pair<CreatedConnLink, PendingContactConnection>?, (() -> Unit)?> {
     val userId = try { currentUserId("apiAddContact") } catch (e: Exception) { return null to null }
-    val r = sendCmdWithRetry(rh, CC.APIAddContact(userId, incognito = incognito))
+    // Silent SMP failover: one-time links are created while the core rotates relays, so a
+    // per-attempt retry dialog would report servers the user never asked about - and could show
+    // an error for attempt 1 while attempt 2 succeeds (2026-12-13 ambiguous-popup defect).
+    val r = sendCmdSilentlyFailover(rh, CC.APIAddContact(userId, incognito = incognito), onProgress = onProgress, onExhausted = { smpFailoverExhaustedAlert() })
     return when {
       r is API.Result && r.res is CR.Invitation -> (r.res.connLinkInvitation to r.res.connection) to null
       r == null -> null to null
       !(networkErrorAlert(r)) -> null to { apiErrorAlert("apiAddContact", generalGetString(MR.strings.connection_error), r) }
       else -> null to null
     }
+  }
+
+  /**
+   * One-time invitation minting for silent host legs. Same failover command as [apiAddContact],
+   * but no terminal item, progress surface, failover notice or error alert.
+   */
+  suspend fun apiAddContactQuiet(rh: Long?, incognito: Boolean): Pair<CreatedConnLink, PendingContactConnection>? {
+    val userId = try {
+      currentUserId("apiAddContactQuiet")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiAddContactQuiet unavailable reason=${e::class.simpleName}")
+      return null
+    }
+    val r = sendCmdSilentlyFailover(rh, CC.APIAddContact(userId, incognito = incognito), log = false) ?: return null
+    if (r is API.Result && r.res is CR.Invitation) return r.res.connLinkInvitation to r.res.connection
+    Log.w(TAG, "apiAddContactQuiet failed response=${r.responseType}")
+    return null
   }
 
   suspend fun apiSetConnectionIncognito(rh: Long?, connId: Long, incognito: Boolean): PendingContactConnection? {
@@ -1694,19 +1867,66 @@ object ChatController {
     return null
   }
 
-  suspend fun apiConnectPlan(rh: Long?, connLink: String, resolveMode: PlanResolveMode = PlanResolveMode.PRMUnknown, linkOwnerSig: LinkOwnerSig? = null, inProgress: MutableState<Boolean>): ConnectionPlanResult? {
-    val userId = kotlin.runCatching { currentUserId("apiConnectPlan") }.getOrElse { return null }
-    val r = sendCmdWithRetry(rh, CC.APIConnectPlan(userId, connLink, resolveMode, linkOwnerSig), inProgress = inProgress)
+  suspend fun apiConnectPlan(rh: Long?, connLink: String, resolveMode: PlanResolveMode = PlanResolveMode.PRMUnknown, linkOwnerSig: LinkOwnerSig? = null, inProgress: MutableState<Boolean>, silentFailover: Boolean = false, onProgress: ((index: Int, total: Int) -> Unit)? = null): ConnectionPlanResult? {
+    val userId = try {
+      currentUserId("apiConnectPlan")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiConnectPlan unavailable reason=${e::class.simpleName}")
+      return null
+    }
+    // This build's core carries placeholder presets, so a host-only short link cannot be completed to
+    // a pinned server there; do the same swap the desktop core's restoreShortLink performs, from the
+    // signed server table the core itself was configured with.
+    val planLink = PopopxShortLinkPin.pinned(connLink, shortLinkRoster.get { getUserServers(rh) })
+    val r = if (silentFailover) {
+      // The connect flow polls relays silently: no dialog between attempts, the pending progress
+      // is the only signal, and dismissing it (inProgress=false) aborts the remaining attempts
+      // without a late dialog. Bot and typing-search lanes keep the plain path below, where
+      // inProgress=false means "suppress alerts", not "cancelled".
+      sendCmdSilentlyFailover(
+        rh,
+        CC.APIConnectPlan(userId, planLink, resolveMode, linkOwnerSig),
+        isActive = { inProgress.value },
+        onProgress = onProgress,
+        onExhausted = { if (inProgress.value) smpFailoverExhaustedAlert() },
+      )
+    } else {
+      sendCmdWithRetry(rh, CC.APIConnectPlan(userId, planLink, resolveMode, linkOwnerSig), inProgress = inProgress)
+    }
     if (r is API.Result && r.res is CR.CRConnectionPlan) return ConnectionPlanResult(r.res.connLink, r.res.planPopopxName, r.res.otherPopopxName, r.res.connectionPlan)
+    // Callers that suppress the alert (inProgress=false, e.g. the bot-order lane) would otherwise lose
+    // the reason entirely; the layer names only — rendered errors embed whole links with keys.
+    if (r is API.Error) {
+      val agentErr = (r.err as? ChatError.ChatErrorAgent)?.agentError
+      val errDetail = when (agentErr) {
+        is AgentErrorType.BROKER -> {
+          val net = (agentErr.brokerErr as? BrokerErrorType.NETWORK)?.networkError?.let { it::class.simpleName }
+          "BROKER/${agentErr.brokerErr::class.simpleName}/net=$net/${popopxDisplayServer(agentErr.brokerAddress)}"
+        }
+        is AgentErrorType.SMP -> "SMP/${agentErr.smpErr::class.simpleName}/${popopxDisplayServer(agentErr.serverAddress)}"
+        else -> agentErr?.let { it::class.simpleName }
+      }
+      Log.i(TAG, "apiConnectPlan failure: ${r.responseType}/${r.err.resultType} agent=$errDetail")
+    } else {
+      Log.i(TAG, "apiConnectPlan unexpected response: ${r?.responseType} res=${(r as? API.Result)?.res?.let { it::class.simpleName }} ctype=${(r as? API.Error)?.err?.let { it::class.simpleName }}")
+    }
     // a PRMNever (typing) search that matches nothing locally is not an error to surface
     if (r is API.Error && r.err is ChatError.ChatErrorChat && r.err.errorType is ChatErrorType.NotResolvedLocally) return null
     if (inProgress.value && r != null) apiConnectResponseAlert(r)
     return null
   }
 
-  suspend fun apiConnect(rh: Long?, incognito: Boolean, connLink: CreatedConnLink): PendingContactConnection?  {
+  suspend fun apiConnect(rh: Long?, incognito: Boolean, connLink: CreatedConnLink, silentFailover: Boolean = false): PendingContactConnection?  {
     val userId = try { currentUserId("apiConnect") } catch (e: Exception) { return null }
-    val r = sendCmdWithRetry(rh, CC.APIConnect(userId, incognito, connLink))
+    // The user-facing connect flow opts into the silent relay failover (one terminal notice at
+    // most); silent lanes keep the plain path.
+    val r = if (silentFailover) {
+      sendCmdSilentlyFailover(rh, CC.APIConnect(userId, incognito, connLink), onExhausted = { smpFailoverExhaustedAlert() })
+    } else {
+      sendCmdWithRetry(rh, CC.APIConnect(userId, incognito, connLink))
+    }
     when {
       r is API.Result && r.res is CR.SentConfirmation -> return r.res.connection
       r is API.Result && r.res is CR.SentInvitation -> return r.res.connection
@@ -1716,6 +1936,32 @@ object ChatController {
           String.format(generalGetString(MR.strings.you_are_already_connected_to_vName_via_this_link), r.res.contact.displayName)
         )
       r != null -> apiConnectResponseAlert(r)
+    }
+    return null
+  }
+
+  /**
+   * One-time link join for silent host legs. Issues the same `APIConnect` command through the
+   * silent relay failover with no terminal item, progress surface, retry dialog or alert.
+   */
+  suspend fun apiConnectQuiet(rh: Long?, incognito: Boolean, connLink: CreatedConnLink): PendingContactConnection? {
+    val userId = try {
+      currentUserId("apiConnectQuiet")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiConnectQuiet unavailable reason=${e::class.simpleName}")
+      return null
+    }
+    val r = sendCmdSilentlyFailover(rh, CC.APIConnect(userId, incognito, connLink), log = false)
+    when {
+      r is API.Result && r.res is CR.SentConfirmation -> return r.res.connection
+      r is API.Result && r.res is CR.SentInvitation -> return r.res.connection
+      r is API.Result && r.res is CR.ContactAlreadyExists -> {
+        Log.w(TAG, "apiConnectQuiet contact_already_exists contact=${r.res.contact.contactId}")
+        return null
+      }
+      r != null -> Log.w(TAG, "apiConnectQuiet failed response=${r.responseType}")
     }
     return null
   }
@@ -1768,7 +2014,7 @@ object ChatController {
           )
           is NameErrorType.NO_RESOLVER -> AlertManager.shared.showAlertMsg(
             generalGetString(MR.strings.popopx_name_error),
-            generalGetString(MR.strings.popopx_name_server_no_resolver_desc).format(r.err.agentError.serverAddress)
+            generalGetString(MR.strings.popopx_name_server_no_resolver_desc).format(popopxDisplayServerAddress(r.err.agentError.serverAddress))
           )
           is NameErrorType.RESOLVER -> AlertManager.shared.showAlertMsg(
             generalGetString(MR.strings.popopx_name_error),
@@ -1895,6 +2141,50 @@ object ChatController {
     return null
   }
 
+  /** Quiet prepared-contact creation for hidden blind-relay legs; never shows alerts or terminal items. */
+  suspend fun apiPrepareContactQuiet(rh: Long?, connLink: CreatedConnLink, contactShortLinkData: ContactShortLinkData, verifiedDomain: PopopxDomain? = null): Chat? {
+    val userId = try {
+      currentUserId("apiPrepareContactQuiet")
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiPrepareContactQuiet unavailable reason=${e::class.simpleName}")
+      return null
+    }
+    return try {
+      val r = sendCmd(rh, CC.APIPrepareContact(userId, connLink, contactShortLinkData, verifiedDomain), log = false)
+      if (r is API.Result && r.res is CR.NewPreparedChat) {
+        if (rh == null) r.res.chat else r.res.chat.copy(remoteHostId = rh)
+      } else {
+        Log.w(TAG, "apiPrepareContactQuiet failed response=${r.responseType}")
+        null
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiPrepareContactQuiet error reason=${e::class.simpleName}")
+      null
+    }
+  }
+
+  /** Quiet prepared-contact connect for hidden blind-relay legs; returns the started contact handle. */
+  suspend fun apiConnectPreparedContactQuiet(rh: Long?, contactId: Long, incognito: Boolean, msg: MsgContent?): Contact? {
+    return try {
+      val r = sendCmdSilentlyFailover(rh, CC.APIConnectPreparedContact(contactId, incognito, msg), log = false)
+      if (r is API.Result && r.res is CR.StartedConnectionToContact) {
+        r.res.contact
+      } else {
+        Log.w(TAG, "apiConnectPreparedContactQuiet failed contact=$contactId response=${r?.responseType}")
+        null
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiConnectPreparedContactQuiet error contact=$contactId reason=${e::class.simpleName}")
+      null
+    }
+  }
+
   suspend fun apiConnectPreparedGroup(rh: Long?, groupId: Long, incognito: Boolean, msg: MsgContent?): Pair<GroupInfo, List<RelayConnectionResult>>? {
     val r = sendCmdWithRetry(rh, CC.APIConnectPreparedGroup(groupId, incognito, msg))
     if (r is API.Result && r.res is CR.StartedConnectionToGroup) return Pair(r.res.groupInfo, r.res.relayResults)
@@ -1925,6 +2215,18 @@ object ChatController {
     }
   }
 
+  private fun clearMeshContactLink(contactId: Long) {
+    if (contactId <= 0L) return
+    PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(contactId, "contact_deleted")
+    runCatching { PopopxMeshContactLinkStore(PopopxMeshSecretStore()).removeContact(contactId) }
+      .onFailure { error ->
+        Log.w(
+          "POPOPX_MESH",
+          "mesh_contact_link_delete_failed contact=$contactId reason=${error::class.simpleName}",
+        )
+      }
+  }
+
   suspend fun apiDeleteChat(rh: Long?, type: ChatType, id: Long, chatDeleteMode: ChatDeleteMode = ChatDeleteMode.Full(notify = true)): Boolean {
     chatModel.deletedChats.value += rh to type.type + id
     val r = sendCmd(rh, CC.ApiDeleteChat(type, id, chatDeleteMode))
@@ -1945,6 +2247,7 @@ object ChatController {
         false
       }
     }
+    if (success && type == ChatType.Direct) clearMeshContactLink(id)
     chatModel.deletedChats.value -= rh to type.type + id
     return success
   }
@@ -1960,8 +2263,69 @@ object ChatController {
       apiErrorAlert("apiDeleteChat", generalGetString(titleId), r)
       null
     }
+    if (contact != null) clearMeshContactLink(id)
     chatModel.deletedChats.value -= rh to type.type + id
     return contact
+  }
+
+  /** Quiet Direct deletion for temporary blind-relay contacts (no alert, no terminal item). */
+  suspend fun apiDeleteContactQuiet(rh: Long?, id: Long): Boolean {
+    val type = ChatType.Direct
+    val key = rh to type.type + id
+    chatModel.deletedChats.value += key
+    return try {
+      val r = sendCmd(rh, CC.ApiDeleteChat(type, id, ChatDeleteMode.Full(notify = false)), log = false)
+      val ok = r is API.Result && r.res is CR.ContactDeleted
+      if (ok) {
+        clearMeshContactLink(id)
+        return true
+      }
+      val storeError = ((r as? API.Error)?.err as? ChatError.ChatErrorStore)?.storeError
+      if (storeError is StoreError.ContactNotFound) {
+        clearMeshContactLink(id)
+        return true
+      }
+      Log.w(
+        TAG,
+        "apiDeleteContactQuiet failed contact=$id response=${r.responseType} details=${r.details}",
+      )
+      false
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiDeleteContactQuiet error contact=$id reason=${e::class.simpleName}")
+      false
+    } finally {
+      chatModel.deletedChats.value -= key
+    }
+  }
+
+  /** Quiet pending-connection deletion for temporary blind-relay queues. */
+  suspend fun apiDeleteConnectionQuiet(rh: Long?, connId: Long): Boolean {
+    val type = ChatType.ContactConnection
+    val key = rh to type.type + connId
+    chatModel.deletedChats.value += key
+    return try {
+      val r = sendCmd(rh, CC.ApiDeleteChat(type, connId, ChatDeleteMode.Full(notify = false)), log = false)
+      val ok = r is API.Result && r.res is CR.ContactConnectionDeleted
+      if (ok) return true
+      val storeError = ((r as? API.Error)?.err as? ChatError.ChatErrorStore)?.storeError
+      if (storeError is StoreError.ConnectionNotFoundById || storeError is StoreError.PendingConnectionNotFound) {
+        return true
+      }
+      Log.w(
+        TAG,
+        "apiDeleteConnectionQuiet failed conn=$connId response=${r.responseType} details=${r.details}",
+      )
+      false
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiDeleteConnectionQuiet error conn=$connId reason=${e::class.simpleName}")
+      false
+    } finally {
+      chatModel.deletedChats.value -= key
+    }
   }
 
   fun clearChat(chat: Chat, close: (() -> Unit)? = null) {
@@ -2090,9 +2454,11 @@ object ChatController {
     return false
   }
 
-  suspend fun apiCreateUserAddress(rh: Long?): CreatedConnLink? {
+  suspend fun apiCreateUserAddress(rh: Long?, onProgress: ((index: Int, total: Int) -> Unit)? = null): CreatedConnLink? {
     val userId = kotlin.runCatching { currentUserId("apiCreateUserAddress") }.getOrElse { return null }
-    val r = sendCmdWithRetry(rh, CC.ApiCreateMyAddress(userId))
+    // Silent SMP failover, as for one-time links: the address is created while the core rotates
+    // relays, so only the terminal outcome may reach the UI.
+    val r = sendCmdSilentlyFailover(rh, CC.ApiCreateMyAddress(userId), onProgress = onProgress, onExhausted = { smpFailoverExhaustedAlert() })
     if (r is API.Result && r.res is CR.UserContactLinkCreated) return r.res.connLinkContact
     if (r is API.Error && r.err is ChatError.ChatErrorAgent && r.err.agentError is AgentErrorType.NOTICE) {
       val e = r.err.agentError
@@ -2115,6 +2481,8 @@ object ChatController {
     return null
   }
 
+  suspend fun apiGetUserAddressForMesh(rh: Long? = null): UserContactLinkRec? = apiGetUserAddress(rh)
+
   private suspend fun apiGetUserAddress(rh: Long?): UserContactLinkRec? {
     val userId = kotlin.runCatching { currentUserId("apiGetUserAddress") }.getOrElse { return null }
     val r = sendCmd(rh, CC.ApiShowMyAddress(userId))
@@ -2128,9 +2496,10 @@ object ChatController {
     return null
   }
 
-  suspend fun apiAddMyAddressShortLink(rh: Long?): UserContactLinkRec? {
+  suspend fun apiAddMyAddressShortLink(rh: Long?, onProgress: ((index: Int, total: Int) -> Unit)? = null): UserContactLinkRec? {
     val userId = kotlin.runCatching { currentUserId("apiAddMyAddressShortLink") }.getOrElse { return null }
-    val r = sendCmdWithRetry(rh, CC.ApiAddMyAddressShortLink(userId))
+    // Silent SMP failover, as for address creation: one terminal notice at most.
+    val r = sendCmdSilentlyFailover(rh, CC.ApiAddMyAddressShortLink(userId), onProgress = onProgress, onExhausted = { smpFailoverExhaustedAlert() })
     if (r is API.Result && r.res is CR.UserContactLink) return r.res.contactLink
     if (r == null) return null
     if (!(networkErrorAlert(r))) {
@@ -2186,6 +2555,29 @@ object ChatController {
     return null
   }
 
+  suspend fun apiRejectContactRequestQuiet(rh: Long?, contactReqId: Long): Boolean {
+    return try {
+      val r = sendCmd(rh, CC.ApiRejectContact(contactReqId), log = false)
+      if (r is API.Result && r.res is CR.ContactRequestRejected) return true
+      val storeError = ((r as? API.Error)?.err as? ChatError.ChatErrorStore)?.storeError
+      if (storeError is StoreError.ContactRequestNotFound ||
+        storeError is StoreError.InvalidContactRequestEntity
+      ) {
+        return true
+      }
+      Log.w(
+        TAG,
+        "apiRejectContactRequestQuiet failed request=$contactReqId response=${r.responseType} details=${r.details}",
+      )
+      false
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(TAG, "apiRejectContactRequestQuiet error request=$contactReqId reason=${e::class.simpleName}")
+      false
+    }
+  }
+
   suspend fun apiGetCallInvitations(rh: Long?): List<RcvCallInvitation> {
     val r = sendCmd(rh, CC.ApiGetCallInvitations())
     if (r is API.Result && r.res is CR.CallInvitations) return r.res.callInvitations
@@ -2194,6 +2586,7 @@ object ChatController {
   }
 
   suspend fun apiSendCallInvitation(rh: Long?, contact: Contact, callType: CallType): Boolean {
+    if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.CALL)) return false
     val r = sendCmd(rh, CC.ApiSendCallInvitation(contact, callType))
     return r.result is CR.CmdOk
   }
@@ -2232,9 +2625,29 @@ object ChatController {
     return r.result is CR.CmdOk
   }
 
+  internal fun persistSyntheticRead(
+    type: ChatType,
+    id: Long,
+    itemIds: List<Long>?,
+    store: PopopxSyntheticInboxStore = PopopxSyntheticInboxStore.shared,
+  ) {
+    if (type != ChatType.Direct || id <= 0L) return
+    // A chat-level read or a read of real (positive id) main-copy rows covers the contact's
+    // unread synthetic ledger rows too, so their stored read flag cannot stay stale.
+    if (itemIds == null || itemIds.any { it > 0L }) {
+      store.markReadForContact(id)
+      return
+    }
+    val negativeIds = itemIds.filterTo(HashSet()) { it < 0L }
+    if (negativeIds.isNotEmpty()) store.markReadForContact(id, negativeIds)
+  }
+
   suspend fun apiChatRead(rh: Long?, type: ChatType, id: Long): Boolean {
     val r = sendCmd(rh, CC.ApiChatRead(type, id, scope = null))
-    if (r.result is CR.CmdOk) return true
+    if (r.result is CR.CmdOk) {
+      persistSyntheticRead(type, id, null)
+      return true
+    }
     Log.e(TAG, "apiChatRead bad response: ${r.responseType} ${r.details}")
     return false
   }
@@ -2248,7 +2661,10 @@ object ChatController {
 
   suspend fun apiChatItemsRead(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, itemIds: List<Long>): ChatInfo? {
     val r = sendCmd(rh, CC.ApiChatItemsRead(type, id, scope, itemIds))
-    if (r is API.Result && r.res is CR.ItemsReadForChat) return r.res.chatInfo
+    if (r is API.Result && r.res is CR.ItemsReadForChat) {
+      persistSyntheticRead(type, id, itemIds)
+      return r.res.chatInfo
+    }
     Log.e(TAG, "apiChatItemsRead bad response: ${r.responseType} ${r.details}")
     return null
   }
@@ -2309,8 +2725,27 @@ object ChatController {
       } else {
         val maybeChatError = apiChatErrorType(r)
         if (maybeChatError is ChatErrorType.FileNotApproved) {
-          fileIdsToApprove.add(maybeChatError.fileId)
-          srvsToApprove.addAll(maybeChatError.unknownServers.map { serverHostname(it) })
+          if (popopxOfficialFileRelaysOnly(maybeChatError.unknownServers)) {
+            // Official POPOPX relays are the app's own infrastructure: the user has nothing to
+            // decide about, and the prompt would only spell out our internal node names — approve
+            // the file silently so receiving a voice message never interrupts the conversation.
+            val silent = sendCmd(
+              rhId, CC.ReceiveFile(
+                maybeChatError.fileId,
+                userApprovedRelays = true,
+                encrypt = appPrefs.privacyEncryptLocalFiles.get(),
+                inline = null
+              )
+            )
+            if (silent is API.Result && silent.res is CR.RcvFileAccepted) {
+              chatItemSimpleUpdate(rhId, user, silent.res.chatItem)
+            } else {
+              otherFileErrs.add(silent)
+            }
+          } else {
+            fileIdsToApprove.add(maybeChatError.fileId)
+            srvsToApprove.addAll(maybeChatError.unknownServers.map { popopxDisplayServer(it) })
+          }
         } else {
           otherFileErrs.add(r)
         }
@@ -2815,7 +3250,7 @@ object ChatController {
           && e.agentError.brokerErr is BrokerErrorType.TIMEOUT -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.connection_timeout),
-          String.format(generalGetString(MR.strings.network_error_desc), serverHostname(e.agentError.brokerAddress))
+          String.format(generalGetString(MR.strings.network_error_desc), popopxDisplayServer(e.agentError.brokerAddress))
         )
         true
       }
@@ -2826,7 +3261,7 @@ object ChatController {
           generalGetString(MR.strings.connection_error),
           String.format(
             generalGetString(if (e.agentError.brokerErr.networkError is NetworkError.UnknownCAError) MR.strings.network_error_unknown_ca else MR.strings.network_error_desc),
-            serverHostname(e.agentError.brokerAddress)
+            popopxDisplayServer(e.agentError.brokerAddress)
           )
         )
         true
@@ -2836,7 +3271,7 @@ object ChatController {
           && e.agentError.brokerErr is BrokerErrorType.HOST -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.connection_error),
-          String.format(generalGetString(MR.strings.network_error_broker_host_desc), serverHostname(e.agentError.brokerAddress))
+          String.format(generalGetString(MR.strings.network_error_broker_host_desc), popopxDisplayServer(e.agentError.brokerAddress))
         )
         true
       }
@@ -2846,7 +3281,7 @@ object ChatController {
           && e.agentError.brokerErr.transportErr is SMPTransportError.Version -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.connection_error),
-          String.format(generalGetString(MR.strings.network_error_broker_version_desc), serverHostname(e.agentError.brokerAddress))
+          String.format(generalGetString(MR.strings.network_error_broker_version_desc), popopxDisplayServer(e.agentError.brokerAddress))
         )
         true
       }
@@ -2873,7 +3308,7 @@ object ChatController {
           && pe.brokerErr is BrokerErrorType.TIMEOUT -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.smp_proxy_error_connecting), serverHostname(srvAddr))
+          String.format(generalGetString(MR.strings.smp_proxy_error_connecting), popopxDisplayServer(srvAddr))
         )
         true
       }
@@ -2883,7 +3318,7 @@ object ChatController {
           generalGetString(MR.strings.private_routing_error),
           String.format(
             generalGetString(if (pe.brokerErr.networkError is NetworkError.UnknownCAError) MR.strings.smp_proxy_error_unknown_ca else MR.strings.smp_proxy_error_connecting),
-            serverHostname(srvAddr)
+            popopxDisplayServer(srvAddr)
           )
         )
         true
@@ -2892,7 +3327,7 @@ object ChatController {
           && pe.brokerErr is BrokerErrorType.HOST -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.smp_proxy_error_broker_host), serverHostname(srvAddr))
+          String.format(generalGetString(MR.strings.smp_proxy_error_broker_host), popopxDisplayServer(srvAddr))
         )
         true
       }
@@ -2901,7 +3336,7 @@ object ChatController {
           && pe.brokerErr.transportErr is SMPTransportError.Version -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.smp_proxy_error_broker_version), serverHostname(srvAddr))
+          String.format(generalGetString(MR.strings.smp_proxy_error_broker_version), popopxDisplayServer(srvAddr))
         )
         true
       }
@@ -2915,7 +3350,7 @@ object ChatController {
           && pe.brokerErr is BrokerErrorType.TIMEOUT -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), serverHostname(proxyServer), serverHostname(relayServer))
+          String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), popopxDisplayServer(proxyServer), popopxDisplayServer(relayServer))
         )
         true
       }
@@ -2923,15 +3358,15 @@ object ChatController {
           && pe.brokerErr is BrokerErrorType.NETWORK -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          if (pe.brokerErr.networkError is NetworkError.UnknownCAError) String.format(generalGetString(MR.strings.proxy_destination_error_unknown_ca), serverHostname(relayServer))
-          else String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), serverHostname(proxyServer), serverHostname(relayServer))
+          if (pe.brokerErr.networkError is NetworkError.UnknownCAError) String.format(generalGetString(MR.strings.proxy_destination_error_unknown_ca), popopxDisplayServer(relayServer))
+          else String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), popopxDisplayServer(proxyServer), popopxDisplayServer(relayServer))
         )
         true
       }
       pe is ProxyError.NO_SESSION -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), serverHostname(proxyServer), serverHostname(relayServer))
+          String.format(generalGetString(MR.strings.proxy_destination_error_failed_to_connect), popopxDisplayServer(proxyServer), popopxDisplayServer(relayServer))
         )
         true
       }
@@ -2939,7 +3374,7 @@ object ChatController {
           && pe.brokerErr is BrokerErrorType.HOST -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.proxy_destination_error_broker_host), serverHostname(relayServer), serverHostname(proxyServer))
+          String.format(generalGetString(MR.strings.proxy_destination_error_broker_host), popopxDisplayServer(relayServer), popopxDisplayServer(proxyServer))
         )
         true
       }
@@ -2948,7 +3383,7 @@ object ChatController {
           && pe.brokerErr.transportErr is SMPTransportError.Version -> {
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.private_routing_error),
-          String.format(generalGetString(MR.strings.proxy_destination_error_broker_version), serverHostname(relayServer), serverHostname(proxyServer))
+          String.format(generalGetString(MR.strings.proxy_destination_error_broker_version), popopxDisplayServer(relayServer), popopxDisplayServer(proxyServer))
         )
         true
       }
@@ -2963,6 +3398,51 @@ object ChatController {
   }
 
   // Spec: spec/api.md#processReceivedMsg
+  private fun cancelInboundTempNotification(contact: Contact) {
+    try {
+      contact.contactRequestId?.takeIf { it > 0L }?.let {
+        ntfManager.cancelNotificationsForChat(contactRequestChatId(it))
+      }
+      ntfManager.cancelNotificationsForChat(contact.id)
+    } catch (e: Throwable) {
+      Log.w("POPOPX_MESH", "bridge_inbound_notification_cancel_failed reason=${e::class.simpleName}")
+    }
+  }
+
+  private suspend fun cleanupInboundTempContact(contactId: Long, reason: String) {
+    if (contactId <= 0L) return
+    try {
+      PopopxBlindRelayProductionHost.shared.cleanupInboundContact(contactId, reason)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_temp_cleanup_failed contact=$contactId reason=$reason error=${e::class.simpleName}",
+      )
+    }
+  }
+
+  private suspend fun cleanupPremaskedInboundContact(contact: Contact, reason: String) {
+    val contactId = contact.contactId
+    if (contactId <= 0L) return
+    try {
+      PopopxBlindRelayProductionHost.shared.cleanupPremaskedInboundContact(
+        contactId = contactId,
+        connectionId = contact.activeConn?.connId,
+        requestId = contact.contactRequestId,
+        reason = reason,
+      )
+    } catch (e: kotlinx.coroutines.CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(
+        "POPOPX_MESH",
+        "bridge_anonymous_temp_cleanup_failed contact=$contactId reason=$reason error=${e::class.simpleName}",
+      )
+    }
+  }
+
   private suspend fun processReceivedMsg(msg: API) {
     lastMsgReceivedTimestamp = System.currentTimeMillis()
     val rhId = msg.rhId
@@ -2971,13 +3451,33 @@ object ChatController {
     val r = msg.result
     when (r) {
       is CR.ContactDeletedByContact -> {
+        PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(
+          r.contact.contactId,
+          "deleted_by_contact",
+        )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateContact(rhId, r.contact)
           }
         }
       }
+      is CR.AcceptingContactRequest -> {
+        PopopxBlindRelayProductionHost.shared.premaskInboundContact(r.contact)
+      }
       is CR.ContactConnected -> {
+        // Mount point 1's pre-check, run BEFORE any row reaches the model: when this connection
+        // belongs to a pending redemption REQ, both ids are masked first, so the temp contact row
+        // never flashes into any list even for the one frame between insert and the router's own
+        // masking (which happens after this handler returns).
+        val connectionId = r.contact.activeConn?.connId
+        val silentRedemption = connectionId != null &&
+          PopopxEcoRuntime.signaling.maskSilentConnectIfPending(connectionId, r.contact.contactId)
+        val blindRelay = PopopxBlindRelayProductionHost.shared.onInboundContact(
+          connectionId,
+          r.contact.contactId,
+          r.contact.contactLink,
+          ready = r.contact.sndReady,
+        )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateContact(rhId, r.contact)
@@ -2997,14 +3497,26 @@ object ChatController {
           // connection id can only go out once the peer has actually accepted, which is precisely what this
           // event says. The router ignores the call when no pending REQ names this connection, so an ordinary
           // new contact costs one map lookup.
-          val connectionId = r.contact.activeConn?.connId
-          if (connectionId != null) {
+          if (connectionId != null && !blindRelay) {
             withBGApi { PopopxEcoRuntime.signaling.contactConnected(connectionId, r.contact.contactId) }
           }
-          ntfManager.notifyContactConnected(r.user, r.contact)
+          // The one-time redemption contact is not a person the user met: the router's settle listener
+          // tells the user the redemption's result, and a "new contact connected" banner would announce
+          // the machinery the whole leg exists to keep invisible.
+          if (!silentRedemption && !blindRelay) ntfManager.notifyContactConnected(r.user, r.contact)
+          if (!silentRedemption && !blindRelay && r.contact.contactId > 0L) {
+            PopopxMeshIdentityExchange.requestAnnounce(r.contact.contactId, "contact_connected")
+            PopopxMessageRouter.shared.requestFlushForContact(r.contact.contactId, "contact_connected")
+          }
         }
       }
       is CR.ContactConnecting -> {
+        PopopxBlindRelayProductionHost.shared.onInboundContact(
+          r.contact.activeConn?.connId,
+          r.contact.contactId,
+          r.contact.contactLink,
+          ready = false,
+        )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateContact(rhId, r.contact)
@@ -3017,6 +3529,12 @@ object ChatController {
         }
       }
       is CR.ContactSndReady -> {
+        PopopxBlindRelayProductionHost.shared.onInboundContact(
+          r.contact.activeConn?.connId,
+          r.contact.contactId,
+          r.contact.contactLink,
+          ready = true,
+        )
         if (active(r.user) && r.contact.directOrUsed) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateContact(rhId, r.contact)
@@ -3027,9 +3545,42 @@ object ChatController {
             }
           }
         }
+        if (r.contact.directOrUsed &&
+          r.contact.contactId > 0L &&
+          !PopopxSilentChatMask.hidesContact(r.contact.contactId) &&
+          !PopopxBlindRelayProductionHost.shared.isInboundTemporaryContact(r.contact.contactId)
+        ) {
+          PopopxMeshIdentityExchange.requestAnnounce(r.contact.contactId, "contact_snd_ready")
+          PopopxMessageRouter.shared.requestFlushForContact(r.contact.contactId, "contact_snd_ready")
+        }
       }
       is CR.ReceivedContactRequest -> {
         val contactRequest = r.contactRequest
+        val chatInfo = r.chat_?.chatInfo
+        val direct = chatInfo as? ChatInfo.Direct
+        val pendingConnection = chatInfo as? ChatInfo.ContactConnection
+        val connectionId = direct?.contact?.activeConn?.connId
+          ?: pendingConnection?.contactConnection?.pccConnId
+        val contactId = direct?.contact?.contactId ?: 0L
+        val routeLink = direct?.contact?.contactLink
+          ?: pendingConnection?.contactConnection?.connLinkInv?.connFullLink
+          ?: pendingConnection?.contactConnection?.connLinkInv?.connShortLink
+          ?: contactRequest.profile.contactLink
+        val blindRelay = PopopxBlindRelayProductionHost.shared.onInboundContact(
+          connectionId,
+          contactId,
+          routeLink,
+          ready = direct?.contact?.sndReady == true,
+          requestId = contactRequest.contactRequestId,
+        )
+        if (blindRelay) {
+          if (contactId > 0L) PopopxSilentChatMask.maskContact(contactId)
+          if (connectionId != null && connectionId > 0L) PopopxSilentChatMask.maskConnection(connectionId)
+          PopopxSilentChatMask.maskRequest(contactRequest.contactRequestId)
+          if (chatInfo != null && chatInfo is ChatInfo.ContactRequest) {
+            PopopxSilentChatMask.maskRequest(chatInfo.contactRequest.contactRequestId)
+          }
+        }
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
             if (r.chat_ != null) { // means contact request was created with contact, so we need to add/update contact chat
@@ -3048,13 +3599,29 @@ object ChatController {
             }
           }
         }
-        ntfManager.notifyContactRequestReceived(r.user, ChatInfo.ContactRequest(contactRequest))
+        if (!blindRelay && !PopopxSilentChatMask.hidesRequest(contactRequest.contactRequestId)) {
+          ntfManager.notifyContactRequestReceived(r.user, ChatInfo.ContactRequest(contactRequest))
+        }
       }
       is CR.ContactUpdated -> {
-        if (active(r.user) && chatModel.chatsContext.hasChat(rhId, r.toContact.id)) {
-          val cInfo = ChatInfo.Direct(r.toContact)
+        val updatedContact = r.toContact
+        val connectionId = updatedContact.activeConn?.connId
+        val blindRelay = PopopxBlindRelayProductionHost.shared.onInboundContact(
+          connectionId,
+          updatedContact.contactId,
+          updatedContact.contactLink,
+          ready = updatedContact.sndReady,
+        )
+        Log.i(
+          "POPOPX_MESH",
+          "contact_updated contact=${updatedContact.contactId} conn=${connectionId ?: 0L} " +
+            "status=${updatedContact.activeConn?.connStatus ?: "none"} " +
+            "snd_ready=${if (updatedContact.sndReady) 1 else 0} blind_relay=${if (blindRelay) 1 else 0} " +
+            "active_user=${if (active(r.user)) 1 else 0}",
+        )
+        if (active(r.user) && updatedContact.directOrUsed) {
           withContext(Dispatchers.Main) {
-            chatModel.chatsContext.updateChatInfo(rhId, cInfo)
+            chatModel.chatsContext.updateContact(rhId, updatedContact)
           }
         }
       }
@@ -3081,20 +3648,305 @@ object ChatController {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateChatInfo(rhId, r.chatInfo)
           }
+          val updatedContact = (r.chatInfo as? ChatInfo.Direct)?.contact
+          if (updatedContact != null) {
+            PopopxBlindRelayProductionHost.shared.onInboundContact(
+              updatedContact.activeConn?.connId,
+              updatedContact.contactId,
+              updatedContact.contactLink,
+              ready = updatedContact.sndReady,
+            )
+          }
         }
       is CR.NewChatItems -> withBGApi {
         r.chatItems.forEach { chatItem ->
           val cInfo = chatItem.chatInfo
-          val cItem = chatItem.chatItem
+          var cItem = chatItem.chatItem
+          var inheritedRead = false
+          val rawText = (cItem.content.msgContent as? MsgContent.MCText)?.text
+          if (cInfo.chatType == ChatType.Direct && rawText != null) {
+            val controlText = rawText.trim()
+            val isReverseAck = controlText.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)
+            val isReverseRegistration = controlText.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
+            val isReverseGrant = controlText.startsWith(PopopxReverseMeshBridgeWire.GRANT_PREFIX)
+            val isReverseNack = controlText.startsWith(PopopxReverseMeshBridgeWire.NACK_PREFIX)
+            val isReverseCarrier = controlText.startsWith(PopopxReverseMeshBridgeWire.CARRIER_PREFIX)
+            val isBridgeAck = controlText.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
+            val isBridgeWireBinding = controlText.startsWith(PopopxMeshWireBinding.WIRE_PREFIX)
+            val isMeshIdentity = controlText.startsWith(PopopxMeshControlFrame.MESH_IDENTITY_PREFIX)
+            if (isReverseAck || isReverseRegistration || isReverseGrant || isReverseNack ||
+              isReverseCarrier || isBridgeAck || isBridgeWireBinding || isMeshIdentity
+            ) {
+              val directContact = (cInfo as? ChatInfo.Direct)?.contact
+              val directContactId = directContact?.contactId ?: 0L
+              val inboundTemp = directContact != null &&
+                PopopxBlindRelayProductionHost.shared.markInboundTemporaryContact(directContact)
+              if (inboundTemp && directContact != null) cancelInboundTempNotification(directContact)
+              val discarded = if (isBridgeWireBinding || isMeshIdentity) {
+                false
+              } else {
+                PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+              }
+              val runtime = PopopxReverseMeshRuntime.shared
+              val fallbackBoundary = when {
+                isBridgeAck -> PopopxAckBoundaryNormalizer.normalizeBridgeAck(controlText)?.fallback == true
+                isReverseAck -> PopopxAckBoundaryNormalizer.normalizeReverseAck(controlText)?.fallback == true
+                else -> false
+              }
+              val handled = when {
+                isReverseRegistration || isReverseGrant || isReverseNack -> {
+                  Log.w(
+                    "POPOPX_MESH",
+                    "reverse_registration_rejected reason=smp_unexpected chat=${cInfo.apiId}",
+                  )
+                  false
+                }
+                isMeshIdentity -> {
+                  val adopted = PopopxMeshIdentityExchange.adoptFromSmp(directContactId, controlText)
+                  if (inboundTemp && directContact != null && directContactId > 0L) {
+                    val marked = PopopxBlindRelayProductionHost.shared.onInboundIdentity(directContact)
+                    Log.i(
+                      "POPOPX_MESH",
+                      "mesh_identity_lease_seen contact=$directContactId " +
+                        "conn=${directContact.activeConn?.connId ?: 0L} " +
+                        "ready=${if (directContact.sndReady) 1 else 0} " +
+                        "marked=${if (marked) 1 else 0}",
+                    )
+                  }
+                  val cleaned = PopopxMeshBridgeProductionDelivery.discardInternalItem(rhId, cInfo, cItem.id)
+                  Log.i(
+                    "POPOPX_MESH",
+                    "mesh_identity_smp_discard item=${cItem.id} contact=$directContactId " +
+                      "adopted=${if (adopted != null) 1 else 0} cleaned=${if (cleaned) 1 else 0}",
+                  )
+                  adopted != null
+                }
+                isBridgeAck -> runtime.handleInboundSmpBridgeAck(directContactId, controlText)
+                isBridgeWireBinding -> {
+                  val binding = PopopxMeshWireBinding.decode(controlText)
+                  val result = if (binding != null) {
+                    PopopxSyntheticInboxReconciler.applyWireBinding(
+                      routerId = binding.messageId,
+                      sharedMsgId = binding.sharedMsgId,
+                    )
+                  } else {
+                    PopopxSyntheticInboxWireBindingResult(false, false, false, null, false)
+                  }
+                  if (result.dropped && result.entryId != null) {
+                    withContext(Dispatchers.Main) {
+                      PopopxSyntheticInboxReconciler.removeSyntheticInboxRows(
+                        binding?.sharedMsgId ?: "",
+                        result.entryId,
+                      )
+                    }
+                  }
+                  val cleaned = PopopxMeshBridgeProductionDelivery.discardInternalItem(rhId, cInfo, cItem.id)
+                  Log.i(
+                    "POPOPX_MESH",
+                    "PPXBRG1_BIND: wire binding item=${cItem.id} stamped=${if (result.stamped) 1 else 0} " +
+                      "dropped=${if (result.dropped) 1 else 0} cleaned=${if (cleaned) 1 else 0}",
+                  )
+                  true
+                }
+                isReverseAck -> runtime.handleInboundSmpAck(directContactId, controlText)
+                else -> runtime.handleInboundSmpCarrier(directContactId, controlText)
+              }
+              val kind = when {
+                isReverseRegistration -> "registration"
+                isReverseGrant -> "grant"
+                isReverseNack -> "nack"
+                isBridgeWireBinding -> "bridge_wire_binding"
+                isMeshIdentity -> "mesh_identity"
+                isBridgeAck -> "bridge_ack"
+                isReverseAck -> "ack"
+                else -> "carrier"
+              }
+              Log.i(
+                "POPOPX_MESH",
+                "reverse_smp_intercept chat=${cInfo.apiId} item=${cItem.id} kind=$kind " +
+                  "fallback=${if (fallbackBoundary) 1 else 0} discarded=$discarded handled=$handled",
+              )
+              if (inboundTemp && directContact != null) {
+                val keepTemp = (isReverseCarrier && handled) || isMeshIdentity || isBridgeWireBinding
+                if (!keepTemp) cleanupInboundTempContact(directContact.contactId, "reverse_smp_$kind")
+              }
+              return@forEach
+            }
+          }
+          if (cInfo.chatType == ChatType.Direct &&
+            rawText != null &&
+            rawText.trim().startsWith(PopopxMeshBridgeCarrier.WIRE_PREFIX)
+          ) {
+            val carrierText = rawText.trim()
+            val directContact = (cInfo as? ChatInfo.Direct)?.contact
+            val wasPremasked = directContact != null &&
+              PopopxBlindRelayProductionHost.shared.isPremaskedInboundContact(directContact.contactId)
+            val requestTemp = directContact != null &&
+              PopopxBlindRelayProductionHost.shared.isInboundTemporaryRequest(directContact)
+            val inboundTemp = directContact != null &&
+              PopopxBlindRelayProductionHost.shared.markInboundTemporaryContact(directContact)
+            if (inboundTemp && directContact != null) cancelInboundTempNotification(directContact)
+            val carrier = PopopxMeshBridgeCarrier.decode(carrierText)
+            val opened = carrier?.let { PopopxMeshBridgeProductionDelivery.openCarrierEnvelope(it) }
+            val payload = opened?.text?.let { PopopxReverseMeshBridgeCodec.decodeBridgePayload(it) }
+            if (carrier == null || opened == null || payload == null) {
+              Log.w("POPOPX_MESH", "bridge_carrier_rejected chat=${cInfo.apiId} item=${cItem.id}")
+              PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+              if (directContact != null && directContact.contactId > 0L) {
+                when {
+                  wasPremasked -> cleanupPremaskedInboundContact(directContact, "bridge_carrier_rejected")
+                  inboundTemp && requestTemp ->
+                    cleanupInboundTempContact(directContact.contactId, "bridge_carrier_rejected")
+                  inboundTemp -> {
+                    PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(
+                      directContact.contactId,
+                      "bridge_carrier_rejected",
+                    )
+                    PopopxBlindRelayProductionHost.shared.unmarkInboundTemporaryContact(directContact.contactId)
+                  }
+                }
+              }
+              return@forEach
+            }
+            val relayContactId = directContact?.contactId ?: 0L
+            val runtime = PopopxReverseMeshRuntime.shared
+            val discarded = PopopxMeshBridgeProductionDelivery.discardInboundCarrier(rhId, cInfo, cItem.id)
+            val outcome = runtime.receiveBridgeMessage(
+              relayContactId = relayContactId,
+              messageId = carrier.messageId,
+              opened = opened,
+              payload = payload,
+              remoteHostId = rhId,
+              now = runtime.currentTimeMillis(),
+              sharedMsgId = carrier.sharedMsgId,
+            )
+            val deliveredOutcome = outcome?.takeIf { it.delivered }
+            val resolvedSameRelay = deliveredOutcome != null &&
+              !deliveredOutcome.standalone &&
+              deliveredOutcome.targetContactId == relayContactId &&
+              relayContactId > 0L
+            val cleanupReason = if (outcome?.delivered == true) "bridge_carrier_routed" else "bridge_carrier_failed"
+            if (resolvedSameRelay) {
+              PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(relayContactId, cleanupReason)
+              if (inboundTemp && directContact != null) {
+                PopopxBlindRelayProductionHost.shared.unmarkInboundTemporaryContact(directContact.contactId)
+              }
+            } else if (inboundTemp && directContact != null) {
+              cleanupInboundTempContact(directContact.contactId, cleanupReason)
+            } else if (wasPremasked && directContact != null) {
+              cleanupPremaskedInboundContact(directContact, cleanupReason)
+            } else if (relayContactId > 0L) {
+              PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(relayContactId, cleanupReason)
+            }
+            if (outcome == null || !outcome.delivered) {
+              Log.w(
+                "POPOPX_MESH",
+                "bridge_carrier_route_failed chat=${cInfo.apiId} item=${cItem.id} " +
+                  "message=${carrier.messageId} discarded=$discarded",
+              )
+              return@forEach
+            }
+            if (outcome.standalone && !outcome.duplicate) {
+              PopopxBridgeRelaySource.mark(carrier.messageId)
+              val wireId = carrier.sharedMsgId?.trim()?.takeIf { it.isNotEmpty() && it != carrier.messageId }
+              if (wireId != null) PopopxBridgeRelaySource.mark(wireId)
+            }
+            Log.i(
+              "POPOPX_MESH",
+              "bridge_carrier_decoded chat=${cInfo.apiId} item=${cItem.id} message=${carrier.messageId} " +
+                "db=discarded routed_contact=${outcome.targetContactId} relay_contact=$relayContactId " +
+                "sender=${outcome.senderMeshPubKeyHex.take(8)} standalone=${if (outcome.standalone) 1 else 0} " +
+                "discarded=$discarded duplicate=${if (outcome.duplicate) 1 else 0}",
+            )
+            return@forEach
+          }
+          if (!cItem.chatDir.sent && cInfo.chatType == ChatType.Direct) {
+            val directContact = (cInfo as? ChatInfo.Direct)?.contact
+            if (directContact != null && directContact.contactId > 0L) {
+              PopopxBlindRelayProductionHost.shared.releasePremaskedInboundContact(
+                directContact.contactId,
+                "inbound_message",
+              )
+              PopopxMeshIdentityExchange.requestAnnounce(directContact.contactId, "inbound_message")
+            }
+          }
+          if (!cItem.chatDir.sent) {
+            val sharedMsgId = cItem.meta.itemSharedMsgId?.trim()
+            if (!sharedMsgId.isNullOrEmpty()) {
+              val synthetic = PopopxSyntheticInboxReconciler.reconcileInboundSmpSharedId(
+                sharedMsgId = sharedMsgId,
+                inboundContactId = cInfo.apiId,
+              )
+              inheritedRead = synthetic.inheritedRead
+              Log.i(
+                "POPOPX_MESH",
+                "dedup_claim channel=smp_shared id=${sharedMsgId.take(8)} item=${cItem.id} " +
+                  "duplicate=${if (synthetic.claimed) 0 else 1} synthetic=${if (synthetic.synthetic) 1 else 0} " +
+                  "cross_contact=${if (synthetic.crossContactRetained) 1 else 0} " +
+                  "suppress_duplicate=${if (synthetic.suppressDuplicateInbound) 1 else 0} " +
+                  "inherited_read=${if (synthetic.inheritedRead) 1 else 0} " +
+                  "target_contact=${synthetic.merge.targetContactId ?: 0} inbound_contact=${cInfo.apiId}",
+              )
+              if (synthetic.shouldRemoveSyntheticRows) {
+                withContext(Dispatchers.Main) {
+                  PopopxSyntheticInboxReconciler.removeSyntheticInboxRows(
+                    sharedMsgId,
+                    synthetic.matchedMessageId,
+                  )
+                }
+              }
+              if (synthetic.suppressDuplicateInbound) {
+                val cleaned = PopopxMeshBridgeProductionDelivery.discardInternalItem(rhId, cInfo, cItem.id)
+                Log.i(
+                  "POPOPX_MESH",
+                  "synthetic_duplicate_suppressed message=${sharedMsgId.take(128)} item=${cItem.id} " +
+                    "inbound_contact=${cInfo.apiId} target_contact=${synthetic.merge.targetContactId ?: 0} " +
+                    "cleaned=$cleaned",
+                )
+                return@forEach
+              }
+              if (!synthetic.accept) {
+                Log.i(
+                  "POPOPX_MESH",
+                  "dedup_drop channel=smp_shared message=${sharedMsgId.take(128)} item=${cItem.id}",
+                )
+                return@forEach
+              }
+            }
+          }
+          if (cItem.chatDir.sent) {
+            try {
+              PopopxOfflineQueueReconciler.retireOnRealSentItem(cInfo.apiId, cItem)
+            } catch (e: CancellationException) {
+              throw e
+            } catch (e: Throwable) {
+              Log.w("POPOPX_MESH", "offline_queue_retire_failed reason=${e::class.simpleName}")
+            }
+          }
+          // Cross-channel idempotency: BLE mesh, SMP and the bridge carrier share one persistent
+          // received-id table. A duplicate is dropped before the chat list, observers and
+          // notifications see it, whichever transport arrived first.
+          val dedupID = popopxAppChatItemDedupId(
+            userId = r.user.userId,
+            chatType = cInfo.chatType,
+            apiId = cInfo.apiId,
+            itemId = cItem.meta.itemId,
+            updatedMs = cItem.meta.updatedAt.toEpochMilliseconds(),
+          )
+          if (!PopopxSharedMessageDeduplicator.shared.claim(dedupID)) {
+            Log.i("POPOPX_MESH", "dedup_drop channel=app id=$dedupID")
+            return@forEach
+          }
+          val promotedItem = PopopxSyntheticInboxReconciler.promotedMainCopyItem(cItem, inheritedRead)
           if (active(r.user)) {
             withContext(Dispatchers.Main) {
-              chatModel.chatsContext.addChatItem(rhId, cInfo, cItem)
-              if (cItem.isActiveReport) {
+              chatModel.chatsContext.addChatItem(rhId, cInfo, promotedItem)
+              if (promotedItem.isActiveReport) {
                 chatModel.chatsContext.increaseGroupReportsCounter(rhId, cInfo.id)
               }
-              chatModel.secondaryChatsContext.value?.addChatItem(rhId, cInfo, cItem)
+              chatModel.secondaryChatsContext.value?.addChatItem(rhId, cInfo, promotedItem)
             }
-          } else if (cItem.isRcvNew && cInfo.ntfsEnabled(cItem)) {
+          } else if (promotedItem.isRcvNew && cInfo.ntfsEnabled(promotedItem) && !popopxServerConfigHiddenChatId(r.user.userId, cInfo.chatType, cInfo.apiId) && !popopxHidesSilentChat(cInfo)) {
             withContext(Dispatchers.Main) {
               chatModel.chatsContext.increaseUnreadCounter(rhId, r.user)
             }
@@ -3132,9 +3984,32 @@ object ChatController {
                 machineText,
                 cItem.chatDir.sent,
               )
+              // The payment-bot ledger mount (ruling C). Same single read of the text: a prefix/marker
+              // pre-check, then the invoice binding or the signed-receipt activation, BEFORE the item is
+              // composed — the order card's ledger row therefore exists when the card first renders, and a
+              // receipt flips the open card and payment sheet in place from the message loop.
+              if (!cItem.chatDir.sent && cInfo.chatType == ChatType.Direct) {
+                PopopxBotOrders.shared.observeIncoming(machineText, cInfo.apiId)
+              }
             }
+            // The on-device auto-reply mount, beside the machine-line observers for the same
+            // reason: one read of the codebase-visible message shape. It hands off to the host's
+            // own inference lane and returns here at once — this handler must never sit behind a
+            // model generation, or the next message's UI update would. Received 1:1 text only;
+            // the decider re-checks shape, activity and trust itself.
+            popopxAutoReplyObserveIncoming(rhId, cInfo, promotedItem)
           }
-          ntfManager.notifyMessageReceived(rhId, r.user, cInfo, cItem)
+          val notified = PopopxSyntheticInboxReconciler.dispatchMainCopyNotification(inheritedRead) {
+            ntfManager.notifyMessageReceived(rhId, r.user, cInfo, promotedItem)
+          }
+          if (!notified) {
+            val msgId = promotedItem.meta.itemSharedMsgId?.trim().orEmpty()
+            Log.i(
+              "POPOPX_MESH",
+              "synthetic_promotion_read_inherited message=${msgId.take(128)} item=${promotedItem.id} " +
+                "contact=${cInfo.apiId} notified=0",
+            )
+          }
         }
       }
       is CR.ChatItemsStatusesUpdated ->
@@ -3165,7 +4040,9 @@ object ChatController {
       is CR.ChatItemsDeleted -> {
         if (!active(r.user)) {
           r.chatItemDeletions.forEach { (deletedChatItem, toChatItem) ->
-            if (toChatItem == null && deletedChatItem.chatItem.isRcvNew && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem)) {
+            if (toChatItem == null && deletedChatItem.chatItem.isRcvNew && deletedChatItem.chatInfo.ntfsEnabled(deletedChatItem.chatItem)
+              && !popopxServerConfigHiddenChatId(r.user.userId, deletedChatItem.chatInfo.chatType, deletedChatItem.chatInfo.apiId)
+              && !popopxHidesSilentChat(deletedChatItem.chatInfo)) {
               withContext(Dispatchers.Main) {
                 chatModel.chatsContext.decreaseUnreadCounter(rhId, r.user)
               }
@@ -3186,7 +4063,8 @@ object ChatController {
             showToast(generalGetString(MR.strings.ttl_message_destroyed))
           }
           val isLastChatItem = chatModel.getChat(cInfo.id)?.chatItems?.lastOrNull()?.id == cItem.id
-          if (isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
+          // A hidden configuration chat never had a banner, so it must never get the "message deleted" one either.
+          if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.chatType, cInfo.apiId) && !popopxHidesSilentChat(cInfo) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
             ntfManager.cancelNotificationsForChat(cInfo.id)
             ntfManager.displayNotification(
               r.user,
@@ -3228,7 +4106,6 @@ object ChatController {
             // update so that repeat group invitations are not duplicated
             chatModel.chatsContext.updateGroup(rhId, r.groupInfo)
           }
-          // TODO NtfManager.shared.notifyGroupInvitation
         }
       }
       is CR.ReceivedGroupInvitationViaGroup -> {
@@ -3289,7 +4166,7 @@ object ChatController {
             chatModel.chatsContext.updateGroup(rhId, r.groupInfo)
           }
         }
-      is CR.DeletedMemberUser -> // TODO update user member
+      is CR.DeletedMemberUser ->
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateGroup(rhId, r.groupInfo)
@@ -3360,7 +4237,7 @@ object ChatController {
             chatModel.secondaryChatsContext.value?.upsertGroupMember(rhId, r.groupInfo, r.member)
           }
         }
-      is CR.GroupDeleted -> // TODO update user member
+      is CR.GroupDeleted ->
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
             chatModel.chatsContext.updateGroup(rhId, r.groupInfo)
@@ -3439,7 +4316,7 @@ object ChatController {
         // a dangling transfer; the same deviation is recorded on the iOS side.
         val received = r.chatItem.chatItem
         if (popopxNodeArtifact(r.chatItem.chatInfo, received)) {
-          popopxNodeIngestArtifact(getLoadedFileSource(received.file))
+          popopxNodeIngestArtifact(getLoadedFileSource(received.file), received.file?.fileName.orEmpty())
         }
       }
       is CR.RcvFileSndCancelled -> {
@@ -3554,7 +4431,6 @@ object ChatController {
         chatModel.remoteHostPairing.value = r.remoteHost_ to RemoteHostSessionState.PendingConfirmation(r.sessionCode)
       }
       is CR.RemoteHostConnected -> {
-        // TODO needs to update it instead in sessions
         chatModel.currentRemoteHost.value = r.remoteHost
         ModalManager.start.closeModals()
         switchUIRemoteHost(r.remoteHost.remoteHostId)
@@ -3620,7 +4496,6 @@ object ChatController {
         chatModel.remoteCtrlSession.value = chatModel.remoteCtrlSession.value?.copy(sessionState = state)
       }
       is CR.RemoteCtrlConnected -> {
-        // TODO currently it is returned in response to command, so it is redundant
         val state = UIRemoteCtrlSessionState.Connected(remoteCtrl = r.remoteCtrl, sessionCode = chatModel.remoteCtrlSession.value?.sessionCode ?: "")
         chatModel.remoteCtrlSession.value = chatModel.remoteCtrlSession.value?.copy(sessionState = state)
       }
@@ -3647,7 +4522,14 @@ object ChatController {
                   text = if (chatError is ChatError.ChatErrorRemoteCtrl) {
                     chatError.remoteCtrlError.localizedString
                   } else {
-                    generalGetString(MR.strings.remote_ctrl_connection_stopped_desc)
+                    // A raw-address connect carries the endpoint it tried; naming it turns the
+                    // generic same-network advice into an address the user can actually check.
+                    val endpoint = chatModel.remoteCtrlAttemptedEndpoint.value
+                    if (endpoint != null) {
+                      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc_named).format(endpoint)
+                    } else {
+                      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc)
+                    }
                   },
                   buttons = {
                     Column {
@@ -3673,11 +4555,13 @@ object ChatController {
             is RemoteCtrlStopReason.ConnectionFailed -> showAlert(r.rcStopReason.chatError)
             is RemoteCtrlStopReason.SetupFailed -> showAlert(r.rcStopReason.chatError)
             is RemoteCtrlStopReason.Disconnected -> {
-              /*AlertManager.shared.showAlertMsg(
-                generalGetString(MR.strings.remote_ctrl_was_disconnected_title),
-              )*/
+              // The desktop side ended the session: the lock page is gone (session above is null),
+              // and the phone returns to normal use with one visible explanation.
+              showToast(generalGetString(MR.strings.desktop_session_ended_toast))
             }
           }
+          // One attempt, one dialog: the next connect records its own endpoint.
+          chatModel.remoteCtrlAttemptedEndpoint.value = null
 
           if (sess.sessionState is UIRemoteCtrlSessionState.Connected) {
             switchToLocalSession()
@@ -3826,7 +4710,7 @@ object ChatController {
       chatModel.users.addAll(users)
       return
     }
-    val cInfo = ChatInfo.Group(r.groupInfo, groupChatScope = null) // TODO [knocking] get scope from items?
+    val cInfo = ChatInfo.Group(r.groupInfo, groupChatScope = null)
     withContext(Dispatchers.Main) {
       val chatsCtx = chatModel.chatsContext
       r.chatItemIDs.forEach { itemId ->
@@ -3837,7 +4721,7 @@ object ChatController {
           AudioPlayer.stop(cItem)
         }
         val isLastChatItem = chatsCtx.getChat(cInfo.id)?.chatItems?.lastOrNull()?.id == cItem.id
-        if (isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
+        if (!popopxServerConfigHiddenChatId(r.user.userId, cInfo.chatType, cInfo.apiId) && !popopxHidesSilentChat(cInfo) && isLastChatItem && ntfManager.hasNotificationsForChat(cInfo.id)) {
           ntfManager.cancelNotificationsForChat(cInfo.id)
           ntfManager.displayNotification(
             r.user,
@@ -3896,7 +4780,6 @@ object ChatController {
   }
 
   suspend fun switchUIRemoteHost(rhId: Long?) = showProgressIfNeeded {
-    // TODO lock the switch so that two switches can't run concurrently?
     chatModel.chatId.value = null
     ModalManager.center.closeModals()
     ModalManager.end.closeModals()
@@ -5088,7 +5971,7 @@ sealed class UserServersError {
         is ProxyMissing -> this.user?.let { "${userStr(it)} ${generalGetString(MR.strings.no_message_servers_configured_for_private_routing)}" }
           ?: generalGetString(MR.strings.no_message_servers_configured_for_private_routing)
 
-        is TooManyHosts -> String.format(generalGetString(MR.strings.server_has_too_many_hosts), ServerAddress.parseServerAddress(this.tooManyHostsServer)?.hostnames?.firstOrNull() ?: this.tooManyHostsServer)
+        is TooManyHosts -> String.format(generalGetString(MR.strings.server_has_too_many_hosts), popopxDisplayServer(this.tooManyHostsServer))
 
         else -> null
       }
@@ -9163,14 +10046,17 @@ enum class MsgType {
 }
 
 fun showClientNoticeAlert(server: String, preset: Boolean, expiresAt: Instant?) {
-  var message = "Server: $server.\nConditions of use violation notice received from ${if (preset) "preset" else "this"} server.\nNo ID shared, see How it works."
+  val serverKind = generalGetString(
+    if (preset) MR.strings.popopx_client_notice_server_preset else MR.strings.popopx_client_notice_server_this
+  )
+  var message = String.format(generalGetString(MR.strings.popopx_client_notice_body), server, serverKind)
   if (expiresAt != null) {
     val tz = TimeZone.currentSystemDefault()
     val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)
-    message += "\n\nNew addresses can be created after ${expiresAt.toLocalDateTime(tz).toJavaLocalDateTime().format(formatter)}."
+    val expiry = expiresAt.toLocalDateTime(tz).toJavaLocalDateTime().format(formatter)
+    message += "\n\n" + String.format(generalGetString(MR.strings.popopx_client_notice_expiry), expiry)
   }
-  AlertManager.shared.showAlertDialogButtonsColumn(title = "Not allowed", text = AnnotatedString(message)) {
-    val uriHandler = LocalUriHandler.current
+  AlertManager.shared.showAlertDialogButtonsColumn(title = generalGetString(MR.strings.popopx_client_notice_title), text = AnnotatedString(message)) {
     Column {
       SectionItemView({ AlertManager.shared.hideAlert() }) {
         Text(generalGetString(MR.strings.ok), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
@@ -9178,14 +10064,14 @@ fun showClientNoticeAlert(server: String, preset: Boolean, expiresAt: Instant?) 
       if (preset) {
         SectionItemView({
           AlertManager.shared.hideAlert()
-          uriHandler.openUriCatching(defaultConditionsLink)
+          showPopopxLocalInfoAlert(PopopxLocalInfoTopic.OPERATOR_CONDITIONS)
         }) {
           Text(generalGetString(MR.strings.operator_conditions_of_use), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
         }
       }
       SectionItemView({
         AlertManager.shared.hideAlert()
-        uriHandler.openUriCatching(contentModerationPostLink)
+        showPopopxLocalInfoAlert(PopopxLocalInfoTopic.CONTENT_MODERATION)
       }) {
         Text(generalGetString(MR.strings.how_it_works), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
       }

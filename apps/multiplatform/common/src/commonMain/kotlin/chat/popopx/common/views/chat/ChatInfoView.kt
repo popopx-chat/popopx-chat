@@ -71,7 +71,6 @@ fun ChatInfoView(
   val chat = remember(contact.id) { chatModel.chats.value.firstOrNull { it.id == contact.id } }
   val currentUser = remember { chatModel.currentUser }.value
   val connStats = remember(contact.id, connectionStats) { mutableStateOf(connectionStats) }
-  val developerTools = chatModel.controller.appPrefs.developerTools.get()
   if (chat != null && currentUser != null) {
     val chatRh = chat.remoteHostId
     val sendReceipts = remember(contact.id, contact.chatSettings.sendRcpts, currentUser.sendRcptsContacts) { mutableStateOf(SendReceipts.fromBool(contact.chatSettings.sendRcpts, currentUser.sendRcptsContacts)) }
@@ -103,7 +102,6 @@ fun ChatInfoView(
       customUserProfile,
       localAlias,
       connectionCode,
-      developerTools,
       onLocalAliasChanged = {
         setContactAlias(chat, it, chatModel)
       },
@@ -113,6 +111,11 @@ fun ChatInfoView(
           if (user != null) {
             ContactPreferencesView(chatModel, user, chatRh, contact.contactId, close)
           }
+        }
+      },
+      openChatSummary = {
+        ModalManager.end.showModalCloseable(cardScreen = true) { close ->
+          PopopxChatDigestSheet(chatsCtx, close)
         }
       },
       deleteContact = { deleteContactDialog(chat, chatModel, close) },
@@ -531,9 +534,9 @@ fun ChatInfoLayout(
   customUserProfile: Profile?,
   localAlias: String,
   connectionCode: String?,
-  developerTools: Boolean,
   onLocalAliasChanged: (String) -> Unit,
   openPreferences: () -> Unit,
+  openChatSummary: () -> Unit,
   deleteContact: () -> Unit,
   clearChat: () -> Unit,
   switchContactAddress: () -> Unit,
@@ -603,9 +606,6 @@ fun ChatInfoLayout(
         if (cStats != null && cStats.ratchetSyncAllowed) {
           SynchronizeConnectionButton(syncContactConnection)
         }
-        // } else if (developerTools) {
-        //   SynchronizeConnectionButtonForce(syncContactConnectionForce)
-        // }
       }
 
       WallpaperButton {
@@ -626,10 +626,25 @@ fun ChatInfoLayout(
     SectionTextFooter(stringResource(MR.strings.chat_ttl_options_footer))
     SectionDividerSpaced()
 
+    SectionView(stringResource(MR.strings.chat_summary_section_title)) {
+      SettingsActionItem(
+        painterResource(MR.images.ic_auto_awesome),
+        stringResource(MR.strings.chat_summary_open),
+        click = openChatSummary,
+      )
+    }
+    SectionDividerSpaced()
+
     val conn = contact.activeConn
     if (conn != null) {
       SectionView {
-        InfoRow("E2E encryption", if (conn.connPQEnabled) "Quantum resistant" else "Standard")
+        InfoRow(
+          stringResource(MR.strings.popopx_e2e_encryption_row_label),
+          stringResource(
+            if (conn.connPQEnabled) MR.strings.popopx_e2e_quantum_resistant_value
+            else MR.strings.popopx_e2e_standard_value
+          )
+        )
       }
       SectionDividerSpaced()
     }
@@ -688,26 +703,6 @@ fun ChatInfoLayout(
       DeleteContactButton(deleteContact)
     }
 
-    if (developerTools) {
-      SectionDividerSpaced()
-      SectionView(title = stringResource(MR.strings.section_title_for_console)) {
-        InfoRow(stringResource(MR.strings.info_row_local_name), chat.chatInfo.localDisplayName)
-        InfoRow(stringResource(MR.strings.info_row_database_id), chat.chatInfo.apiId.toString())
-        SectionItemView({
-          withBGApi {
-            val info = controller.apiContactQueueInfo(chat.remoteHostId, chat.chatInfo.apiId)
-            if (info != null) {
-              AlertManager.shared.showAlertMsg(
-                title = generalGetString(MR.strings.message_queue_info),
-                text = queueInfoText(info)
-              )
-            }
-          }
-        }) {
-          Text(stringResource(MR.strings.info_row_debug_delivery))
-        }
-      }
-    }
     SectionBottomSpacer()
   }
 }
@@ -1160,10 +1155,12 @@ private fun ServerImage(subStatus: SubscriptionStatus) {
 
 @Composable
 fun PopopxServers(text: String, servers: List<String>) {
-  val info = servers.joinToString(separator = ", ") { it.substringAfter("@") }
+  val neutral = stringResource(MR.strings.popopx_relay_network_neutral)
+  fun display(server: String) = if (popopxIsOfficialRelay(server)) neutral else server.substringAfter("@")
+  val info = servers.joinToString(separator = ", ") { display(it) }
   val clipboardManager: ClipboardManager = LocalClipboardManager.current
   InfoRowEllipsis(text, info) {
-    clipboardManager.setText(AnnotatedString(servers.joinToString(separator = ",")))
+    clipboardManager.setText(AnnotatedString(servers.joinToString(separator = ",") { display(it) }))
     showToast(generalGetString(MR.strings.copied))
   }
 }
@@ -1543,11 +1540,11 @@ fun PreviewChatInfoLayout() {
       setChatItemTTL = {},
       localAlias = "",
       connectionCode = "123",
-      developerTools = false,
       connStats = remember { mutableStateOf(null) },
       onLocalAliasChanged = {},
       customUserProfile = null,
       openPreferences = {},
+      openChatSummary = {},
       deleteContact = {},
       clearChat = {},
       switchContactAddress = {},

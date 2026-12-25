@@ -1,5 +1,6 @@
 package chat.popopx.common.views.call
 
+import chat.popopx.common.cfgsec.PopopxIceServers
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.appPlatform
@@ -255,8 +256,38 @@ fun parseRTCIceServers(servers: List<String>): List<RTCIceServer>? {
   return if (iceServers.isEmpty()) null else iceServers
 }
 
-fun getIceServers(): List<RTCIceServer>? {
-  val value = ChatController.appPrefs.webrtcIceServers.get() ?: return null
-  val servers: List<String> = value.split("\n")
-  return parseRTCIceServers(servers)
+fun getIceServers(): List<RTCIceServer>? =
+  iceServersFor(prefValue = ChatController.appPrefs.webrtcIceServers.get(), injectedPayload = PopopxIceServers.payload())
+
+/** Pure seam: servers entered in settings outrank the build's injected relay configuration, the
+ * same priority the iOS client applies; an unconfigured build answers null on purpose - call.js
+ * refuses to start a call on an empty list instead of falling back to a placeholder STUN server
+ * (2026-12-13 cross-end defect D2). A malformed settings value is treated as unset. */
+internal fun iceServersFor(prefValue: String?, injectedPayload: String): List<RTCIceServer>? {
+  prefValue?.takeIf { it.isNotBlank() }?.let { value ->
+    parseRTCIceServers(value.split("\n"))?.let { return it }
+  }
+  return parseInjectedIceServers(injectedPayload)
+}
+
+/** Decodes the generated record list ("<username>\t<credential>\t<url> <url>...") into the WebRTC
+ * shape: STUN urls share one credential-less server entry, TURN urls are grouped per credential
+ * pair by the generator, mirroring the iOS injected list. A line without exactly three fields is
+ * dropped whole - a half-parsed relay url must never reach the peer connection. */
+internal fun parseInjectedIceServers(payload: String): List<RTCIceServer>? {
+  val servers = payload.lineSequence()
+    .filter { it.isNotBlank() }
+    .mapNotNull { line ->
+      val fields = line.split('\t')
+      if (fields.size != 3) return@mapNotNull null
+      val urls = fields[2].split(' ').filter { it.isNotEmpty() }
+      if (urls.isEmpty()) return@mapNotNull null
+      RTCIceServer(
+        urls = urls,
+        username = fields[0].ifEmpty { null },
+        credential = fields[1].ifEmpty { null }
+      )
+    }
+    .toList()
+  return servers.ifEmpty { null }
 }

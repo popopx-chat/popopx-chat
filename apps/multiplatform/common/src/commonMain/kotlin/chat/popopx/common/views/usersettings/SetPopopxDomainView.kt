@@ -13,13 +13,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.*
-import chat.popopx.common.views.chat.item.openBrowserAlert
 import chat.popopx.common.views.helpers.*
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
@@ -31,8 +29,6 @@ import kotlinx.datetime.*
 private val popopxNameLabelRegex = Regex("[A-Za-z0-9]+(-[A-Za-z0-9]+)*")
 
 private val popopxNameSaleStart = LocalDateTime(2026, 12, 12, 18, 0).toInstant(TimeZone.UTC)
-private const val SIMPLEX_DOMAINS_URL = "https://simplex.domains/"
-
 // Set the user's own (prefix "@") or a channel's (prefix "#") POPOPX name.
 // The field is prefilled with the full prefixed name; `save` receives the encoded name (or null to
 // clear) and returns true on success (it shows its own error alert otherwise).
@@ -52,7 +48,6 @@ fun SetPopopxDomainView(
   val name = rememberSaveable { mutableStateOf(popopxName) }
   val saving = remember { mutableStateOf(false) }
   val editing = rememberSaveable { mutableStateOf(popopxName.isBlank()) }
-  val uriHandler = LocalUriHandler.current
   val clipboard = LocalClipboardManager.current
 
   fun addPopopxTLD(s: String): String {
@@ -172,13 +167,6 @@ fun SetPopopxDomainView(
       SectionDividerSpaced()
       SectionView {
         if (editing.value) {
-          SettingsActionItem(
-            painterResource(MR.images.ic_open_in_new),
-            stringResource(MR.strings.register_test_name),
-            { openBrowserAlert("https://simplex.domains/#testing", uriHandler) },
-            textColor = MaterialTheme.colors.primary,
-            iconColor = MaterialTheme.colors.primary
-          )
           SectionItemView({ if (broadcastWarning != null && !unchanged) AlertManager.shared.showAlertDialog(title = broadcastWarning, confirmText = generalGetString(MR.strings.save_verb), onConfirm = { doSave(close) }) else doSave(close) }, disabled = unchanged || saving.value || !isValid) {
             Text(
               stringResource(MR.strings.save_verb),
@@ -211,13 +199,7 @@ fun SetPopopxDomainView(
           }
         }
       }
-      SectionTextFooter(buildAnnotatedString {
-        withLink(LinkAnnotation.Url(SIMPLEX_DOMAINS_URL) { uriHandler.openUriCatching(SIMPLEX_DOMAINS_URL) }) {
-          withStyle(SpanStyle(color = MaterialTheme.colors.primary)) {
-            append("simplex.domains")
-          }
-        }
-      })
+      SectionTextFooter(stringResource(MR.strings.popopx_local_domain_footer))
       SectionBottomSpacer()
     }
   }

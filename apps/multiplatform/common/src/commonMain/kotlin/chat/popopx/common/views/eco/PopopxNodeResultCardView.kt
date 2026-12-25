@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.popopx.common.discover.PopopxNodeResultCard
 import chat.popopx.common.discover.PopopxNodeResultStatus
+import chat.popopx.common.discover.localizedTitle
 import chat.popopx.common.ui.theme.PopopxRadiusCard
 import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.PopopxWarningInk
@@ -59,7 +60,7 @@ fun PopopxNodeResultCardView(card: PopopxNodeResultCard) {
           Modifier.size(14.dp),
           tint = statusInk
         )
-        Text(card.serviceId.nodeDisplayName, fontSize = 13.sp, color = MaterialTheme.colors.secondary)
+        Text(card.serviceId.localizedTitle(), fontSize = 13.sp, color = MaterialTheme.colors.secondary)
         card.durationMilliseconds?.let {
           Text(
             String.format(generalGetString(MR.strings.relay_latency_ms), it),

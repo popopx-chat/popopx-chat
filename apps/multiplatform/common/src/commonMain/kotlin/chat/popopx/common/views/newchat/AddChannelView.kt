@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.commerce.PopopxMembershipAction
+import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.getUserServers
 import chat.popopx.common.platform.*
@@ -30,7 +32,6 @@ import chat.popopx.common.views.chat.group.GroupLinkView
 import chat.popopx.common.views.chatlist.openGroupChat
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.usersettings.*
-import chat.popopx.common.views.usersettings.networkAndServers.NetworkAndServersView
 import chat.popopx.common.views.chat.group.hostFromRelayLink
 import chat.popopx.res.*
 import java.net.URI
@@ -106,6 +107,7 @@ fun AddChannelView(chatModel: ChatModel, rh: RemoteHostInfo?, close: () -> Unit,
       view = view,
       close = close,
       createChannel = {
+        if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.CREATE_CHANNEL)) return@ProfileStepView
         hideKeyboard(view)
         val trimmedName = displayName.value.trim()
         displayName.value = trimmedName
@@ -304,7 +306,7 @@ private fun ProfileStepView(
           )
           if (!isValidDisplayName(displayName.value.trim())) {
             Spacer(Modifier.size(DEFAULT_PADDING_HALF))
-            IconButton({ showInvalidNameAlert(mkValidName(displayName.value.trim()), displayName) }, Modifier.size(20.dp)) {
+            IconButton({ showInvalidNameAlert(mkValidName(displayName.value.trim()), displayName) }, Modifier.size(48.dp)) {
               Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
             }
           }
@@ -313,18 +315,6 @@ private fun ProfileStepView(
           ProfileNameField(displayName, "", { isValidDisplayName(it.trim()) }, focusRequester)
         }
         Spacer(Modifier.height(8.dp))
-
-        SettingsActionItem(
-          painterResource(MR.images.ic_wifi_tethering),
-          generalGetString(MR.strings.configure_relays),
-          click = {
-            ModalManager.start.showCustomModal { close ->
-              NetworkAndServersView(close)
-            }
-          },
-          textColor = if (hasRelays.value) MaterialTheme.colors.primary else WarningOrange,
-          iconColor = if (hasRelays.value) MaterialTheme.colors.primary else WarningOrange
-        )
 
         val canCreate = canCreateProfile(displayName.value) && hasRelays.value && !creationInProgress.value
         SettingsActionItem(

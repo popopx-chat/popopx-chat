@@ -14,7 +14,7 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -22,7 +22,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.popopx.common.model.ChatModel
-import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.LocalAppBarHandler
@@ -41,11 +40,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 fun PopopxOnboardingWelcome(chatModel: ChatModel) {
   CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
     ModalView({}, showClose = false, showAppBar = false) {
-      BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+      BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 800.dp
         Column(Modifier.fillMaxSize()) {
-          ColumnWithScrollBar(
+          PopopxOnboardingScrollColumn(
             Modifier.weight(1f),
+            topPadding = if (compact) PopopxSpace.m else PopopxSpace.l,
             horizontalAlignment = Alignment.CenterHorizontally
           ) {
             val sectionSpacing = if (compact) PopopxSpace.m else PopopxSpace.l
@@ -90,7 +90,6 @@ private fun WelcomeHero(compact: Boolean) {
   Box(
     Modifier
       .fillMaxWidth()
-      .padding(top = if (compact) PopopxSpace.l else PopopxSpace.xl)
       .padding(horizontal = PopopxSpace.m),
     contentAlignment = Alignment.Center
   ) {
@@ -101,8 +100,16 @@ private fun WelcomeHero(compact: Boolean) {
           scaleX = scale
           scaleY = scale
         }
-        .blur(if (compact) 28.dp else 38.dp)
-        .background(PopopxBrand.copy(alpha = 0.20f), CircleShape)
+        // A radial gradient, not `Modifier.blur`: RenderEffect-backed blur is a no-op below API 31,
+        // and the Huawei target runs API 29 — there the 20 % brand circle drew as a solid grey slab
+        // behind the wordmark. A gradient fades to transparent on every API, so the halo is purple
+        // ambient light everywhere.
+        .background(
+          Brush.radialGradient(
+            listOf(PopopxBrand.copy(alpha = 0.24f), PopopxBrand.copy(alpha = 0f))
+          ),
+          CircleShape
+        )
     )
     Image(
       painterResource(if (isInDarkTheme()) MR.images.logo_light else MR.images.logo),

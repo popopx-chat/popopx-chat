@@ -219,14 +219,12 @@ internal fun PopopxCardActionButton(
 
 /**
  * The invitation card: one full screen for a link the invite flow already minted. `uri` must already
- * be the sealed `/i/v1/` display form; `originalURI` is the same invitation with the server address
- * visible, offered behind the fold exactly as on the settings page.
+ * be the sealed `/i/v1/` display form; the raw server address is never a parameter of this surface.
  */
 @Composable
 fun PopopxQRCardSheet(
   uri: String,
   identityName: String,
-  originalURI: String?,
   close: () -> Unit,
 ) {
   ColumnWithScrollBar {
@@ -236,9 +234,6 @@ fun PopopxQRCardSheet(
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
     ) {
       PopopxPassCard(identityName) { PopopxPassQRPlate(uri) }
-      if (originalURI != null && originalURI != uri) {
-        PopopxCardOriginalFold(originalURI)
-      }
       PopopxCardSecurityNote(stringResource(MR.strings.qr_card_security_note))
       PopopxCardActionRow(uri)
       SectionBottomSpacer()
@@ -246,51 +241,8 @@ fun PopopxQRCardSheet(
   }
 }
 
-fun showPopopxQRCardSheet(uri: String, identityName: String, originalURI: String?) {
+fun showPopopxQRCardSheet(uri: String, identityName: String) {
   ModalManager.start.showModalCloseable(cardScreen = true) { close ->
-    PopopxQRCardSheet(uri, identityName, originalURI, close)
-  }
-}
-
-/** The iOS card draws its own fold rather than reusing the settings screen's, so a host without the
- * `AppTheme` environment cannot crash on it; here the strings are the same resources the settings
- * fold prints, so one translation serves both surfaces. */
-@Composable
-private fun PopopxCardOriginalFold(original: String) {
-  var showing by remember { mutableStateOf(false) }
-  Column(Modifier.fillMaxWidth()) {
-    Row(
-      Modifier
-        .fillMaxWidth()
-        .clickable { showing = !showing }
-        .padding(vertical = PopopxSpace.xxs),
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Text(
-        stringResource(if (showing) MR.strings.invite_hide_original_link else MR.strings.invite_show_original_link),
-        style = PopopxTypeScale.subheadline,
-        color = MaterialTheme.colors.secondary
-      )
-      Spacer(Modifier.width(PopopxSpace.xxs))
-      Icon(
-        painterResource(if (showing) MR.images.ic_chevron_up else MR.images.ic_chevron_down),
-        null,
-        Modifier.size(PopopxSize.iconM),
-        tint = MaterialTheme.colors.secondary
-      )
-    }
-    if (showing) {
-      Text(
-        original,
-        style = PopopxTypeScale.code,
-        modifier = Modifier.fillMaxWidth().padding(top = PopopxSpace.xxs)
-      )
-      Text(
-        stringResource(MR.strings.invite_original_link_note),
-        style = PopopxTypeScale.caption,
-        color = MaterialTheme.colors.secondary,
-        modifier = Modifier.fillMaxWidth().padding(top = PopopxSpace.xxs)
-      )
-    }
+    PopopxQRCardSheet(uri, identityName, close)
   }
 }

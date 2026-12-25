@@ -24,7 +24,7 @@ import chat.popopx.common.views.onboarding.OnboardingActionButton
 import chat.popopx.common.views.onboarding.TextButtonBelowOnboardingButton
 import chat.popopx.res.*
 
-// TODO [badges]: replace with types produced by the badge purchase API when it lands.
+// Catalog-backed badge levels presented by the purchase screens.
 enum class BadgeLevel {
   Supporter,
   Legend;

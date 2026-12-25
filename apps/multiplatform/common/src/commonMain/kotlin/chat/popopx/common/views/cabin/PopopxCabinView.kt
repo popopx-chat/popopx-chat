@@ -12,12 +12,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -47,13 +50,28 @@ import chat.popopx.common.mesh.PopopxMeshEngine
 import chat.popopx.common.mesh.PopopxMeshEvent
 import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshFusePhase
+import chat.popopx.common.mesh.PopopxMeshContactBinding
+import chat.popopx.common.mesh.PopopxMeshGroup
+import chat.popopx.common.mesh.PopopxMeshGroupEvent
+import chat.popopx.common.mesh.PopopxMeshGroupEventHub
+import chat.popopx.common.mesh.PopopxMeshGroupMessage
 import chat.popopx.common.mesh.PopopxMeshInbound
+import chat.popopx.common.mesh.PopopxMeshPairingEvent
+import chat.popopx.common.mesh.PopopxMeshPairingEventHub
+import chat.popopx.common.mesh.PopopxMeshPairingPolicy
+import chat.popopx.common.mesh.PopopxMeshPendingPairing
+import chat.popopx.common.mesh.PopopxPendingForwardInfo
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.mesh.PopopxMeshNicknameStore
 import chat.popopx.common.mesh.PopopxMeshPeer
+import chat.popopx.common.mesh.PopopxMeshSendError
 import chat.popopx.common.mesh.PopopxMeshSendFailure
 import chat.popopx.common.mesh.meshHex
+import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.model.ChatController.appPrefs
-import chat.popopx.common.platform.ColumnWithScrollBarNoAppBar
+import chat.popopx.common.platform.chatModel
+import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxDivider
 import chat.popopx.common.ui.components.PopopxIconBadge
@@ -63,6 +81,7 @@ import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.components.PopopxSwitch
+import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxDuration
@@ -81,6 +100,9 @@ import chat.popopx.common.ui.theme.isInDarkTheme
 import chat.popopx.common.ui.theme.popopxReducedMotion
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.AutoMirroredIcon
+import chat.popopx.common.views.helpers.DefaultBasicTextField
+import chat.popopx.common.views.helpers.ModalManager
+import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
@@ -93,6 +115,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -105,13 +128,8 @@ import kotlin.math.sin
 // settings centre in `PopopxCabinSettingsView.kt`, on the same atoms. It is reached only through `PopopxTab.CABIN`, which the tab bar shows on Android alone, so the
 // desktop tree and its 376 snapshot baselines never compose this file.
 //
-// Two things are still deliberately absent, and the screens say so rather than faking them:
-// - pairing, proximity, health and the SMP router. A peer with no mesh session is reported as having
-//   none; nothing here falls back to the internet, which is the whole point of the screen. The channels
-//   card keeps iOS' third row and states "not in this build" because GROUP_STATE/GROUP_MESSAGE are relayed
-//   but not read on this platform.
-// - the nickname is ported now (`PopopxMeshNicknameStore` + `PopopxMeshKillSwitch.setNickname`), so the
-//   engine advertises whatever the hall's nickname card last saved.
+// Offline groups, durable pairing bindings and the pending-link queue are mounted in the mesh
+// engine; nothing here falls back to the internet, which is the whole point of the screen.
 //
 // Reduce Motion: iOS stops the radar pulse when the system asks. The radar reads the same gate here
 // (`popopxReducedMotion`) and, when it is set, draws its travelling ring at a fixed radius instead of
@@ -125,16 +143,29 @@ class PopopxCabinPost(
   val author: String,
   val mine: Boolean,
   val hopCount: Int,
-  val failed: Boolean = false,
+  /**
+   * iOS' merged-timeline `awaitingRelay` channel (`PopopxMeshStateSource.swift:278-281`): a
+   * `sendFailed` event for this row. Drawn as the grey clock / "waiting for a relay" line — never as
+   * a red "not delivered", which iOS has no state for. Only a delivery ack clears it; this port does
+   * not read acks yet, so a row stays here once its link was gone at send time.
+   */
+  val awaitingRelay: Boolean = false,
+  /** A refusal thrown at send time (radio off, no session): the reason the screen states. */
+  val refusal: PopopxMeshSendFailure? = null,
   /**
    * The sender's mesh public key, when the mesh has one. This, not [author], is what a private send is
    * addressed with, so it is the value a tap on the author needs: [author] is the 8-byte wire id and
    * `send()` cannot take it.
    */
   val meshPublicKeyHex: String? = null,
+  /** An online neighbour confirmed it handed this envelope to the SMP relay (`bridged_ack`). */
+  val bridgedAck: Boolean = false,
 ) {
-  fun asFailed(): PopopxCabinPost =
-    PopopxCabinPost(id, text, atMillis, author, mine, hopCount, true, meshPublicKeyHex)
+  fun asAwaitingRelay(): PopopxCabinPost =
+    PopopxCabinPost(id, text, atMillis, author, mine, hopCount, true, refusal, meshPublicKeyHex, bridgedAck)
+
+  fun asBridgedAck(): PopopxCabinPost =
+    PopopxCabinPost(id, text, atMillis, author, mine, hopCount, awaitingRelay, refusal, meshPublicKeyHex, true)
 
   companion object {
     /** Control and binary bodies are not text and stay out of a text timeline, as they do on iOS. */
@@ -185,6 +216,8 @@ class PopopxCabinPairingRequest(
 class PopopxCabinStore(
   private val hub: PopopxMeshEventHub = PopopxMeshEventHub.shared,
   private val capacity: Int = DEFAULT_CAPACITY,
+  private val groupHub: PopopxMeshGroupEventHub = PopopxMeshGroupEventHub.shared,
+  private val pairingHub: PopopxMeshPairingEventHub = PopopxMeshPairingEventHub.shared,
 ) {
   val radioState = MutableStateFlow(PopopxBluetoothState.UNKNOWN)
   val peers = MutableStateFlow<List<PopopxMeshPeer>>(emptyList())
@@ -193,10 +226,26 @@ class PopopxCabinStore(
   /** Mesh public keys this device has actually held a Noise session with this run. */
   val channels = MutableStateFlow<Set<String>>(emptySet())
   val pendingPairings = MutableStateFlow<List<PopopxCabinPairingRequest>>(emptyList())
+  /**
+   * The engine's held-for-forwarding queue depth. The broadcast composers draw their 「待转发」 line
+   * from this rather than from the throw that queued the post, so the line clears itself when the
+   * flush empties the queue instead of waiting for the user's next send (iOS' `lastFailure`).
+   */
+  val pendingForwardDepth = MutableStateFlow(0)
+  val pendingForwardEntries = MutableStateFlow<List<PopopxPendingForwardInfo>>(emptyList())
+  val groups = MutableStateFlow<List<PopopxMeshGroup>>(emptyList())
+  val groupMessages = MutableStateFlow<Map<String, List<PopopxMeshGroupMessage>>>(emptyMap())
+  val pairingRequests = MutableStateFlow<List<PopopxMeshPendingPairing>>(emptyList())
+  val bindings = MutableStateFlow<List<PopopxMeshContactBinding>>(emptyList())
+  val pairingPolicy = MutableStateFlow(PopopxMeshPairingPolicy.MANUAL_CONFIRM)
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
   private var pump: Job? = null
+  private var groupPump: Job? = null
+  private var pairingPump: Job? = null
   private var stream: Channel<PopopxMeshEvent>? = null
+  private var groupStream: Channel<PopopxMeshGroupEvent>? = null
+  private var pairingStream: Channel<PopopxMeshPairingEvent>? = null
 
   val isPumping: Boolean get() = pump?.isActive == true
 
@@ -206,7 +255,20 @@ class PopopxCabinStore(
     val channel = hub.subscribe()
     stream = channel
     pump = scope.launch {
-      for (event in channel) ingest(event)
+      // Each event is isolated: an exception out of `ingest` would otherwise end this consumer for good,
+      // and every event after it — peers, posts, radio state — would be published into a channel nobody
+      // reads. A timeline that stops without a symptom is the one failure the screen cannot show.
+      for (event in channel) runCatching { ingest(event) }
+    }
+    val groupChannel = groupHub.subscribe()
+    groupStream = groupChannel
+    groupPump = scope.launch {
+      for (event in groupChannel) runCatching { ingestGroup(event) }
+    }
+    val pairingChannel = pairingHub.subscribe()
+    pairingStream = pairingChannel
+    pairingPump = scope.launch {
+      for (event in pairingChannel) runCatching { ingestPairing(event) }
     }
   }
 
@@ -216,12 +278,57 @@ class PopopxCabinStore(
     pump = null
     stream?.close()
     stream = null
+    groupPump?.cancel()
+    groupPump = null
+    groupStream?.close()
+    groupStream = null
+    pairingPump?.cancel()
+    pairingPump = null
+    pairingStream?.close()
+    pairingStream = null
     radioState.value = PopopxBluetoothState.UNKNOWN
     peers.value = emptyList()
     broadcasts.value = emptyList()
     privateThreads.value = emptyMap()
     channels.value = emptySet()
     pendingPairings.value = emptyList()
+    pendingForwardDepth.value = 0
+    pendingForwardEntries.value = emptyList()
+    groups.value = emptyList()
+    groupMessages.value = emptyMap()
+    pairingRequests.value = emptyList()
+    bindings.value = emptyList()
+    pairingPolicy.value = PopopxMeshPairingPolicy.MANUAL_CONFIRM
+  }
+
+  fun ingestGroup(event: PopopxMeshGroupEvent) {
+    when (event) {
+      is PopopxMeshGroupEvent.Changed -> {
+        val rest = groups.value.filter { it.idHex != event.group.idHex }
+        groups.value = (rest + event.group).sortedBy { it.name.lowercase() }
+      }
+      is PopopxMeshGroupEvent.Removed -> {
+        groups.value = groups.value.filter { it.idHex != event.groupIDHex }
+        groupMessages.value = groupMessages.value - event.groupIDHex
+      }
+      is PopopxMeshGroupEvent.Message -> {
+        val key = event.message.groupIDHex
+        val history = groupMessages.value[key].orEmpty()
+        if (history.any { it.id == event.message.id }) return
+        val next = history + event.message
+        val trimmed = if (next.size > capacity) next.subList(next.size - capacity, next.size).toList() else next
+        groupMessages.value = groupMessages.value + (key to trimmed)
+      }
+      is PopopxMeshGroupEvent.StateRefused -> {}
+    }
+  }
+
+  fun ingestPairing(event: PopopxMeshPairingEvent) {
+    when (event) {
+      is PopopxMeshPairingEvent.PendingChanged -> pairingRequests.value = event.requests
+      is PopopxMeshPairingEvent.BindingsChanged -> bindings.value = event.bindings
+      is PopopxMeshPairingEvent.PolicyChanged -> pairingPolicy.value = event.policy
+    }
   }
 
   /**
@@ -252,6 +359,10 @@ class PopopxCabinStore(
             notePendingPairing(senderKey, request.inviteLink, inbound.receivedAtMillis)
           }
         }
+        (inbound.controlFrame as? PopopxMeshControlFrame.BridgedAck)?.let { ack ->
+          markBridgedAck(ack.messageId)
+          return
+        }
         val post = PopopxCabinPost.of(inbound) ?: return
         if (event.inbound.isBroadcast) {
           broadcasts.value = append(post, broadcasts.value)
@@ -267,12 +378,24 @@ class PopopxCabinStore(
         }
       }
 
-      is PopopxMeshEvent.SendFailed -> markFailed(event.messageId)
+      is PopopxMeshEvent.BridgedAck -> {
+        if (event.ack.accepted) markBridgedAck(event.ack.messageId)
+      }
+
+      is PopopxMeshEvent.SendFailed -> markAwaitingRelay(event.messageId)
+
+      is PopopxMeshEvent.PendingForwardHeld -> pendingForwardDepth.value = event.depth
+
+      is PopopxMeshEvent.PendingForwardDrained -> pendingForwardDepth.value = 0
     }
   }
 
-  /** The composer's own post. A broadcast the radio refused still appears, marked as refused. */
-  fun noteLocal(text: String, messageId: String, failed: Boolean) {
+  /**
+   * The composer's own post. The plaza draws no delivery badge on it at all (iOS `MeshPlazaView`
+   * keeps only the local post; the footer carries a refusal), so nothing about the send's fate is
+   * stored here — `#mesh` posts live in `broadcasts` untouched.
+   */
+  fun noteLocal(text: String, messageId: String) {
     val post = PopopxCabinPost(
       id = messageId,
       text = text,
@@ -280,13 +403,12 @@ class PopopxCabinStore(
       author = LOCAL_AUTHOR,
       mine = true,
       hopCount = 0,
-      failed = failed,
     )
     broadcasts.value = append(post, broadcasts.value)
   }
 
   /** The private thread's own post, filed under the peer it was sent to. */
-  fun noteLocalPrivate(text: String, meshPublicKeyHex: String, messageId: String, failed: Boolean) {
+  fun noteLocalPrivate(text: String, meshPublicKeyHex: String, messageId: String, refusal: PopopxMeshSendFailure?) {
     val post = PopopxCabinPost(
       id = messageId,
       text = text,
@@ -294,7 +416,7 @@ class PopopxCabinStore(
       author = LOCAL_AUTHOR,
       mine = true,
       hopCount = 0,
-      failed = failed,
+      refusal = refusal,
     )
     val current = privateThreads.value[meshPublicKeyHex].orEmpty()
     privateThreads.value = privateThreads.value + (meshPublicKeyHex to append(post, current))
@@ -320,17 +442,35 @@ class PopopxCabinStore(
     pendingPairings.value = (rest + request).sortedByDescending { it.receivedAtMillis }
   }
 
+  fun dismissPendingPairing(meshPublicKeyHex: String) {
+    pendingPairings.value = pendingPairings.value.filterNot { it.meshPublicKeyHex == meshPublicKeyHex }
+    pairingRequests.value = pairingRequests.value.filterNot { it.meshPublicKeyHex == meshPublicKeyHex }
+  }
+
   /** Re-seeds from a live engine, because a screen that mounts after the first announce must not wait for the next one. */
   suspend fun seed(engine: PopopxMeshEngine) {
     radioState.value = engine.bluetoothState
     peers.value = engine.peers()
     channels.value = engine.channelMeshPublicKeyHexes()
+    groups.value = engine.meshGroups()
+    pairingRequests.value = engine.pendingPairingRequests()
+    bindings.value = engine.boundOfflineContacts()
+    pairingPolicy.value = engine.pairingPolicy()
+    pendingForwardEntries.value = engine.pendingForwardEntries()
+    pendingForwardDepth.value = pendingForwardEntries.value.size
   }
 
-  private fun markFailed(messageId: String) {
-    broadcasts.value = broadcasts.value.map { if (it.id == messageId && !it.failed) it.asFailed() else it }
+  private fun markBridgedAck(messageId: String) {
+    broadcasts.value = broadcasts.value.map { if (it.id == messageId && !it.bridgedAck) it.asBridgedAck() else it }
     privateThreads.value = privateThreads.value.mapValues { (_, posts) ->
-      posts.map { if (it.id == messageId && !it.failed) it.asFailed() else it }
+      posts.map { if (it.id == messageId && !it.bridgedAck) it.asBridgedAck() else it }
+    }
+  }
+
+  private fun markAwaitingRelay(messageId: String) {
+    broadcasts.value = broadcasts.value.map { if (it.id == messageId && !it.awaitingRelay) it.asAwaitingRelay() else it }
+    privateThreads.value = privateThreads.value.mapValues { (_, posts) ->
+      posts.map { if (it.id == messageId && !it.awaitingRelay) it.asAwaitingRelay() else it }
     }
   }
 
@@ -351,6 +491,15 @@ class PopopxCabinStore(
   }
 }
 
+/**
+ * The Cabin tab's root, rebuilt this round as the iOS "#mesh room" (`PopopxMeshPlazaRootView` +
+ * `MeshPlazaView`, `apps/ios/Shared/Features/Cabin/PopopxCabinView.swift:506-720`): the plaza itself —
+ * a `#mesh` scope line, the broadcast timeline, the radio footer, and the pinned composer (local
+ * nickname + "say something to the room"). The three top capsules are iOS' three toolbar entries:
+ * Back exits the tab, the teal Cabin capsule opens the old panel (master switch, channels, radar) as
+ * a modal — iOS' drawer — and Settings opens the offline-mesh settings centre. The master switch
+ * therefore no longer sits on the root, exactly as on iOS.
+ */
 @Composable
 fun PopopxCabinView(onBack: () -> Unit) {
   val store = PopopxCabinStore.shared
@@ -358,23 +507,21 @@ fun PopopxCabinView(onBack: () -> Unit) {
   val uiScope = rememberCoroutineScope()
 
   val enabled by fuse.isEnabled.collectAsState()
-  val phase by fuse.phase.collectAsState()
   val radio by store.radioState.collectAsState()
   val peers by store.peers.collectAsState()
   val posts by store.broadcasts.collectAsState()
-  val channels by store.channels.collectAsState()
+  val nickname by fuse.nickname.collectAsState()
+  val heldDepth by store.pendingForwardDepth.collectAsState()
+  // The Messages profile's name, which the mesh advertises and this screen shows until the user saves a
+  // Cabin name of their own — a neighbour should read the name the user answers to in Messages, not a
+  // placeholder. Reading `currentUser` here is snapshot state, so a profile rename re-renders the field.
+  val profileNickname = PopopxMeshNicknameStore.clamped(chatModel.currentUser.value?.displayName)
+  val shownNickname = nickname ?: profileNickname
 
-  // iOS refreshes the relative readings every 2 seconds (`refreshInterval`); without a tick a row's
-  // "last heard" freezes at whatever it was when the last peer event arrived, and the reachability
-  // dot would keep claiming "online" long after the 15-second window closed.
-  var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
-  LaunchedEffect(Unit) {
-    while (true) {
-      delay(2_000)
-      nowMillis = System.currentTimeMillis()
-    }
-  }
-
+  // Every way on goes through this funnel: permissions first (the transport only reads them in `start`),
+  // then the system switches, then the fuse. Each refusal ends in guidance whose one button lands on the
+  // page that fixes it; nothing here throws, so a missing grant can never block the switch UI itself.
+  val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
   // The mirror and the fuse, not the view, own the mesh: entering the tab starts the pump and restores the
   // persisted switch, and leaving the tab stops neither. Only the switch (or a panic wipe) tears the radio down.
   LaunchedEffect(Unit) {
@@ -382,9 +529,52 @@ fun PopopxCabinView(onBack: () -> Unit) {
     fuse.restore()
     fuse.engine()?.let { store.seed(it) }
   }
+  // The follow itself: a profile rename while the mesh is on re-announces this node under the new name.
+  // A no-op once the user saved a Cabin name of their own (the switch decides), when the name did not
+  // change, or while the fuse is off — the next start picks the name up anyway.
+  LaunchedEffect(profileNickname) { fuse.followProfileName() }
   // The fuse's teardown kills every Noise session; a closed switch must not leave "N established" behind it.
   LaunchedEffect(enabled) {
     if (!enabled) store.clearChannels()
+  }
+
+  // The composer, ported from `PopopxMeshPlazaModel.broadcastDraft()`: a broadcast the radio refused is
+  // still appended as a local post (the mesh has no queue and no acknowledgement, so saying so is the
+  // whole error handling it deserves), the draft is cleared only when the send really left, and the
+  // failure is spoken in the footer instead of being swallowed.
+  val draft = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+  var sending by remember { mutableStateOf(false) }
+  var failure by remember { mutableStateOf<PopopxMeshSendFailure?>(null) }
+  val nicknameDraft = rememberSaveable(stateSaver = TextFieldValue.Saver) {
+    mutableStateOf(TextFieldValue(shownNickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME))
+  }
+  // A save replaces the draft with the clamped value the fuse actually stored, so the field never shows a
+  // name the mesh did not take.
+  LaunchedEffect(shownNickname) { nicknameDraft.value = TextFieldValue(shownNickname ?: PopopxMeshNicknameStore.DEFAULT_NICKNAME) }
+
+  fun send() {
+    val text = draft.value.text.trim()
+    if (text.isEmpty() || sending) return
+    val body = text.take(CABIN_MAX_DRAFT_CHARACTERS)
+    // iOS clears the draft before the await and the words stay on the post instead
+    // (`MeshPlazaView.broadcastDraft`); a refusal never destroys what the user typed.
+    draft.value = TextFieldValue("")
+    sending = true
+    uiScope.launch {
+      try {
+        val engine = fuse.engine()
+        val result = runCatching { requireNotNull(engine).sendBroadcast(body) }
+        val error = result.exceptionOrNull() as? PopopxMeshSendError
+        val messageId = result.getOrNull() ?: error?.messageId ?: UUID.randomUUID().toString().lowercase()
+        store.noteLocal(body, messageId)
+        // A held flood (`pendingForward`) is not a failure: the post stays a normal local bubble, and
+        // the footer's 「待转发」 line reads the store's live queue depth, so it clears itself the
+        // moment the flush empties the queue — not only on the next send, as iOS' lastFailure does.
+        failure = error?.failure?.takeUnless { it is PopopxMeshSendFailure.PendingForward }
+      } finally {
+        sending = false
+      }
+    }
   }
 
   // The edge-swipe back (task 3). This tab's root screen is the bottom of its stack and its only
@@ -399,9 +589,10 @@ fun PopopxCabinView(onBack: () -> Unit) {
   val edgeStripPx = with(density) { CABIN_BACK_EDGE_STRIP.toPx() }
   val backDistancePx = with(density) { CABIN_BACK_SWIPE_DISTANCE.toPx() }
   var measuredWidthPx by remember { mutableStateOf(0f) }
-  ColumnWithScrollBarNoAppBar(
+  Column(
     Modifier
       .fillMaxSize()
+      .imePadding()
       .onSizeChanged { measuredWidthPx = it.width.toFloat() }
       .pointerInput(layoutDirection, edgeStripPx, backDistancePx, measuredWidthPx) {
         var startX = 0f
@@ -430,39 +621,148 @@ fun PopopxCabinView(onBack: () -> Unit) {
         )
       }
   ) {
+    // iOS' three toolbar entries, in the app's own capsule shapes: back key, the teal Cabin capsule
+    // (the old panel, now a modal — iOS' drawer), and Settings (the offline-mesh settings centre).
+    Row(
+      Modifier
+        .statusBarsPadding()
+        .fillMaxWidth()
+        .padding(horizontal = CABIN_GUTTER)
+        .padding(top = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      CabinBackCapsule(onBack)
+      Spacer(Modifier.weight(1f))
+      CabinPanelChip()
+      Spacer(Modifier.weight(1f))
+      CabinSettingsCapsule(enabled)
+    }
+
+    // The room: the scope line and the timeline scroll; the footer and the composer stay pinned, the way
+    // `MeshPlazaView.body` stacks them (timeline, divider, footer, composer).
+    val timelineScroll = rememberScrollState()
+    // A post that lands below the fold reads as a lost post: the mesh has no acknowledgement, so the
+    // screen itself is the only receipt. Each new line (ours or a neighbour's) pulls the timeline to
+    // the newest one, after layout so the new height is already part of `maxValue`.
+    LaunchedEffect(posts.lastOrNull()?.id) {
+      if (posts.isNotEmpty()) {
+        withFrameNanos { }
+        timelineScroll.animateScrollTo(timelineScroll.maxValue)
+      }
+    }
+    ColumnWithScrollBar(state = timelineScroll, modifier = Modifier.weight(1f).fillMaxWidth()) {
+      Column(
+        Modifier.padding(horizontal = CABIN_GUTTER).padding(top = 12.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        // The first-use guide (PopopxCabinView.swift:3206-3289, mounted there as a top overlay on the
+        // plaza's own content layer). Kept in-flow at the same slot — above the `#mesh` line — dismissed
+        // once and remembered per device.
+        if (!appPrefs.popopxCabinGuideSeen.state.value) {
+          PopopxCabinGuideCard { appPrefs.popopxCabinGuideSeen.set(true) }
+        }
+        if (enabled) {
+          RoomScopeRow(posts.lastOrNull()?.hopCount ?: 0)
+          HallFeed(
+            posts,
+            peers,
+            emptyHeadline = stringResource(MR.strings.cabin_room_empty_headline),
+            emptyDetail = stringResource(MR.strings.cabin_room_empty_detail),
+            emptyOnCard = true,
+          )
+        } else {
+          // With the fuse closed there is nothing to show and nothing to say into; the turn-on button
+          // takes the room's place instead of a dead composer (the hall states the same, in its words).
+          PopopxSection(
+            title = stringResource(MR.strings.cabin_fuse_off_headline),
+            footnote = stringResource(MR.strings.cabin_fuse_off_footnote),
+          ) {
+            PopopxPrimaryButton(
+              text = stringResource(MR.strings.cabin_fuse_turn_on),
+              icon = MR.images.ic_wifi_tethering,
+              modifier = Modifier.fillMaxWidth(),
+              onClick = requestTurnOn,
+            )
+          }
+        }
+      }
+    }
+
+    if (enabled) {
+      PopopxDivider()
+      RoomFooter(radio, peers.size, failure, heldDepth)
+      RoomComposer(
+        nicknameDraft = nicknameDraft,
+        draft = draft,
+        sendEnabled = radio.isUsable && draft.value.text.isNotBlank() && !sending,
+        onSaveNickname = {
+          uiScope.launch {
+            fuse.setNickname(nicknameDraft.value.text)
+            showToast(generalGetString(MR.strings.cabin_nickname_saved_toast))
+          }
+        },
+        onSend = { send() },
+      )
+    }
+  }
+}
+
+/** The old Cabin panel (master switch and radio, channels, radar) as iOS' drawer: a stacked modal. */
+fun showPopopxCabinPanel() {
+  ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+    PopopxCabinPanelView(close)
+  }
+}
+
+@Composable
+private fun PopopxCabinPanelView(close: () -> Unit) {
+  val store = PopopxCabinStore.shared
+  val fuse = PopopxMeshKillSwitch.shared
+  val uiScope = rememberCoroutineScope()
+
+  val enabled by fuse.isEnabled.collectAsState()
+  val phase by fuse.phase.collectAsState()
+  val radio by store.radioState.collectAsState()
+  val peers by store.peers.collectAsState()
+  val posts by store.broadcasts.collectAsState()
+  val channels by store.channels.collectAsState()
+  val groups by store.groups.collectAsState()
+
+  // The same funnel as the room screen: the panel's switch and the nearby card are the other two ways on.
+  val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
+
+  var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+  LaunchedEffect(Unit) {
+    while (true) {
+      delay(2_000)
+      nowMillis = System.currentTimeMillis()
+    }
+  }
+
+  AppBarTitle(stringResource(MR.strings.cabin_title))
+  ColumnWithScrollBar(Modifier.fillMaxSize()) {
     Column(
       Modifier
-        // The tab shell draws no per-page bar, so the large title lives in the page's own scroll flow,
-        // under the status bar. Kept outside the scroll container it floats over the header without any
-        // inset — the system clock lands on top of it while the scroll body reserves a separate band.
-        .statusBarsPadding()
         .padding(horizontal = CABIN_GUTTER)
-        .padding(top = 8.dp, bottom = CABIN_GUTTER * 3),
+        .padding(top = 8.dp, bottom = 48.dp),
       verticalArrangement = Arrangement.spacedBy(CABIN_SECTION_GAP),
     ) {
-      AppBarTitle(stringResource(MR.strings.cabin_title), withPadding = false)
-      CabinHeader(enabled, onBack)
-      // The first-use guide (PopopxCabinView.swift:3206-3289). iOS mounts it as a floating
-      // overlay; here it is an in-flow card at the top of the page so it cannot cover the back
-      // capsule or swallow taps near the tab bar. Dismissed once, remembered per device.
-      if (!appPrefs.popopxCabinGuideSeen.state.value) {
-        PopopxCabinGuideCard { appPrefs.popopxCabinGuideSeen.set(true) }
-      }
-
       PopopxCabinStatusCard(
         radio = radio,
         phase = phase,
         enabled = enabled,
         latestBroadcastAt = posts.lastOrNull { !it.mine }?.atMillis,
         nowMillis = nowMillis,
-      ) { next -> uiScope.launch { fuse.setEnabled(next) } }
+      ) { next -> if (next) requestTurnOn() else uiScope.launch { fuse.setEnabled(false) } }
 
       PopopxCabinChannelsCard(
         enabled = enabled,
         broadcastCount = posts.size,
         channelCount = if (enabled) peers.count { peer -> peer.meshPublicKey?.meshHex()?.let { it in channels } == true } else 0,
+        groupCount = groups.size,
         onHall = { showPopopxCabinHall() },
         onEncryptedChannels = { showPopopxCabinChannels() },
+        onGroups = { showPopopxCabinGroups() },
       )
 
       PopopxCabinNearbyCard(
@@ -474,10 +774,134 @@ fun PopopxCabinView(onBack: () -> Unit) {
           val key = cabinPeerKey(peer) ?: return@PopopxCabinNearbyCard
           showPopopxCabinPrivateChat(key)
         },
-        onTurnOnFuse = { uiScope.launch { fuse.setEnabled(true) } },
+        onTurnOnFuse = requestTurnOn,
         onRescan = { uiScope.launch { fuse.engine()?.let { store.seed(it) } } },
       )
+
+      PopopxSecondaryButton(
+        text = stringResource(MR.strings.cabin_close),
+        modifier = Modifier.fillMaxWidth(),
+        onClick = close,
+      )
     }
+  }
+}
+
+/** `MeshPlazaView.timeline` header: the `#mesh` name, and how far one broadcast can travel from here. */
+@Composable
+private fun RoomScopeRow(hops: Int) {
+  Row(
+    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      "#mesh".uppercase(),
+      style = PopopxTypeScale.subheadline.copy(fontWeight = FontWeight.SemiBold),
+      color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+    )
+    Spacer(Modifier.weight(1f))
+    Text(
+      cabinScopeWords(hops).uppercase(),
+      style = PopopxTypeScale.caption,
+      color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+    )
+  }
+}
+
+/** `MeshPlazaView.footer`: the radio reading, or why nothing can be heard, plus the last send failure. */
+@Composable
+private fun RoomFooter(radio: PopopxBluetoothState, neighbours: Int, failure: PopopxMeshSendFailure?, heldDepth: Int) {
+  val ttl = PopopxMeshConfig.default.ttlDefault
+  Row(
+    Modifier.fillMaxWidth().padding(horizontal = CABIN_GUTTER, vertical = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(
+      painterResource(if (radio.isUsable) MR.images.ic_wifi_tethering else MR.images.ic_wifi_off),
+      null,
+      Modifier.size(16.dp),
+      tint = if (radio.isUsable) PopopxMeshInk else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+    )
+    Spacer(Modifier.width(10.dp))
+    Text(
+      if (radio.isUsable) cabinNeighbourhoodWords(neighbours, ttl) else cabinRadioWords(radio),
+      style = PopopxTypeScale.caption,
+      color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      modifier = Modifier.weight(1f),
+    )
+    // A real refusal outranks the held line; the held line itself lives only as long as the queue.
+    val note = failure?.let { cabinFailureWords(it) }
+      ?: if (heldDepth > 0) cabinFailureWords(PopopxMeshSendFailure.PendingForward(heldDepth)) else null
+    if (note != null) {
+      Spacer(Modifier.width(8.dp))
+      Text(
+        note,
+        style = PopopxTypeScale.caption,
+        color = MaterialTheme.colors.error,
+        maxLines = 2,
+      )
+    }
+  }
+}
+
+/** `MeshPlazaView.composer`: the local nickname row and the one-line broadcast row, pinned above the bar. */
+@Composable
+private fun RoomComposer(
+  nicknameDraft: MutableState<TextFieldValue>,
+  draft: MutableState<TextFieldValue>,
+  sendEnabled: Boolean,
+  onSaveNickname: () -> Unit,
+  onSend: () -> Unit,
+) {
+  Column(
+    Modifier
+      .fillMaxWidth()
+      .padding(horizontal = CABIN_GUTTER)
+      .padding(top = 8.dp, bottom = LocalPopopxTabBarReserve.current),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Row(
+      Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Icon(
+        painterResource(MR.images.ic_id_card),
+        null,
+        Modifier.size(18.dp),
+        tint = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      )
+      DefaultBasicTextField(
+        modifier = Modifier
+          .weight(1f)
+          .heightIn(min = PopopxSize.control)
+          .padding(horizontal = 8.dp, vertical = 10.dp),
+        state = nicknameDraft,
+        placeholder = {
+          Text(
+            stringResource(MR.strings.cabin_room_nickname_prompt),
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          )
+        },
+        onValueChange = { nicknameDraft.value = it },
+      )
+      PopopxSecondaryButton(
+        text = stringResource(MR.strings.cabin_nickname_save),
+        modifier = Modifier.width(IntrinsicSize.Max),
+        onClick = onSaveNickname,
+      )
+    }
+    CabinSendRow(
+      value = draft,
+      fieldLabel = stringResource(MR.strings.cabin_composer_field),
+      placeholder = stringResource(MR.strings.cabin_room_composer_prompt),
+      action = stringResource(MR.strings.cabin_room_send_label),
+      enabled = sendEnabled,
+      onSubmit = onSend,
+      actionIcon = MR.images.ic_send,
+      bordered = false,
+    )
   }
 }
 
@@ -512,7 +936,7 @@ private fun PopopxCabinGuideCard(onDismiss: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
       Box(
         Modifier
-          .heightIn(min = PopopxSize.control)
+          .heightIn(min = PopopxSize.hitTarget)
           .clip(RoundedCornerShape(PopopxRadiusChip))
           .background(PopopxBrand)
           .clickable(onClick = onDismiss)
@@ -543,62 +967,71 @@ private fun PopopxCabinGuideLine(icon: ImageResource, text: String) {
   }
 }
 
-// MARK: - header
+// MARK: - header capsules
 
 /**
- * The page header plus iOS' top-trailing "Settings" capsule (`meshSettingsEntry`), and — since this
- * round — the iOS root bar's back capsule at the top-left (`backToChatsEntry` in `PopopxCabinView.swift`
- * now carries `chevron.backward` + "Back"). Android's tab shell draws no per-page top bar, so both
- * capsules sit at the top of the page content, level with the title; the dot on the Settings capsule is
- * the fuse state, the same fact the first card in the sheet reports.
+ * iOS' principal toolbar entry (`cabinPanelEntry`): the teal Cabin capsule that opens the old panel —
+ * the nearby-node radar and the channels both live on that screen. Teal fill, `onMesh` ink, and the
+ * tab bar's own glyph, so the entry reads as "this Cabin" rather than as another settings door.
  */
 @Composable
-private fun CabinHeader(enabled: Boolean, onBack: () -> Unit) {
-  val relayHopCap = PopopxMeshConfig.default.fragmentRelayTtlCap
-  val broadcastTTL = PopopxMeshConfig.default.ttlDefault
+private fun CabinPanelChip() {
+  val hint = stringResource(MR.strings.cabin_room_panel_hint)
+  PopopxPressable(onClick = { showPopopxCabinPanel() }) {
+    Row(
+      Modifier
+        .heightIn(min = PopopxSize.control)
+        .background(PopopxMesh, RoundedCornerShape(PopopxRadiusControl))
+        .padding(horizontal = 10.dp)
+        .semantics { contentDescription = hint },
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Icon(painterResource(MR.images.ic_wifi_tethering), null, Modifier.size(16.dp), tint = PopopxOnMesh)
+      Text(
+        stringResource(MR.strings.cabin_title),
+        style = PopopxTypeScale.subheadline,
+        color = PopopxOnMesh,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+/**
+ * The top-trailing "Settings" capsule (`meshSettingsEntry`), kept from the previous root: the dot is
+ * the fuse state — the same fact the first card in the settings centre reports — and the entry opens
+ * that centre directly, without going through the panel.
+ */
+@Composable
+private fun CabinSettingsCapsule(enabled: Boolean) {
   val entryLabel = stringResource(MR.strings.cabin_settings_entry)
   val stateWords = stringResource(
     if (enabled) MR.strings.cabin_settings_fuse_open else MR.strings.cabin_settings_fuse_closed
   )
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-    CabinBackCapsule(onBack)
-    Spacer(Modifier.width(12.dp))
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-      Text(
-        stringResource(MR.strings.cabin_page_title),
-        style = PopopxTypeScale.title2,
-      )
-      Text(
-        stringResource(MR.strings.cabin_page_explainer, relayHopCap, broadcastTTL),
-        style = PopopxTypeScale.subheadline,
-        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-      )
-    }
-    Spacer(Modifier.width(12.dp))
-    Row(
+  Row(
+    Modifier
+      .heightIn(min = PopopxSize.hitTarget)
+      .background(PopopxSurface, RoundedCornerShape(PopopxRadiusControl))
+      .clickable { showPopopxCabinSettings() }
+      .padding(horizontal = 10.dp)
+      .semantics {
+        contentDescription = entryLabel
+        stateDescription = stateWords
+      },
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Icon(painterResource(MR.images.ic_settings), null, Modifier.size(16.dp), tint = PopopxMeshInk)
+    Box(
       Modifier
-        .heightIn(min = PopopxSize.control)
-        .background(PopopxSurface, RoundedCornerShape(PopopxRadiusControl))
-        .clickable { showPopopxCabinSettings() }
-        .padding(horizontal = 10.dp)
-        .semantics {
-          contentDescription = entryLabel
-          stateDescription = stateWords
-        },
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      Icon(painterResource(MR.images.ic_settings), null, Modifier.size(16.dp), tint = PopopxMeshInk)
-      Box(
-        Modifier
-          .size(6.dp)
-          .background(
-            if (enabled) PopopxMesh else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.hint),
-            CircleShape,
-          )
-      )
-      Text(stringResource(MR.strings.cabin_settings_capsule), style = PopopxTypeScale.subheadline, maxLines = 1)
-    }
+        .size(6.dp)
+        .background(
+          if (enabled) PopopxMesh else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.hint),
+          CircleShape,
+        )
+    )
+    Text(stringResource(MR.strings.cabin_settings_capsule), style = PopopxTypeScale.subheadline, maxLines = 1)
   }
 }
 
@@ -642,17 +1075,18 @@ private fun CabinBackCapsule(onBack: () -> Unit) {
 // MARK: - channels
 
 /**
- * `PopopxCabinView.channelsCard`: the channel entries of the page. The hall and the encrypted-channel
- * screens are real; the offline group row keeps iOS' three-row shape and says "not in this build" instead
- * of opening a screen whose engine layer (GROUP_STATE / GROUP_MESSAGE) is not mounted on this platform.
+ * `PopopxCabinView.channelsCard`: the channel entries of the page. The hall, encrypted-channel and
+ * offline-group screens are real local Bluetooth surfaces backed by the engine's Noise and group layers.
  */
 @Composable
 private fun PopopxCabinChannelsCard(
   enabled: Boolean,
   broadcastCount: Int,
   channelCount: Int,
+  groupCount: Int,
   onHall: () -> Unit,
   onEncryptedChannels: () -> Unit,
+  onGroups: () -> Unit,
 ) {
   PopopxSection(
     title = stringResource(MR.strings.cabin_channels_title),
@@ -684,10 +1118,13 @@ private fun PopopxCabinChannelsCard(
     PopopxDivider()
     PopopxPickerRow(
       label = stringResource(MR.strings.cabin_groups_row),
-      value = stringResource(MR.strings.cabin_groups_absent),
+      value = if (!enabled) {
+        stringResource(MR.strings.cabin_fuse_off_value)
+      } else {
+        stringResource(MR.strings.cabin_groups_count, groupCount)
+      },
       icon = MR.images.ic_group_filled,
-      enabled = false,
-      onClick = {},
+      onClick = onGroups,
       tint = PopopxMesh,
     )
   }
@@ -1013,6 +1450,7 @@ internal fun PopopxCabinNodeRow(
   Row(
     Modifier
       .fillMaxWidth()
+      .heightIn(min = PopopxSize.hitTarget)
       .clip(RoundedCornerShape(10.dp))
       .clickable(enabled = key != null, onClick = onOpenChat)
       .padding(vertical = 8.dp, horizontal = 4.dp),
@@ -1067,6 +1505,8 @@ internal fun cabinFailureWords(failure: PopopxMeshSendFailure): String = when (f
     stringResource(MR.strings.cabin_fail_oversized, failure.payloadBytes, failure.limitBytes)
   is PopopxMeshSendFailure.NoSessionWithPeer -> stringResource(MR.strings.cabin_fail_no_session)
   is PopopxMeshSendFailure.RadioUnavailable -> cabinRadioWords(failure.state)
+  is PopopxMeshSendFailure.PendingForward ->
+    stringResource(MR.strings.cabin_fail_pending_forward, failure.queued)
 }
 
 /** One bubble's worth of text on one screen — `PopopxMeshPlazaModel.maxDraftCharacters`. */

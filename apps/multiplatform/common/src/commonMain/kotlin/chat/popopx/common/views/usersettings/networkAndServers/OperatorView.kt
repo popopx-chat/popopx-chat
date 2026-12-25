@@ -709,8 +709,6 @@ private fun SingleOperatorUsageConditionsView(
   }
 }
 
-val defaultConditionsLink = "https://github.com/popopx-chat/popopx-chat/blob/master/PRIVACY.md"
-
 @Composable
 fun ConditionsTextView(
   rhId: Long?
@@ -726,9 +724,8 @@ fun ConditionsTextView(
         val conditions = getUsageConditions(rh = rhId)
 
         if (conditions != null) {
-          val parentLink = "https://github.com/popopx-chat/popopx-chat/blob/${conditions.first.conditionsCommit}"
           val conditionsText = conditions.second
-          val preparedText = if (conditionsText != null) prepareMarkdown(conditionsText.trimIndent(), parentLink) else null
+          val preparedText = if (conditionsText != null) prepareMarkdown(conditionsText.trimIndent()) else null
           val modifiedConditions = Triple(conditions.first, preparedText, conditions.third)
           delay((canShowConditionsAt - System.currentTimeMillis()).coerceAtLeast(0))
           conditionsData.value = modifiedConditions
@@ -754,17 +751,15 @@ fun ConditionsTextView(
           .clip(shape = RoundedCornerShape(12.dp)),
         scrollState
       ) {
-        val parentUriHandler = LocalUriHandler.current
-        CompositionLocalProvider(LocalUriHandler provides remember { internalUriHandler(parentUriHandler) }) {
+        CompositionLocalProvider(LocalUriHandler provides remember { internalUriHandler() }) {
           ConditionsMarkdown(conditionsText)
         }
       }
     } else {
-      val conditionsLink = "https://github.com/popopx-chat/popopx-chat/blob/${usageConditions.conditionsCommit}/PRIVACY.md"
-      ConditionsLinkView(conditionsLink)
+      ConditionsLinkView()
     }
   } else if (failedToLoad.value) {
-    ConditionsLinkView(defaultConditionsLink)
+    ConditionsLinkView()
   } else {
     DefaultProgressView(null)
   }
@@ -825,11 +820,12 @@ fun documentMarkdownStyle(h1: TextStyle = MaterialTheme.typography.body1): Docum
   )
 
 @Composable
-private fun ConditionsLinkView(conditionsLink: String) {
-  SectionItemView {
-    val uriHandler = LocalUriHandler.current
-    Text(stringResource(MR.strings.operator_conditions_failed_to_load), color = MaterialTheme.colors.onBackground)
-    Text(conditionsLink, color = MaterialTheme.colors.primary, modifier = Modifier.clickable { uriHandler.openExternalLink(conditionsLink) })
+private fun ConditionsLinkView() {
+  SectionItemView({ showPopopxLocalInfoAlert(PopopxLocalInfoTopic.OPERATOR_CONDITIONS) }) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Text(stringResource(MR.strings.operator_conditions_failed_to_load), color = MaterialTheme.colors.onBackground)
+      Text(stringResource(MR.strings.popopx_local_conditions_open), color = MaterialTheme.colors.primary)
+    }
   }
 }
 
@@ -856,20 +852,16 @@ private fun ConditionsAppliedToOtherOperatorsText(userServers: List<UserOperator
 @Composable
 fun ConditionsLinkButton() {
   val showMenu = remember { mutableStateOf(false) }
-  val uriHandler = LocalUriHandler.current
   val oneHandUI = remember { appPrefs.oneHandUI.state }
   Column {
     DefaultDropdownMenu(showMenu, offset = if (oneHandUI.value) DpOffset(0.dp, -AppBarHeight * fontSizeSqrtMultiplier * 3) else DpOffset.Zero) {
-      val commit = chatModel.conditions.value.currentConditions.conditionsCommit
       ItemAction(stringResource(MR.strings.operator_open_conditions), painterResource(MR.images.ic_draft), onClick = {
-        val mdUrl = "https://github.com/popopx-chat/popopx-chat/blob/$commit/PRIVACY.md"
         showMenu.value = false
-        uriHandler.openExternalLink(mdUrl)
+        showPopopxLocalInfoAlert(PopopxLocalInfoTopic.OPERATOR_CONDITIONS)
       })
       ItemAction(stringResource(MR.strings.operator_open_changes), painterResource(MR.images.ic_more_horiz), onClick = {
-        val commitUrl = "https://github.com/popopx-chat/popopx-chat/commit/$commit"
         showMenu.value = false
-        uriHandler.openExternalLink(commitUrl)
+        showPopopxLocalInfoAlert(PopopxLocalInfoTopic.OPERATOR_CHANGES)
       })
     }
     IconButton({ showMenu.value = true }) {
@@ -878,18 +870,15 @@ fun ConditionsLinkButton() {
   }
 }
 
-private fun internalUriHandler(parentUriHandler: UriHandler): UriHandler = object: UriHandler {
+private fun internalUriHandler(): UriHandler = object: UriHandler {
   override fun openUri(uri: String) {
-    parentUriHandler.openExternalLink(uri)
+    showPopopxLocalExternalUnavailableAlert()
   }
 }
 
-private fun prepareMarkdown(text: String, parentLink: String): String {
+private fun prepareMarkdown(text: String): String {
   val localLinkRegex = Regex("\\[([^\\)]*)\\]\\(#.*\\)", RegexOption.MULTILINE)
-  return text
-    .replace("](/", "]($parentLink/")
-    .replace("](./", "]($parentLink/")
-    .replace(localLinkRegex) { it.groupValues.getOrNull(1) ?: it.value }
+  return text.replace(localLinkRegex) { it.groupValues.getOrNull(1) ?: it.value }
 }
 
 private fun changeOperatorEnabled(userServers: MutableState<List<UserOperatorServers>>, operatorIndex: Int, enabled: Boolean) {

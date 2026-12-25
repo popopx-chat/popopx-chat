@@ -44,6 +44,30 @@ suspend fun popopxOutgoingFile(
 ): CryptoFile? {
   if (!appPlatform.isAndroid || !PopopxMediaSettings.shared.isEngineEnabled) return fallback()
   val displayName = getFileName(uri) ?: return fallback()
+  // Pick-time preparation (the status badges' source) already ran the engine for this URI: reuse its result
+  // instead of compressing the same bytes twice. The large-group ceiling is judged here, because only this
+  // call site knows the conversation the bytes are really going to.
+  val cached = PopopxOutgoingMediaCache.take(uri)
+  if (cached != null) {
+    val attachment = cached.attachment
+    val blocked = PopopxMediaSettings.shared.appliesToGroup(groupMemberCount) &&
+      attachment.finalBytes > PopopxMediaSettings.shared.sizeCeiling
+    if (blocked) {
+      cached.deleteFiles()
+      AlertManager.shared.showAlertMsg(
+        title = generalGetString(MR.strings.large_file),
+        text = PopopxOutgoingMediaInterceptor.shared.blockedMessage,
+      )
+      return null
+    }
+    if (!attachment.compressed) {
+      cached.deleteFiles()
+      return fallback()
+    }
+    val saved = runCatching { popopxSaveLocalFile(attachment.file, displayName, hiddenFileNamePrefix, maxBytes) }.getOrNull()
+    cached.deleteFiles()
+    return saved ?: fallback()
+  }
   val source = popopxCopyToSandbox(uri, displayName, maxBytes) ?: return fallback()
   val attachment = try {
     PopopxOutgoingMediaInterceptor.shared.prepareOne(source, groupMemberCount)
@@ -111,7 +135,7 @@ private fun popopxSaveLocalFile(
 }
 
 /** The picked file, streamed into the engine's sandbox under its provider name. Null if it cannot be staged. */
-private fun popopxCopyToSandbox(uri: URI, displayName: String, maxBytes: Long): File? {
+internal fun popopxCopyToSandbox(uri: URI, displayName: String, maxBytes: Long): File? {
   val directory = runCatching { PopopxMediaEngineCore.workingDirectory() }.getOrNull() ?: return null
   val target = File(directory, uniqueCombine(PopopxDocumentContainer.sanitize(displayName), directory))
   val input = uri.inputStream() ?: return null

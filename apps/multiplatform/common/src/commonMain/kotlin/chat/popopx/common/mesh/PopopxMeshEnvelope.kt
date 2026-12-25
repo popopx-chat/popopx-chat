@@ -1,25 +1,26 @@
 package chat.popopx.common.mesh
 
 import java.math.BigDecimal
-import java.math.BigInteger
+import java.util.Base64
 
 /**
  * The payload a mesh chat message travels in: sorted-key JSON, the same bytes iOS writes with
- * `JSONEncoder` + `[.sortedKeys]` (`Events/PopopxMeshEvents.swift:44-76`, encoded at
- * `PopopxMeshEngine.swift:1201-1205`).
- *
- * Kotlin cannot borrow a serialiser's field order here, because iOS' order comes from key sorting
- * rather than declaration order, and the receiving half is stricter than a lenient map lookup would
- * be. Every rule in [decode] was measured against the iOS decoder with crafted documents - the
- * `envelopeDecode.*` block of the cross-platform vector file - rather than assumed.
+ * `JSONEncoder` + `[.sortedKeys]` (`Events/PopopxMeshEvents.swift`). Every decode rule here was
+ * measured against the iOS decoder.
  */
 class PopopxMeshEnvelope(
   val id: String,
   /** Wall-clock millis. Unsigned 64-bit held in a Long, so compare with java.lang.Long.compareUnsigned. */
-  val sentAt: Long,
+  val sentAt: Long = PopopxMeshPacket.nowMillis(),
   val kind: Kind,
   val body: String,
+  val hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL,
+  packetID: String? = null,
+  val localMeshOnly: Boolean = false,
+  val smpBridge: PopopxMeshSMPBridgeAttachment? = null,
 ) {
+  val packetID: String = packetID ?: id
+
   enum class Kind(val wire: String) {
     TEXT("text"),
     CONTROL("control"),
@@ -34,18 +35,38 @@ class PopopxMeshEnvelope(
   val controlFrame: PopopxMeshControlFrame?
     get() = if (kind == Kind.CONTROL) PopopxMeshControlFrame.of(body) else null
 
+  fun withTransport(hopTTL: Int, packetID: String? = null): PopopxMeshEnvelope =
+    PopopxMeshEnvelope(
+      id = id,
+      sentAt = sentAt,
+      kind = kind,
+      body = body,
+      hopTTL = hopTTL,
+      packetID = packetID ?: this.packetID,
+      localMeshOnly = localMeshOnly,
+      smpBridge = smpBridge,
+    )
+
   override fun equals(other: Any?): Boolean =
     other is PopopxMeshEnvelope &&
       other.id == id &&
       other.sentAt == sentAt &&
       other.kind == kind &&
-      other.body == body
+      other.body == body &&
+      other.hopTTL == hopTTL &&
+      other.packetID == packetID &&
+      other.localMeshOnly == localMeshOnly &&
+      other.smpBridge == smpBridge
 
   override fun hashCode(): Int {
     var result = id.hashCode()
     result = 31 * result + sentAt.hashCode()
     result = 31 * result + kind.hashCode()
     result = 31 * result + body.hashCode()
+    result = 31 * result + hopTTL
+    result = 31 * result + packetID.hashCode()
+    result = 31 * result + localMeshOnly.hashCode()
+    result = 31 * result + (smpBridge?.hashCode() ?: 0)
     return result
   }
 
@@ -58,25 +79,54 @@ class PopopxMeshEnvelope(
       buildString {
         append("{\"body\":")
         append(jsonString(envelope.body))
+        if (envelope.hopTTL != PopopxMeshHopPolicy.defaultHopTTL) {
+          append(",\"hop_ttl\":")
+          append(envelope.hopTTL)
+        }
         append(",\"id\":")
         append(jsonString(envelope.id))
         append(",\"kind\":\"")
         append(envelope.kind.wire)
-        append("\",\"sentAt\":")
+        append('"')
+        if (envelope.localMeshOnly) append(",\"local_mesh_only\":true")
+        if (envelope.packetID != envelope.id) {
+          append(",\"packet_id\":")
+          append(jsonString(envelope.packetID))
+        }
+        append(",\"sentAt\":")
         append(java.lang.Long.toUnsignedString(envelope.sentAt))
+        envelope.smpBridge?.let { bridge ->
+          append(",\"smp_bridge\":{")
+          append("\"ciphertext\":")
+          append(jsonString(Base64.getEncoder().encodeToString(bridge.ciphertext)))
+          append(",\"payload_kind\":")
+          append(jsonString(bridge.payloadKind.wire))
+          bridge.recipientMeshFingerprint?.let {
+            append(",\"recipient_mesh_fp\":")
+            append(jsonString(it))
+          }
+          bridge.sharedMsgId?.let {
+            append(",\"shared_msg_id\":")
+            append(jsonString(it))
+          }
+          append(",\"smp_header\":{")
+          bridge.smpHeader.queueID?.let {
+            append("\"queue_id\":")
+            append(jsonString(it))
+            append(',')
+          }
+          append("\"recipient_key\":")
+          append(jsonString(bridge.smpHeader.recipientKey))
+          append(",\"relay_address\":")
+          append(jsonString(bridge.smpHeader.relayAddress))
+          append("}}")
+        }
         append('}')
       }.toByteArray(Charsets.UTF_8)
 
     fun decode(data: ByteArray): PopopxMeshEnvelope? = decode(data.toString(Charsets.UTF_8))
 
-    /**
-     * nil unless the document is exactly what iOS' JSONDecoder accepts for this shape.
-     *
-     * Measured: a required member of the wrong type, an unknown kind, a missing member, trailing
-     * content after the object, a raw control character inside a string, a bad unicode escape and a
-     * non-integer sentAt are all rejections. A leading UTF-8 BOM, whitespace wherever JSON allows
-     * it, and unrecognised keys are all accepted.
-     */
+    /** nil unless the document is exactly what iOS' JSONDecoder accepts for this shape. */
     fun decode(json: String): PopopxMeshEnvelope? {
       val fields = JsonFlatReader(json).readObject() ?: return null
       val body = (fields["body"] as? JsonValue.Str)?.text ?: return null
@@ -85,23 +135,100 @@ class PopopxMeshEnvelope(
       val kind = Kind.of(wire) ?: return null
       val number = fields["sentAt"] as? JsonValue.Num ?: return null
       val sentAt = unsignedInteger(number.literal) ?: return null
-      return PopopxMeshEnvelope(id = id, sentAt = sentAt, kind = kind, body = body)
+      val hopTTL = when (val value = fields["hop_ttl"]) {
+        null, is JsonValue.Null -> PopopxMeshHopPolicy.defaultHopTTL
+        is JsonValue.Num -> signedInt(value.literal) ?: return null
+        else -> return null
+      }
+      val packetID = when (val value = fields["packet_id"]) {
+        null, is JsonValue.Null -> id
+        is JsonValue.Str -> value.text
+        else -> return null
+      }
+      val localMeshOnly = when (val value = fields["local_mesh_only"]) {
+        null, is JsonValue.Null -> false
+        is JsonValue.Bool -> value.value
+        else -> return null
+      }
+      val smpBridge = when (val value = fields["smp_bridge"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Obj -> decodeAttachment(value) ?: return null
+        else -> return null
+      }
+      return PopopxMeshEnvelope(
+        id = id,
+        sentAt = sentAt,
+        kind = kind,
+        body = body,
+        hopTTL = hopTTL,
+        packetID = packetID,
+        localMeshOnly = localMeshOnly,
+        smpBridge = smpBridge,
+      )
     }
 
-    fun text(id: String, body: String): PopopxMeshEnvelope =
-      PopopxMeshEnvelope(id = id, sentAt = PopopxMeshPacket.nowMillis(), kind = Kind.TEXT, body = body)
+    private fun decodeAttachment(value: JsonValue.Obj): PopopxMeshSMPBridgeAttachment? {
+      val fields = value.fields
+      val header = (fields["smp_header"] as? JsonValue.Obj)?.fields ?: return null
+      val relay = (header["relay_address"] as? JsonValue.Str)?.text ?: return null
+      val recipient = (header["recipient_key"] as? JsonValue.Str)?.text ?: return null
+      val queue = when (val q = header["queue_id"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Str -> q.text
+        else -> return null
+      }
+      val ciphertextRaw = (fields["ciphertext"] as? JsonValue.Str)?.text ?: return null
+      val ciphertext = try {
+        Base64.getDecoder().decode(ciphertextRaw)
+      } catch (e: Throwable) {
+        return null
+      }
+      val payloadKind = when (val kind = fields["payload_kind"]) {
+        null, is JsonValue.Null -> PopopxMeshBridgePayloadKind.TEXT
+        is JsonValue.Str -> PopopxMeshBridgePayloadKind.of(kind.text) ?: return null
+        else -> return null
+      }
+      val recipientMeshFingerprint = when (val fp = fields["recipient_mesh_fp"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Str -> fp.text
+        else -> return null
+      }
+      val sharedMsgId = when (val value = fields["shared_msg_id"]) {
+        null, is JsonValue.Null -> null
+        is JsonValue.Str -> value.text
+        else -> return null
+      }
+      return PopopxMeshSMPBridgeAttachment(
+        smpHeader = PopopxMeshSMPDeliveryHeader(relay, recipient, queue),
+        ciphertext = ciphertext,
+        payloadKind = payloadKind,
+        recipientMeshFingerprint = recipientMeshFingerprint,
+        sharedMsgId = sharedMsgId,
+      )
+    }
+
+    fun text(
+      id: String,
+      body: String,
+      hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL,
+      packetID: String? = null,
+      localMeshOnly: Boolean = false,
+      smpBridge: PopopxMeshSMPBridgeAttachment? = null,
+    ): PopopxMeshEnvelope =
+      PopopxMeshEnvelope(
+        id = id, kind = Kind.TEXT, body = body, hopTTL = hopTTL, packetID = packetID,
+        localMeshOnly = localMeshOnly, smpBridge = smpBridge,
+      )
 
     fun control(id: String, frame: PopopxMeshControlFrame): PopopxMeshEnvelope =
-      PopopxMeshEnvelope(id = id, sentAt = PopopxMeshPacket.nowMillis(), kind = Kind.CONTROL, body = frame.text)
+      PopopxMeshEnvelope(id = id, kind = Kind.CONTROL, body = frame.text)
+
+    fun controlText(id: String, body: String, hopTTL: Int = PopopxMeshHopPolicy.defaultHopTTL): PopopxMeshEnvelope =
+      PopopxMeshEnvelope(id = id, kind = Kind.CONTROL, body = body, hopTTL = hopTTL)
 
     /**
-     * A JSON string literal, escaped the way Swift's encoder escapes it.
-     *
-     * The set is measured, not inferred from the JSON spec: Swift uses the short forms for the five
-     * printable escapes, writes every other character below 0x20 as lower-case `\u00xx`, escapes the
-     * solidus (which most encoders leave alone), and leaves 0x7F, NBSP, the apostrophe, U+2028,
-     * U+2029 and everything outside the BMP unescaped. A different set would still decode, but it
-     * would not be the bytes the sender hashed, and the envelope id is what dedup and ACK key on.
+     * A JSON string literal, escaped the way Swift's encoder escapes it. The solidus is escaped too,
+     * because the sender's hashed bytes must match iOS'.
      */
     fun jsonString(value: String): String {
       val out = StringBuilder(value.length + 2)
@@ -125,20 +252,19 @@ class PopopxMeshEnvelope(
       return out.toString()
     }
 
-    /**
-     * The literal a peer put in `sentAt`, read the way Swift's `UInt64` JSON decoding reads it.
-     *
-     * The grammar is JSON's own, so `01` is not a number and `1.` is not either; both were measured
-     * as rejections. What is surprising is that `1e3` and `1000.0` are accepted and land on 1000,
-     * while `1.5` and `1e-1` are refused: the value has to be an exact integer, not merely written
-     * without a dot. Negative and over 2^64-1 are refused, and the returned Long carries the
-     * unsigned bits, so a value above Long.MAX_VALUE is not an error.
-     */
+    /** The literal a peer put in `sentAt`, read the way Swift's `UInt64` JSON decoding reads it. */
     internal fun unsignedInteger(literal: String): Long? {
       if (!JSON_NUMBER_GRAMMAR.matches(literal)) return null
       val value = runCatching { BigDecimal(literal).toBigIntegerExact() }.getOrNull() ?: return null
       if (value.signum() < 0 || value.bitLength() > 64) return null
       return value.toLong()
+    }
+
+    internal fun signedInt(literal: String): Int? {
+      if (!JSON_NUMBER_GRAMMAR.matches(literal)) return null
+      val value = runCatching { BigDecimal(literal).toBigIntegerExact() }.getOrNull() ?: return null
+      if (value.bitLength() > 31) return null
+      return value.toInt()
     }
 
     private const val HEX = "0123456789abcdef"
@@ -147,45 +273,41 @@ class PopopxMeshEnvelope(
   }
 }
 
-/** What a JSON member value can be. Only [Str] and [Num] can ever satisfy an envelope field. */
+/** What a JSON member value can be. */
 internal sealed class JsonValue {
   class Str(val text: String) : JsonValue()
   class Num(val literal: String) : JsonValue()
   class Bool(val value: Boolean) : JsonValue()
+  class Obj(val fields: Map<String, JsonValue>) : JsonValue()
+  class Arr(val items: List<JsonValue>) : JsonValue()
   object Null : JsonValue()
-
-  /** An object or an array: syntactically fine, and the wrong type for every field here. */
-  object Nested : JsonValue()
 }
 
 /**
- * The smallest reader that reproduces iOS' `JSONDecoder` for this document.
- *
- * Deliberately flat: an envelope has four scalar fields, and a nested value only has to be skipped
- * correctly so that `{"body":{...}}` fails as a *type* mismatch rather than as a parse error, which
- * is what iOS does. Numbers keep their literal text because `sentAt` is judged the way Swift judges
- * it, as an integer value rather than as a double that happens to look whole.
- *
- * Duplicate keys are the one place where a hand-written reader would drift: iOS keeps the **first**
- * occurrence and never looks at the rest, measured with `duplicateBody` (a then b yields a),
- * `dupBodyThree` (a b c yields a), `dupId` (i1 then i2 yields i1) and, for the negative side,
- * `dupBodyBadThenGood` and `dupSentAtBadThenGood` both refused because the *first* value was the
- * wrong type while `dupKindValidThenBogus` and `dupSentAtGoodThenBad` decoded. Taking the last,
- * which is what a map built from a parsed dictionary does, would accept a frame iOS drops.
+ * The smallest reader that reproduces iOS' `JSONDecoder` for this document. Duplicate keys keep the
+ * first occurrence, as iOS does; the bridge carrier decoder turns on [rejectDuplicateKeys] because the
+ * `PPXBRG1:` contract requires strict duplicate rejection.
  */
-internal class JsonFlatReader(private val text: String) {
+internal class JsonFlatReader(
+  private val text: String,
+  private val rejectDuplicateKeys: Boolean = false,
+) {
   private var pos = 0
 
   fun readObject(): Map<String, JsonValue>? {
     skipWhitespace()
-    // Measured: iOS' decoder strips a leading BOM to work out the encoding. Only the BOM directly
-    // before the object was probed, so the whitespace handling around it is grammar, not measurement.
-    if (pos < text.length && text[pos] == '﻿') pos += 1
+    if (pos < text.length && text[pos] == '\uFEFF') pos += 1
     skipWhitespace()
     if (!consume('{')) return null
+    val members = readMembers()
+    if (!restIsBlank()) return null
+    return members
+  }
+
+  private fun readMembers(): Map<String, JsonValue>? {
     val members = LinkedHashMap<String, JsonValue>()
     skipWhitespace()
-    if (consume('}')) return if (restIsBlank()) members else null
+    if (consume('}')) return members
     while (true) {
       skipWhitespace()
       val key = readString() ?: return null
@@ -193,10 +315,14 @@ internal class JsonFlatReader(private val text: String) {
       if (!consume(':')) return null
       skipWhitespace()
       val value = readValue() ?: return null
-      if (!members.containsKey(key)) members[key] = value
+      if (members.containsKey(key)) {
+        if (rejectDuplicateKeys) return null
+      } else {
+        members[key] = value
+      }
       skipWhitespace()
       if (consume(',')) continue
-      if (consume('}')) return if (restIsBlank()) members else null
+      if (consume('}')) return members
       return null
     }
   }
@@ -205,22 +331,46 @@ internal class JsonFlatReader(private val text: String) {
     if (pos >= text.length) return null
     return when (text[pos]) {
       '"' -> readString()?.let { JsonValue.Str(it) }
-      '{', '[' -> if (skipNested()) JsonValue.Nested else null
-      else -> {
-        if (text.startsWith("true", pos)) {
-          pos += 4
-          JsonValue.Bool(true)
-        } else if (text.startsWith("false", pos)) {
-          pos += 5
-          JsonValue.Bool(false)
-        } else if (text.startsWith("null", pos)) {
-          pos += 4
-          JsonValue.Null
-        } else {
-          readNumber()
-        }
+      '{' -> {
+        pos += 1
+        val fields = readMembers() ?: return null
+        JsonValue.Obj(fields)
       }
+      '[' -> readArray()
+      else -> readLiteral()
     }
+  }
+
+  private fun readArray(): JsonValue? {
+    pos += 1
+    val items = ArrayList<JsonValue>()
+    skipWhitespace()
+    if (consume(']')) return JsonValue.Arr(items)
+    while (true) {
+      skipWhitespace()
+      val item = readValue() ?: return null
+      items.add(item)
+      skipWhitespace()
+      if (consume(',')) continue
+      if (consume(']')) return JsonValue.Arr(items)
+      return null
+    }
+  }
+
+  private fun readLiteral(): JsonValue? {
+    if (text.startsWith("true", pos)) {
+      pos += 4
+      return JsonValue.Bool(true)
+    }
+    if (text.startsWith("false", pos)) {
+      pos += 5
+      return JsonValue.Bool(false)
+    }
+    if (text.startsWith("null", pos)) {
+      pos += 4
+      return JsonValue.Null
+    }
+    return readNumber()
   }
 
   private fun readNumber(): JsonValue? {
@@ -257,9 +407,6 @@ internal class JsonFlatReader(private val text: String) {
             'r' -> out.append('\r')
             't' -> out.append('\t')
             'u' -> {
-              // Exactly four hex digits, and nothing else: a short tail or a non-hex digit is a
-              // rejection rather than a replacement character, which is what `badUnicodeEscape`
-              // measured.
               if (pos + 4 > text.length) return null
               val digits = text.substring(pos, pos + 4)
               val code = digits.toIntOrNull(radix = 16) ?: return null
@@ -271,8 +418,6 @@ internal class JsonFlatReader(private val text: String) {
           }
         }
         else -> {
-          // A raw control character inside a string is invalid JSON, and iOS refuses it rather than
-          // sanitising it (`controlInString`).
           if (char.code < 0x20) return null
           out.append(char)
           pos += 1
@@ -280,33 +425,6 @@ internal class JsonFlatReader(private val text: String) {
       }
     }
     return null
-  }
-
-  /** Consumes a balanced object or array and reports whether it was balanced. */
-  private fun skipNested(): Boolean {
-    var depth = 0
-    var inString = false
-    var escaped = false
-    while (pos < text.length) {
-      val char = text[pos]
-      pos += 1
-      when {
-        inString -> {
-          if (escaped) escaped = false
-          else if (char == '\\') escaped = true
-          else if (char == '"') inString = false
-          else if (char.code < 0x20) return false
-        }
-        char == '"' -> inString = true
-        char == '{' || char == '[' -> depth += 1
-        char == '}' || char == ']' -> {
-          depth -= 1
-          if (depth == 0) return true
-          if (depth < 0) return false
-        }
-      }
-    }
-    return false
   }
 
   private fun consume(char: Char): Boolean {
@@ -319,7 +437,7 @@ internal class JsonFlatReader(private val text: String) {
     while (pos < text.length && text[pos] in JSON_WHITESPACE) pos += 1
   }
 
-  /** Nothing but whitespace may follow the closing brace: `trailingGarbage` and `trailingObject`. */
+  /** Nothing but whitespace may follow the closing brace. */
   private fun restIsBlank(): Boolean {
     skipWhitespace()
     return pos == text.length
@@ -328,16 +446,10 @@ internal class JsonFlatReader(private val text: String) {
   private companion object {
     val FF = 12.toChar()
     const val JSON_WHITESPACE = " \t\n\r"
-    // Swift's scanner accepts exactly these for a number, so "abc" or "+1" never even becomes a Num.
     const val NUMBER_CHARS = "-+.eE0123456789"
     const val HEX_DIGITS = "0123456789abcdefABCDEF"
   }
 }
 
-/**
- * JSON's own number grammar, and the reason two of the measured rejections are not type errors.
- *
- * `01` and `1.` are not numbers at all, so the member is absent rather than wrong-typed, and
- * `sentAtLeadingZero`/`sentAtTrailingDot` come back nil for the missing-field rule.
- */
+/** JSON's own number grammar. */
 internal val JSON_NUMBER_GRAMMAR = Regex("-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?")

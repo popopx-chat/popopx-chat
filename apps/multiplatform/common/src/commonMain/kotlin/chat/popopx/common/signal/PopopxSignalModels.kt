@@ -1,6 +1,7 @@
 package chat.popopx.common.signal
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,6 +24,14 @@ object PopopxSignalLimits {
 
   /** The ceiling on the outcome table; it exists only to stop unbounded growth (router:132). */
   const val MAXIMUM_OUTCOME_HISTORY = 64
+
+  /**
+   * How many retired (consumed) silent-leg ids the tombstone table remembers. Each leg retires one
+   * contact id and one connection id; 128 legs is far beyond any plausible redemption history, and
+   * the cap exists only so the table (and its one settings row) cannot grow without bound. The
+   * oldest ids fall off first — by then the core has long dropped the rows they point at.
+   */
+  const val MAXIMUM_TOMBSTONES = 128
 
   /** How many refused-inbound records the unbound gate keeps. Not an iOS number — iOS just logs. */
   const val MAXIMUM_UNBOUND_RECORDS = 32
@@ -186,8 +195,28 @@ data class PopopxPendingRedeem(val voucherId: String, val signalWire: String)
  * `deletesContactAfterAck` separates the two kinds of redemption: the one-time link one has to
  * delete the contact along with it (no trace left), while the in-conversation gift card one must
  * never delete it — that is the friend itself.
+ *
+ * `isCredit` names the code family for the settle listener (badge days vs compute credits render
+ * different toasts), and `connectionId` is the one-time link's pending row this entry owns — the
+ * cleanup deletes both the contact and that connection.
  */
-data class PopopxInflightRedeem(val voucherId: String, val deletesContactAfterAck: Boolean)
+data class PopopxInflightRedeem(
+  val voucherId: String,
+  val deletesContactAfterAck: Boolean,
+  val isCredit: Boolean = false,
+  val connectionId: Long? = null,
+)
+
+/**
+ * How long a silent leg may wait before it counts as failed. iOS has no such bounds — it leaves
+ * the pending connection to the host — but the 2026-12-08 ruling requires a failed redemption to
+ * leave no trace, and "the peer never accepted / never answered" is a failure with no event to
+ * hang cleanup on. Generous by design: the peer has to come online.
+ */
+object PopopxSilentSignalTimeouts {
+  const val CONNECT_TIMEOUT_MS = 180_000L
+  const val ACK_TIMEOUT_MS = 180_000L
+}
 
 /** Storage slots of this layer. */
 object PopopxSignalKeys {
@@ -199,7 +228,16 @@ object PopopxSignalKeys {
    */
   const val PENDING_REDEEMS = "popopx.signal.pendingRedeems"
 
-  val ALL_SETTINGS_KEYS = listOf(PENDING_REDEEMS)
+  /**
+   * The retired-ids table (2026-12-08 P0: a finished redemption must never resurrect a visible row).
+   * `contactId`s and `connectionId`s that a silent leg CONSUMED are kept here forever — a chat row
+   * or an async event that still names one of them stays hidden by `popopxHidesSilentChat`, across
+   * process restarts, which the in-memory mask alone cannot promise. Plain settings, same reasoning
+   * as [PENDING_REDEEMS]: the ids are local row numbers, no key material.
+   */
+  const val TOMBSTONES = "popopx.signal.tombstones"
+
+  val ALL_SETTINGS_KEYS = listOf(PENDING_REDEEMS, TOMBSTONES)
 }
 
 /**
@@ -245,4 +283,35 @@ internal object PopopxPendingRedeemWire {
     }
     return result
   }
+}
+
+/**
+ * The persisted shape of the retired-ids table: `{"c":[contactIds…],"n":[connectionIds…]}`, both
+ * lists in retirement order (oldest first) so the ceiling can drop from the front. Tolerant by
+ * construction like its pending-table sibling: undecodable text reads as an empty table.
+ */
+internal object PopopxSignalTombstoneWire {
+  fun contactIds(text: String?): List<Long> = ids(text, "c")
+
+  fun connectionIds(text: String?): List<Long> = ids(text, "n")
+
+  private fun ids(text: String?, key: String): List<Long> {
+    if (text.isNullOrEmpty()) return emptyList()
+    val element = try {
+      json.parseToJsonElement(text)
+    } catch (e: Exception) {
+      return emptyList()
+    }
+    val array = (element as? JsonObject)?.get(key) as? JsonArray ?: return emptyList()
+    return array.mapNotNull { (it as? JsonPrimitive)?.content?.toLongOrNull() }
+  }
+
+  fun encode(contactIds: Collection<Long>, connectionIds: Collection<Long>): String = JsonObject(
+    linkedMapOf(
+      "c" to JsonArray(contactIds.map { JsonPrimitive(it) }),
+      "n" to JsonArray(connectionIds.map { JsonPrimitive(it) }),
+    )
+  ).toString()
+
+  private val json = Json { ignoreUnknownKeys = true }
 }

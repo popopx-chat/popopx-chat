@@ -1,0 +1,1080 @@
+name: build-android-core-so
+
+# Cross-compile the sanitized Haskell core for Android (arm64-v8a) on a native x86_64-linux runner.
+#
+# No preset-nodes.env is ever injected here: scripts/android/build-local-prod-libs.sh builds the core
+# from the tracked sources with the example.invalid placeholders only, and gates the install with its
+# own three probes (placeholder positive control, weak/strong seam topology, zero forbidden literals).
+#
+# The built libraries are git-ignored and libpopopx.so exceeds GitHub's 100 MB per-file limit with no
+# LFS in this repository, so the raw binaries are delivered as a workflow artifact. The commit_back
+# input records an auditable manifest (sha256 + byte size per library) on the triggering branch instead
+# of the binaries themselves; the [skip ci] marker keeps push-triggered workflows from re-running.
+#
+# The push trigger exists because workflow_dispatch requires the workflow file on the default branch,
+# and master is frozen: pushes to feat/android-parity touching the core seam (or this file) are the
+# real trigger. The paths filter keeps docs/test edits from starting a multi-hour cross build. The
+# manifest commit-back is not covered by the filter and carries [skip ci], so it cannot loop.
+#
+# Credentials: the private popopx-chat/* source-repository-packages are git FODs whose in-sandbox git
+# never sees nix.conf access-tokens (run 48195288389: the token reached extra-conf, yet the FOD builder
+# still failed with "could not read Username"). The pre-materialisation step therefore clones each
+# pinned (url, rev) on the host through a temporary url."https://x-access-token:...@github.com/"
+# insteadOf rewrite, asserts the NAR sha256 against scripts/nix/sha256map.nix, and adds the checkout to
+# the store under the FOD's exact name (<repo>-<rev[0:7]>, as in the android-support-9aa09f1.drv of
+# that run) so nix build skips those fetchgit FODs instead of fetching them in-sandbox. The rewrite is
+# removed by a trap before the step exits; the token is never printed.
+#
+# FOD content shape (established against run 48207283306 and the public popopxmq pin): the fetchgit
+# export is the checked-out tree WITH recursively initialised submodule contents and every .git
+# removed - the top-level directory and the submodule gitdir files alike. popopxmq's pin only
+# reproduces with cbits/libbbs and cbits/blst initialised (sha256-6keolrl...); a plain checkout of the
+# same rev hashes differently (sha256-Gsl/Xz...). The seeding step replicates that shape; the hash
+# assertion then passes.
+#
+# Cache: GitHub-native actions/cache. The store is snapshot by this workflow itself: the pinned
+# ultimates plus /nix/var/nix/db and the relay-pins gcroots are tar'd, zstd-compressed, and cut into
+# exactly four byte-range shards, each saved as its own small cache entry (see Relay-8 below - the
+# one-entry pipeline through nix-community/cache-nix-action was removed after the cache service
+# 503'd every multi-GB upload on three rounds straight while a 49 MB entry saved fine in the same
+# run). The first cold run still compiles the full dependency closure; later runs start from the
+# restored store.
+#
+# Build/verdict contract: the build step is `continue-on-error: true` and exposes its runner-level
+# outcome as the job output `build_outcome`, so a timed-out build leaves the job green and the
+# shard-snapshot steps near the end still run (under cache-nix-action, whose save post was
+# `post-if: success()`, a red job skipped the save entirely - run 48258501626). The `verdict` job
+# turns any `build_outcome != 'success'` into a red workflow, so the gate is preserved without
+# forfeiting the cache. Step-level 320 minutes still undercut the job's 360 so the build cannot eat
+# the snapshot/upload window.
+#
+# Cache GC vs GC roots: the libs script builds with --no-link, so freshly built outputs carry no GC
+# root, and a client killed at the step timeout leaves its build running inside the daemon, which
+# protects an active build's entire closure from GC (run 48327493898: `nix store gc` freed zero of a
+# 25.4 GiB store). Round 48394235318 measured the failure chain (byte-budget fix landed, the chmod
+# narrowed the save-tar refusal to a build tmpdir re-created by a still-live daemon build, 6977
+# daemon roots on `{nix-process:5088}` - nix-daemon.service is not the only daemon unit). Round
+# 48449129556 then proved the full kill works: stopping both units and hard-killing every nix client
+# dropped the root picture from 6977 to 225, no build tmpdir re-appeared, and the save's tar ran
+# clean for the first time (the upload still died, but on a GitHub service 503 - an infrastructure
+# fault - and cache-nix-action's "Saved a new cache." text printed anyway; landing is only ever
+# confirmed through the caches API). Two defective mechanisms are replaced in this round: (1) pinning
+# - rounds 2 and 3 both pinned nothing because `nix path-info --json` without an explicit
+# --json-format emits the legacy object-keyed shape, so the jq `.path` expression yielded the
+# literal string "null" and every root attempt targeted a file named null; the pin now asks for
+# --json-format 2 (an array with a real .path field) and falls back to `to_entries` on the legacy
+# shape, (2) garbage collection - the action's `nix store gc --max $R2` exited 0 within 4 ms and
+# freed zero bytes in every round, so the workflow now runs a plain unlimited `nix store gc` itself
+# after the kill (everything unrooted is garbage by definition; substitutes are re-downloadable and
+# are deliberately left as garbage) and the cache action's gc input is gone. A successful build
+# instead roots the final outputs via --out-link.
+#
+# Round 48491484110 closed two loops and opened one: the pin step itself went RED (jq exit 5)
+# because Determinate 3.24.5 answers `--json-format 2` with an array of path STRINGS (3.23.1 wraps
+# it as {"info": ...}) - the format's semantics differ per nix version, so only the legacy
+# full-path-keyed `--json` shape is empirically stable on this runner. A red pin step makes the job
+# red, which skips cache-nix-action's success-gated save post entirely; and the unlimited gc ran
+# anyway on its `always()` guard, deleting 2232 paths / 27.2 GiB of that round's build progress
+# with nothing rooted and nothing saved. Relay-5 therefore: (1) the pin parses the legacy shape and
+# normalises every other observed shape (array-of-objects, {"info"} wrapper), never failing the
+# step - an unreadable shape warns and yields pinned=0 instead of a red job, (2) the pin exports
+# pinned=N as a step output and the unlimited gc runs only when N>0, so a pin miss leaves the
+# store untouched for the ordinary save post.
+#
+# Round 48546836916 proved the whole save chain but forfeited on one file class: the pin held (439
+# ultimate paths, 12,537,255,032 narSize bytes), the chmod-then-gc order re-created
+# /nix/var/nix/{db/reserved,gc.lock} root-only AFTER unblock-save's chmod, and the save tar refused
+# exactly those two files ("Cannot open: Permission denied", exit 2) - the 22.8 GiB store never
+# left the runner. Relay-6 added one last-step chmod plus a read probe that runs after every step
+# which can re-create root-only state and immediately before the post save.
+#
+# Round 48609814119 confirmed every mechanism: `unreadable save-blockers: 0`, the tar completed
+# clean, and the upload then died on a GitHub cache-service 503 ("Our services aren't available
+# right now"; the same gray failure hit 48449129556). The caches API kept the repo at the 12-09
+# baseline, so the store was forfeited again - but the log timeline rewrote the relay arithmetic:
+# `building …-ghc-*.drv` lines show the toolchain chain runs strictly serially at ~65 min per
+# link - ghc-9.2.8 20:04→21:08, ghc-9.6.2 21:08→22:13, and the FINAL cross compiler ghc-9.6.3
+# starting 22:13:57, i.e. 4h17m of bankable bootstrap ahead of it. At the 310-minute cap 9.6.3
+# had ~49 minutes of stage1 and was only 15-40 minutes short. Every pre-9.6.3 link is a separate
+# completed derivation (they are exactly the 439 pinned ultimates), so ONE landed save turns the
+# next round into restore-in-minutes + a full-budget ghc-9.6.3 build, which fits. Relay-7
+# therefore keeps the proven chain, gives the build 320 minutes (job cap 360 still leaves the
+# tar/upload window), and only re-keys the cache for one more save attempt.
+#
+# Round 48670702022 (Relay-7) closed the loop that Relay-6 opened: with `unreadable save-blockers: 0`
+# and a clean tar, the multi-GB upload died on the same cache-service outage a third time and the
+# caches API again showed zero new entries - the repository's largest cache remains 68 MB, while
+# the 49 MB installer entry saved fine mid-round. The fault is therefore size-dependent, not
+# transient: every multi-GB single-entry upload to this repo's cache endpoint fails. Relay-8 stops
+# feeding that endpoint big entries entirely. The pinned snapshot (ultimate paths + /nix/var/nix/db
+# + the relay-pins gcroots) is tar'd once, zstd-compressed, and `split -n 4` into four byte-range
+# shards (~2 GB each); each shard is saved as its own cache entry via actions/cache/save, and the
+# next round restores the four entries and replays the stream through `zstd -dc | sudo tar -C /
+# -xf -` with the nix units stopped. cache-nix-action is removed (its success-gated post was the
+# broken unit, and its one-entry save would also have raced the 10 GB repository cache budget); an
+# incomplete restored shard set is refused rather than extracted, so a partially evicted snapshot
+# degrades to a cold store instead of a corrupt one.
+#
+# Cache key rotation: every shard entry's key carries the shard index plus the run id
+# (`nix-shard-<i>-<run_id>`), so each relay round writes a fresh complete set and never collides
+# with an existing entry; restore matches the `nix-shard-<i>-` prefix and GitHub resolves the
+# NEWEST match, so a round always restores the latest set as a unit.
+#
+# Round 48716123887 (Relay-8) landed the first save in this workflow's history: the pinned snapshot
+# compressed to ~2.04 GB in total and the four shards saved as four entries of 509-510 MB each
+# (10:14:30-38Z), with zero `Failed to save` annotations - the size-dependent 503 theory is now
+# confirmed in both directions (multi-GB entries: always 503; ~500 MB entries: fast and clean).
+# The cold build still died at its 320-minute cap (expected: nothing to restore that round), so
+# Relay-9 is the convergence round: the four entries restore in seconds, the extraction replays the
+# toolchain chain that took 4h17m to build, and the remaining ghc-9.6.3 tail plus the cross-compiled
+# libraries run against a full 320-minute budget. The snapshot will grow as the build progresses;
+# at ~2.5 GB compressed per set, three full shard sets still fit under the 10 GB repository cap.
+#
+# Round 48762146449 (Relay-9) closed the restore loop and exposed the snapshot's one missing file
+# class. All four shards restored (the r8 entries' last-access stamps confirm the download), the
+# extraction replayed 12.5 GB of ultimate outputs in ~60 s, and the flake evaluated its way through
+# input unpacking to haskell.nix's IFD - then died in 40 s with `error: opening file
+# /nix/store/r4zb0...-source.drv: No such file or directory`. The snapshot carried the ultimate
+# OUTPUTS but no derivation files, so the restored db registers every .drv as valid while the files
+# are absent; instantiation skips writing a valid .drv, and the first eval-time read of one is a
+# hard error. Relay-10 repairs the restored store instead of re-snapshotting blindly: after the
+# extraction it deletes the registrations of every registered-but-missing .drv (batched
+# `nix-store --delete --ignore-liveness`), which forces eval to re-instantiate and re-write exactly
+# the .drv graph it needs, and the snapshot now also tars every .drv that exists on disk, so the
+# next shard set heals the class for good. A round that fails this way costs ~10 minutes, not five
+# hours, so further file-class gaps surface cheaply.
+#
+# Round 48763766739 (Relay-10) proved the heal path itself was mis-privileged: the restore hit
+# (4/4), the enumeration found 1189 registered .drv paths with 1186 missing on disk - and all
+# four delete batches failed, because the untrusted runner user cannot delete store paths through
+# the daemon (every other store mutation in this workflow runs under sudo for the same reason).
+# Round 48765256078 (Relay-11) hit the same batch failure for a mundane reason: sudo resets PATH
+# to the secure_path and `nix-store` lives under /nix/var/nix/profiles/default/bin, so every batch
+# died on "sudo: 'nix-store': command not found" before touching the db. Relay-12 resolves the
+# binary with `command -v` first and passes the absolute path to sudo - the same pattern the
+# store gc step already uses.
+#
+# Round 48766380343 (Relay-12) cleared the PATH problem and exposed the real delete semantics:
+# all four batches still failed, now with "0 store paths deleted" and the build still dying on the
+# same missing source.drv. GCOptions::SpecificPaths walks referrers and aborts the whole call on
+# the first path that is "still alive" - a batch boundary makes every cross-batch referrer count
+# as alive, and the legacy `nix-store --delete` cannot opt out (its only flag is
+# --ignore-liveness, which skips root reachability but NOT referrer edges, "the paths must still
+# be unreferenced within the store"). Relay-13 hands every missing registration to ONE
+# `nix store delete --ignore-liveness --also-referrers` call: the walk follows referrer edges
+# across the whole registered .drv graph instead of bailing out, there are no batch boundaries to
+# cross, and the referrer closure of a .drv is only other .drv registrations
+# (queryGCReferrers -> queryReferrers; outputs never reference their deriver), so the pinned
+# outputs cannot be reached. The delete failure probe now quotes the TAIL of stderr - the head
+# is progress chatter and hid the real error for two rounds.
+#
+# Round 48768878296 (Relay-13) proved the .drv heal end to end: the single delete call cleared
+# 1186 registrations (3 in-disk .drv files remained), the build got PAST the IFD read that had
+# killed every round since r9, and the snapshot then carried 1187 on-disk .drv files (the
+# re-instantiated graph), so that class is now self-healing. The eval died one layer deeper, on
+# the first stat of a registered-but-missing NON-ultimate output (readline-8.2p1): the snapshot
+# LIST was still the 439 ultimate outputs plus .drv files, while the gc keeps ~10 GB of
+# non-ultimate outputs alive through the restored relay-pins roots - registered in the db,
+# absent from the shards. Relay-14 snapshots every registered path that exists on disk (the db
+# rides along; the list filters to present paths so the tar cannot name absent members) and
+# widens the set to EIGHT shards so each cache entry stays near the ~500 MB size that has never
+# 503'd - the full snapshot is ~3.7 GB compressed. Restore accepts a complete eight-shard set
+# or a legacy four-shard set (rounds 8-13 layout, a complete stream on its own); anything else
+# is the cold start.
+#
+# Round 48770642680 (Relay-14) restored its own legacy branch as designed and settled the
+# snapshot-size question in one measurement: even the full on-disk LIST tarred only 1695 members
+# and compressed to the same ~2.09 GB stream in 8 shards - the ~10.3 GB of non-ultimate
+# registrations (22,811,787,824 registered bytes minus the 12,537,156,712 of the 439 restored
+# ultimates) are GHOSTS: registered valid since the r8 ultimates-only snapshot, files gone ever
+# since, kept alive across rounds by the relay-pins roots. The eval died on the same
+# readline-8.2p1 stat that r13 hit, and the delete CLI cannot heal this class either -
+# gcDeleteSpecific refuses any path whose referrer walk leaves the handed-over set, and
+# --also-referrers would follow referrer edges INTO the pinned live outputs. Relay-15 rebuilds
+# the db from the files that actually exist on disk: dump-db -> keep only infos whose path
+# exists -> drop references to non-kept paths -> fresh db via `nix-store --init` -> load-db.
+# `registerValidPaths` re-checks every reference and requires every path to exist, so the
+# result is consistent by construction; the dumped 6-field text format and the full roundtrip
+# were verified on an isolated local store before shipping (a JSON-shaped load is rejected with
+# "hash '' has wrong length"; dangling references are rejected path by path, hence the cascade
+# filter). The old db moves aside to db.bak-<run_id> and is restored if any rebuild step fails,
+# so a failed rebuild only costs one cheap round. Two named trade-offs: load-db does not carry
+# the `ultimate` column, so this round's pin step pins only freshly built paths - the restored
+# 439 stay rooted through the relay-pins symlinks that ride the snapshot and are re-created
+# by ln -sfn each round; and the freshly rebuilt db (not the restored one) is what the next
+# shard set carries.
+#
+# Round 48773289882 (Relay-15) landed the db rebuild exactly as designed: restored 8/8, the
+# rebuilt db went 2116 registered -> 1693 kept (423 non-.drv ghosts dropped, load-db exit 0,
+# the rebuilt count read back at 1693), and the eval that had died on readline-8.2p1's stat
+# went all the way through haskell.nix's IFD into a REAL build - `building ...-ghc-9.6.3.drv`
+# ran for the first time in this workflow's history. The new, deeper failure: the builder
+# died with "build input ...-python3.10-babel-2.12.1 does not exist". The plan was computed
+# from on-disk .drv contents whose input .drv files had been dropped by the rebuild, so ghc's
+# input set named an output nothing could produce, and completion of the plan then reported
+# "Cannot build ...-ghc-9.6.3.drv" with the real reason only in the builder log lines. With
+# build_outcome != success and zero fresh ultimates this round, pinned=0 gated off both the
+# gc and the snapshot - the r14 shard set stays the restore source, untouched. Relay-16 drops
+# EVERY .drv registration in the same rebuild (not just the missing ones): instantiation then
+# re-writes the whole derivation graph - the mechanism relay 13 proved twice - so every plan
+# this round is computed from freshly written, mutually consistent .drv files, and the
+# rewritten drvs re-register themselves for the snapshot.
+#
+# Round 48773289882's successor (Relay-16, commit 9757bdae8) dropped every .drv as designed
+# (2116 registered -> 506 kept, 1610 dropped) and the eval re-instantiated the graph, yet
+# ghc-9.6.3.drv kept the SAME hash (1q521d72...) and died on the SAME line: "build input
+# ...-python3.10-babel-2.12.1 does not exist" - the dropped-input-drv theory is retired; the
+# edge is not lost by the rebuild. What the round did prove: the pin selector reads the
+# `ultimate` column that load-db cannot carry, so `pinned` is structurally 0 after any
+# rebuild, and that gate has now frozen the shard snapshot at the r14 set for three rounds
+# straight. Relay-17 therefore: (a) keeps r15's keep-everything-on-disk semantics - the .drv
+# drop answered its question, and the files (on disk since r14) stay registered and ride the
+# next snapshot; (b) writes the ghost list out of the same rebuild pass and PRE-FETCHES every
+# missing non-.drv output from cache.nixos.org right after the db rebuild - a local narinfo
+# probe settled the publicness split: ghc-9.6.3's three outputs 404 (it is haskell.nix-built
+# and no public cache has it), babel's output 200, so materializing the public ghosts makes
+# the ghc input edge satisfiable without ever rebuilding babel, while whatever stays
+# non-public is genuinely rebuilt by the build step (the remaining long pole); (c) unGates
+# the shard snapshot from the pin output - its LIST is every registered path present on disk
+# and never depended on pinning, and a pinned=0 round now still carries this round's
+# progress forward instead of freezing the relay; (d) gives the build step the public iog
+# haskell cache as an extra substituter (a miss costs one bounded narinfo lookup; a hit
+# skips the whole GHC rebuild) and prints a read-only babel/ghc edge census first.
+#
+# Relay round: 17
+
+on:
+  push:
+    branches:
+      - feat/android-parity
+    paths:
+      - '.github/workflows/build-android-core-so.yml'
+      - 'src/Popopx/Chat/Operators/PresetNodes.hs'
+      - 'cbits/preset_nodes_stub.c'
+      - 'popopx-chat.cabal'
+  workflow_dispatch:
+    inputs:
+      commit_back:
+        description: 'Commit rebuilt manifest back to branch'
+        type: boolean
+        default: true
+
+permissions:
+  # Needed only by the commit_back push; GitHub cannot make permissions conditional per input.
+  contents: write
+
+concurrency:
+  group: build-android-core-so-${{ github.ref }}
+  # Like desktop-linux.yml: a newer run never cancels the evidence an in-flight build is producing.
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: cross-compile arm64-v8a libpopopx.so
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    # The job must end green even when the build step times out so the shard-snapshot steps near
+    # the end still run; the sibling `verdict` job turns any incomplete build into a red workflow.
+    outputs:
+      build_outcome: ${{ steps.build.outcome }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: sudo bash scripts/ci/linux_util_free_space.sh
+
+      - name: Install Determinate Nix
+        uses: DeterminateSystems/nix-installer-action@main
+        with:
+          # GH_PAT is required for this workflow: the seeding step below fails fast without it, and
+          # access-tokens additionally covers eval-time (host-side) flake input fetches.
+          extra-conf: ${{ secrets.GH_PAT != '' && format('access-tokens = github.com={0}', secrets.GH_PAT) || '' }}
+
+      # Shard restore: Relay-8 replaced cache-nix-action's single-entry snapshot - the unit the
+      # cache service 503'd on three rounds straight - with four ~2 GB cache entries. Relay-14
+      # widens the set to eight: the snapshot now also carries the non-ultimate outputs the gc
+      # keeps alive through the relay-pins roots (~10 GB more), and eight shards keep every
+      # single cache entry around the ~500 MB size that has saved cleanly every round. Keys
+      # carry the shard index plus a per-run suffix; restore-keys match the index prefix and
+      # GitHub resolves the newest match, so every round restores the latest complete set.
+      - name: Restore store shard 0
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-0.zst
+          key: nix-shard-0-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-0-
+
+      - name: Restore store shard 1
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-1.zst
+          key: nix-shard-1-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-1-
+
+      - name: Restore store shard 2
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-2.zst
+          key: nix-shard-2-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-2-
+
+      - name: Restore store shard 3
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-3.zst
+          key: nix-shard-3-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-3-
+
+      - name: Restore store shard 4
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-4.zst
+          key: nix-shard-4-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-4-
+
+      - name: Restore store shard 5
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-5.zst
+          key: nix-shard-5-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-5-
+
+      - name: Restore store shard 6
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-6.zst
+          key: nix-shard-6-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-6-
+
+      - name: Restore store shard 7
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-7.zst
+          key: nix-shard-7-${{ github.run_id }}
+          restore-keys: |
+            nix-shard-7-
+
+      - name: Materialize the restored store shards
+        # All eight shards or none: the shard files are byte-ranges of one zstd stream, so a
+        # partially restored set cannot be extracted. A set with shards 4..7 missing but 0..3
+        # present is the legacy four-shard layout from relay rounds 8-13 - a complete byte
+        # stream in its own right, extracted as such. Anything else is the cold-start first
+        # round, not a failure. The nix units are stopped around the extraction because the db
+        # files are overwritten wholesale; the fresh installer db is a strict subset of the
+        # snapshot's db (same installer, same nix version), so nothing is lost.
+        run: |
+          set -uo pipefail
+          D="$RUNNER_TEMP/nix-shards"
+          have=0
+          for i in 0 1 2 3 4 5 6 7; do
+            if [ -s "$D/shard-$i.zst" ]; then have=$((have + 1)); fi
+          done
+          echo "restored shards: $have/8"
+          if [ "$have" -eq 0 ]; then
+            echo 'cold store: no shards to materialize'
+            exit 0
+          fi
+          legacy=0
+          for i in 0 1 2 3; do
+            if [ -s "$D/shard-$i.zst" ]; then legacy=$((legacy + 1)); fi
+          done
+          if [ "$have" -eq 8 ]; then
+            ORDER=(0 1 2 3 4 5 6 7)
+          elif [ "$legacy" -eq 4 ] && [ "$have" -eq 4 ]; then
+            echo 'legacy four-shard set: extracting the rounds 8-13 layout'
+            ORDER=(0 1 2 3)
+          else
+            echo '::warning::incomplete shard set restored; refusing to extract a partial stream (cold store this round)'
+            exit 0
+          fi
+          for u in determinate-nixd.service nix-daemon.service nix-daemon.socket; do
+            sudo systemctl stop "$u" 2>/dev/null || true
+          done
+          sudo pkill -9 -f 'determinate-nixd' 2>/dev/null || true
+          sudo pkill -9 -f 'nix-daemon' 2>/dev/null || true
+          sleep 1
+          cat $(for i in "${ORDER[@]}"; do printf '%s ' "$D/shard-$i.zst"; done) \
+            | zstd -dc | sudo tar -C / -xf - || echo '::warning::shard extraction returned non-zero'
+          if ! sudo systemctl start nix-daemon.socket 2>/dev/null; then
+            sudo systemctl start nix-daemon.service 2>/dev/null || echo '::warning::could not restart the nix daemon'
+          fi
+          sleep 2
+          timeout 30 nix --extra-experimental-features nix-command store ping || echo '::warning::nix store ping failed after the restore'
+          # Round 48770642680 (Relay-14): the full on-disk LIST restored fine but still tarred only
+          # 1695 members - the ~10.3 GB of non-ultimate registrations (readline-8.2p1 and friends)
+          # are GHOSTS: registered valid since the r8 ultimates-only snapshot, files gone ever
+          # since, kept alive by the relay-pins roots. The delete CLI cannot heal this class
+          # (gcDeleteSpecific refuses a path whose referrer walk leaves the handed-over set, and
+          # --also-referrers would follow referrer edges INTO the pinned outputs). Relay-15
+          # rebuilds the db from the files that actually exist on disk: dump-db -> keep only
+          # infos whose path exists -> drop references to non-kept paths -> fresh db
+          # (nix-store --init) -> load-db. registerValidPaths re-checks every reference and
+          # requires every path to exist, so consistency holds by construction (format and
+          # roundtrip verified on an isolated store before shipping). The old db moves aside to
+          # db.bak-<run_id> and is restored if any step fails. The block is written flat, with
+          # early exits instead of an enclosing if, because the heredoc terminator has to sit
+          # at the script's column 0 and a YAML block scalar cannot indent it any shallower.
+          timeout 180 nix --extra-experimental-features nix-command path-info --json --all > "$RUNNER_TEMP/restored-paths.json" 2>/dev/null || echo '{}' > "$RUNNER_TEMP/restored-paths.json"
+          total=$(jq 'length' "$RUNNER_TEMP/restored-paths.json" 2>/dev/null || echo 0)
+          present=0
+          missing_drv=0
+          missing_other=0
+          while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            if [ -e "$p" ]; then present=$((present + 1)); continue; fi
+            case "$p" in
+              *.drv) missing_drv=$((missing_drv + 1));;
+              *) missing_other=$((missing_other + 1));;
+            esac
+          done < <(jq -r 'keys[]' "$RUNNER_TEMP/restored-paths.json" 2>/dev/null)
+          echo "registered: $total, on disk: $present, missing .drv: $missing_drv, missing other: $missing_other"
+          echo '--- store narSize sum after restore ---'
+          timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
+            | jq '[.[] | select(type == "object") | .narSize] | add // 0' 2>/dev/null || echo unknown
+          if [ "$missing_drv" -eq 0 ] && [ "$missing_other" -eq 0 ]; then
+            echo 'the db matches the disk; nothing to rebuild'
+            exit 0
+          fi
+          NIX_STORE_BIN="$(command -v nix-store)"
+          timeout 300 sudo "$NIX_STORE_BIN" --dump-db > "$RUNNER_TEMP/db-dump.txt" 2>"$RUNNER_TEMP/dump-err.txt" \
+            || echo '::warning::dump-db failed; keeping the restored db'
+          if [ ! -s "$RUNNER_TEMP/db-dump.txt" ]; then
+            echo '::warning::the db dump is empty; keeping the restored db'
+            exit 0
+          fi
+          python3 - "$RUNNER_TEMP/db-dump.txt" "$RUNNER_TEMP/db-keep.txt" "$RUNNER_TEMP/ghost-paths.txt" <<'PY'
+          # Drop registrations whose files are gone (the r8-era ghosts) and cascade the
+          # references they leave dangling; registerValidPaths on load re-checks the rest.
+          import os
+          import sys
+
+          src, dst = sys.argv[1], sys.argv[2]
+          lines = open(src, encoding='utf-8').read().split('\n')
+          infos = []
+          i = 0
+          while i < len(lines):
+              if not lines[i]:
+                  i += 1
+                  continue
+              path, nar_hash, nar_size, deriver = lines[i], lines[i + 1], lines[i + 2], lines[i + 3]
+              n = int(lines[i + 4])
+              refs = lines[i + 5:i + 5 + n]
+              i += 5 + n
+              infos.append([path, nar_hash, nar_size, deriver, refs])
+          # Keep every registered path whose file exists on disk, .drv or not: relay 16
+          # dropped the drv class on the theory that a valid on-disk drv with dropped input
+          # drvs confuses the plan - the round died on the exact same babel edge (same ghc
+          # drv hash, same missing xsj9... output), so the theory is retired and the drv
+          # files (all on disk since relay 14) stay registered and ride the next snapshot.
+          # The missing non-.drv registrations are the ghost outputs listed for the
+          # cache.nixos.org pre-fetch below.
+          keep = [inf for inf in infos if os.path.exists(inf[0])]
+          ghosts = [inf[0] for inf in infos if not os.path.exists(inf[0]) and not inf[0].endswith('.drv')]
+          keepset = {inf[0] for inf in keep}
+          out = []
+          for path, nar_hash, nar_size, deriver, refs in keep:
+              refs = [r for r in refs if r in keepset]
+              if deriver and deriver not in keepset:
+                  deriver = ''
+              out.extend([path, nar_hash, nar_size, deriver, str(len(refs))] + refs)
+          with open(dst, 'w', encoding='utf-8') as f:
+              f.write('\n'.join(out) + '\n')
+          with open(sys.argv[3], 'w', encoding='utf-8') as f:
+              f.write('\n'.join(ghosts) + ('\n' if ghosts else ''))
+          print(f'db rebuild plan: {len(infos)} registered, {len(keep)} kept, '
+                f'{len(infos) - len(keep)} ghosts dropped, '
+                f'{len(ghosts)} non-.drv ghosts listed for the pre-fetch')
+          PY
+          if [ ! -s "$RUNNER_TEMP/db-keep.txt" ]; then
+            echo '::warning::the rebuild plan is empty; keeping the restored db'
+            exit 0
+          fi
+          for u in determinate-nixd.service nix-daemon.service nix-daemon.socket; do
+            sudo systemctl stop "$u" 2>/dev/null || true
+          done
+          sudo pkill -9 -f 'determinate-nixd' 2>/dev/null || true
+          sudo pkill -9 -f 'nix-daemon' 2>/dev/null || true
+          sleep 1
+          BAK="/nix/var/nix/db.bak-$GITHUB_RUN_ID"
+          sudo rm -rf "$BAK"
+          sudo mv /nix/var/nix/db "$BAK"
+          if sudo "$NIX_STORE_BIN" --init && sudo "$NIX_STORE_BIN" --load-db < "$RUNNER_TEMP/db-keep.txt"; then
+            echo "db rebuilt from the on-disk paths; the old db stays at $BAK"
+          else
+            echo '::warning::db rebuild failed; restoring the dumped db'
+            sudo rm -rf /nix/var/nix/db
+            sudo mv "$BAK" /nix/var/nix/db
+          fi
+          if ! sudo systemctl start nix-daemon.socket 2>/dev/null; then
+            sudo systemctl start nix-daemon.service 2>/dev/null || echo '::warning::could not restart the nix daemon'
+          fi
+          sleep 2
+          timeout 30 nix --extra-experimental-features nix-command store ping || echo '::warning::nix store ping failed after the db rebuild'
+          echo "registered after the rebuild: $(timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null | jq 'length' 2>/dev/null || echo unknown)"
+          # Pre-fetch the public ghost outputs (relay 17): the probe showed babel's xsj9...
+          # output is on cache.nixos.org while the haskell.nix-built chain (ghc-9.6.3) is not,
+          # so trying every ghost costs one bounded narinfo lookup per non-public path and
+          # materializes everything the public caches already hold. `nix copy` registers what
+          # it fetches, so the next round's db/disk are consistent for this class, and the
+          # snapshot step (ungated from `pinned`) carries the fetched paths forward.
+          echo '--- pre-fetching public ghost outputs from cache.nixos.org ---'
+          ghost_total=$(wc -l < "$RUNNER_TEMP/ghost-paths.txt" 2>/dev/null || echo 0)
+          echo "ghost candidates: $ghost_total"
+          if [ "$ghost_total" -gt 0 ]; then
+            : > "$RUNNER_TEMP/ghost-misses.txt"
+            export RUNNER_TEMP
+            timeout 1500 xargs -a "$RUNNER_TEMP/ghost-paths.txt" -P 8 -I{} \
+              sh -c 'timeout 60 nix --extra-experimental-features nix-command copy --from https://cache.nixos.org "{}" 2>>"$RUNNER_TEMP/ghost-fetch.log" || echo "{}" >> "$RUNNER_TEMP/ghost-misses.txt"' \
+              || echo '::warning::the ghost pre-fetch loop hit its outer bound; partial progress is registered'
+            misses=$(wc -l < "$RUNNER_TEMP/ghost-misses.txt" 2>/dev/null || echo 0)
+            echo "ghost pre-fetch: $((ghost_total - misses)) of $ghost_total materialized; $misses stays for the build to substitute or rebuild"
+            echo '--- first missed ghosts (non-public or cache-less) ---'
+            head -5 "$RUNNER_TEMP/ghost-misses.txt" 2>/dev/null || true
+          fi
+          if [ -e /nix/store/xsj9ifz8apxcgajq7z7mkcrmk5a7jgwd-python3.10-babel-2.12.1 ]; then
+            echo 'babel output materialized'
+          else
+            echo '::warning::babel output is still absent after the pre-fetch'
+          fi
+          echo "registered after the pre-fetch: $(timeout 180 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null | jq 'length' 2>/dev/null || echo unknown)"
+
+      - name: Pre-materialize private git FODs
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_PAT:-}" ]; then
+            echo "::error::GH_PAT is not configured; the private git FODs cannot be seeded and the in-sandbox fetch would fail"
+            exit 1
+          fi
+          export GIT_TERMINAL_PROMPT=0
+          nixx() { nix --extra-experimental-features "nix-command flakes" "$@"; }
+
+          # (url, rev, sha256) for every popopx-chat source-repository-package: rev from cabal.project,
+          # nix32 NAR sha256 from scripts/nix/sha256map.nix. The last column reconstructs the FOD store
+          # name Nix assigns to a pinned fetchgit input: <repo>-<rev[0:7]>.
+          python3 - <<'PY' > "$RUNNER_TEMP/private-git-fods.tsv"
+          import re, sys
+
+          pins = {
+              (u, r): h
+              for u, r, h in re.findall(
+                  r'"([^"]+)"\s*\.\s*"([0-9a-f]{40})"\s*=\s*"([0-9a-z]+)"\s*;',
+                  open('scripts/nix/sha256map.nix').read())
+          }
+
+          blocks, cur = [], None
+          for raw in open('cabal.project'):
+              line = raw.rstrip('\n')
+              if line.strip() == 'source-repository-package':
+                  cur = {}
+              elif cur is not None:
+                  if not line.strip():
+                      blocks.append(cur)
+                      cur = None
+                  elif line.strip().startswith('location:'):
+                      cur['url'] = line.split(':', 1)[1].strip()
+                  elif line.strip().startswith('tag:'):
+                      cur['rev'] = line.split(':', 1)[1].strip()
+          if cur:
+              blocks.append(cur)
+
+          rows = 0
+          for b in blocks:
+              url, rev = b.get('url'), b.get('rev')
+              if not url or 'github.com/popopx-chat/' not in url:
+                  continue
+              sha = pins.get((url, rev))
+              if not sha:
+                  sys.exit(f'no sha256map pin for {url} at {rev}')
+              repo = url.rsplit('/', 1)[1].removesuffix('.git')
+              print(f'{url}\t{rev}\t{sha}\t{repo}-{rev[:7]}')
+              rows += 1
+          if rows == 0:
+              sys.exit('no popopx-chat source-repository-packages parsed')
+          print(f'parsed {rows} private git FOD(s)', file=sys.stderr)
+          PY
+
+          # The token lives only in these global rewrites; the trap removes them before the step exits.
+          # The git@ rewrite covers forks whose .gitmodules uses SSH submodule URLs.
+          git config --global --add url."https://x-access-token:${GH_PAT}@github.com/".insteadOf "https://github.com/"
+          git config --global --add url."https://x-access-token:${GH_PAT}@github.com/".insteadOf "git@github.com:"
+          cleanup() {
+            git config --global --unset-all "url.https://x-access-token:${GH_PAT}@github.com/.insteadOf" >/dev/null 2>&1 || true
+            rm -rf "$RUNNER_TEMP/private-git-fods.tsv" "$RUNNER_TEMP"/seed-checkout.*
+          }
+          trap cleanup EXIT
+
+          seeded=0
+          while IFS="$(printf '\t')" read -r url rev sha name; do
+            work="$(mktemp -d "$RUNNER_TEMP/seed-checkout.XXXXXX")"
+            git init -q "$work"
+            git -C "$work" remote add origin "$url"
+            git -C "$work" fetch -q --depth 1 origin "$rev" 2>/dev/null \
+              || git -C "$work" fetch -q origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
+            git -C "$work" -c advice.detachedHead=false checkout -q "$rev" \
+              || { git -C "$work" fetch -q origin "$rev"; git -C "$work" -c advice.detachedHead=false checkout -q FETCH_HEAD; }
+            # Reproduce the nix fetchgit export exactly: recursive submodule contents, every .git
+            # removed (top-level directory and submodule gitdir files alike; -prune keeps find quiet).
+            git -C "$work" submodule update --init --recursive -q
+            rm -rf "$work/.git"
+            find "$work" -name .git -prune -exec rm -rf {} +
+            got="$(nixx hash path "$work")"
+            want="$(nixx hash convert --to sri --hash-algo sha256 "$sha")"
+            if [ "$got" != "$want" ]; then
+              echo "::error::$name hashes to $got but sha256map pins $want; refusing to seed a mismatched FOD" >&2
+              exit 1
+            fi
+            seeded_path="$(nixx store add-path --name "$name" "$work")"
+            echo "seeded $seeded_path"
+            rm -rf "$work"
+            seeded=$((seeded + 1))
+          done < "$RUNNER_TEMP/private-git-fods.tsv"
+          echo "pre-materialized $seeded private git FOD(s); the build will not fetch them in-sandbox"
+
+      # No separate closure-verification step: a cold `nix eval …drvPath` + `derivation show -r`
+      # sat silent for 5h58m (IFD/plan-to-nix evaluation prints nothing off a TTY) until the job's
+      # 360-minute timeout killed it before the build (run 48209534207). The seeding step already
+      # asserts every private pin by NAR hash, and a missing seed fails the build itself in
+      # ~1.5 minutes (run 48195288389: the in-sandbox git asks for credentials), so the long
+      # build is never started on a broken seed state.
+
+      - name: Build and install the sanitized core
+        id: build
+        # Tolerated failure: the runner-level outcome stays visible in steps.build.outcome,
+        # but the job remains green so the shard-snapshot/save steps near the end still run
+        # even when this step times out. The `verdict` job fails the workflow instead.
+        # 320 < the job's 360 minutes on purpose: the leftover ~40 minutes must cover the
+        # snapshot tar/zstd/split plus the four shard uploads. A job-level timeout would
+        # cancel the snapshot the same way it cancelled the old cache action's post steps
+        # (run 48209534207). Round 48609814119 showed ghc-9.6.3 was 15-40 minutes short at
+        # the old 310-minute cap; 320 buys that margin.
+        continue-on-error: true
+        timeout-minutes: 320
+        env:
+          # Fetch stalls fail fast instead of hanging silently: connect-timeout bounds new
+          # connections and stalled-download-timeout bounds a transfer that stops moving.
+          # Nix has no config-file equivalent of -L, so that flag is injected through the
+          # wrapper below (the script's only direct nix invocation is its `nix build`).
+          # Relay 17: the public iog haskell cache joins as an EXTRA substituter alongside
+          # the script's --option list (extra-* settings stack on top of the base). A miss
+          # costs one bounded narinfo lookup; the exact ghc-9.6.3 chain, if IOG built it
+          # for this nixpkgs pin, skips the relay's remaining long pole entirely.
+          NIX_CONFIG: |
+            connect-timeout = 30
+            stalled-download-timeout = 120
+            extra-substituters = https://cache.iog.io
+            extra-trusted-public-keys = hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+        run: |
+          echo '--- relay forensics: babel/ghc edge census (read-only) ---'
+          BD=$(ls /nix/store/*-python3.10-babel-2.12.1.drv 2>/dev/null | head -1 || true)
+          echo "babel drv on disk: ${BD:-none}"
+          if [ -n "${BD:-}" ]; then nix-store -q --outputs "$BD" 2>&1 || true; fi
+          GR=$(ls -d /nix/store/xsj9ifz8apxcgajq7z7mkcrmk5a7jgwd-python3.10-babel-2.12.1 2>/dev/null || true)
+          echo "babel output on disk: ${GR:-none}"
+          GD=$(ls /nix/store/*-ghc-9.6.3.drv 2>/dev/null | LC_ALL=C grep -v android | head -1 || true)
+          if [ -n "${GD:-}" ]; then
+            echo "ghc drv on disk: $GD"
+            echo "babel drv references inside it: $(LC_ALL=C grep -aoc -- '-python3.10-babel-2.12.1.drv' "$GD" 2>/dev/null || echo 0)"
+          fi
+          nix() { command nix --print-build-logs "$@"; }
+          export -f nix
+          ./scripts/android/build-local-prod-libs.sh --install /tmp/popopx-libs-hold
+
+      - name: Pin the final core outputs as GC roots
+        id: pin-success
+        # The libs script builds with --no-link, so a completely built store still has zero
+        # GC roots and the cache action's pre-save `nix store gc --max 6GiB` would treat the
+        # fresh outputs as garbage and trim by age. Re-invoking the already-built attributes
+        # with --out-link is a cheap eval-cache hit and gives the save a rooted reference
+        # chain (outputs + their runtime closure).
+        if: steps.build.outcome == 'success'
+        env:
+          NIX_CONFIG: |
+            connect-timeout = 30
+            stalled-download-timeout = 120
+        run: |
+          nixx() { nix --extra-experimental-features "nix-command flakes" "$@"; }
+          mkdir -p "$RUNNER_TEMP/gc-roots"
+          nixx build '.#hydraJobs.x86_64-linux.aarch64-android:lib:popopx-chat' \
+            --out-link "$RUNNER_TEMP/gc-roots/core-libpopopx"
+          nixx build '.#hydraJobs.x86_64-linux.aarch64-android:lib:support' \
+            --out-link "$RUNNER_TEMP/gc-roots/core-libsupport"
+          ls -l "$RUNNER_TEMP/gc-roots/"
+
+      - name: Pin every locally-built store path as a GC root
+        id: pin-partial
+        # After a timed-out build there is no output path to root yet. `ultimate == true` marks
+        # paths this runner's own daemon built (substitutes from cache.nixos.org / the sjtu mirror
+        # are false), which is exactly the expensive prefix a relay round must keep. The query is
+        # the legacy `nix path-info --json --all`: its full-path-keyed object is the only shape
+        # stable across the nix versions seen on this runner. `--json-format 2` is NOT usable -
+        # Determinate 3.24.5 returns an array of path strings there (round 48491484110 died with
+        # "Cannot index string with string narSize") and 3.23.1 wraps it differently. This step
+        # must never go red on its own: a red step fails the job and skips the save post, so every
+        # stage is guarded, unknown shapes degrade to pinned=0 with a warning, and the count is
+        # exported as the `pinned` output that gates the unlimited gc. Roots are created as plain
+        # symlinks under /nix/var/nix/gcroots - on run 48394235318 the legacy
+        # `nix-store --add-root --indirect --realise` form silently pinned nothing while the
+        # 17.3 GB artifact sat one gc away from deletion, so the symlink form (a direct root the
+        # daemon honours on its own) is the load-bearing mechanism now.
+        if: always() && steps.build.outcome != 'success'
+        env:
+          NIX_CONFIG: |
+            connect-timeout = 30
+            stalled-download-timeout = 120
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/gc-roots"
+          if ! timeout 180 nix path-info --json --all > "$RUNNER_TEMP/all-paths.json" 2>"$RUNNER_TEMP/path-info.err"; then
+            echo "::warning::nix path-info --all failed; skipping GC-root pinning for this round"
+            head -3 "$RUNNER_TEMP/path-info.err" || true
+            echo "pinned=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! jq -r 'def rows:
+                     if type == "array" then
+                       .[] | select(type == "object") | {s: .narSize, p: .path, u: .ultimate}
+                     elif type == "object" then
+                       if (.info? | type) == "object" then
+                         .info | to_entries[] | {s: .value.narSize, p: .key, u: .value.ultimate}
+                       else
+                         to_entries[] | select(.value | type == "object")
+                           | {s: .value.narSize, p: .key, u: .value.ultimate}
+                       end
+                     else empty end;
+                   rows
+                   | select(.u == true)
+                   | select(.p != null and .s != null)
+                   | .p |= (if startswith("/nix/store/") then . else "/nix/store/" + . end)
+                   | "\(.s) \(.p)"' \
+                   "$RUNNER_TEMP/all-paths.json" | LC_ALL=C sort -rn > "$RUNNER_TEMP/ultimate-rows.txt"; then
+            echo "::warning::could not normalise the path-info JSON; pinning nothing this round"
+            : > "$RUNNER_TEMP/ultimate-rows.txt"
+          fi
+          echo '--- largest locally-built paths (narSize bytes, path) ---'
+          head -10 "$RUNNER_TEMP/ultimate-rows.txt" || true
+          cut -d' ' -f2- "$RUNNER_TEMP/ultimate-rows.txt" | LC_ALL=C sort -u > "$RUNNER_TEMP/ultimate.txt" || : > "$RUNNER_TEMP/ultimate.txt"
+          echo "locally-built (ultimate) paths: $(wc -l < "$RUNNER_TEMP/ultimate.txt"), narSize sum: $(awk '{s+=$1} END {print s+0}' "$RUNNER_TEMP/ultimate-rows.txt") bytes"
+          sudo mkdir -p /nix/var/nix/gcroots/relay-pins || true
+          sudo chmod a+rx /nix/var/nix/gcroots /nix/var/nix/gcroots/relay-pins || true
+          kept=0
+          while IFS= read -r out; do
+            [ -n "$out" ] || continue
+            if [ ! -e "$out" ]; then
+              echo "::warning::ultimate path missing on disk: $out"
+              continue
+            fi
+            if sudo ln -sfn "$out" "/nix/var/nix/gcroots/relay-pins/$(basename "$out")"; then
+              kept=$((kept + 1))
+            else
+              echo "::warning::could not link $out"
+            fi
+          done < "$RUNNER_TEMP/ultimate.txt"
+          echo "pinned $kept locally-built store path(s) as direct gcroots symlinks"
+          sudo ls -la /nix/var/nix/gcroots/relay-pins 2>/dev/null | head -10 || true
+          echo "pinned=$kept" >> "$GITHUB_OUTPUT"
+          if [ "$kept" -eq 0 ]; then
+            echo "::warning::nothing was pinned; the unlimited gc is skipped so the store survives for the save"
+          fi
+
+      - name: Kill the orphaned daemon-side build and open up the save
+        id: unblock-save
+        # Run 48394235318: restarting only nix-daemon.service missed the real daemon -
+        # 6977 roots kept pointing at `{nix-process:5088}`, the store grew to 33.4 GiB while the
+        # save ran, and a live build re-created /nix/var/nix/builds/nix-5115-* root-only after the
+        # chmod, so the tar failed on that single file (exit 2) and the upload was forfeited.
+        # This step therefore stops EVERY nix unit, hard-kills the daemons, the nix clients and
+        # anything still running as a build user, wipes the build tmpdirs and stale locks, and
+        # only chmods /nix/var/nix AFTER the restarted daemon has settled so nothing root-only
+        # survives into the save.
+        if: always()
+        run: |
+          set -uo pipefail
+          echo '--- nix processes before the kill ---'
+          pgrep -a -f 'nix-daemon|determinate-nixd' | head -10 || true
+          pgrep -a -x nix | head -10 || true
+          stopped=0
+          for u in determinate-nixd.service nix-daemon.service nix-daemon.socket; do
+            if sudo systemctl stop "$u" 2>/dev/null; then
+              echo "stopped $u"
+              stopped=$((stopped + 1))
+            fi
+          done
+          echo "stopped $stopped unit(s)"
+          sudo pkill -9 -f 'determinate-nixd' 2>/dev/null || true
+          sudo pkill -9 -f 'nix-daemon' 2>/dev/null || true
+          sudo pkill -9 -f 'nix build' 2>/dev/null || true
+          sudo pkill -9 -x nix 2>/dev/null || true
+          for u in $(getent passwd | awk -F: '/^nixbld/{print $1}'); do
+            sudo pkill -9 -u "$u" 2>/dev/null || true
+          done
+          sleep 2
+          echo '--- nix processes after the kill ---'
+          pgrep -a -f 'nix-daemon|determinate-nixd' | head -10 || true
+          pgrep -a -x nix | head -10 || true
+          sudo bash -c 'rm -rf /nix/store/*.chroot /nix/store/*.lock /nix/var/nix/builds/* /nix/var/nix/gc.lock'
+          if ! sudo systemctl start nix-daemon.socket 2>/dev/null; then
+            sudo systemctl start nix-daemon.service 2>/dev/null || echo "::warning::could not restart the nix daemon"
+          fi
+          sleep 2
+          echo '--- daemon smoke test (materializes fresh daemon state before the chmod) ---'
+          timeout 30 nix --extra-experimental-features nix-command store ping || echo "::warning::nix store ping failed after the daemon restart"
+          echo '--- opening /nix/var/nix for the save tar ---'
+          sudo chmod -R a+rX /nix/var/nix
+          echo '--- root count right before the save ---'
+          timeout 30 nix-store --gc --print-roots 2>/dev/null | wc -l || true
+
+      - name: Collect the store's garbage with a plain unlimited gc
+        id: gc-now
+        # The cache action's own gc is deliberately unused (its bounded `nix store gc --max $R2`
+        # exited 0 within 4 ms having deleted nothing, run 48449129556). A plain `nix store gc`
+        # deletes every path outside the closure of a root, and after the pin + kill steps the
+        # only roots left are the relay-pins (this round's locally-built outputs) and the daemon
+        # and profile closures - everything it frees is the substitute layer, which a future
+        # round can re-download from cache.nixos.org. The gate is the pin's `pinned` output:
+        # run 48491484110 pinned nothing and the ungated gc then deleted 27.2 GiB of that round's
+        # build progress while the red pin step also skipped the save - a pin miss must leave the
+        # store untouched for the ordinary save post instead.
+        if: always() && steps.pin-partial.outputs.pinned != '' && steps.pin-partial.outputs.pinned != '0'
+        run: |
+          set -uo pipefail
+          NIX_BIN="$(command -v nix)"
+          store_bytes() {
+            timeout 180 "$NIX_BIN" --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
+              | jq '[.[] | select(type == "object") | .narSize] | add // 0' 2>/dev/null || echo unknown
+          }
+          before="$(store_bytes)"
+          echo "store narSize sum before gc: $before bytes"
+          timeout 600 sudo "$NIX_BIN" --extra-experimental-features nix-command store gc \
+            || echo "::warning::nix store gc returned non-zero"
+          after="$(store_bytes)"
+          echo "store narSize sum after gc: $after bytes"
+          if [ "$before" != unknown ] && [ "$after" != unknown ]; then
+            echo "freed $((before > after ? before - after : 0)) bytes"
+          fi
+
+      - name: Record the GC picture for the cache save
+        id: gc-picture
+        # Decisive diagnostics for the following round: who protects the store right before save.
+        if: always()
+        run: |
+          {
+            echo '--- nix processes alive at save time ---'
+            pgrep -a -f 'nix-daemon|determinate-nixd' | head -10 || true
+            echo '--- roots reported by the daemon (first 20) ---'
+            nix-store --gc --print-roots 2>/dev/null | head -20 || true
+            echo "--- root count: $(nix-store --gc --print-roots 2>/dev/null | wc -l) ---"
+            echo "--- relay-pins roots: $(nix-store --gc --print-roots 2>/dev/null | LC_ALL=C grep -c 'relay-pins' || true) ---"
+            echo '--- live temp roots ---'
+            sudo cat /nix/var/nix/temproots/* 2>/dev/null | head -5 || true
+            echo '--- store narSize sum now ---'
+            timeout 120 nix path-info --json --all 2>/dev/null | jq '[.[] | select(type == "object") | .narSize] | add' || true
+          } | tee "$RUNNER_TEMP/gc-picture.txt"
+
+      - name: Print the seam symbol re-check
+        # A tolerated build failure leaves steps.build.outcome == 'failure'; never probe or
+        # ship a half-installed library set.
+        if: steps.build.outcome == 'success'
+        run: |
+          LIB=apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/libpopopx.so
+          echo '--- seam symbols (expected: the hosts export, three WEAK definitions, no static node table) ---'
+          readelf --dyn-syms --wide "$LIB" | LC_ALL=C grep -E 'popopx_chat_preset_effective_hosts|popopx_preset_nodes_(copy|smp_injected|xftp_injected)' || true
+          if readelf --dyn-syms --wide "$LIB" | LC_ALL=C grep -q 'popopx_preset_nodes_smp_data'; then
+            echo '::error::libpopopx.so defines a static preset-node table; the core must not carry one'
+            exit 1
+          fi
+          ls -l apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/
+
+      - name: Upload the arm64-v8a core libraries
+        # Never upload a half-installed library set from a tolerated build failure.
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-core-arm64-v8a
+          path: |
+            apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/libpopopx.so
+            apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a/libsupport.so
+          if-no-files-found: error
+
+      - name: Commit the rebuilt-library manifest
+        # Push runs commit by default; a dispatch from another branch must not touch it, and the
+        # frozen branches stay off-limits even if someone dispatches from them.
+        if: steps.build.outcome == 'success' && (github.event_name == 'push' || inputs.commit_back == true) && github.ref == 'refs/heads/feat/android-parity'
+        run: |
+          LIB=apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a
+          ls "$LIB"/*.so >/dev/null 2>&1 || {
+            echo "::error::no installed libraries under $LIB"
+            exit 1
+          }
+          {
+            echo "# Rebuilt by .github/workflows/build-android-core-so.yml, run ${GITHUB_RUN_ID}, ref ${GITHUB_SHA}"
+            for f in "$LIB"/*.so; do
+              printf '%s  %s  %s\n' "$(basename "$f")" "$(sha256sum "$f" | cut -d' ' -f1)" "$(wc -c < "$f" | tr -d ' ')"
+            done
+          } > scripts/android/built-libs.manifest
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add scripts/android/built-libs.manifest
+          if git diff --cached --quiet; then
+            echo 'manifest unchanged; nothing to commit'
+            exit 0
+          fi
+          git commit -m 'chore(android): record rebuilt sanitized core libraries [skip ci]'
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Re-open the store for the cache save
+        id: reopen-save
+        # Run 48546836916: the unlimited gc re-created /nix/var/nix/db/reserved and
+        # /nix/var/nix/gc.lock root-only after unblock-save's chmod, and the save post's tar
+        # refused them ("Cannot open: Permission denied", exit 2), forfeiting the whole store.
+        # This chmod runs after every step that can re-create root-only state and immediately
+        # before the post save; it must leave both files readable by the runner user.
+        if: always()
+        run: |
+          set -uo pipefail
+          sudo chmod -R a+rX /nix/var/nix || echo '::warning::chmod -R a+rX /nix/var/nix failed'
+          blocked=0
+          for f in /nix/var/nix/db/reserved /nix/var/nix/gc.lock; do
+            if [ -e "$f" ] && [ ! -r "$f" ]; then
+              echo "::warning::$f is still unreadable for the save tar"
+              blocked=$((blocked + 1))
+            fi
+          done
+          echo "unreadable save-blockers: $blocked"
+          ls -l /nix/var/nix/db/reserved /nix/var/nix/gc.lock 2>/dev/null || true
+
+      - name: Snapshot the pinned store into four shards
+        id: shard-snapshot
+        # A timed-out build leaves the expensive toolchain chain only in this VM's store, and the
+        # cache service rejects every multi-GB single entry this repo has tried to save (three
+        # rounds straight). The snapshot therefore compresses once and cuts exactly four shards;
+        # each shard becomes its own small cache entry. Relay 17 unGates the step from the pin
+        # output: the member LIST is every registered path present on disk and never depended
+        # on pinning, while `pinned` is structurally 0 after any db rebuild (load-db cannot
+        # carry the ultimate column), and gating on it froze the relay at the r14 shard set for
+        # three rounds while each round's fresh progress sat in a VM about to die. The gc stays
+        # gated on pinned>0 - never collect without pins - so an unGated snapshot here always
+        # captures a superset of the restored store. A fully successful build needs no
+        # snapshot and skips straight to the artifact.
+        if: always() && steps.build.outcome != 'success'
+        run: |
+          set -uo pipefail
+          D="$RUNNER_TEMP/nix-shards"
+          rm -rf "$D"; mkdir -p "$D"
+          LIST="$RUNNER_TEMP/shard-paths.txt"
+          # Snapshot every registered path that exists on disk, not just the ultimate outputs:
+          # rounds 9-13 healed the registered-but-missing .drv class, and round 48768878296 then
+          # died on the first eval-time stat of a registered-but-missing NON-ultimate output
+          # (readline-8.2p1) - the gc keeps those paths alive through the relay-pins roots, but
+          # the snapshot never carried them (~10 GB of the post-gc narSize sum). The db rides
+          # along so the restored round sees the same validity map; this list only ever names
+          # paths that are actually on disk, so the tar cannot reference absent members.
+          timeout 300 nix --extra-experimental-features nix-command path-info --json --all 2>/dev/null \
+            | jq -r 'keys[]' 2>/dev/null \
+            | while IFS= read -r p; do if [ -e "$p" ]; then echo "${p#/}"; fi; done > "$LIST" || : > "$LIST"
+          echo 'nix/var/nix/db' >> "$LIST"
+          echo 'nix/var/nix/gcroots/relay-pins' >> "$LIST"
+          sort -u "$LIST" -o "$LIST"
+          echo "tar members: $(wc -l < "$LIST") ($(grep -c '\.drv$' "$LIST" || true) of them .drv)"
+          if ! sudo tar -C / -cf - -T "$LIST" | zstd -T0 -3 -q -o "$D/store.tar.zst"; then
+            echo '::warning::store snapshot tar/zstd failed; no shards will be saved this round'
+            exit 0
+          fi
+          du -b "$D/store.tar.zst"
+          split -n 8 -d -a 1 "$D/store.tar.zst" "$D/shard-"
+          rm -f "$D/store.tar.zst"
+          n=0
+          for i in 0 1 2 3 4 5 6 7; do
+            if [ -f "$D/shard-$i" ]; then
+              mv "$D/shard-$i" "$D/shard-$i.zst"
+              n=$((n + 1))
+            else
+              # An empty zstd frame keeps the four-entry set complete for a small store.
+              zstd -q -c < /dev/null > "$D/shard-$i.zst"
+            fi
+          done
+          echo "shards=$n" >> "$GITHUB_OUTPUT"
+          for i in 0 1 2 3; do
+            ls -l "$D/shard-$i.zst"
+            sha256sum "$D/shard-$i.zst"
+          done
+
+      - name: Save store shard 0
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-0.zst
+          key: nix-shard-0-${{ github.run_id }}
+
+      - name: Save store shard 1
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-1.zst
+          key: nix-shard-1-${{ github.run_id }}
+
+      - name: Save store shard 2
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-2.zst
+          key: nix-shard-2-${{ github.run_id }}
+
+      - name: Save store shard 3
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-3.zst
+          key: nix-shard-3-${{ github.run_id }}
+
+      - name: Save store shard 4
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-4.zst
+          key: nix-shard-4-${{ github.run_id }}
+
+      - name: Save store shard 5
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-5.zst
+          key: nix-shard-5-${{ github.run_id }}
+
+      - name: Save store shard 6
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-6.zst
+          key: nix-shard-6-${{ github.run_id }}
+
+      - name: Save store shard 7
+        if: steps.shard-snapshot.outputs.shards != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/nix-shards/shard-7.zst
+          key: nix-shard-7-${{ github.run_id }}
+
+  verdict:
+    name: verdict (sanitized core build)
+    needs: build
+    # The build job is deliberately green on a tolerated build-step failure so the shard-snapshot
+    # and save steps still run; this tiny job carries the red signal for any incomplete build. An
+    # infra-cancelled build job leaves the output empty, which is likewise != 'success'.
+    if: always() && needs.build.outputs.build_outcome != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail the workflow because the core build did not complete
+        run: |
+          echo "::error::sanitized core build outcome: '${{ needs.build.outputs.build_outcome }}'; the partial Nix store was snapshotted into shard cache entries for the next relay round"
+          exit 1

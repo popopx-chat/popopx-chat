@@ -120,6 +120,7 @@ class NetworkObserver {
           chatModel.networkInfo.value = info
         }
       }
+      platform.androidNetworkRestored()
     } else {
       noNetworkJob = withBGApi {
         delay(3000)

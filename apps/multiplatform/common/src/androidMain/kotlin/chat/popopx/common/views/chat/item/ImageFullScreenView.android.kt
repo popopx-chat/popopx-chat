@@ -11,6 +11,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.isVisible
+import chat.popopx.common.memory.PopopxImageMemoryCacheRegistry
 import chat.popopx.common.platform.VideoPlayer
 import chat.popopx.common.platform.androidAppContext
 import chat.popopx.common.views.helpers.boundedImageSize
@@ -75,3 +76,6 @@ private val imageLoader = ImageLoader.Builder(androidAppContext)
     }
   }
   .build()
+  .also { loader ->
+    PopopxImageMemoryCacheRegistry.register { loader.memoryCache?.clear() }
+  }

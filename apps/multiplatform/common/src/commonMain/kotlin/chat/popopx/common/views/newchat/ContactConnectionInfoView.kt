@@ -56,11 +56,9 @@ fun ContactConnectionInfoView(
       }
     }
   }
-  val showShortLink = remember { mutableStateOf(true) }
   ContactConnectionInfoLayout(
     chatModel = chatModel,
     connLink = connLinkInvitation,
-    showShortLink = showShortLink,
     contactConnection = contactConnection,
     focusAlias = focusAlias,
     rhId = rhId,
@@ -79,7 +77,6 @@ fun ContactConnectionInfoView(
 private fun ContactConnectionInfoLayout(
   chatModel: ChatModel,
   connLink: CreatedConnLink?,
-  showShortLink: MutableState<Boolean>,
   contactConnection: PendingContactConnection,
   focusAlias: Boolean,
   rhId: Long?,
@@ -135,17 +132,13 @@ private fun ContactConnectionInfoLayout(
 
     if (connLink != null && connLink.connFullLink.isNotEmpty() && contactConnection.initiated) {
       Spacer(Modifier.height(DEFAULT_PADDING))
-      // The one link this screen encodes, shares and reveals behind a fold. Sealed unless the address
-      // already names no server, and memoised by address so the code and the share sheet agree.
-      val shareForm = PopopxInviteShareForm.make(connLink, showShortLink.value)
-      SectionViewWithButton(
-        stringResource(MR.strings.one_time_link),
-        titleButton = if (connLink.connShortLink == null) null else {{ ToggleShortLinkButton(showShortLink) }}
-      ) {
-        POPOPXCreatedLinkQRCode(connLink, short = showShortLink.value, encodedURI = shareForm.display)
+      // The one sealed short link this screen encodes, prints and shares; memoised by address so the
+      // code and the share sheet agree. The raw server address has no surface here.
+      val shareForm = PopopxInviteShareForm.make(connLink, short = true)
+      SectionView(stringResource(MR.strings.one_time_link)) {
+        POPOPXCreatedLinkQRCode(connLink, short = true, encodedURI = shareForm.display)
         incognitoEnabled()
         ShareLinkButton(shareForm.display)
-        PopopxOriginalLinkFold(shareForm)
         OneTimeLinkLearnMoreButton(learnMore)
       }
     } else {
@@ -217,8 +210,7 @@ internal fun PreviewContactConnectionInfoView() {
   POPOPXTheme {
     ContactConnectionInfoLayout(
       chatModel = ChatModel,
-      connLink = CreatedConnLink("https://simplex.chat/invitation#/?v=1&smp=smp%3A%2F%2Fu2dS9sG8nMNURyZwqASV4yROM28Er0luVTx5X1CsMrU%3D%40smp4.simplex.im%2FFe5ICmvrm4wkrr6X1LTMii-lhBqLeB76%23MCowBQYDK2VuAyEAdhZZsHpuaAk3Hh1q0uNb_6hGTpuwBIrsp2z9U2T0oC0%3D&e2e=v%3D1%26x3dh%3DMEIwBQYDK2VvAzkAcz6jJk71InuxA0bOX7OUhddfB8Ov7xwQIlIDeXBRZaOntUU4brU5Y3rBzroZBdQJi0FKdtt_D7I%3D%2CMEIwBQYDK2VvAzkA-hDvk1duBi1hlOr08VWSI-Ou4JNNSQjseY69QyKm7Kgg1zZjbpGfyBqSZ2eqys6xtoV4ZtoQUXQ%3D", "https://smp4.simplex.im/i#Wu_NH3_F5YphQrIMSCSfWhvqz7tjpZsu/A2dCDGGVkh0-doRPIZVTM-TflHes2uYMVRgA_tK_uCs"),
-      showShortLink = remember { mutableStateOf(true) },
+      connLink = CreatedConnLink("", ""),
       contactConnection = PendingContactConnection.getSampleData(),
       focusAlias = false,
       rhId = null,

@@ -58,6 +58,7 @@ import chat.popopx.common.ui.theme.PopopxMesh
 import chat.popopx.common.ui.theme.PopopxMeshInk
 import chat.popopx.common.ui.theme.PopopxOnBrand
 import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
+import chat.popopx.common.ui.glass.PopopxGlassCard
 import chat.popopx.common.ui.theme.PopopxRadiusCard
 import chat.popopx.common.ui.theme.PopopxRadiusChip
 import chat.popopx.common.ui.theme.PopopxRadiusControl
@@ -141,14 +142,7 @@ fun PopopxAgentTaskCardView(task: PopopxAgentTask, incoming: Boolean, contactId:
     recorded = PopopxAgentReceiptJournal.CLOSED
   }
 
-  val shape = RoundedCornerShape(PopopxRadiusCard)
-  Surface(
-    Modifier.fillMaxWidth(),
-    shape = shape,
-    color = PopopxSurface,
-    border = BorderStroke(0.5.dp, PopopxHairlineInner),
-    elevation = if (isInDarkTheme()) 0.dp else 1.dp,
-  ) {
+  PopopxGlassCard(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       header(task)
       if (task.retentionMode.showsPrivacyBadge) {
@@ -417,7 +411,7 @@ private fun choicesBlock(
         border = BorderStroke(1.dp, PopopxBrand.copy(alpha = if (spent) 0.3f else 0.8f)),
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(min = 44.dp)
+          .heightIn(min = 48.dp)
           .clickable(enabled = !spent && !sending) { choose(choice) }
       ) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -517,7 +511,7 @@ private fun AgentActionButton(
     color = if (filled) PopopxBrand else PopopxSurface,
     border = if (filled) null else BorderStroke(1.dp, PopopxLabelHint),
     modifier = modifier
-      .heightIn(min = 44.dp)
+      .heightIn(min = 48.dp)
       .clickable(enabled = enabled, onClick = click)
   ) {
     Row(
@@ -908,7 +902,7 @@ fun PopopxActiveAgentBar(index: PopopxAgentTaskIndex, onOpen: (Chat) -> Unit) {
     Row(
       Modifier
         .fillMaxWidth()
-        .heightIn(min = 44.dp)
+        .heightIn(min = 48.dp)
         .clickable { expanded = !expanded }
         .padding(horizontal = 16.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -964,7 +958,7 @@ private fun agentBarGroup(title: String, entries: List<PopopxAgentChatTask>, onO
     Row(
       Modifier
         .fillMaxWidth()
-        .heightIn(min = 44.dp)
+        .heightIn(min = 48.dp)
         .clickable { onOpen(entry.chat) }
         .padding(horizontal = 16.dp, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,

@@ -37,6 +37,7 @@ class PopopxBLEWriteWatchdog(
     val owed: Boolean,
     var dueAt: Long,
     var stalls: Int,
+    val windowMillis: Long,
   )
 
   private val tickets = HashMap<String, Ticket>()
@@ -48,6 +49,10 @@ class PopopxBLEWriteWatchdog(
    *
    * [owedByRadio] is false on the path where the caller already put the frame back itself and only the
    * gate is waiting for a callback, which is a stall worth reopening but not one worth re-queueing.
+   *
+   * [overrideTimeoutMillis] is for those gate-only tickets: a refused write means the vendor queue is
+   * full right now, and a retry worth making in a connection interval rather than in the whole
+   * `bleAckTimeout`. `0` keeps the ledger's own window.
    */
   @Synchronized
   fun track(
@@ -55,14 +60,16 @@ class PopopxBLEWriteWatchdog(
     frame: ByteArray,
     nowMillis: Long,
     owedByRadio: Boolean = true,
+    overrideTimeoutMillis: Long = 0L,
   ) {
-    if (timeoutMillis <= 0L) return
+    val window = if (overrideTimeoutMillis > 0L) overrideTimeoutMillis else timeoutMillis
+    if (window <= 0L) return
     val held = tickets[linkID]
-    if (held != null && held.frame.contentEquals(frame)) {
-      held.dueAt = nowMillis + timeoutMillis
+    if (held != null && held.frame.contentEquals(frame) && held.windowMillis == window) {
+      held.dueAt = nowMillis + window
       return
     }
-    tickets[linkID] = Ticket(frame, owedByRadio, nowMillis + timeoutMillis, stalls = 0)
+    tickets[linkID] = Ticket(frame, owedByRadio, nowMillis + window, stalls = 0, windowMillis = window)
   }
 
   /** `onCharacteristicWrite` arrived: whatever this link owed, it owes nothing now. */
@@ -94,7 +101,7 @@ class PopopxBLEWriteWatchdog(
     for ((linkID, ticket) in due) {
       ticket.stalls += 1
       val gaveUp = ticket.stalls >= maxStalls
-      if (gaveUp) tickets.remove(linkID) else ticket.dueAt = nowMillis + timeoutMillis
+      if (gaveUp) tickets.remove(linkID) else ticket.dueAt = nowMillis + ticket.windowMillis
       stalled += Stalled(linkID, ticket.frame, ticket.owed, gaveUp)
     }
     return stalled

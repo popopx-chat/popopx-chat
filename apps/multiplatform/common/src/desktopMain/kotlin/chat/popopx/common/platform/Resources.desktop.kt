@@ -26,6 +26,9 @@ actual fun font(name: String, res: String, weight: FontWeight, style: FontStyle)
 
 actual fun StringResource.localized(): String = desc().toString()
 
+actual fun StringResource.localizedForLocale(localeTag: String): String =
+  localized(Locale.forLanguageTag(localeTag))
+
 internal val systemThemeDetector: OsThemeDetector? = try {
   OsThemeDetector.getDetector()
 } catch (_: LinkageError) {

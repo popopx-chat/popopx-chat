@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
@@ -293,24 +292,19 @@ fun showFileErrorAlert(err: FileError, file: CIFile? = null, temporary: Boolean 
     return
   }
   val title: String = generalGetString(if (temporary) MR.strings.temporary_file_error else MR.strings.file_error)
-  val btn = err.moreInfoButton
-  if (btn != null) {
+  if (err.hasMoreInfoButton) {
     showContentBlockedAlert(title, err.errorInfo)
   } else {
     AlertManager.shared.showAlertMsg(title, err.errorInfo)
   }
 }
 
-// The moderation article is SimpleX Chat Ltd's, so its host is theirs; popopx.chat serves no /blog tree.
-val contentModerationPostLink = "https://simplex.chat/blog/20250114-simplex-network-large-groups-privacy-preserving-content-moderation.html#preventing-server-abuse-without-compromising-e2e-encryption"
-
 fun showContentBlockedAlert(title: String, message: String) {
   AlertManager.shared.showAlertDialogButtonsColumn(title, text = message, buttons = {
-    val uriHandler = LocalUriHandler.current
     Column {
       SectionItemView({
         AlertManager.shared.hideAlert()
-        uriHandler.openUriCatching(contentModerationPostLink)
+        showPopopxLocalInfoAlert(PopopxLocalInfoTopic.CONTENT_MODERATION)
       }) {
         Text(generalGetString(MR.strings.how_it_works), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
       }

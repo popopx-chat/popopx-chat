@@ -32,7 +32,7 @@ fun CIChatFeatureView(
     Modifier
       .combinedClickable(
         onLongClick = { showMenu.value = true },
-        onClick = {}
+        onClick = { showMenu.value = true }
       )
       .onRightClick { showMenu.value = true }
   ) {

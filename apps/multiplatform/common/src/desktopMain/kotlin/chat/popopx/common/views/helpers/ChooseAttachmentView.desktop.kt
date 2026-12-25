@@ -4,13 +4,23 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Modifier
+import chat.popopx.common.views.chat.PopopxSecureRouteRefusal
 import chat.popopx.common.views.newchat.ActionButton
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 
 @Composable
-actual fun ChooseAttachmentButtons(attachmentOption: MutableState<AttachmentOption?>, hide: () -> Unit) {
+actual fun ChooseAttachmentButtons(
+  attachmentOption: MutableState<AttachmentOption?>,
+  hide: () -> Unit,
+  burnSeconds: MutableState<Int?>?,
+  directChat: Boolean,
+  sendMsgEnabled: Boolean,
+  secureSeconds: MutableState<Int?>?,
+  secureRefusal: PopopxSecureRouteRefusal?,
+  carriesImage: Boolean,
+) {
   // Fractions of the Row's remaining width, tuned to four equal slots (1/4, 1/3, 1/2, all).
   ActionButton(Modifier.fillMaxWidth(0.25f), null, stringResource(MR.strings.gallery_image_button), icon = painterResource(MR.images.ic_add_photo)) {
     attachmentOption.value = AttachmentOption.GalleryImage
@@ -24,8 +34,11 @@ actual fun ChooseAttachmentButtons(attachmentOption: MutableState<AttachmentOpti
     attachmentOption.value = AttachmentOption.File
     hide()
   }
-  ActionButton(Modifier.fillMaxWidth(1f), null, stringResource(MR.strings.schedule_action), icon = painterResource(MR.images.ic_calendar)) {
-    attachmentOption.value = AttachmentOption.Schedule
-    hide()
+  // Same filter as the iOS panel: the schedule receipt has one destination only.
+  if (directChat && sendMsgEnabled) {
+    ActionButton(Modifier.fillMaxWidth(1f), null, stringResource(MR.strings.schedule_action), icon = painterResource(MR.images.ic_calendar)) {
+      attachmentOption.value = AttachmentOption.Schedule
+      hide()
+    }
   }
 }

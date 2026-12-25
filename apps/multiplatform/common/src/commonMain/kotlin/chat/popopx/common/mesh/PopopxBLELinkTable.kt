@@ -57,6 +57,8 @@ class PopopxBLELinkTable(
     var negotiatedMTU: Int,
     var rssi: Byte?,
     val openedAt: Long,
+    /** Last inbound frame, on the caller's clock. Null while nothing has ever arrived. */
+    var lastInboundAtMillis: Long?,
   ) {
     val queued: ArrayDeque<ByteArray> = ArrayDeque()
     var framesInFlight: Int = 0
@@ -92,6 +94,8 @@ class PopopxBLELinkTable(
    * replaces the entry and drops its queued frames: the id is the peer's address, so the same id means
    * a re-discovered bearer, and replaying bytes captured against the old one into a new session would
    * corrupt the engine's reassembly rather than recover anything.
+   *
+   * [nowMillis] starts this link's inbound clock. It is Android's addition — see [silentCentralLinks].
    */
   @Synchronized
   fun open(
@@ -99,6 +103,7 @@ class PopopxBLELinkTable(
     isCentralRole: Boolean,
     canSend: Boolean = false,
     rssi: Byte? = null,
+    nowMillis: Long? = null,
   ): PopopxBLELink {
     val entry = Entry(
       linkID = linkID,
@@ -107,6 +112,7 @@ class PopopxBLELinkTable(
       negotiatedMTU = PopopxBLELink.DEFAULT_ATT_MTU,
       rssi = rssi,
       openedAt = openedSequence++,
+      lastInboundAtMillis = nowMillis,
     )
     entries[linkID] = entry
     return snapshot(entry)
@@ -184,6 +190,37 @@ class PopopxBLELinkTable(
   fun recordRssi(rssi: Byte, linkID: String) {
     entries[linkID]?.rssi = rssi
   }
+
+  /** Notes that this link delivered a frame from its peer. Only [silentCentralLinks] reads it. */
+  @Synchronized
+  fun recordInbound(linkID: String, nowMillis: Long) {
+    entries[linkID]?.lastInboundAtMillis = nowMillis
+  }
+
+  /**
+   * Central-role links that have delivered nothing inbound for longer than [silenceMillis].
+   *
+   * iOS has no such check because CoreBluetooth disconnects a dead bearer for it. Android's central
+   * role can hold a link that is *connected but mute in one direction*: when the peer rebuilds its GATT
+   * database (iOS does exactly this on a Cabin rename — the switch restarts the engine and the
+   * peripheral re-publishes its service), the ATT bearer survives, our subscription is bound to a
+   * characteristic object that no longer exists, and nothing disconnects or errors. Its heartbeat is
+   * the one fact the peer still reports through its absence, so a link that has heard nothing for three
+   * announce intervals while the stack claims it is up is the evidence of a black hole.
+   *
+   * A link still in its dial handshake is exempt: the connect deadline already bounds it, and re-dialing
+   * a dial would race the two. A link opened without a clock ([open]'s `nowMillis`) is never reported,
+   * because silence cannot be claimed about a link that was never given a start.
+   */
+  @Synchronized
+  fun silentCentralLinks(nowMillis: Long, silenceMillis: Long): List<PopopxBLELink> =
+    entries.values
+      .filter { entry ->
+        val last = entry.lastInboundAtMillis
+        entry.isCentralRole && !entry.handshakePending && last != null && nowMillis - last > silenceMillis
+      }
+      .sortedBy { it.openedAt }
+      .map { snapshot(it) }
 
   /** Stores a negotiated ATT MTU clamped into `23...maxMTU`, and returns the resulting link. */
   @Synchronized

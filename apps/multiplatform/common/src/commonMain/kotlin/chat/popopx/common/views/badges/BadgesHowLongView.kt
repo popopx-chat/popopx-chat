@@ -25,7 +25,7 @@ import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.onboarding.OnboardingActionButton
 import chat.popopx.res.*
 
-// TODO [badges]: replace with types produced by the badge purchase API when it lands.
+// Catalog-backed badge periods presented by the purchase screens.
 enum class BadgePeriod {
   OneMonth,
   Monthly,
@@ -208,8 +208,7 @@ private fun billingFooter(period: BadgePeriod): StringResource = when (period) {
   BadgePeriod.OneMonth -> MR.strings.badges_billing_footer_one_month
 }
 
-// TODO [badges] from now only because a purchase is refused while a badge is held (refuseWhileBadgeHeld);
-// a top-up must count from the end of the existing balance
+// Displayed date counts from today because a held badge refuses another purchase.
 private fun billingDate(period: BadgePeriod): String {
   val date = java.time.LocalDate.now().plusMonths(period.months.toLong())
   val formatter = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)

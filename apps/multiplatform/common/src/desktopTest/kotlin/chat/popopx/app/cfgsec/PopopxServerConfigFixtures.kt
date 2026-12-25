@@ -4,6 +4,7 @@ import chat.popopx.common.cfgsec.PopopxServerConfigTrust
 import chat.popopx.common.cfgsec.PopopxServerConfigWire
 import chat.popopx.common.model.ServerOperator
 import chat.popopx.common.model.ServerProtocol
+import chat.popopx.common.model.SMPProxyMode
 import chat.popopx.common.model.SMPServerSummary
 import chat.popopx.common.model.ServerSessions
 import chat.popopx.common.model.UserOperatorServers
@@ -13,7 +14,12 @@ import chat.popopx.common.cfgsec.PopopxOfficialJoin
 import chat.popopx.common.cfgsec.PopopxServerConfigTransport
 import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
 import chat.popopx.common.cfgsec.PopopxServerConfigStore
+import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatType
+import chat.popopx.common.model.Contact
+import chat.popopx.common.model.GroupInfo
+import chat.popopx.common.model.GroupProfile
+import chat.popopx.common.model.LocalProfile
 import com.russhwolf.settings.PropertiesSettings
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.delay
@@ -108,6 +114,11 @@ internal fun cfgHandler(
   keys: List<ByteArray> = FIXTURE_KEYS,
   placement: (String, List<UserOperatorServers>) -> Pair<ServerProtocol, ServerOperator?>? =
     { _, _ -> ServerProtocol.SMP to null },
+  /**
+   * The operator links the bootstrap roster derives rows from. Empty by default: a fixture that offers no
+   * link gets the pre-bootstrap behaviour, which is what every test written before the roster existed expects.
+   */
+  operatorLinks: () -> List<String> = { emptyList() },
   log: (String) -> Unit = { },
 ): PopopxServerConfigSignalHandler =
   PopopxServerConfigSignalHandler(
@@ -115,6 +126,7 @@ internal fun cfgHandler(
     transport = transport,
     decode = { text, at -> PopopxServerConfigWire.decodeConfigFrame(text, at, keys) },
     placement = placement,
+    operatorLinks = operatorLinks,
     now = now,
     wait = { _ -> delay(0) },
     applicationActive = { transport.applicationActive },
@@ -175,14 +187,30 @@ internal class CfgTransportDouble(
   var directTest: Boolean? = null,
   var applicationActive: Boolean = true,
   var joins: List<PopopxOfficialJoinOutcome> = emptyList(),
+  /**
+   * Addresses whose plan answers "already joined", with the conversation each names — the ids the answer must
+   * carry since an already-joined row is one the caller has to silence and record.
+   */
+  var alreadyJoined: Map<String, Pair<ChatType, Long>> = emptyMap(),
+  /** The model the backfill reads; empty by default, which is the pre-backfill behaviour every older test expects. */
+  var chatInfos: List<ChatInfo> = emptyList(),
+  /**
+   * The user's configured proxy mode. Applying an override does not change it, exactly as in production, where
+   * the pref is only ever read and the override lives in the session config.
+   */
+  var configuredProxyMode: SMPProxyMode? = SMPProxyMode.Unknown,
+  var proxyModeApplies: Boolean = true,
 ) : PopopxServerConfigTransport {
   val replacedTables = mutableListOf<List<UserOperatorServers>>()
   val sentTexts = mutableListOf<String>()
   val deletedRows = mutableListOf<Triple<ChatType, Long, Long>>()
   val silencedChats = mutableListOf<Pair<ChatType, Long>>()
   val joinedURIs = mutableListOf<String>()
+  /** Ordering evidence across different recordings; the bootstrap must ask before the first join. */
+  val events = mutableListOf<String>()
   var serverTableReads = 0
   var statsResets = 0
+  val appliedProxyModes = mutableListOf<SMPProxyMode>()
 
   /** Only used by the address-building tests; the URI grammar is what is under test, not the core's parser. */
   var acceptServerUri: (String) -> Boolean = { uri ->
@@ -232,10 +260,22 @@ internal class CfgTransportDouble(
     return silences
   }
 
-  override suspend fun joinOfficial(uri: String): PopopxOfficialJoin? {
+  override suspend fun joinOfficial(uri: String): PopopxOfficialJoin {
+    events.add("join")
     joinedURIs.add(uri)
-    val outcome = joins.firstOrNull { it.uri == uri } ?: return null
-    return PopopxOfficialJoin(outcome.chatType, outcome.chatApiId)
+    alreadyJoined[uri]?.let { (chatType, chatApiId) -> return PopopxOfficialJoin.AlreadyJoined(chatType, chatApiId) }
+    val outcome = joins.firstOrNull { it.uri == uri } ?: return PopopxOfficialJoin.Failed
+    return PopopxOfficialJoin.Joined(outcome.chatType, outcome.chatApiId)
+  }
+
+  override suspend fun localChatInfos(): List<ChatInfo> = chatInfos
+
+  override suspend fun smpProxyMode(): SMPProxyMode? = configuredProxyMode
+
+  override suspend fun applySMPProxyMode(mode: SMPProxyMode): Boolean {
+    events.add("proxy")
+    appliedProxyModes.add(mode)
+    return proxyModeApplies
   }
 }
 
@@ -250,3 +290,25 @@ internal fun cfgJoin(channelApiId: Long = 11L, botApiId: Long = 12L): List<Popop
   PopopxOfficialJoinOutcome(PopopxOfficialConfigLinks.CHANNEL_URI, ChatType.Group, channelApiId),
   PopopxOfficialJoinOutcome(PopopxOfficialConfigLinks.BOT_URI, ChatType.Direct, botApiId),
 )
+
+/** A direct conversation drawn under [name] — the shape the config-service contact row has on a device. */
+internal fun cfgDirectChatInfo(id: Long, name: String = "POPOPX Config Service"): ChatInfo {
+  val profile = LocalProfile.sampleData.copy(profileId = id, displayName = name, fullName = name)
+  return ChatInfo.Direct(Contact.sampleData.copy(contactId = id, localDisplayName = name, profile = profile))
+}
+
+/** The channel group as the list draws it: "popopx-sys-cfg / POPOPX System Config" on the device. */
+internal fun cfgGroupChatInfo(
+  id: Long,
+  displayName: String = "popopx-sys-cfg",
+  fullName: String = "POPOPX System Config",
+): ChatInfo =
+  ChatInfo.Group(
+    GroupInfo.sampleData.copy(
+      groupId = id,
+      localDisplayName = displayName,
+      localAlias = "",
+      groupProfile = GroupProfile.sampleData.copy(displayName = displayName, fullName = fullName),
+    ),
+    groupChatScope = null,
+  )

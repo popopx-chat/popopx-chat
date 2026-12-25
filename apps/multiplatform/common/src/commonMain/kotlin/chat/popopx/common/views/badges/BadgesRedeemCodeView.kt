@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.*
+import dev.icerock.moko.resources.compose.painterResource
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +112,7 @@ fun BadgesRedeemCodeView(modalManager: ModalManager, unwindToDepth: Int) {
   val code = remember { mutableStateOf(TextFieldValue("")) }
   val canonicalCode = remember { mutableStateOf<String?>(null) }
   val submitting = remember { mutableStateOf(false) }
+  var inlineError by remember { mutableStateOf<String?>(null) }
   CloseWhenSupportGivesWay(modalManager, unwindToDepth)
 
   // when the text is unchanged, the field's own value is kept: it carries the cursor position and the
@@ -119,11 +121,20 @@ fun BadgesRedeemCodeView(modalManager: ModalManager, unwindToDepth: Int) {
     val formatted = formatBadgeCodeInput(v.text)
     code.value = if (formatted != v.text) TextFieldValue(formatted, selection = TextRange(formatted.length)) else v
     canonicalCode.value = parseBadgeCode(formatted)
+    inlineError = null
   }
 
   fun redeem() {
-    val sending = canonicalCode.value ?: return
+    // Synchronous single-flight: the spinner only attaches on recomposition, so a same-frame
+    // second tap would otherwise send the code twice.
+    if (submitting.value) return
+    val sending = canonicalCode.value
+    if (sending == null) {
+      inlineError = generalGetString(MR.strings.badges_error_invalid_code)
+      return
+    }
     val user = chatModel.currentUser.value ?: return
+    inlineError = null
     submitting.value = true
     withBGApi {
       val outcome = redeemBadgeCode(rhId, user, sending)
@@ -132,7 +143,7 @@ fun BadgesRedeemCodeView(modalManager: ModalManager, unwindToDepth: Int) {
         when (outcome) {
           // a shown badge closes this screen itself, and a second close would take the screen beneath
           is BadgeRedeemOutcome.Redeemed -> if (currentShownBadge() == null) modalManager.closeModal()
-          is BadgeRedeemOutcome.Refused -> showCannotRedeemAlert(outcome.message)
+          is BadgeRedeemOutcome.Refused -> inlineError = outcome.message
           is BadgeRedeemOutcome.Cancelled -> {}
         }
       }
@@ -171,10 +182,7 @@ fun BadgesRedeemCodeView(modalManager: ModalManager, unwindToDepth: Int) {
         when {
           submitting.value -> false
           parseBadgeCode(formatted) == null -> {
-            AlertManager.shared.showAlertMsg(
-              title = generalGetString(MR.strings.invalid_qr_code),
-              text = generalGetString(MR.strings.badges_code_you_scanned_is_not_badge_code)
-            )
+            inlineError = generalGetString(MR.strings.badges_code_you_scanned_is_not_badge_code)
             false
           }
           else -> {
@@ -189,6 +197,20 @@ fun BadgesRedeemCodeView(modalManager: ModalManager, unwindToDepth: Int) {
     Spacer(Modifier.weight(1f))
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      inlineError?.let { message ->
+        Row(
+          Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp)
+            .background(MaterialTheme.colors.error.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Icon(painterResource(MR.images.ic_error), null, Modifier.size(18.dp), tint = MaterialTheme.colors.error)
+          Text(message, style = MaterialTheme.typography.body1, color = MaterialTheme.colors.error)
+        }
+      }
       SubmitButton(enabled = canonicalCode.value != null && !submitting.value, onClick = ::redeem)
       TextButtonBelowOnboardingButton("", null)
     }
@@ -253,7 +275,8 @@ private fun PasteButton(submitting: Boolean, applyCodeInput: (TextFieldValue) ->
   val clipboard = LocalClipboardManager.current
   TextButton(
     onClick = { clipboard.getText()?.text?.let { applyCodeInput(TextFieldValue(it, selection = TextRange(it.length))) } },
-    enabled = !submitting
+    enabled = !submitting,
+    modifier = Modifier.heightIn(min = 48.dp),
   ) {
     Text(stringResource(MR.strings.paste_button), color = MaterialTheme.colors.primary, fontWeight = FontWeight.Medium)
   }

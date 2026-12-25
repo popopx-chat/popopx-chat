@@ -3,6 +3,7 @@ package chat.popopx.common.views.onboarding
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Divider
 import androidx.compose.material.Text
@@ -17,12 +18,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.NotificationsMode
 import chat.popopx.common.model.ServerOperator
 import chat.popopx.common.platform.BackHandler
-import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.AutoMirroredIcon
 import chat.popopx.common.views.helpers.LocalAppBarHandler
@@ -44,6 +45,8 @@ fun PopopxOnboardingNetwork(chatModel: ChatModel) {
     val scope = rememberCoroutineScope()
     val fuse = remember { PopopxMeshKillSwitch.shared }
     val fuseOn by remember { fuse.isEnabled }.collectAsState()
+    // Onboarding's switch is the same way on as the Cabin's: radio pre-flight first, then the fuse.
+    val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
 
     val serverOperators = remember { derivedStateOf { chatModel.conditions.value.serverOperators } }
     val selectedOperatorIds = remember {
@@ -59,18 +62,27 @@ fun PopopxOnboardingNetwork(chatModel: ChatModel) {
         ChooseServerOperators(serverOperators, selectedOperatorIds, closeModal)
       }
     }
+    val scrollState = rememberScrollState()
+    val guide by remember(scrollState) {
+      derivedStateOf { popopxOnboardingNetworkGuide(scrollState.value, scrollState.maxValue) }
+    }
 
     ModalView({}, showClose = false, showAppBar = false) {
       BackHandler { appPrefs.onboardingStage.set(OnboardingStage.Step2_CreateProfile) }
-      BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+      BoxWithConstraints(Modifier.fillMaxSize()) {
         val compact = maxHeight < 900.dp
         Column(Modifier.fillMaxSize()) {
-          ColumnWithScrollBar(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+          Box(Modifier.weight(1f).fillMaxWidth()) {
+            PopopxOnboardingScrollColumn(
+              Modifier.fillMaxSize(),
+              topPadding = if (compact) PopopxSpace.m else PopopxSpace.l,
+              scrollState = scrollState,
+              horizontalAlignment = Alignment.Start
+            ) {
             Column(
               Modifier
                 .fillMaxWidth()
                 .padding(horizontal = PopopxSpace.m)
-                .padding(top = PopopxSpace.s)
                 .padding(bottom = PopopxSpace.m),
               verticalArrangement = Arrangement.spacedBy(if (compact) PopopxSpace.s else PopopxSpace.l)
             ) {
@@ -117,7 +129,7 @@ fun PopopxOnboardingNetwork(chatModel: ChatModel) {
                   icon = MR.images.ic_wifi_tethering,
                   tint = PopopxOnboardingTint.MESH,
                   checked = fuseOn,
-                  onCheckedChange = { enabled -> scope.launch { fuse.setEnabled(enabled) } }
+                  onCheckedChange = { enabled -> if (enabled) requestTurnOn() else scope.launch { fuse.setEnabled(false) } }
                 )
               }
 
@@ -144,16 +156,37 @@ fun PopopxOnboardingNetwork(chatModel: ChatModel) {
                 }
               }
             }
+            }
+            if (guide == OnboardingHandGuideMode.SWIPE_DOWN) {
+              OnboardingHandGuide(
+                mode = guide,
+                modifier = Modifier
+                  .align(Alignment.BottomCenter)
+                  .padding(bottom = PopopxSpace.xs)
+              )
+            }
           }
           Divider(color = PopopxSeparator, thickness = PopopxSize.hairline)
           PopopxOnboardingBottomBar {
-            PopopxOnboardingPrimaryButton(
-              text = stringResource(MR.strings.onboarding_v2_continue),
-              icon = MR.images.ic_arrow_forward,
-              mirrorIcon = true,
-            ) {
-              changeNotificationsMode(notificationMode.value, chatModel)
-              appPrefs.onboardingStage.set(OnboardingStage.Step4_NetworkCommitments)
+            Box(Modifier.fillMaxWidth()) {
+              PopopxOnboardingPrimaryButton(
+                text = stringResource(MR.strings.onboarding_v2_continue),
+                icon = MR.images.ic_arrow_forward,
+                mirrorIcon = true,
+              ) {
+                changeNotificationsMode(notificationMode.value, chatModel)
+                appPrefs.onboardingStage.set(OnboardingStage.Step4_NetworkCommitments)
+              }
+              if (guide == OnboardingHandGuideMode.TAP) {
+                OnboardingHandGuide(
+                  mode = guide,
+                  modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = PopopxSpace.m)
+                    .size(28.dp),
+                  tint = PopopxOnBrand
+                )
+              }
             }
             PopopxOnboardingGhostButton(
               text = stringResource(MR.strings.onboarding_v2_back),
@@ -248,3 +281,7 @@ private fun RelayLogos(operators: List<ServerOperator>, selectedIds: Set<Long>) 
     Spacer(Modifier.weight(1f))
   }
 }
+
+internal fun popopxOnboardingNetworkGuide(scrollValue: Int, scrollMax: Int): OnboardingHandGuideMode =
+  if (scrollMax > 0 && scrollValue < scrollMax) OnboardingHandGuideMode.SWIPE_DOWN
+  else OnboardingHandGuideMode.TAP

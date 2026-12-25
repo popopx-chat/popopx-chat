@@ -15,6 +15,7 @@ import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.invite.popopxLinkCardSecondLine
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.LinkPreview
 import chat.popopx.common.model.NetworkProxyAuth
@@ -124,10 +125,6 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
               conn.readTimeout = 20_000
               val stream = conn.getInputStream()
               val image = resizeImageToStrSize(stream.use(::loadImageBitmap), maxDataSize = 14000)
-              //          TODO add once supported in iOS
-              //          val description = ogTags.firstOrNull {
-              //            it.attr("property") == "og:description"
-              //          }?.attr("content") ?: ""
               if (title != null) {
                 return@withLock LinkPreview(url, title, description = "", image)
               }
@@ -147,7 +144,12 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
 }
 
 @Composable
-fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancelEnabled: Boolean) {
+fun ComposeLinkView(
+  linkPreview: LinkPreview?,
+  cancelPreview: () -> Unit,
+  cancelEnabled: Boolean,
+  linkedDisplayName: String? = null,
+) {
   val sentColor = MaterialTheme.appColors.sentMessage
   Row(
     Modifier.fillMaxWidth().padding(top = 8.dp).background(sentColor),
@@ -166,6 +168,10 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
       }
     } else {
       val imageBitmap = base64ToBitmap(linkPreview.image)
+      val connectHint = stringResource(MR.strings.popopx_invite_card_chat_preview)
+      val secondLine = remember(linkPreview.uri, linkedDisplayName, connectHint) {
+        popopxLinkCardSecondLine(linkPreview.uri, linkedDisplayName, connectHint)
+      }
       Image(
         imageBitmap,
         stringResource(MR.strings.image_descr_link_preview),
@@ -178,7 +184,7 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
       ) {
         Text(linkPreview.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-          linkPreview.uri, maxLines = 1, overflow = TextOverflow.Ellipsis,
+          secondLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
           color = MaterialTheme.colors.secondary,
           fontSize = 12.sp
         )
@@ -198,8 +204,17 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
 }
 
 @Composable
-fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongClick: () -> Unit) {
+fun ChatItemLinkView(
+  linkPreview: LinkPreview,
+  showMenu: State<Boolean>,
+  linkedDisplayName: String? = null,
+  onLongClick: () -> Unit,
+) {
   val image = remember(linkPreview.image) { base64ToBitmap(linkPreview.image) }
+  val connectHint = stringResource(MR.strings.popopx_invite_card_chat_preview)
+  val secondLine = remember(linkPreview.uri, linkedDisplayName, connectHint) {
+    popopxLinkCardSecondLine(linkPreview.uri, linkedDisplayName, connectHint)
+  }
   Column(
     Modifier
     .layoutId(CHAT_IMAGE_LAYOUT_ID)
@@ -220,7 +235,7 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
       if (linkPreview.description != "") {
         Text(linkPreview.description, maxLines = 12, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, lineHeight = 20.sp)
       }
-      Text(linkPreview.uri, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = MaterialTheme.colors.secondary)
+      Text(secondLine, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = MaterialTheme.colors.secondary)
     }
   }
 }

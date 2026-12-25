@@ -5,6 +5,7 @@ import chat.popopx.common.eco.PopopxCreditSource
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.settings
 import chat.popopx.common.platform.TAG
+import androidx.compose.runtime.mutableStateOf
 import com.russhwolf.settings.Settings
 import kotlinx.serialization.builtins.serializer
 
@@ -71,11 +72,31 @@ class PopopxCreditsManager(
   private var ownedCosmetics: MutableSet<PopopxCosmetic> = mutableSetOf()
   private var loaded = false
 
+  /**
+   * Compose observability (D-4). iOS holds the manager in `@State` and its `body` re-reads
+   * `replay`/`pendingPackets` on every evaluation; a Compose bubble would instead see a plain object and never
+   * recompose after a claim. Every write path bumps this snapshot cell, and the bubble-facing getters read it,
+   * so a red-packet card flips to "claimed" the moment [markClaimed] lands.
+   */
+  private val revision = mutableStateOf(0)
+
   /** `balance` (`:61`) — the only number spending reads. */
   override val balance: Int
     get() {
       loadIfNeeded()
       return wallet.balance
+    }
+
+  /**
+   * The same balance, but subscribing the calling composable to every wallet write first. The Me header's credits
+   * row reads this: a balance that lives in a plain object would otherwise only change on the next unrelated
+   * recomposition, which after a bot activation is exactly the "paid but the number did not move" the feature is
+   * judged on.
+   */
+  val observableBalance: Int
+    get() {
+      revision.value
+      return balance
     }
 
   /** `wallet.needsReconcile`: the screen's "this account needs a check" marker, never a silent correction. */
@@ -115,7 +136,11 @@ class PopopxCreditsManager(
     loaded = true
     wallet = store.readWallet()
       ?: PopopxCreditsWallet(PopopxCreditsWallet.CURRENT_VERSION, 0, nowMs(), false)
-    ledger = store.readList(PopopxCreditsEntry.serializer(), PopopxCommerceKeys.LEDGER)
+    // `null` is "a book exists but cannot be opened" (seal broken, keystore reset), which is precisely not the
+    // complete history [reconcileOnLoad] is allowed to trust — the balance stays as persisted and the marker is
+    // raised for the screen, instead of rebuilding a real account down to zero from a failed decrypt.
+    val unsealed = store.readLedgerEntries()
+    ledger = unsealed ?: mutableListOf()
     replay = store.readObject(PopopxReplayGuard.serializer(), PopopxCommerceKeys.REPLAY_GUARD) ?: PopopxReplayGuard()
     pendingPackets = store.readList(PopopxPendingRedPacket.serializer(), PopopxCommerceKeys.PENDING_PACKETS)
     channelTickets = store.readList(PopopxChannelSubscriptionTicket.serializer(), PopopxCommerceKeys.CHANNEL_TICKETS)
@@ -123,7 +148,12 @@ class PopopxCreditsManager(
     receivedPaymentTxHashes = store.readStringSet(PopopxCommerceKeys.RECEIVED_PAYMENT_TX_HASHES)
     ownedCosmetics = store.readList(String.serializer(), PopopxCommerceKeys.COSMETICS)
       .mapNotNull { PopopxCosmetic.fromWire(it) }.toMutableSet()
-    reconcileOnLoad()
+    if (unsealed == null) {
+      wallet.needsReconcile = true
+      saveWallet()
+    } else {
+      reconcileOnLoad()
+    }
   }
 
   /**
@@ -213,16 +243,23 @@ class PopopxCreditsManager(
     return entry
   }
 
-  private fun saveWallet(): Boolean = store.writeWallet(wallet)
+  private fun saveWallet(): Boolean {
+    revision.value++
+    return store.writeWallet(wallet)
+  }
 
-  private fun saveLedger(): Boolean =
-    store.writeList(PopopxCreditsEntry.serializer(), PopopxCommerceKeys.LEDGER, ledger)
+  private fun saveLedger(): Boolean {
+    revision.value++
+    return store.writeLedgerEntries(ledger)
+  }
 
   private fun saveReplay() {
+    revision.value++
     store.writeObject(replay, PopopxReplayGuard.serializer(), PopopxCommerceKeys.REPLAY_GUARD)
   }
 
   private fun savePackets() {
+    revision.value++
     store.writeList(PopopxPendingRedPacket.serializer(), PopopxCommerceKeys.PENDING_PACKETS, pendingPackets)
   }
 
@@ -255,6 +292,9 @@ class PopopxCreditsManager(
   @Synchronized
   fun exchangeCreditsForVoucher(period: PopopxNodeBadgePeriod, quantity: Int, note: String): List<PopopxNodeVoucher> {
     loadIfNeeded()
+    // The permanent tier has no credit price (`creditsCost` 0 by declaration); without this gate a 0-credit debit
+    // would mint a lifetime voucher for nothing. Refused here, where the money moves, not only in any one caller.
+    if (period.creditsCost <= 0) throw PopopxBadgeCreditsError.SignalRejected
     val total = period.creditsCost * maxOf(1, quantity)
     val entry = debit(total, PopopxCreditsEntryKind.GIFT_VOUCHER_EXCHANGE, note)
     return try {
@@ -317,6 +357,22 @@ class PopopxCreditsManager(
     credit(grant.creditsAmount, PopopxCreditsEntryKind.CREDIT_GIFT_RECEIVED, note, "creditgift.${grant.voucherId}")
     markRedeemed(grant.voucherId)
     return true
+  }
+
+  /**
+   * A store purchase of compute points (Play Billing in the play flavor). The replay key is the receipt digest
+   * with a `store.` prefix, which cannot collide with a voucher id: a restored or re-delivered purchase credits
+   * once, and the marker is written AFTER the balance, the same order as [creditGiftCard] (`:363-364`).
+   */
+  @Synchronized
+  fun creditStorePurchase(creditsAmount: Int, receiptDigest: String, note: String = PopopxCreditsCopy.storePurchaseReceived): Int {
+    loadIfNeeded()
+    val key = "store.$receiptDigest"
+    if (replay.hasRedeemed(key)) return wallet.balance
+    credit(creditsAmount, PopopxCreditsEntryKind.STORE_PURCHASE, note, key)
+    replay.redeem(key)
+    saveReplay()
+    return wallet.balance
   }
 
   /** `markRedeemed` (`:420-425`): written by the receive path after the ACK, so a bubble can stay "redeemed". */
@@ -390,6 +446,7 @@ class PopopxCreditsManager(
   @Synchronized
   fun hasClaimed(packetId: String): Boolean {
     loadIfNeeded()
+    revision.value // subscribes the calling composable to claim/receipt writes
     return replay.hasClaimed(packetId)
   }
 
@@ -400,6 +457,7 @@ class PopopxCreditsManager(
   @Synchronized
   fun pendingPacket(packetId: String): PopopxPendingRedPacket? {
     loadIfNeeded()
+    revision.value // subscribes to share-count updates made by REDPACKET_CLAIMED receipts
     return pendingPackets.firstOrNull { it.packetId == packetId }
   }
 
@@ -715,6 +773,7 @@ object PopopxCreditsCopy {
   val reversedExchange: String = "Exchange did not complete · returned automatically"
   val creditGiftReceived: String = "Received a compute-point gift card"
   val profileUnlocked: String = "Unlocked a profile card"
+  val storePurchaseReceived: String = "Purchased a compute-point pack"
   val secureWindow: String = "Extended the anti-peeping viewing window"
 
   fun voucherExchange(period: PopopxNodeBadgePeriod, quantity: Int): String =

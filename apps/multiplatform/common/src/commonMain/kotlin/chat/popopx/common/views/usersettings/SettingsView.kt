@@ -23,16 +23,19 @@ import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import chat.popopx.common.cfgsec.PopopxPresetUris
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
-import chat.popopx.common.views.badges.BadgesView
 import chat.popopx.common.views.badges.currentShownBadge
+import chat.popopx.common.views.commerce.showPopopxBadgePanel
 import chat.popopx.common.views.database.DatabaseView
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.migration.MigrateFromDeviceView
 import chat.popopx.common.views.onboarding.POPOPXInfo
+import chat.popopx.common.views.onboarding.PopopxLegalDocument
+import chat.popopx.common.views.onboarding.PopopxOnboardingLegalModal
 import chat.popopx.common.views.onboarding.WhatsNewView
 import chat.popopx.common.views.usersettings.networkAndServers.NetworkAndServersView
 import chat.popopx.res.*
@@ -71,12 +74,13 @@ fun SettingsView(chatModel: ChatModel, setPerformLA: (Boolean) -> Unit, close: (
   }
 }
 
-// The POPOPX support contact, the same value iOS carries as `popopxTeamURL`
-// (SettingsView.swift:20): the smp1 support address with its server hash. "Send questions and ideas"
-// (chat_with_the_founder) and you_can_connect_to_popopx_chat_founder reach this fork's own account,
-// not the upstream one the previous placeholder pointed at.
-val popopxTeamUri =
-  "https://smp1.example.invalid/a#SsLIdDvTvQtPg4_956_5FngpRhnvmlo1cDvm6NPpcOg?c=zOIk60-dMJuscX-njppYeszOxpHOtqMt7m8EUF2d4OY"
+// The POPOPX support contact, the same address iOS carries as `popopxTeamURL` (SettingsView.swift:23-31).
+// A production build decodes the operator's real address at runtime from the native preset table
+// (`scripts/android/build-local-prod-apks.sh` -> popopx-presets-gen.py -> libapp-lib.so, never the dex);
+// a clone and CI compile the sanitized placeholder, so the operator's address never enters the repository.
+// "Send questions and ideas" (chat_with_the_founder) and you_can_connect_to_popopx_chat_founder reach
+// this fork's own account.
+val popopxTeamUri: String = PopopxPresetUris.teamUri
 
 @Composable
 fun SettingsLayout(
@@ -95,6 +99,20 @@ fun SettingsLayout(
   val view = LocalMultiplatformView()
   LaunchedEffect(Unit) {
     hideKeyboard(view)
+  }
+  if (appPlatform.isAndroid) {
+    // The iOS settings tree (2026-12-05 parity ruling, D-14): the legacy SimpleX list is replaced on
+    // Android only; the desktop tree below keeps rendering the rows it was baselined with.
+    PopopxIosSettingsRoot(
+      stopped = stopped,
+      encrypted = encrypted,
+      showModal = showModal,
+      showSettingsModal = showSettingsModal,
+      showCustomModal = showCustomModal,
+      withAuth = withAuth,
+      versionInfo = versionInfo,
+    )
+    return
   }
   val notificationsMode = remember { chatModel.controller.appPrefs.notificationsMode.state }
   ColumnWithScrollBar {
@@ -115,9 +133,9 @@ fun SettingsLayout(
       is BadgeType.Supporter, is BadgeType.Investor, is BadgeType.Unknown -> MR.strings.badges_your_badge to MR.strings.badges_supporter_benefits
     }
     SectionView {
-      // Direct showModal (no settings / cardScreen flags) — settings-style card chrome would render
-      // a gray top bar / back button that badges views don't want (they have their own inline titles).
-      SectionItemView(click = { ModalManager.start.showCustomModal(id = ModalViewId.BADGES) { close -> BadgesView(ModalManager.start, close) } }) {
+      // Unified entry: the same 7-SKU paywall / badge detail / redeem panel the top-bar capsule and
+      // the Me page open. The legacy badge store screen is no longer reachable from Settings.
+      SectionItemView(click = { showPopopxBadgePanel() }) {
         val badgeType = chatModel.currentUser.value?.profile?.localBadge?.badge?.badgeType ?: BadgeType.Supporter
         Image(painterResource(badgeImage(badgeType)), stringResource(badgeLabel), Modifier.size(24.dp))
         TextIconSpaced()
@@ -130,6 +148,9 @@ fun SettingsLayout(
     SectionView(stringResource(MR.strings.advanced_settings)) {
       SettingsActionItem(painterResource(MR.images.ic_wifi_tethering), stringResource(MR.strings.network_and_advanced), showCustomModal { _, close -> NetworkAndServersView(close) }, disabled = stopped)
       if (appPlatform == AppPlatform.ANDROID) {
+        // iOS parity (PopopxSettingsViews.swift callsAndNtfsCard, :208-228): chat preferences is a
+        // navigation row directly above Notifications.
+        ChatPreferencesItem(showCustomModal, stopped)
         SettingsActionItem(painterResource(if (notificationsMode.value == NotificationsMode.OFF) MR.images.ic_bolt_off else MR.images.ic_bolt), stringResource(MR.strings.notifications), showSettingsModal { NotificationsSettingsView(it) }, disabled = stopped)
       }
       SettingsActionItem(painterResource(MR.images.ic_videocam), stringResource(MR.strings.settings_audio_video_calls), showSettingsModal { CallSettingsView(it, showModal) }, disabled = stopped)
@@ -150,6 +171,59 @@ fun HelpAndSupportView(
   val uriHandler = LocalUriHandler.current
   val stopped = chatModel.chatRunning.value == false
   val userDisplayName = chatModel.currentUser.value?.displayName ?: ""
+  if (appPlatform.isAndroid) {
+    // `PopopxHelpView` (PopopxSettingsViews.swift:671-766): ONE untitled card, seven rows in this
+    // order — About popopx (pushed), Version and updates (a read-only reading, no chevron), Rate the
+    // app, Source code (row opens the browser, trailing key copies), Support, Appeals and complaints,
+    // POPOPX Privacy Policy (offline sheet). The legacy How-to / What's-new / founder / email /
+    // project-support rows were deleted from the iOS tree and are no longer rendered here.
+    ColumnWithScrollBar {
+      AppBarTitle(stringResource(MR.strings.help_and_support))
+      SectionView {
+        SettingsActionItem(painterResource(MR.images.ic_info), stringResource(MR.strings.about_popopx_chat), showModal { POPOPXInfo(it, onboarding = false) })
+        SettingsActionItemWithContent(painterResource(MR.images.ic_tag), stringResource(MR.strings.help_version_row), click = null) {
+          Text("v" + appVersionInfo.first, color = MaterialTheme.colors.secondary)
+        }
+        if (!platform.androidIsPlayStoreBuild) {
+          PopopxHelpActionRow(
+            MR.images.ic_refresh,
+            stringResource(MR.strings.app_check_for_updates),
+            stringResource(MR.strings.help_version_row)
+          ) { platform.androidCheckForAppUpdate(manual = true) }
+        }
+        PopopxHelpActionRow(
+          MR.images.ic_star,
+          stringResource(MR.strings.rate_the_app),
+          stringResource(MR.strings.help_rate_note)
+        ) {
+          runCatching { uriHandler.openUriCatching("market://details?id=com.popopxchat.popopx") }
+            .onFailure { uriHandler.openUriCatching("https://play.google.com/store/apps/details?id=com.popopxchat.popopx") }
+        }
+        PopopxHelpSourceRow()
+        PopopxHelpActionRow(
+          MR.images.ic_contact_support,
+          stringResource(MR.strings.help_support_row),
+          stringResource(MR.strings.help_support_note)
+        ) { showPopopxHelpSupportSheet() }
+        PopopxHelpActionRow(
+          MR.images.ic_report,
+          stringResource(MR.strings.help_appeals_row),
+          stringResource(MR.strings.help_appeals_note)
+        ) { showPopopxHelpAppealsSheet() }
+        PopopxHelpActionRow(
+          MR.images.ic_article,
+          stringResource(MR.strings.onboarding_v2_privacy_policy),
+          stringResource(MR.strings.help_privacy_note)
+        ) {
+          ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+            PopopxOnboardingLegalModal(PopopxLegalDocument.PRIVACY, close)
+          }
+        }
+      }
+      SectionBottomSpacer()
+    }
+    return
+  }
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.help_and_support))
 
@@ -170,12 +244,9 @@ fun HelpAndSupportView(
 
     SectionView(stringResource(MR.strings.settings_section_title_support_project)) {
       if (!platform.androidIsPlayStoreBuild) {
-        ContributeItem(uriHandler)
+        ContributeItem()
       }
-      if (appPlatform.isAndroid) {
-        RateAppItem(uriHandler)
-      }
-      StarOnGithubItem(uriHandler)
+      StarOnGithubItem()
     }
     SectionBottomSpacer()
   }
@@ -249,8 +320,8 @@ fun ChatLockItem(
   }
 }
 
-@Composable fun ContributeItem(uriHandler: UriHandler) {
-  SectionItemView({ uriHandler.openExternalLink("https://github.com/popopx-chat/popopx-chat#contribute") }) {
+@Composable fun ContributeItem() {
+  SectionItemView({ showPopopxLocalInfoAlert(PopopxLocalInfoTopic.CONTRIBUTE) }) {
     Icon(
       painterResource(MR.images.ic_keyboard),
       contentDescription = "GitHub",
@@ -277,8 +348,8 @@ fun ChatLockItem(
   }
 }
 
-@Composable fun StarOnGithubItem(uriHandler: UriHandler) {
-  SectionItemView({ uriHandler.openExternalLink("https://github.com/popopx-chat/popopx-chat") }) {
+@Composable fun StarOnGithubItem() {
+  SectionItemView({ showPopopxLocalInfoAlert(PopopxLocalInfoTopic.STAR_GITHUB) }) {
     Icon(
       painter = painterResource(MR.images.ic_github),
       contentDescription = "GitHub",
@@ -310,8 +381,8 @@ fun ChatLockItem(
   }
 }
 
-@Composable fun InstallTerminalAppItem(uriHandler: UriHandler) {
-  SectionItemView({ uriHandler.openExternalLink("https://github.com/popopx-chat/popopx-chat") }) {
+@Composable fun InstallTerminalAppItem() {
+  SectionItemView({ showPopopxLocalInfoAlert(PopopxLocalInfoTopic.TERMINAL_APP) }) {
     Icon(
       painter = painterResource(MR.images.ic_github),
       contentDescription = "GitHub",

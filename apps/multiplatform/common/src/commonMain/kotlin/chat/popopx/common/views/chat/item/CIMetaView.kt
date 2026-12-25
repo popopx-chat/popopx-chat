@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.ui.graphics.painter.Painter
 import dev.icerock.moko.resources.compose.painterResource
+import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,6 +26,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.popopx.common.mesh.PopopxBridgeRelaySource
+import chat.popopx.common.mesh.PopopxDirectMeshBridgeAck
+import chat.popopx.common.mesh.PopopxMeshRelaySentLedger
+import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.appPreferences
@@ -104,6 +110,13 @@ private fun CIMetaText(
 ) {
   val showSignature = appPreferences.privacyShowSignature.state.value
   val showEncryption = appPreferences.privacyShowEncryption.state.value
+  val bridgedIds = PopopxDirectMeshBridgeAck.state.collectAsState().value
+  val relayedIds = PopopxBridgeRelaySource.state.collectAsState().value
+  val reverseDeliveredIds = PopopxReverseMeshRuntime.shared.delivered.collectAsState().value
+  val reverseDeliveryId = meta.itemSharedMsgId?.takeIf { it.isNotBlank() } ?: meta.msgUuid
+  val bridged = popopxIsBridged(meta, bridgedIds)
+  val relayed = popopxIsRelayed(meta, relayedIds)
+  val displayStatus = popopxEffectiveStatus(meta, relayed)
   if (showEdited && meta.itemEdited) {
     StatusIconText(painterResource(MR.images.ic_edit), color)
   }
@@ -125,10 +138,10 @@ private fun CIMetaText(
   }
   if (showStatus) {
     Spacer(Modifier.width(4.dp))
-    val statusIcon = meta.statusIcon(MaterialTheme.colors.primary, color, paleColor)
+    val statusIcon = displayStatus.statusIcon(MaterialTheme.colors.primary, color, paleColor)
     if (statusIcon != null) {
       val (icon, statusColor) = statusIcon
-      if (meta.tallStatusIcon) {
+      if (displayStatus.isTallStatusIcon) {
         Icon(painterResource(icon), null, Modifier.height(17.dp), tint = statusColor)
       } else {
         StatusIconText(painterResource(icon), statusColor)
@@ -136,6 +149,17 @@ private fun CIMetaText(
     } else if (!meta.disappearing) {
       StatusIconText(painterResource(MR.images.ic_circle_filled), Color.Transparent)
     }
+  }
+  if (displayStatus is CIStatus.SndQueued) {
+    Spacer(Modifier.width(4.dp))
+    Text(
+      stringResource(MR.strings.cabin_delivery_sending_offline),
+      color = color,
+      fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = timeStyle
+    )
   }
   if (encrypted != null && showEncryption) {
     Spacer(Modifier.width(4.dp))
@@ -147,6 +171,39 @@ private fun CIMetaText(
   } else if (meta.msgVerified is MsgVerified.SigMissing) {
     Spacer(Modifier.width(4.dp))
     StatusIconText(painterResource(MR.images.ic_verified_missing), Color.Red)
+  }
+  if (bridged) {
+    Spacer(Modifier.width(4.dp))
+    Text(
+      stringResource(MR.strings.cabin_delivery_bridged),
+      color = color,
+      fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = timeStyle
+    )
+  }
+  if (reverseDeliveryId != null && reverseDeliveryId in reverseDeliveredIds) {
+    Spacer(Modifier.width(4.dp))
+    Text(
+      stringResource(MR.strings.cabin_delivery_reverse_delivered),
+      color = color,
+      fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = timeStyle
+    )
+  }
+  if (relayed) {
+    Spacer(Modifier.width(4.dp))
+    Text(
+      stringResource(MR.strings.cabin_delivery_bridge_relayed),
+      color = color,
+      fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = timeStyle
+    )
   }
 
   if (showTimestamp) {
@@ -195,6 +252,9 @@ private fun reserveSpaceForMeta(
   val showEncryption = appPreferences.privacyShowEncryption.state.value
   val iconSpace = " \u00A0\u00A0\u00A0"
   val whiteSpace = "\u00A0"
+  val bridged = popopxIsBridged(meta)
+  val relayed = popopxIsRelayed(meta)
+  val displayStatus = popopxEffectiveStatus(meta, relayed)
   if (!showTimestamp) spaces(iconSpace)
   var space: String? = null
 
@@ -222,11 +282,16 @@ private fun reserveSpaceForMeta(
   }
   if (showStatus) {
     appendSpace()
-    if (meta.statusIcon(secondaryColor) != null) {
-      spaces(if (meta.tallStatusIcon) iconSpace + tallIconSpace else iconSpace)
+    if (displayStatus.statusIcon(secondaryColor) != null) {
+      spaces(if (displayStatus.isTallStatusIcon) iconSpace + tallIconSpace else iconSpace)
     } else if (!meta.disappearing) {
       spaces(iconSpace)
     }
+    space = whiteSpace
+  }
+  if (displayStatus is CIStatus.SndQueued) {
+    appendSpace()
+    text(generalGetString(MR.strings.cabin_delivery_sending_offline))
     space = whiteSpace
   }
 
@@ -238,6 +303,23 @@ private fun reserveSpaceForMeta(
   if ((showSignature && meta.msgVerified?.verified == true && signedFileVerified != false) || meta.msgVerified is MsgVerified.SigMissing) {
     appendSpace()
     spaces(iconSpace)
+    space = whiteSpace
+  }
+  if (bridged) {
+    appendSpace()
+    text(generalGetString(MR.strings.cabin_delivery_bridged))
+    space = whiteSpace
+  }
+  if (PopopxReverseMeshRuntime.shared.isAckDelivered(
+    meta.itemSharedMsgId?.takeIf { it.isNotBlank() } ?: meta.msgUuid.orEmpty()
+  )) {
+    appendSpace()
+    text(generalGetString(MR.strings.cabin_delivery_reverse_delivered))
+    space = whiteSpace
+  }
+  if (relayed) {
+    appendSpace()
+    text(generalGetString(MR.strings.cabin_delivery_bridge_relayed))
     space = whiteSpace
   }
   if (showTimestamp) {
@@ -294,8 +376,33 @@ fun metaReserveCopy(
   }
 }
 
-private val CIMeta.tallStatusIcon: Boolean get() =
-  itemStatus is CIStatus.SndSent || itemStatus is CIStatus.SndRcvd
+private val CIStatus.isTallStatusIcon: Boolean get() =
+  this is CIStatus.SndSent || this is CIStatus.SndRcvd
+
+internal fun popopxMessageKeys(meta: CIMeta): List<String> =
+  listOfNotNull(meta.msgUuid, meta.itemSharedMsgId)
+    .mapNotNull { it.trim().takeIf { value -> value.isNotEmpty() } }
+    .distinct()
+
+internal fun popopxIsBridged(
+  meta: CIMeta,
+  bridgedIds: Set<String> = PopopxDirectMeshBridgeAck.state.value,
+): Boolean = popopxMessageKeys(meta).any { it in bridgedIds }
+
+internal fun popopxIsRelayed(
+  meta: CIMeta,
+  relayedIds: Set<String> = PopopxBridgeRelaySource.state.value,
+  ledger: PopopxMeshRelaySentLedger = PopopxMeshRelaySentLedger.shared,
+): Boolean = popopxMessageKeys(meta).any { it in relayedIds || ledger.contains(it) }
+
+internal fun popopxEffectiveStatus(meta: CIMeta, relayed: Boolean): CIStatus {
+  val status = meta.itemStatus
+  return if (relayed && (status is CIStatus.CISSndError || status is CIStatus.SndErrorAuth)) {
+    CIStatus.SndSent(SndCIStatusProgress.Complete)
+  } else {
+    status
+  }
+}
 
 @Composable
 private fun StatusIconText(icon: Painter, color: Color) {

@@ -40,6 +40,7 @@ import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.helpers.DefaultBasicTextField
 import chat.popopx.res.*
+import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import java.text.SimpleDateFormat
@@ -90,6 +91,41 @@ internal fun cabinSince(atMillis: Long, nowMillis: Long): String {
 @Composable
 internal fun cabinHopWords(hops: Int): String =
   if (hops == 0) stringResource(MR.strings.cabin_hop_direct) else stringResource(MR.strings.cabin_hop_badge, hops)
+
+/**
+ * `PopopxMeshReachEstimate.description(hops:)`: the room's scope line, "N hops · ≈N m" (or km past a
+ * kilometre). Three keys instead of one assembled string because each language orders and inflects the
+ * numbers itself, which is the same reason the iOS package splits singular, plural and kilometre.
+ */
+@Composable
+internal fun cabinScopeWords(hops: Int): String {
+  val metres = max(0, hops) * PopopxCabinReach.METRES_PER_HOP
+  return when {
+    metres >= 1_000 -> stringResource(
+      MR.strings.cabin_room_scope_km,
+      max(0, hops),
+      String.format(Locale.getDefault(), "%.1f", metres / 1_000.0),
+    )
+    hops == 1 -> stringResource(MR.strings.cabin_room_scope_hop, hops, metres)
+    else -> stringResource(MR.strings.cabin_room_scope_hops, max(0, hops), metres)
+  }
+}
+
+/** `PopopxMeshReachEstimate.neighbourhood(neighbours:hops:)`: the room footer's one-sentence reading. */
+@Composable
+internal fun cabinNeighbourhoodWords(neighbours: Int, hops: Int): String {
+  val metres = max(0, hops) * PopopxCabinReach.METRES_PER_HOP
+  return if (metres >= 1_000) {
+    stringResource(
+      MR.strings.cabin_room_neighbours_km,
+      neighbours,
+      max(0, hops),
+      String.format(Locale.getDefault(), "%.1f", metres / 1_000.0),
+    )
+  } else {
+    stringResource(MR.strings.cabin_room_neighbours, neighbours, max(0, hops), metres)
+  }
+}
 
 /** `PopopxCabinClock.metres(_:)`: the kilometre boundary is the same one the reach estimate uses. */
 @Composable
@@ -142,7 +178,9 @@ internal fun CabinHopBadge(hops: Int) {
 
 /**
  * The one-row send bar the hall and the private chat both use: a text field and one button, with no title
- * and no permanent character count (`PopopxCabinHallView.composer`'s stated shape).
+ * and no permanent character count (`PopopxCabinHallView.composer`'s stated shape). [bordered] is the
+ * hall's filled-field look; the room passes false because the plaza composer is a plain field with a bare
+ * paper-plane glyph (`MeshPlazaView.composer`, `.textFieldStyle(.plain)`).
  */
 @Composable
 internal fun CabinSendRow(
@@ -152,6 +190,8 @@ internal fun CabinSendRow(
   action: String,
   enabled: Boolean,
   onSubmit: () -> Unit,
+  actionIcon: ImageResource? = null,
+  bordered: Boolean = true,
 ) {
   val haptics = LocalHapticFeedback.current
   Row(
@@ -162,7 +202,11 @@ internal fun CabinSendRow(
     DefaultBasicTextField(
       modifier = Modifier
         .weight(1f)
-        .background(PopopxFieldSurface, RoundedCornerShape(PopopxRadiusControl))
+        .then(
+          if (bordered) Modifier
+            .background(PopopxFieldSurface, RoundedCornerShape(PopopxRadiusControl))
+          else Modifier
+        )
         .heightIn(min = PopopxSize.control)
         .padding(horizontal = PopopxSpace.s, vertical = 10.dp)
         .semantics { contentDescription = fieldLabel },
@@ -179,9 +223,16 @@ internal fun CabinSendRow(
     )
     Box(
       Modifier
-        .heightIn(min = PopopxSize.control)
-        .clip(RoundedCornerShape(PopopxRadiusControl))
-        .background(if (enabled) PopopxBrand else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.press))
+        .then(
+          if (actionIcon != null) Modifier.size(PopopxSize.control)
+          else Modifier.heightIn(min = PopopxSize.control)
+        )
+        .then(
+          if (bordered) Modifier
+            .clip(RoundedCornerShape(PopopxRadiusControl))
+            .background(if (enabled) PopopxBrand else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.press))
+          else Modifier
+        )
         .clickable(
           enabled = enabled,
           onClick = {
@@ -189,14 +240,31 @@ internal fun CabinSendRow(
             onSubmit()
           },
         )
-        .padding(horizontal = PopopxSpace.m, vertical = 13.dp),
+        .then(
+          if (actionIcon == null) Modifier.padding(horizontal = PopopxSpace.m, vertical = 13.dp)
+          else Modifier
+        ),
       contentAlignment = Alignment.Center,
     ) {
-      Text(
-        action,
-        style = PopopxTypeScale.callout.copy(fontWeight = FontWeight.SemiBold),
-        color = if (enabled) PopopxOnBrand else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.hint),
-      )
+      if (actionIcon != null) {
+        Icon(
+          painterResource(actionIcon),
+          action,
+          Modifier.size(PopopxSize.iconL),
+          tint = when {
+            bordered && enabled -> PopopxOnBrand
+            bordered -> MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.hint)
+            enabled -> PopopxBrand
+            else -> MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.hint)
+          },
+        )
+      } else {
+        Text(
+          action,
+          style = PopopxTypeScale.callout.copy(fontWeight = FontWeight.SemiBold),
+          color = if (enabled) PopopxOnBrand else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.hint),
+        )
+      }
     }
   }
 }

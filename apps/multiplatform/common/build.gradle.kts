@@ -178,6 +178,14 @@ multiplatformResources {
 }
 
 buildConfig {
+  // The signed cluster-configuration bootstrap hostname suffixes are injected at build time, the way iOS
+  // injects `$(POPOPX_ADMITTED_HOSTNAME_SUFFIXES)` through the git-ignored `Local.xcconfig`: a `-P` on a
+  // local production build names the operator's real domains, a clone or CI gets the shipped placeholders.
+  // Passed as gradle properties rather than `local.properties` on purpose - a value persisted there
+  // would also reach `:common:desktopTest`, whose fixtures describe the sanitized defaults.
+  // Every address URI (channel, bot, team) stays out of the dex entirely: those are decoded at runtime
+  // from the native preset table in libapp-lib.so (see PopopxPresetUris).
+  val popopxAdmittedHostnameSuffixes = (rootProject.findProperty("popopx.admitted.hostname.suffixes") as String?).orEmpty()
   forClass("BuildConfigCommon") {
     buildConfigField("String", "ANDROID_VERSION_NAME", "\"${extra["android.version_name"]}\"")
     buildConfigField("int", "ANDROID_VERSION_CODE", "${extra["android.version_code"]}")
@@ -185,6 +193,7 @@ buildConfig {
     buildConfigField("int", "DESKTOP_VERSION_CODE", "${extra["desktop.version_code"]}")
     buildConfigField("String", "DATABASE_BACKEND", "\"${extra["database.backend"]}\"")
     buildConfigField("Boolean", "POPOPX_ASSETS", "$hasPopopxAssets")
+    buildConfigField("String", "POPOPX_ADMITTED_HOSTNAME_SUFFIXES", "\"$popopxAdmittedHostnameSuffixes\"")
   }
 }
 
@@ -356,3 +365,23 @@ afterEvaluate {
     }
   }
 }
+
+// The desktop test lane exercises the shared PECS C core through the same JNI file the
+// Android build compiles (Round I-B1). The host library is rebuilt before desktopTest so
+// the suite never runs against a stale or missing bridge; the script fails loudly when a
+// C compiler or JDK headers are unavailable.
+val popopxRepoRoot = rootProject.projectDir.parentFile.parentFile
+val buildPecsIdentityHost =
+  tasks.register<Exec>("buildPecsIdentityHost") {
+    workingDir = popopxRepoRoot
+    commandLine("sh", "tools/pecs-identity/build-host.sh")
+    inputs.file(
+      "src/commonMain/cpp/android/pecs-identity/pecs_identity_jni.c",
+    )
+    inputs.file(popopxRepoRoot.resolve("tools/pecs-identity/build-host.sh"))
+    outputs.dir(popopxRepoRoot.resolve("build/pecs-identity"))
+    // The C core lives outside this build; never trust an artifact the inputs can't name.
+    outputs.upToDateWhen { false }
+  }
+
+tasks.withType<Test>().configureEach { dependsOn(buildPecsIdentityHost) }

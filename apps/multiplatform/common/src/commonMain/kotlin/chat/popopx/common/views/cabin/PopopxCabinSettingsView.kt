@@ -1,8 +1,11 @@
 package chat.popopx.common.views.cabin
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.Icon
@@ -23,13 +26,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxBluetoothState
 import chat.popopx.common.mesh.PopopxMeshConfig
+import chat.popopx.common.mesh.PopopxDirectMeshChat
+import chat.popopx.common.mesh.PopopxMeshAppBridgeDeliverer
+import chat.popopx.common.mesh.PopopxMeshBridgeSettings
 import chat.popopx.common.mesh.PopopxMeshEventHub
 import chat.popopx.common.mesh.PopopxMeshFusePhase
+import chat.popopx.common.mesh.PopopxMeshHopPolicy
+import chat.popopx.common.mesh.PopopxMeshHopSettings
 import chat.popopx.common.mesh.PopopxMeshIdentity
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.mesh.PopopxMeshPairingPolicy
 import chat.popopx.common.mesh.PopopxMeshSecretStore
 import chat.popopx.common.mesh.PopopxMeshWipe
+import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.platform
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.platform.tmpDir
@@ -61,13 +72,11 @@ import kotlinx.coroutines.withContext
 // (`apps/ios/Shared/Features/Cabin/PopopxCabinView.swift:2342-2673`): three cards in the same order —
 // the switch and the pairing policy, the node identity with the real runtime state, and the wipe.
 //
-// Declared absences, said rather than faked: this build keeps no pairing layer and no binding table, so
-// the pairing-policy radios and the records page are rows that name what is absent instead of offering
-// controls that would write nowhere; "Bound offline contacts" and "Messages queued for a link" show
-// "Not in this build" for the same reason. The verification block has no "Verify" button because the
-// phase is read live from the running process; the extra sentence says so instead of shipping a no-op
-// button. Wipe semantics follow `clearOfflineIdentity()`: pull the switch first, then erase — the other
-// order lets a still-running component write its state back after the erase has reported success.
+// The pairing policy persists through the engine's pairing coordinator and gates Noise handshake
+// admission; bound offline contacts and pending-link queue rows open their real management screens.
+// Wipe semantics follow `clearOfflineIdentity()`: pull the switch first, then erase groups, bindings and
+// the remaining switch state — the other order lets a still-running component write state back after
+// the erase has reported success.
 
 fun showPopopxCabinSettings() {
   ModalManager.start.showModalCloseable(cardScreen = true) { close ->
@@ -85,12 +94,35 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
   val phase by fuse.phase.collectAsState()
   val radio by store.radioState.collectAsState()
   val peers by store.peers.collectAsState()
+  val pairingPolicy by store.pairingPolicy.collectAsState()
+  val bindings by store.bindings.collectAsState()
+  val pendingEntries by store.pendingForwardEntries.collectAsState()
+  val hopSettings = remember { PopopxMeshHopSettings() }
+  val bridgeSettings = remember { PopopxMeshBridgeSettings() }
+
+  val requestTurnOn = rememberPopopxMeshTurnOn(fuse)
+
+  var hopTtl by remember { mutableStateOf(fuse.engine()?.defaultHopTtl() ?: hopSettings.defaultHopTtl()) }
+  var bridgeEnabled by remember { mutableStateOf(bridgeSettings.isEnabled()) }
+  LaunchedEffect(enabled) { bridgeEnabled = bridgeSettings.isEnabled() }
+  var riskOversizedTtl by remember { mutableStateOf(0) }
+  var riskBridgeSize by remember { mutableStateOf(0) }
+  var riskBridgeRate by remember { mutableStateOf(0) }
 
   var nowMillis by remember { mutableStateOf(System.currentTimeMillis()) }
   LaunchedEffect(Unit) {
+    fuse.engine()?.let { runCatching { store.seed(it) } }
     while (true) {
       delay(2_000)
       nowMillis = System.currentTimeMillis()
+      fuse.engine()?.let { runCatching { store.seed(it) } }
+      hopTtl = fuse.engine()?.defaultHopTtl() ?: hopSettings.defaultHopTtl()
+      val risk = fuse.engine()?.securityRiskSnapshot()
+      riskOversizedTtl = risk?.let {
+        it.hopTTLOverflowPackets + it.hopTTLOverflowEnvelopes + it.zeroTTLPackets
+      } ?: 0
+      riskBridgeSize = risk?.bridgeSizeRejected ?: 0
+      riskBridgeRate = risk?.bridgeRateRejected ?: 0
     }
   }
 
@@ -145,39 +177,69 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
           Spacer(Modifier.width(12.dp))
           PopopxSwitch(
             checked = enabled,
-            onCheckedChange = { next -> uiScope.launch { fuse.setEnabled(next) } },
+            onCheckedChange = { next -> if (next) requestTurnOn() else uiScope.launch { fuse.setEnabled(false) } },
             enabled = !busy,
           )
         }
         PopopxDivider()
-        Row(
-          Modifier.fillMaxWidth().heightIn(min = PopopxSize.control).padding(vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text(
-            stringResource(MR.strings.cabin_settings_pairing),
-            style = PopopxTypeScale.body.copy(fontWeight = FontWeight.SemiBold),
-            modifier = Modifier.weight(1f),
-          )
-          Spacer(Modifier.width(8.dp))
-          Text(
-            stringResource(MR.strings.cabin_settings_fact_absent),
-            style = PopopxTypeScale.subheadline,
-            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-          )
-        }
         Text(
-          stringResource(MR.strings.cabin_settings_pairing_absent),
+          stringResource(MR.strings.cabin_settings_pairing),
+          style = PopopxTypeScale.body.copy(fontWeight = FontWeight.SemiBold),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+          stringResource(MR.strings.cabin_settings_policy_subtitle),
           style = PopopxTypeScale.subheadline,
           color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+        Spacer(Modifier.height(4.dp))
+        CabinPairingPolicyRow(
+          title = stringResource(MR.strings.cabin_settings_policy_manual),
+          note = stringResource(MR.strings.cabin_settings_policy_manual_note),
+          selected = pairingPolicy == PopopxMeshPairingPolicy.MANUAL_CONFIRM,
+          onSelect = {
+            uiScope.launch {
+              val ok = fuse.engine()?.setPairingPolicy(PopopxMeshPairingPolicy.MANUAL_CONFIRM) == true
+              if (ok) {
+                fuse.engine()?.let { runCatching { store.seed(it) } }
+                showToast(generalGetString(MR.strings.cabin_settings_policy_saved_toast))
+              } else {
+                showToast(generalGetString(MR.strings.cabin_settings_policy_failed_toast))
+              }
+            }
+          },
+        )
+        CabinPairingPolicyRow(
+          title = stringResource(MR.strings.cabin_settings_policy_auto),
+          note = stringResource(MR.strings.cabin_settings_policy_auto_note),
+          selected = pairingPolicy == PopopxMeshPairingPolicy.AUTO_SILENT,
+          onSelect = {
+            uiScope.launch {
+              val ok = fuse.engine()?.setPairingPolicy(PopopxMeshPairingPolicy.AUTO_SILENT) == true
+              if (ok) {
+                fuse.engine()?.let { runCatching { store.seed(it) } }
+                showToast(generalGetString(MR.strings.cabin_settings_policy_saved_toast))
+              } else {
+                showToast(generalGetString(MR.strings.cabin_settings_policy_failed_toast))
+              }
+            }
+          },
         )
         PopopxDivider()
         PopopxPickerRow(
           label = stringResource(MR.strings.cabin_settings_privacy_row),
-          value = stringResource(MR.strings.cabin_settings_fact_absent),
+          value = stringResource(
+            if (enabled) MR.strings.cabin_settings_fuse_open else MR.strings.cabin_settings_fuse_closed
+          ),
           icon = MR.images.ic_shield,
-          enabled = false,
-          onClick = {},
+          onClick = {
+            AlertManager.shared.showAlertDialog(
+              title = generalGetString(MR.strings.cabin_settings_privacy_title),
+              text = generalGetString(MR.strings.cabin_settings_privacy_detail),
+              confirmText = generalGetString(MR.strings.cabin_close),
+              dismissText = generalGetString(MR.strings.cabin_close),
+            )
+          },
           tint = PopopxMesh,
         )
       }
@@ -202,8 +264,20 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
           }
         }
         PopopxDivider()
-        CabinFactRow(stringResource(MR.strings.cabin_settings_binding_row), stringResource(MR.strings.cabin_settings_fact_absent))
-        CabinFactRow(stringResource(MR.strings.cabin_settings_queue_row), stringResource(MR.strings.cabin_settings_fact_absent))
+        PopopxPickerRow(
+          label = stringResource(MR.strings.cabin_settings_binding_row),
+          value = stringResource(MR.strings.cabin_settings_bindings_value, bindings.size),
+          icon = MR.images.ic_group_filled,
+          onClick = { showPopopxCabinBindings() },
+          tint = PopopxMesh,
+        )
+        PopopxPickerRow(
+          label = stringResource(MR.strings.cabin_settings_queue_row),
+          value = stringResource(MR.strings.cabin_settings_queue_value, pendingEntries.size),
+          icon = MR.images.ic_mail_filled,
+          onClick = { showPopopxCabinQueue() },
+          tint = PopopxMesh,
+        )
         CabinFactRow(stringResource(MR.strings.cabin_settings_in_reach_row), "${inReach.size} / ${nodes.size}")
         CabinFactRow(stringResource(MR.strings.cabin_settings_relay_row), "$relayedCount")
         CabinFactRow(stringResource(MR.strings.cabin_settings_farthest_row), "$farthestHop / $relayHopCap")
@@ -211,6 +285,111 @@ private fun PopopxCabinSettingsView(close: () -> Unit) {
         CabinRadioDiagnosisRow(radio)
         PopopxDivider()
         CabinVerificationBlock(phase, fuse)
+      }
+
+      PopopxSection(
+        title = stringResource(MR.strings.cabin_settings_card_advanced),
+        footnote = stringResource(MR.strings.cabin_settings_advanced_footnote),
+      ) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+              stringResource(MR.strings.cabin_settings_hop_row),
+              style = PopopxTypeScale.body.copy(fontWeight = FontWeight.SemiBold),
+              modifier = Modifier.weight(1f),
+            )
+            Text(
+              stringResource(MR.strings.cabin_settings_hop_value, hopTtl, PopopxMeshHopPolicy.MAX_HOP_TTL),
+              style = PopopxTypeScale.metric,
+              color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+            )
+          }
+          Spacer(Modifier.height(2.dp))
+          Text(
+            stringResource(MR.strings.cabin_settings_hop_note),
+            style = PopopxTypeScale.subheadline,
+            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          )
+          Spacer(Modifier.height(8.dp))
+          Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            for (ttl in PopopxMeshHopPolicy.MIN_HOP_TTL..PopopxMeshHopPolicy.MAX_HOP_TTL) {
+              val selected = ttl == hopTtl
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (selected) PopopxMesh.copy(alpha = 0.18f) else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.press),
+                border = if (selected) BorderStroke(PopopxSize.stroke, PopopxMesh) else null,
+                modifier = Modifier
+                  .weight(1f)
+                  .heightIn(min = PopopxSize.hitTarget)
+                  .clickable {
+                    val engine = fuse.engine()
+                    val ok = if (engine != null) engine.setDefaultHopTtl(ttl) else hopSettings.save(ttl)
+                    if (ok) {
+                      hopTtl = ttl
+                      showToast(generalGetString(MR.strings.cabin_settings_hop_saved_toast))
+                    } else {
+                      showToast(generalGetString(MR.strings.cabin_settings_hop_failed_toast))
+                    }
+                  },
+              ) {
+                Box(Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                  Text(
+                    "$ttl",
+                    style = PopopxTypeScale.subheadline.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (selected) PopopxMesh else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+                  )
+                }
+              }
+            }
+          }
+        }
+        PopopxDivider()
+        Row(
+          Modifier.fillMaxWidth().heightIn(min = PopopxSize.control).padding(vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(Modifier.weight(1f)) {
+            Text(
+              stringResource(MR.strings.cabin_settings_bridge_row),
+              style = PopopxTypeScale.body.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+              stringResource(MR.strings.cabin_settings_bridge_note),
+              style = PopopxTypeScale.subheadline,
+              color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+            )
+          }
+          Spacer(Modifier.width(12.dp))
+          PopopxSwitch(
+            checked = bridgeEnabled,
+            onCheckedChange = { next ->
+              val ok = bridgeSettings.save(next)
+              if (ok) {
+                bridgeEnabled = next
+                fuse.engine()?.let { engine ->
+                  engine.setBridgeEnabledProvider { PopopxMeshBridgeSettings().isEnabled() }
+                  engine.setBridgeOnlineProvider {
+                    PopopxDirectMeshChat.networkOnline(chatModel.networkInfo.value)
+                  }
+                  engine.setBridgeDeliverer(PopopxMeshAppBridgeDeliverer.shared)
+                }
+                showToast(generalGetString(MR.strings.cabin_settings_bridge_saved_toast))
+              } else {
+                showToast(generalGetString(MR.strings.cabin_settings_bridge_failed_toast))
+              }
+            },
+          )
+        }
+        PopopxDivider()
+        CabinFactRow(
+          stringResource(MR.strings.cabin_settings_risk_row),
+          stringResource(MR.strings.cabin_settings_risk_value, riskOversizedTtl, riskBridgeSize, riskBridgeRate),
+        )
       }
 
       PopopxSection(
@@ -266,6 +445,9 @@ private suspend fun runOfflineWipe(fuse: PopopxMeshKillSwitch, store: PopopxCabi
     runCatching { fuse.clearNickname() }.onFailure {
       reasons.add("nickname: ${it.message ?: it.javaClass.simpleName}")
     }
+    runCatching { fuse.engine()?.wipeOfflineGroupsAndBindings() }.onFailure {
+      reasons.add("offline groups and bindings: ${it.message ?: it.javaClass.simpleName}")
+    }
     reasons += PopopxMeshWipe.eraseMappings()
     val cache = PopopxMeshWipe.sandboxDirectory(tmpDir)
     if (cache.exists() && !cache.deleteRecursively()) {
@@ -277,6 +459,57 @@ private suspend fun runOfflineWipe(fuse: PopopxMeshKillSwitch, store: PopopxCabi
     store.start()
     reasons
   }
+
+@Composable
+private fun CabinPairingPolicyRow(
+  title: String,
+  note: String,
+  selected: Boolean,
+  onSelect: () -> Unit,
+) {
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(min = PopopxSize.hitTarget)
+      .clickable(onClick = onSelect)
+      .padding(vertical = 8.dp),
+    verticalAlignment = Alignment.Top,
+  ) {
+    Box(
+      Modifier
+        .padding(top = 2.dp)
+        .size(20.dp)
+        .border(
+          PopopxSize.stroke,
+          if (selected) PopopxMesh else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.hint),
+          CircleShape,
+        ),
+      contentAlignment = Alignment.Center,
+    ) {
+      if (selected) {
+        Box(
+          Modifier
+            .size(12.dp)
+            .background(PopopxMesh, CircleShape)
+        )
+      }
+    }
+    Spacer(Modifier.width(12.dp))
+    Column(Modifier.weight(1f)) {
+      Text(
+        title,
+        style = PopopxTypeScale.body,
+        color = MaterialTheme.colors.onSurface,
+      )
+      Spacer(Modifier.height(2.dp))
+      Text(
+        note,
+        style = PopopxTypeScale.subheadline,
+        color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+      )
+    }
+  }
+}
 
 @Composable
 private fun CabinFactRow(title: String, value: String) {
@@ -349,7 +582,7 @@ private fun OpenSettingsButton() {
   Surface(
     shape = RoundedCornerShape(10.dp),
     color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.press),
-    modifier = Modifier.heightIn(min = PopopxSize.control).clickable { platform.androidOpenAppSettings() },
+    modifier = Modifier.heightIn(min = PopopxSize.hitTarget).clickable { platform.androidOpenAppSettings() },
   ) {
     Text(
       stringResource(MR.strings.cabin_settings_open_settings),
@@ -406,7 +639,7 @@ private fun CabinDangerButton(text: String, action: () -> Unit) {
     shape = RoundedCornerShape(PopopxRadiusControl),
     color = danger.copy(alpha = 0.10f),
     border = BorderStroke(PopopxSize.stroke, danger.copy(alpha = 0.35f)),
-    modifier = Modifier.fillMaxWidth().heightIn(min = PopopxSize.control).clickable(onClick = action),
+    modifier = Modifier.fillMaxWidth().heightIn(min = PopopxSize.hitTarget).clickable(onClick = action),
   ) {
     Row(
       Modifier.padding(horizontal = 16.dp, vertical = 12.dp),

@@ -30,9 +30,11 @@
   <uses-feature android:name="android.hardware.biometrics.face" android:required="false" />
 
   <!-- The offline Bluetooth mesh. The three runtime permissions are what API 31+ asks for; below 31 the same
-       BLE scan is gated on location, which is why ACCESS_FINE_LOCATION is declared with a ceiling of 30 rather
-       than in the open — the mesh stops asking for it on a device where the platform no longer requires it, and
-       nothing else in this app reads a location. `neverForLocation` is deliberately NOT claimed: the mesh's
+       BLE scan is gated on location, which is one of the two readers of ACCESS_FINE_LOCATION. The other is
+       "send location" (PopopxLocationPickerSheet.android.kt), which exists on every supported API level, so
+       FINE is no longer capped at 30 the way the mesh-only era had it. COARSE is declared beside it because
+       Android 12+ offers the approximate choice only when both are requested; the picker treats either grant
+       as usable and shows the fix's own accuracy. `neverForLocation` is deliberately NOT claimed: the mesh's
        reason for existing is to learn which devices are nearby, which is exactly what the flag denies.
        The feature is optional, because a device with no BLE must still install and run POPOPX with the mesh
        switch off, and reports "This device has no Bluetooth mesh" rather than a missing app. -->
@@ -44,7 +46,8 @@
        keeps them off 31+, where the three runtime permissions above replaced them. -->
   <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
   <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
   <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
   <!-- Requirements that allows to specify foreground service types -->
@@ -52,6 +55,8 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
   <!-- The on-device copilot's calendar tool. Both are runtime permissions, so the assistant asks when it is
        first used rather than at install, and it degrades to "no calendar access" when denied. Nothing here
@@ -60,12 +65,29 @@
   <uses-permission android:name="android.permission.READ_CALENDAR" />
   <uses-permission android:name="android.permission.WRITE_CALENDAR" />
 
+  <!-- MainActivity's onScreenCaptured callback (iOS parity for PopopxCaptureMonitor) registers via
+       registerScreenCaptureCallback on API 34+. Without this normal (install-time, auto-granted)
+       permission the call throws SecurityException inside onCreate and the app cannot start at all
+       on API 34+ — found on an API 35 emulator, 2026-12-05, because the field device is API 29. -->
+  <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
+
+  <!-- The on-demand health sync (popopx://health/sync — launcher shortcut, scanned code, or an
+       automation). Read-only, three metrics, and read ONLY when the user invokes the sync: there is
+       deliberately NO android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND here, no periodic
+       worker, no alarm and no service that touches Health Connect. MainActivity.requestPopopxHealthSync
+       is the single reader (PopopxHealthConnect.kt); the result lands in the sealed health ledger. -->
+  <uses-permission android:name="android.permission.health.READ_STEPS" />
+  <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+  <uses-permission android:name="android.permission.health.READ_SLEEP" />
+
   <!-- Allows to query app name and icon that can open specific file type -->
   <queries>
     <intent>
       <action android:name="android.intent.action.VIEW" />
       <data android:mimeType="*/*" />
     </intent>
+    <!-- The Health Connect provider package, so HealthConnectClient can see it on API 30-33. -->
+    <package android:name="com.google.android.apps.healthdata" />
   </queries>
 
   <!-- enableOnBackInvokedCallback="false": Activity.onBackPressed() overrides are not called on Android 16+ without it.
@@ -73,10 +95,12 @@
   <application
       android:name="PopopxApp"
       android:allowBackup="false"
+      android:hardwareAccelerated="true"
       android:fullBackupOnly="false"
       android:icon="@mipmap/icon"
       android:label="${app_name}"
       android:largeHeap="true"
+      android:networkSecurityConfig="@xml/network_security_config"
       android:extractNativeLibs="${extract_native_libs}"
       android:supportsRtl="true"
       android:enableOnBackInvokedCallback="false"
@@ -98,6 +122,50 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
 
+      <!-- open popopx://link-device Mac pairing offer: lands on the authorization card, never the
+           contact-link planner. The scheme-only filter below also matches; this one documents the
+           device-link route and keeps it working if the connection scheme is ever narrowed. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+
+        <data android:scheme="popopx" android:host="link-device" />
+      </intent-filter>
+      <!-- open popopx://device-pair PECS pairing codes (the docs' spelling `pair` parses too):
+           lands on the embedded-device authorization sheet, never the contact planner. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+
+        <data android:scheme="popopx" android:host="device-pair" />
+        <data android:scheme="popopx" android:host="pair" />
+      </intent-filter>
+      <!-- open popopx://health-brief a locally-pushed morning health briefing (MacroDroid /
+           Tasker / 华为智慧场景). Lands on the import sheet; this intent carries the numbers in its
+           query, nothing is read from a health store. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+
+        <data android:scheme="popopx" android:host="health-brief" />
+      </intent-filter>
+      <!-- open popopx://health/sync — the user's own tap (launcher shortcut, scanned code,
+           automation) for ONE read-only Health Connect sync. The scheme-only filter below also
+           matches; this one documents the route and keeps it working if the scheme is narrowed. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+
+        <data android:scheme="popopx" android:host="health" />
+      </intent-filter>
       <!-- open popopx:/ connection URI -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW" />
@@ -158,6 +226,11 @@
         <category android:name="android.intent.category.DEFAULT" />
         <data android:mimeType="image/*" />
       </intent-filter>
+
+      <!-- 「同步健康数据」on the launcher long-press menu: one user-triggered read-only sync. -->
+      <meta-data
+          android:name="android.app.shortcuts"
+          android:resource="@xml/shortcuts" />
     </activity>
 
     <activity-alias
@@ -170,6 +243,10 @@
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
+      <!-- The launcher binds to this alias, so its long-press menu reads shortcuts from here. -->
+      <meta-data
+          android:name="android.app.shortcuts"
+          android:resource="@xml/shortcuts" />
     </activity-alias>
 
     <activity-alias
@@ -217,6 +294,15 @@
         android:foregroundServiceType="remoteMessaging"
     />
 
+    <!-- Low-memory resident SMP + Bluetooth relay keep-alive -->
+    <service
+        android:name=".PopopxMeshKeepAliveService"
+        android:enabled="true"
+        android:exported="false"
+        android:stopWithTask="false"
+        android:foregroundServiceType="connectedDevice|dataSync"
+    />
+
     <!-- PopopxService restart on reboot -->
 
     <service
@@ -232,10 +318,12 @@
         android:enabled="true"
         android:exported="false" />
 
+    <!-- BOOT_COMPLETED is a protected broadcast: the system still delivers it to a non-exported
+         receiver, while other apps lose the ability to fire this receiver by explicit intent. -->
     <receiver
         android:name=".PopopxService$StartReceiver"
         android:enabled="true"
-        android:exported="true">
+        android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />
       </intent-filter>

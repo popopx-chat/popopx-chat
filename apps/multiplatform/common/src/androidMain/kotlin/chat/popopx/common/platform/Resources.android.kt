@@ -23,6 +23,7 @@ import com.russhwolf.settings.SharedPreferencesSettings
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.StringResource
 import dev.icerock.moko.resources.desc.desc
+import java.util.Locale
 
 @SuppressLint("DiscouragedApi")
 @Composable
@@ -33,6 +34,14 @@ actual fun font(name: String, res: String, weight: FontWeight, style: FontStyle)
 }
 
 actual fun StringResource.localized(): String = desc().toString(context = androidAppContext)
+
+actual fun StringResource.localizedForLocale(localeTag: String): String {
+  val configuration = Configuration(androidAppContext.resources.configuration).apply {
+    setLocale(Locale.forLanguageTag(localeTag))
+  }
+  val localizedContext = androidAppContext.createConfigurationContext(configuration)
+  return getString(localizedContext)
+}
 
 actual fun isInNightMode() =
   (androidAppContext.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).nightMode == UiModeManager.MODE_NIGHT_YES

@@ -552,7 +552,9 @@ private fun ContentDrawScope.drawSecretPattern(ranges: List<IntRange>, layout: T
   val tile = secretTile ?: return
   if (layout == null) return
   val brush = ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
-  val tileScale = 8.dp.toPx() / tile.width
+  // iOS tiles the lockup at its natural point size (vertical_logo is 128x140 pt at @1x,
+  // MsgContentView.hiddenSecretsView), so one tile spans 128 dp here as well.
+  val tileScale = 128.dp.toPx() / tile.width
   val saturation = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.65f) })
   val textLength = layout.layoutInput.text.length
   ranges.forEach { r ->
