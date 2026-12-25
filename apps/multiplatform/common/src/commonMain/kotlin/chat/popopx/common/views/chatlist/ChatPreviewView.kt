@@ -475,7 +475,19 @@ fun ChatPreviewView(
   Box(contentAlignment = Alignment.Center) {
     Row {
       Box(contentAlignment = Alignment.BottomEnd) {
-        ChatInfoImage(cInfo, size = if (appPlatform.isAndroid) 48.dp else 72.dp * fontSizeSqrtMultiplier)
+        if (appPlatform.isAndroid) {
+          Box(contentAlignment = Alignment.TopEnd) {
+            PopopxChatListAvatar(cInfo, size = PopopxChatListAvatarSize)
+            PopopxChatListUnreadBadge(
+              unreadCount = chat.chatStats.unreadCount,
+              modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 4.dp, y = (-4).dp)
+            )
+          }
+        } else {
+          ChatInfoImage(cInfo, size = 72.dp * fontSizeSqrtMultiplier)
+        }
         Box(Modifier.padding(end = 6.sp.toDp(), bottom = 6.sp.toDp())) {
           chatPreviewImageOverlayIcon()
         }
@@ -582,17 +594,13 @@ fun ChatPreviewView(
                       modifier = Modifier.size(9.sp.toDp())
                     )
                   }
-                } else {
+                } else if (!appPlatform.isAndroid) {
+                  // Android renders the numeric unread count on the avatar's top-right corner.
                   UnreadBadge(
-                    text = if (appPlatform.isAndroid) {
-                      if (n > 99) "99+" else if (n > 0) "$n" else ""
-                    } else {
-                      if (n > 0) unreadCountStr(n) else ""
-                    },
-                    backgroundColor = if (appPlatform.isAndroid) MaterialTheme.colors.onBackground
-                      else if (disabled || showNtfsIcon) MaterialTheme.colors.secondary
-                      else MaterialTheme.colors.primaryVariant,
-                    textColor = if (appPlatform.isAndroid) MaterialTheme.colors.background else Color.White,
+                    text = if (n > 0) unreadCountStr(n) else "",
+                    backgroundColor = if (disabled || showNtfsIcon) MaterialTheme.colors.secondary
+                    else MaterialTheme.colors.primaryVariant,
+                    textColor = Color.White,
                     yOffset = 3.dp
                   )
                 }
