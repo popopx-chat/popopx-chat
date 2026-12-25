@@ -897,9 +897,13 @@ private fun PopopxBotTierCards(botBusy: MutableState<PopopxBotSku?>, place: (Pop
   }
 }
 
-/** The three credit packs on the bot channel; they credit the local wallet the moment the receipt is activated. */
+/**
+ * The three credit packs on the bot channel; they credit the local wallet the moment the receipt is activated.
+ * Each card prints its published USD price (`$1.99`, `$8.99`, `$29.99`) rather than the quote-only fallback, and
+ * its CTA opens the payment bot with that pack's order request.
+ */
 @Composable
-private fun PopopxBotCreditPacks(botBusy: MutableState<PopopxBotSku?>, place: (PopopxBotSku) -> Unit) {
+internal fun PopopxBotCreditPacks(botBusy: MutableState<PopopxBotSku?>, place: (PopopxBotSku) -> Unit) {
   PopopxBotSku.creditPacks.forEach { botSku ->
     PopopxTierCard(
       title = stringResource(MR.strings.popopx_paywall_credits_amount, botSku.creditsAmount ?: 0),
@@ -1205,8 +1209,9 @@ private fun PopopxFooterLink(
 /**
  * The `POPOPX Compute Credits` page the paywall footer and the Me tab open: this device's balance
  * and the three credit packs. Cash prices come from the store catalog when the google channel
- * answers, and the list prices stand in while it has not — missing rather than invented. The
- * voucher channel sells nothing and the page says so instead of drawing dead buy buttons.
+ * answers, and the published USD list prices stand in while it has not — missing rather than
+ * invented. On the voucher channel the bot packs print those same published prices and route each
+ * tap to the payment bot instead of drawing dead Play buy buttons.
  */
 @Composable
 fun PopopxCreditsCenterSheet(close: () -> Unit) {

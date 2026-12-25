@@ -10,10 +10,12 @@ import kotlinx.serialization.Serializable
 // that makes "one order, one activation" answerable without a server.
 //
 // ### Why the catalog is its own list, and what it still parses
-// The bot now sells exactly two badge plans: 1 month (`1m`, $6.99) and 12 months (`12m`, $49.99). Their product
-// ids are shared with the Play lane (`PopopxBilling.kt`) so one entitlement has one id across channels. The
-// retired quarterly, lifetime and credit product ids keep their enum entries so orders and receipts placed before
-// the trim still parse and activate, but they carry no fallback price and are not offered on the paywall.
+// The bot sells two badge plans — 1 month (`1m`, $6.99) and 12 months (`12m`, $49.99) — and three compute-credit
+// packs — 100 ($1.99), 500 ($8.99), and 2000 ($29.99). Their product ids are shared with the Play lane
+// (`PopopxBilling.kt`) so one entitlement has one id across channels, and the credit fallbacks match iOS's
+// `PopopxNodeBadgeSku.fallbackPriceText`. The retired quarterly and lifetime badge tiers keep their enum entries so
+// orders and receipts placed before the trim still parse and activate, but they carry no fallback price and are not
+// offered.
 //
 // ### The two tokens
 // Both are `popopx://btcpay?…` queries and differ in `kind`:
@@ -37,9 +39,9 @@ import kotlinx.serialization.Serializable
 // receipt and the bot's own accounting, not this device's book. Stated once here so no screen promises more.
 
 /**
- * One sellable row of the bot channel. `fallbackPriceText` is what a screen may print before the bot has quoted
- * anything; null means the row has no local price at all and must show "the bot quotes on order" instead of a
- * number nobody verified.
+ * One sellable row of the bot channel. `fallbackPriceText` is the published USD price a screen prints before the
+ * bot has quoted anything; null means the row is retired and has no local price, so any caller that still offers it
+ * must show "the bot quotes on order" instead of a number nobody verified.
  */
 enum class PopopxBotSku(
   val productId: String,
@@ -51,9 +53,9 @@ enum class PopopxBotSku(
   BADGE_QUARTERLY("com.popopx.badge.node.quarterly", PopopxNodeBadgePeriod.QUARTERLY, null, null),
   BADGE_ANNUAL("com.popopx.badge.node.annual", PopopxNodeBadgePeriod.ANNUAL, null, "$49.99"),
   BADGE_LIFETIME("com.popopx.badge.node.lifetime", PopopxNodeBadgePeriod.LIFETIME, null, null),
-  CREDITS_100("com.popopx.credits.100", null, 100, null),
-  CREDITS_500("com.popopx.credits.500", null, 500, null),
-  CREDITS_2000("com.popopx.credits.2000", null, 2_000, null),
+  CREDITS_100("com.popopx.credits.100", null, 100, "$1.99"),
+  CREDITS_500("com.popopx.credits.500", null, 500, "$8.99"),
+  CREDITS_2000("com.popopx.credits.2000", null, 2_000, "$29.99"),
   ;
 
   val isBadge: Boolean get() = period != null
@@ -79,6 +81,11 @@ enum class PopopxBotSku(
      * activate, but they are no longer offered.
      */
     val badgeTiers: List<PopopxBotSku> = listOf(BADGE_MONTHLY, BADGE_ANNUAL)
+
+    /**
+     * The three credit packs the bot sells. Offer order, face values, and published USD fallback prices match iOS's
+     * `PopopxCreditPack.packs` (`$1.99`, `$8.99`, `$29.99`); an offered row never falls through to the quote-only copy.
+     */
     val creditPacks: List<PopopxBotSku> = entries.filter { it.isCredits }
   }
 }

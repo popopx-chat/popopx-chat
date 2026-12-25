@@ -57,11 +57,10 @@ class PopopxBillingSkuTest {
 
   @Test
   fun theCreditTiersCarryTheParityFaceValues() {
-    assertEquals(
-      listOf(100, 500, 2_000),
-      PopopxBillingSku.entries.filter { it.kind == PopopxBillingKind.CREDITS }.map { it.creditAmount },
-    )
-    for (sku in PopopxBillingSku.entries.filter { it.kind == PopopxBillingKind.CREDITS }) {
+    val credits = PopopxBillingSku.entries.filter { it.kind == PopopxBillingKind.CREDITS }
+    assertEquals(listOf(100, 500, 2_000), credits.map { it.creditAmount })
+    assertEquals(listOf("$1.99", "$8.99", "$29.99"), credits.map { it.fallbackPriceText })
+    for (sku in credits) {
       assertNull(sku.period)
       assertNull(sku.basePlanId)
       assertTrue(sku.isOneTime)

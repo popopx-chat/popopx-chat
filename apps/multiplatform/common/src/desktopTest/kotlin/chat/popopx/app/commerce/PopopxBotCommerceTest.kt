@@ -3,6 +3,7 @@ package chat.popopx.app.commerce
 import chat.popopx.common.commerce.PopopxBadgeCreditsError
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxBadgePhase
+import chat.popopx.common.commerce.PopopxBillingKind
 import chat.popopx.common.commerce.PopopxBillingSku
 import chat.popopx.common.commerce.PopopxBotActivation
 import chat.popopx.common.commerce.PopopxBotIssuerTrust
@@ -95,20 +96,48 @@ class PopopxBotCommerceTest {
 
   @Test
   fun theBotCatalogPinsThePublishedFallbackPrices() {
-    // popopx-chat-BTCPay bot/src/commerce/sku.ts defaults: two badge plans only, 1m $6.99 and 12m $49.99.
-    // Retired SKUs and credit packs keep null so no stale price is ever printed; the paywall quotes in chat.
+    // Badge plans follow the bot defaults (1m $6.99, 12m $49.99); credit packs mirror iOS's
+    // PopopxNodeBadgeSku.fallbackPriceText/Play catalog ($1.99, $8.99, $29.99). Retired tiers keep null
+    // so no stale price is ever printed if some legacy path still asks for their copy.
     assertEquals(
       mapOf<PopopxBotSku, String?>(
         PopopxBotSku.BADGE_MONTHLY to "$6.99",
         PopopxBotSku.BADGE_QUARTERLY to null,
         PopopxBotSku.BADGE_ANNUAL to "$49.99",
         PopopxBotSku.BADGE_LIFETIME to null,
-        PopopxBotSku.CREDITS_100 to null,
-        PopopxBotSku.CREDITS_500 to null,
-        PopopxBotSku.CREDITS_2000 to null,
+        PopopxBotSku.CREDITS_100 to "$1.99",
+        PopopxBotSku.CREDITS_500 to "$8.99",
+        PopopxBotSku.CREDITS_2000 to "$29.99",
       ),
       PopopxBotSku.entries.associateWith { it.fallbackPriceText },
     )
+  }
+
+  @Test
+  fun theCreditPacksPinTheOfficialUsdPricesAcrossBothChannels() {
+    assertEquals(
+      listOf(PopopxBotSku.CREDITS_100, PopopxBotSku.CREDITS_500, PopopxBotSku.CREDITS_2000),
+      PopopxBotSku.creditPacks,
+    )
+    assertEquals(listOf(100, 500, 2_000), PopopxBotSku.creditPacks.map { it.creditsAmount })
+    assertEquals(listOf("$1.99", "$8.99", "$29.99"), PopopxBotSku.creditPacks.map { it.fallbackPriceText })
+    val playCredits = PopopxBillingSku.entries.filter { it.kind == PopopxBillingKind.CREDITS }
+    assertEquals(
+      playCredits.map { it.productId to it.fallbackPriceText },
+      PopopxBotSku.creditPacks.map { it.productId to it.fallbackPriceText },
+      "the voucher bot packs and the Play catalog must print the same official USD prices",
+    )
+  }
+
+  @Test
+  fun everyCreditPackOrderCarriesItsTierInTheBotRequest() {
+    for (sku in PopopxBotSku.creditPacks) {
+      val order = assertNotNull(PopopxBotOrderToken.make(sku, 1, start))
+      assertEquals(sku, order.sku)
+      assertEquals(1, order.quantity)
+      assertTrue("sku=${sku.productId}&q=1" in order.wireString(), "${sku.productId} must travel in the order request")
+      assertEquals(order, PopopxBotOrderToken.parse(order.wireString()))
+    }
   }
 
   @Test
