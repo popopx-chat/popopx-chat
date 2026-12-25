@@ -772,7 +772,7 @@ var systemInDarkThemeCurrently: Boolean = isInNightMode()
 val CurrentColors: MutableStateFlow<ThemeManager.ActiveTheme> = MutableStateFlow(ThemeManager.currentColors(null, null, chatModel.currentUser.value?.uiThemes, appPreferences.themeOverrides.get()))
 
 @Composable
-fun isInDarkTheme(): Boolean = !CurrentColors.collectAsState().value.colors.isLight
+fun isInDarkTheme(): Boolean = !MaterialTheme.colors.isLight
 
 @Composable
 expect fun isSystemInDarkTheme(): Boolean

@@ -219,8 +219,8 @@ internal fun PopopxIdentityCapsule(identities: List<User>) {
       Icon(
         painterResource(MR.images.ic_chevron_down),
         null,
-        Modifier.size(PopopxSize.iconXs).graphicsLayer { alpha = 0.7f },
-        tint = PopopxLabelHint
+        Modifier.size(PopopxSize.iconXs),
+        tint = PopopxLabelHint.copy(alpha = 0.7f)
       )
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -443,7 +443,7 @@ private fun PopopxStatusCapsule(
   leading: (@Composable () -> Unit)? = null,
 ) {
   val reduced = popopxReducedMotion()
-  val dim by if (pulsing && !reduced) {
+  val dim: State<Float> = if (pulsing && !reduced) {
     val transition = rememberInfiniteTransition(label = "popopx-home-status-breath")
     transition.animateFloat(
       initialValue = 1f,
@@ -489,7 +489,7 @@ private fun PopopxStatusCapsule(
       Box(
         Modifier
           .size(PopopxSize.statusDot)
-          .graphicsLayer { alpha = dim }
+          .graphicsLayer { alpha = dim.value }
           .background(tint, CircleShape)
       )
       if (leading != null) leading() else Icon(painterResource(icon), null, Modifier.size(PopopxSize.iconM), tint = tint)

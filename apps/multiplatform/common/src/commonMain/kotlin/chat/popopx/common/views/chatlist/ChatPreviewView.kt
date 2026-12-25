@@ -50,6 +50,22 @@ import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import kotlinx.datetime.Instant
 
+private val PopopxChatListUnreadBadgeOffsetModifier = Modifier.offset(x = 4.dp, y = (-4).dp)
+private val PopopxChatListTitleStyleAndroid = Typography.h3.copy(fontSize = 17.sp)
+private val PopopxChatListPreviewDarkStyle = TextStyle(
+  fontFamily = Inter,
+  fontSize = 15.sp,
+  color = MessagePreviewDark,
+  lineHeight = 21.sp,
+)
+private val PopopxChatListPreviewLightStyle = TextStyle(
+  fontFamily = Inter,
+  fontSize = 15.sp,
+  color = MessagePreviewLight,
+  lineHeight = 21.sp,
+)
+private val PopopxChatListTimestampTextStyle = Typography.body2.copy(fontSize = 13.sp)
+
 // Spec: spec/client/chat-list.md#ChatPreviewView
 @Composable
 fun ChatPreviewView(
@@ -66,6 +82,7 @@ fun ChatPreviewView(
   ledgerSnapshot: PopopxChatListLedgerSnapshot = PopopxChatListLedgerSnapshot.Empty
 ) {
   val cInfo = chat.chatInfo
+  val isDark = isInDarkTheme()
   val effectivePreview = remember(chat.chatItems, chat.chatInfo, ledgerSnapshot) {
     PopopxChatListLedger.effectivePreview(chat, ledgerSnapshot)
   }
@@ -106,7 +123,7 @@ fun ChatPreviewView(
       cInfo.chatViewName,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      style = if (appPlatform.isAndroid) MaterialTheme.typography.h3.copy(fontSize = 17.sp) else MaterialTheme.typography.h3,
+      style = if (appPlatform.isAndroid) PopopxChatListTitleStyleAndroid else MaterialTheme.typography.h3,
       fontWeight = if (appPlatform.isAndroid) FontWeight.SemiBold else FontWeight.Bold,
       color = color
     )
@@ -245,6 +262,7 @@ fun ChatPreviewView(
   fun chatPreviewText() {
     val previewText = chatPreviewInfoText()
     val ci = effectiveCi
+    val previewColor = if (isDark) MessagePreviewDark else MessagePreviewLight
     // A machine line is very often the last message of its conversation, and until this device deletes the row
     // the list is the only place it could be read — iOS returns an empty preview here (ChatPreviewView.swift:305).
     if (popopxEcoSuppressesText(ci?.content?.msgContent?.text)) return
@@ -255,7 +273,6 @@ fun ChatPreviewView(
     // conversation this is.
     if (ci != null && appPlatform.isAndroid) {
       val notice = (ci.content.msgContent as? MsgContent.MCText)?.text?.let { PopopxNodeUpdateWire.parseVisibleCard(it) }
-      val previewColor = if (isInDarkTheme()) MessagePreviewDark else MessagePreviewLight
       if (notice != null) {
         Text(String.format(generalGetString(MR.strings.node_update_chat_preview), notice.version), color = previewColor)
         return
@@ -302,12 +319,7 @@ fun ChatPreviewView(
         linkMode = linkMode,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        style = TextStyle(
-          fontFamily = Inter,
-          fontSize = 15.sp,
-          color = if (isInDarkTheme()) MessagePreviewDark else MessagePreviewLight,
-          lineHeight = 21.sp
-        ),
+        style = if (isDark) PopopxChatListPreviewDarkStyle else PopopxChatListPreviewLightStyle,
         inlineContent = inlineTextContent,
         modifier = Modifier.fillMaxWidth()
       )
@@ -357,12 +369,7 @@ fun ChatPreviewView(
         senderBold = true,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        style = TextStyle(
-          fontFamily = Inter,
-          fontSize = 15.sp,
-          color = if (isInDarkTheme()) MessagePreviewDark else MessagePreviewLight,
-          lineHeight = 21.sp
-        ),
+        style = if (isDark) PopopxChatListPreviewDarkStyle else PopopxChatListPreviewLightStyle,
         inlineContent = inlineTextContent,
         modifier = Modifier.fillMaxWidth(),
         prefix = prefix
@@ -372,7 +379,7 @@ fun ChatPreviewView(
       // row instead of leaving the preview line blank.
       Text(
         stringResource(MR.strings.no_text_content),
-        color = if (isInDarkTheme()) MessagePreviewDark else MessagePreviewLight
+        color = previewColor
       )
     }
   }
@@ -389,7 +396,7 @@ fun ChatPreviewView(
     LaunchedEffect(noMenu.value) { noMenu.value = false }
     when (mc) {
       is MsgContent.MCLink -> SmallContentPreview {
-        val image = remember(mc.preview.image) { base64ToBitmap(mc.preview.image) }
+        val image = remember(mc.preview.image) { popopxChatListCachedImageBitmap(mc.preview.image) ?: base64ToBitmap(mc.preview.image) }
         val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
         IconButton(
           { openBrowserAlert(mc.preview.uri, uriHandler) },
@@ -432,9 +439,10 @@ fun ChatPreviewView(
         ) {
           val image = mc.chatLink.image
           if (image != null) {
-            Image(base64ToBitmap(image), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            val imageBitmap = remember(image) { popopxChatListCachedImageBitmap(image) ?: base64ToBitmap(image) }
+            Image(imageBitmap, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
           } else {
-            Icon(painterResource(mc.chatLink.iconRes), null, Modifier.size(44.sp.toDp()), tint = if (isInDarkTheme()) FileDark else FileLight)
+            Icon(painterResource(mc.chatLink.iconRes), null, Modifier.size(44.sp.toDp()), tint = if (isDark) FileDark else FileLight)
           }
         }
       }
@@ -476,14 +484,16 @@ fun ChatPreviewView(
     Row {
       Box(contentAlignment = Alignment.BottomEnd) {
         if (appPlatform.isAndroid) {
+          val unreadCount = chat.chatStats.unreadCount
           Box(contentAlignment = Alignment.TopEnd) {
-            PopopxChatListAvatar(cInfo, size = PopopxChatListAvatarSize)
-            PopopxChatListUnreadBadge(
-              unreadCount = chat.chatStats.unreadCount,
-              modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 4.dp, y = (-4).dp)
-            )
+            PopopxChatListAvatar(cInfo, size = PopopxChatListAvatarSize, isDark = isDark)
+            if (unreadCount > 0) {
+              PopopxChatListUnreadBadge(
+                unreadCount = unreadCount,
+                modifier = PopopxChatListUnreadBadgeOffsetModifier,
+                isDark = isDark,
+              )
+            }
           }
         } else {
           ChatInfoImage(cInfo, size = 72.dp * fontSizeSqrtMultiplier)
@@ -499,7 +509,9 @@ fun ChatPreviewView(
             chatPreviewTitle()
           }
           Spacer(Modifier.width(8.sp.toDp()))
-          val ts = getTimestampText(Instant.fromEpochMilliseconds(effectivePreview.timestampMs))
+          val ts = remember(effectivePreview.timestampMs) {
+            getTimestampText(Instant.fromEpochMilliseconds(effectivePreview.timestampMs))
+          }
           // iOS closes the row with a trailing VStack: timestamp, then the channel badge under it
           // (ChatsListView.swift:1225-1304). Desktop keeps the single timestamp.
           if (appPlatform.isAndroid) {
@@ -536,16 +548,18 @@ fun ChatPreviewView(
                 chatPreviewText()
               }
             }
-            LaunchedEffect(AudioPlayer.currentlyPlaying.value, activeVoicePreview.value) {
-              val playing = AudioPlayer.currentlyPlaying.value
-              when {
-                playing == null -> activeVoicePreview.value = null
-                activeVoicePreview.value == null -> if (mc is MsgContent.MCVoice && playing.fileSource.filePath == ci.file?.fileSource?.filePath) {
-                  activeVoicePreview.value = ActiveVoicePreview(chat, ci, mc)
-                }
+            if (mc is MsgContent.MCVoice || activeVoicePreview.value != null) {
+              LaunchedEffect(AudioPlayer.currentlyPlaying.value, activeVoicePreview.value) {
+                val playing = AudioPlayer.currentlyPlaying.value
+                when {
+                  playing == null -> activeVoicePreview.value = null
+                  activeVoicePreview.value == null -> if (mc is MsgContent.MCVoice && playing.fileSource.filePath == ci?.file?.fileSource?.filePath) {
+                    activeVoicePreview.value = ActiveVoicePreview(chat, ci, mc)
+                  }
 
-                else -> if (playing.fileSource.filePath != ci?.file?.fileSource?.filePath) {
-                  activeVoicePreview.value = null
+                  else -> if (playing.fileSource.filePath != ci?.file?.fileSource?.filePath) {
+                    activeVoicePreview.value = null
+                  }
                 }
               }
             }
@@ -731,7 +745,7 @@ fun unreadCountStr(n: Int): String {
       ts,
       Modifier.padding(bottom = 5.sp.toDp()).offset(x = if (appPlatform.isDesktop) 1.5.sp.toDp() else 0.dp),
       color = MaterialTheme.colors.secondary,
-      style = MaterialTheme.typography.body2.copy(fontSize = 13.sp),
+      style = PopopxChatListTimestampTextStyle,
     )
   }
 }

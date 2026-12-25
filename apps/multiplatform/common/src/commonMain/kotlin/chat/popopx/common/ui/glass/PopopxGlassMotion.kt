@@ -49,21 +49,26 @@ object PopopxSpringPress {
 fun Modifier.popopxSpringPress(
   interactionSource: MutableInteractionSource,
   grow: Dp = PopopxSpringPress.Grow,
+  translationX: (() -> Float)? = null,
 ): Modifier {
   val pressed by interactionSource.collectIsPressedAsState()
   val reduced = popopxReducedMotion()
   var size by remember { mutableStateOf(IntSize.Zero) }
   val growPx = with(LocalDensity.current) { grow.toPx() }
   val live = pressed && !reduced
-  val targetX = if (live && size.width > 0) 1f + growPx / size.width else 1f
-  val targetY = if (live && size.height > 0) 1f + growPx / size.height else 1f
   val spec = if (reduced) snap() else if (pressed) PopopxSpringPress.Press else PopopxSpringPress.Release
-  val scaleX by animateFloatAsState(targetX, spec, label = "popopx-press-x")
-  val scaleY by animateFloatAsState(targetY, spec, label = "popopx-press-y")
+  val progress by animateFloatAsState(if (live) 1f else 0f, spec, label = "popopx-press")
   return this
     .onSizeChanged { size = it }
     .graphicsLayer {
-      this.scaleX = scaleX
-      this.scaleY = scaleY
+      this.translationX = translationX?.invoke() ?: 0f
+      val p = progress
+      if (p != 0f) {
+        this.scaleX = 1f + (if (size.width > 0) growPx / size.width else 0f) * p
+        this.scaleY = 1f + (if (size.height > 0) growPx / size.height else 0f) * p
+      } else {
+        this.scaleX = 1f
+        this.scaleY = 1f
+      }
     }
 }

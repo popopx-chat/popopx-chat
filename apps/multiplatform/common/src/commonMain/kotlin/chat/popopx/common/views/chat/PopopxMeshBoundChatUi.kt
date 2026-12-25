@@ -87,6 +87,7 @@ fun rememberPopopxMeshChatBinding(chatInfo: ChatInfo?, chatModel: ChatModel): Po
 @Composable
 fun rememberPopopxBridgeIncomingStatus(contactId: Long?): PopopxBridgeIncomingStatus? {
   val id = contactId?.takeIf { it > 0L } ?: return null
+  if (!PopopxBridgeIncomingChats.isBridgeIncoming(id)) return null
   val expiresAt = PopopxBridgeIncomingChats.replyBeaconExpiresAt(id)
   var status by remember(id) {
     mutableStateOf(PopopxBridgeIncomingChats.status(id, System.currentTimeMillis()))

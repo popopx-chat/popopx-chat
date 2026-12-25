@@ -57,12 +57,14 @@ fun ChatListNavLinkView(
   val inProgress = remember { mutableStateOf(false) }
   var progressByTimeout by rememberSaveable { mutableStateOf(false) }
 
-  LaunchedEffect(inProgress.value) {
-    progressByTimeout = if (inProgress.value) {
-      delay(1000)
-      inProgress.value
-    } else {
-      false
+  if (inProgress.value || progressByTimeout) {
+    LaunchedEffect(inProgress.value) {
+      if (inProgress.value) {
+        delay(1000)
+        progressByTimeout = inProgress.value
+      } else {
+        progressByTimeout = false
+      }
     }
   }
 

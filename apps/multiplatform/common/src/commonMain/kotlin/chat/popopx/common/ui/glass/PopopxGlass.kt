@@ -96,58 +96,63 @@ data class PopopxGlassStyle(
  */
 @Composable
 fun PopopxGlassTier.style(tint: Color = PopopxBrand): PopopxGlassStyle {
+  val surface = PopopxSurface
   if (!appPlatform.isAndroid) {
     // The pre-Glisse strata, field for field: Bar/Status/Card/Sheet map onto the new names.
-    return when (this) {
-      PopopxGlassTier.Regular -> PopopxGlassStyle(Color.White.copy(alpha = 0.06f), PopopxSurface.copy(alpha = PopopxGlassFallbackAlpha), 24.dp, 0.35f, Color.Transparent, Color.Transparent, false)
-      PopopxGlassTier.Clear -> PopopxGlassStyle(Color.White.copy(alpha = 0.08f), PopopxSurface.copy(alpha = PopopxGlassFallbackAlpha), 16.dp, 0.28f, Color.Transparent, Color.Transparent, false)
-      PopopxGlassTier.Tinted -> PopopxGlassStyle(Color.White.copy(alpha = 0.06f), PopopxSurface.copy(alpha = PopopxGlassFallbackAlpha), 14.dp, 0.30f, Color.Transparent, Color.Transparent, false)
-      PopopxGlassTier.Elevated -> PopopxGlassStyle(Color.White.copy(alpha = 0.10f), PopopxSurface.copy(alpha = PopopxGlassFallbackAlpha), 20.dp, 0.32f, Color.Transparent, Color.Transparent, false)
+    return remember(this, surface) {
+      when (this) {
+        PopopxGlassTier.Regular -> PopopxGlassStyle(Color.White.copy(alpha = 0.06f), surface.copy(alpha = PopopxGlassFallbackAlpha), 24.dp, 0.35f, Color.Transparent, Color.Transparent, false)
+        PopopxGlassTier.Clear -> PopopxGlassStyle(Color.White.copy(alpha = 0.08f), surface.copy(alpha = PopopxGlassFallbackAlpha), 16.dp, 0.28f, Color.Transparent, Color.Transparent, false)
+        PopopxGlassTier.Tinted -> PopopxGlassStyle(Color.White.copy(alpha = 0.06f), surface.copy(alpha = PopopxGlassFallbackAlpha), 14.dp, 0.30f, Color.Transparent, Color.Transparent, false)
+        PopopxGlassTier.Elevated -> PopopxGlassStyle(Color.White.copy(alpha = 0.10f), surface.copy(alpha = PopopxGlassFallbackAlpha), 20.dp, 0.32f, Color.Transparent, Color.Transparent, false)
+      }
     }
   }
   val dark = isInDarkTheme()
-  val shine = if (dark) 0.13f else 0.30f
-  val edge = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
-  val shadow = if (dark) Color.Black.copy(alpha = 0.38f) else Color(red = 25f / 255f, green = 25f / 255f, blue = 35f / 255f, alpha = 0.12f)
-  return when (this) {
-    PopopxGlassTier.Clear -> PopopxGlassStyle(
-      fill = Color.White.copy(alpha = if (dark) 0.12f else 0.14f),
-      fallback = PopopxSurface.copy(alpha = 0.86f),
-      blur = 0.5.dp,
-      rimShine = shine,
-      edge = edge,
-      shadow = Color.Transparent,
-      topLitRim = true,
-    )
-    PopopxGlassTier.Regular -> PopopxGlassStyle(
-      fill = if (dark) Color(0xFF282828).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.60f),
-      fallback = PopopxSurface.copy(alpha = 0.90f),
-      blur = 16.dp,
-      rimShine = shine,
-      edge = edge,
-      shadow = Color.Transparent,
-      topLitRim = true,
-    )
-    PopopxGlassTier.Tinted -> PopopxGlassStyle(
-      fill = tint.copy(alpha = if (dark) 0.16f else 0.12f).compositeOver(
-        if (dark) Color(0xFF282828).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.60f)
-      ),
-      fallback = PopopxSurface.copy(alpha = 0.90f),
-      blur = 16.dp,
-      rimShine = shine,
-      edge = edge,
-      shadow = Color.Transparent,
-      topLitRim = true,
-    )
-    PopopxGlassTier.Elevated -> PopopxGlassStyle(
-      fill = if (dark) Color(0xFF1C1C1F).copy(alpha = 0.86f) else Color(0xFFFAFAFC).copy(alpha = 0.86f),
-      fallback = PopopxSurface.copy(alpha = 0.94f),
-      blur = 20.dp,
-      rimShine = shine,
-      edge = if (dark) Color.White.copy(alpha = 0.13f) else edge,
-      shadow = shadow,
-      topLitRim = true,
-    )
+  return remember(this, dark, tint, surface) {
+    val shine = if (dark) 0.13f else 0.30f
+    val edge = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.08f)
+    val shadow = if (dark) Color.Black.copy(alpha = 0.38f) else Color(red = 25f / 255f, green = 25f / 255f, blue = 35f / 255f, alpha = 0.12f)
+    when (this) {
+      PopopxGlassTier.Clear -> PopopxGlassStyle(
+        fill = Color.White.copy(alpha = if (dark) 0.12f else 0.14f),
+        fallback = surface.copy(alpha = 0.86f),
+        blur = 0.5.dp,
+        rimShine = shine,
+        edge = edge,
+        shadow = Color.Transparent,
+        topLitRim = true,
+      )
+      PopopxGlassTier.Regular -> PopopxGlassStyle(
+        fill = if (dark) Color(0xFF282828).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.60f),
+        fallback = surface.copy(alpha = 0.90f),
+        blur = 16.dp,
+        rimShine = shine,
+        edge = edge,
+        shadow = Color.Transparent,
+        topLitRim = true,
+      )
+      PopopxGlassTier.Tinted -> PopopxGlassStyle(
+        fill = tint.copy(alpha = if (dark) 0.16f else 0.12f).compositeOver(
+          if (dark) Color(0xFF282828).copy(alpha = 0.62f) else Color.White.copy(alpha = 0.60f)
+        ),
+        fallback = surface.copy(alpha = 0.90f),
+        blur = 16.dp,
+        rimShine = shine,
+        edge = edge,
+        shadow = Color.Transparent,
+        topLitRim = true,
+      )
+      PopopxGlassTier.Elevated -> PopopxGlassStyle(
+        fill = if (dark) Color(0xFF1C1C1F).copy(alpha = 0.86f) else Color(0xFFFAFAFC).copy(alpha = 0.86f),
+        fallback = surface.copy(alpha = 0.94f),
+        blur = 20.dp,
+        rimShine = shine,
+        edge = if (dark) Color.White.copy(alpha = 0.13f) else edge,
+        shadow = shadow,
+        topLitRim = true,
+      )
+    }
   }
 }
 
@@ -218,7 +223,7 @@ fun PopopxGlassSurface(
   content: @Composable BoxScope.() -> Unit,
 ) {
   val style = tier.style(tint)
-  val shape = RoundedCornerShape(cornerRadius)
+  val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
   val realtime = backdrop != null && backdropOrigin.isSpecified && popopxGlassRealtimeSupported()
   var surfaceOrigin by remember { mutableStateOf(Offset.Unspecified) }
   // Soft diffuse layered shadow: two low-alpha shadows under the glass, Android only (desktop's
@@ -286,17 +291,32 @@ fun Modifier.popopxGlassRimOverlay(
   popopxGlassRimRing(cornerRadius.toPx(), shine, edge, topLit)
 }
 
+private val PopopxGlassRimTopLitBrushStrong = Brush.verticalGradient(
+  0f to Color.White.copy(alpha = 0.30f),
+  0.45f to Color.White.copy(alpha = 0.30f * 0.28f),
+  1f to Color.White.copy(alpha = 0f),
+)
+private val PopopxGlassRimTopLitBrushSoft = Brush.verticalGradient(
+  0f to Color.White.copy(alpha = 0.13f),
+  0.45f to Color.White.copy(alpha = 0.13f * 0.28f),
+  1f to Color.White.copy(alpha = 0f),
+)
+
 private fun DrawScope.popopxGlassRimRing(cornerRadiusPx: Float, shine: Float, edge: Color, topLit: Boolean) {
   val corner = CornerRadius(cornerRadiusPx, cornerRadiusPx)
   if (shine > 0f) {
     val stroke = (if (topLit) 1.22.dp else 1.dp).toPx()
     val brush = if (topLit) {
       // Lit at the top edge, gone by the flanks: a vertical fall-off, not a full outline.
-      Brush.verticalGradient(
-        0f to Color.White.copy(alpha = shine),
-        0.45f to Color.White.copy(alpha = shine * 0.28f),
-        1f to Color.White.copy(alpha = 0f),
-      )
+      when (shine) {
+        0.30f -> PopopxGlassRimTopLitBrushStrong
+        0.13f -> PopopxGlassRimTopLitBrushSoft
+        else -> Brush.verticalGradient(
+          0f to Color.White.copy(alpha = shine),
+          0.45f to Color.White.copy(alpha = shine * 0.28f),
+          1f to Color.White.copy(alpha = 0f),
+        )
+      }
     } else {
       Brush.linearGradient(
         colors = listOf(

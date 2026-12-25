@@ -1224,22 +1224,21 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
   val supporterBannerTapped = remember { appPrefs.supporterBannerTapped.state }
   val activeFilter = remember { chatModel.activeChatTagFilter }
 
-  LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-    val currentIndex = listState.firstVisibleItemIndex
-    val currentScrollOffset = listState.firstVisibleItemScrollOffset
+  LaunchedEffect(listState) {
     val threshold = 25
-
-    scrollDirection = when {
-      currentIndex > previousIndex -> ScrollDirection.Down
-      currentIndex < previousIndex -> ScrollDirection.Up
-      currentScrollOffset > previousScrollOffset + threshold -> ScrollDirection.Down
-      currentScrollOffset < previousScrollOffset - threshold -> ScrollDirection.Up
-      currentScrollOffset == previousScrollOffset -> ScrollDirection.Idle
-      else -> scrollDirection
-    }
-
-    previousIndex = currentIndex
-    previousScrollOffset = currentScrollOffset
+    snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+      .collect { (currentIndex, currentScrollOffset) ->
+        scrollDirection = when {
+          currentIndex > previousIndex -> ScrollDirection.Down
+          currentIndex < previousIndex -> ScrollDirection.Up
+          currentScrollOffset > previousScrollOffset + threshold -> ScrollDirection.Down
+          currentScrollOffset < previousScrollOffset - threshold -> ScrollDirection.Up
+          currentScrollOffset == previousScrollOffset -> ScrollDirection.Idle
+          else -> scrollDirection
+        }
+        previousIndex = currentIndex
+        previousScrollOffset = currentScrollOffset
+      }
   }
 
   DisposableEffect(Unit) {

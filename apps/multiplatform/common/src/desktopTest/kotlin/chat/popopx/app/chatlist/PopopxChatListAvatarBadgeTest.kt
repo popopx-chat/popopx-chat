@@ -21,12 +21,14 @@ import chat.popopx.common.model.GroupType
 import chat.popopx.common.model.LocalProfile
 import chat.popopx.common.model.NoteFolder
 import chat.popopx.common.model.PublicGroupProfile
+import chat.popopx.common.platform.base64ToBitmap
 import chat.popopx.common.views.chatlist.PopopxChatListAvatar
 import chat.popopx.common.views.chatlist.PopopxChatListAvatarChannelTag
 import chat.popopx.common.views.chatlist.PopopxChatListAvatarContactFallbackTag
 import chat.popopx.common.views.chatlist.PopopxChatListAvatarContactImageTag
 import chat.popopx.common.views.chatlist.PopopxChatListAvatarGroupTag
 import chat.popopx.common.views.chatlist.PopopxChatListAvatarKind
+import chat.popopx.common.views.chatlist.PopopxChatListCachedBitmapCapacity
 import chat.popopx.common.views.chatlist.PopopxChatListAvatarLocalTag
 import chat.popopx.common.views.chatlist.PopopxChatListAvatarSize
 import chat.popopx.common.views.chatlist.PopopxChatListUnreadBadge
@@ -40,6 +42,7 @@ import chat.popopx.common.views.chatlist.PopopxChatListUnreadBadgeTextTag
 import chat.popopx.common.views.chatlist.popopxChatListAvatarKind
 import chat.popopx.common.views.chatlist.popopxChatListAvatarStyle
 import chat.popopx.common.views.chatlist.popopxChatListAvatarTag
+import chat.popopx.common.views.chatlist.popopxChatListCachedImageBitmap
 import chat.popopx.common.views.chatlist.popopxChatListUnreadBadgeShape
 import chat.popopx.common.views.chatlist.popopxChatListUnreadBadgeStyle
 import chat.popopx.common.views.chatlist.popopxChatListUnreadBadgeText
@@ -52,6 +55,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private object AvatarBadgeInstantMotion : MotionDurationScale {
@@ -218,6 +222,15 @@ class PopopxChatListAvatarBadgeTest {
       popopxChatListAvatarStyle(PopopxChatListAvatarKind.Channel, isDark = false).container,
       popopxChatListAvatarStyle(PopopxChatListAvatarKind.Channel, isDark = true).container,
     )
+    for (kind in PopopxChatListAvatarKind.entries) {
+      for (dark in listOf(false, true)) {
+        assertSame(
+          popopxChatListAvatarStyle(kind, dark),
+          popopxChatListAvatarStyle(kind, dark),
+          "avatar style must be a cached object for $kind dark=$dark",
+        )
+      }
+    }
   }
 
   @Test
@@ -255,6 +268,13 @@ class PopopxChatListAvatarBadgeTest {
     assertEquals(PopopxChatListUnreadBadgeDarkOutline, dark.outline)
     assertNotEquals(light.fill, dark.fill)
     assertNotEquals(light.outline, dark.outline)
+    assertSame(light, popopxChatListUnreadBadgeStyle(isDark = false))
+    assertSame(dark, popopxChatListUnreadBadgeStyle(isDark = true))
+    assertSame(
+      popopxChatListUnreadBadgeShape("12"),
+      popopxChatListUnreadBadgeShape("99+"),
+      "multi-digit badges must share the cached capsule shape",
+    )
   }
 
   @Test
@@ -291,6 +311,37 @@ class PopopxChatListAvatarBadgeTest {
   }
 
   @Test
+  fun avatarBitmapCacheDecodesOnceAndReusesTheBitmap() {
+    val decodedBitmap = base64ToBitmap(avatarPngBase64)
+    var decodes = 0
+    val decode: (String) -> androidx.compose.ui.graphics.ImageBitmap? = {
+      decodes += 1
+      decodedBitmap
+    }
+    val key = "avatar-cache-hit-${System.nanoTime()}"
+    assertSame(decodedBitmap, popopxChatListCachedImageBitmap(key, decode))
+    assertSame(decodedBitmap, popopxChatListCachedImageBitmap(key, decode))
+    assertEquals(1, decodes, "a cached avatar must not be decoded again on recomposition or row recycling")
+  }
+
+  @Test
+  fun avatarBitmapCacheIsBoundedAndEvictsOldEntries() {
+    val decodedBitmap = base64ToBitmap(avatarPngBase64)
+    var decodes = 0
+    val decode: (String) -> androidx.compose.ui.graphics.ImageBitmap? = {
+      decodes += 1
+      decodedBitmap
+    }
+    val prefix = "avatar-cache-evict-${System.nanoTime()}-"
+    val keys = (0..PopopxChatListCachedBitmapCapacity).map { prefix + it }
+    keys.forEach { key -> assertSame(decodedBitmap, popopxChatListCachedImageBitmap(key, decode)) }
+    val fillDecodes = keys.size
+    assertEquals(fillDecodes, decodes)
+    assertSame(decodedBitmap, popopxChatListCachedImageBitmap(keys.first(), decode))
+    assertEquals(fillDecodes + 1, decodes, "the oldest entry must be evicted once the cache is at capacity")
+  }
+
+  @Test
   fun chatPreviewWiresAndroidAvatarBadgeAndDropsTrailingNumericBadge() {
     fun stripped(relative: String): String = repoFile(relative).readText()
       .replace(Regex("/\\*[\\s\\S]*?\\*/"), " ")
@@ -303,6 +354,8 @@ class PopopxChatListAvatarBadgeTest {
       "Alignment.TopEnd",
       "offset(x = 4.dp, y = (-4).dp)",
       "else if (!appPlatform.isAndroid)",
+      "popopxChatListCachedImageBitmap(mc.preview.image)",
+      "popopxChatListCachedImageBitmap(image)",
     )) {
       assertTrue(token in preview, "ChatPreviewView must wire $token")
     }

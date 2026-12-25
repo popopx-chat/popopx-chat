@@ -37,6 +37,7 @@ import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -240,25 +241,27 @@ fun PopopxBadgeCapsule(
   val reduced = popopxReducedMotion()
 
   // Symbol-level decorations only (`:193-221`): breathing for the trial, rotation for the lit
-  // route. Both sit inside the disc; the capsule container itself never moves.
-  val breath = if (state == PopopxBadgeCapsuleState.TRIAL_PULSING && !reduced) {
+  // route. Both sit inside the disc; the capsule container itself never moves. The animated values
+  // stay as State and are read inside graphicsLayer, so each animation frame invalidates only the
+  // layer draw instead of recomposing the capsule.
+  val breath: State<Float> = if (state == PopopxBadgeCapsuleState.TRIAL_PULSING && !reduced) {
     val transition = rememberInfiniteTransition(label = "popopx-capsule-breath")
     transition.animateFloat(
       initialValue = 1f,
       targetValue = 0.45f,
       animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
       label = "popopx-capsule-breath-alpha"
-    ).value
-  } else 1f
-  val spin = if (state == PopopxBadgeCapsuleState.ACTIVE_LIT && !reduced) {
+    )
+  } else remember { mutableStateOf(1f) }
+  val spin: State<Float> = if (state == PopopxBadgeCapsuleState.ACTIVE_LIT && !reduced) {
     val transition = rememberInfiniteTransition(label = "popopx-capsule-spin")
     transition.animateFloat(
       initialValue = 0f,
       targetValue = 360f,
       animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
       label = "popopx-capsule-spin-angle"
-    ).value
-  } else 0f
+    )
+  } else remember { mutableStateOf(0f) }
 
   val secondary = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary)
   val chipFill = when (state) {
@@ -330,8 +333,8 @@ fun PopopxBadgeCapsule(
             Modifier
               .size(PopopxSize.iconXs)
               .graphicsLayer {
-                alpha = breath
-                rotationZ = spin
+                alpha = breath.value
+                rotationZ = spin.value
               },
             tint = chipInk,
           )

@@ -17,11 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.platform.onRightClick
@@ -35,6 +35,11 @@ import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.helpers.*
 import dev.icerock.moko.resources.compose.painterResource
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private val PopopxChatListRowShape = RoundedCornerShape(16.dp)
+private val PopopxChatListRowSwipeSlotWidth = 64.dp
+private val PopopxChatListRowGlassCornerRadius = 16.dp
 
 // The row is a card, as on iOS (`PopopxChatRow` in ChatsListView.swift: card radius 16, 0.5 hairline,
 // padding 12, gutter/space2XS insets). Long-press opens the dropdown menu; horizontal swipes reveal
@@ -53,7 +58,7 @@ actual fun ChatListNavLinkLayout(
   leadingActions: List<PopopxSwipeAction>,
   trailingActions: List<PopopxSwipeAction>,
 ) {
-  val shape = RoundedCornerShape(16.dp)
+  val shape = PopopxChatListRowShape
   val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
   val rtlSign = if (rtl) -1f else 1f
   val scope = rememberCoroutineScope()
@@ -63,31 +68,37 @@ actual fun ChatListNavLinkLayout(
   // swipe panels underneath cannot ghost through at rest, so the glass read comes from the wash,
   // the lit top rim and the outer hairline rather than from backdrop sampling.
   val cardGlass = PopopxGlassTier.Regular.style()
-  val settle: (Float) -> Unit = { target -> scope.launch { offset.animateTo(target, tween(160)) } }
-  val close = { settle(0f) }
+  val translationX = remember(offset, rtlSign) { { offset.value * rtlSign } }
+  val settle: (Float) -> Unit = remember(scope, offset) {
+    { target -> scope.launch { offset.animateTo(target, tween(160)) } }
+  }
+  val close = remember(settle) { { settle(0f) } }
   val swipable = !disabled && (leadingActions.isNotEmpty() || trailingActions.isNotEmpty())
+  val leadingCount = leadingActions.size
+  val trailingCount = trailingActions.size
+  val revealSide by remember(offset) {
+    derivedStateOf {
+      val value = offset.value
+      if (value > 0f) 1 else if (value < 0f) -1 else 0
+    }
+  }
+  val showLeading = revealSide > 0 && leadingCount > 0
+  val showTrailing = revealSide < 0 && trailingCount > 0
 
-  BoxWithConstraints(
+  Box(
     Modifier
       .fillMaxWidth()
       .padding(horizontal = 16.dp, vertical = 4.dp)
   ) {
-    val maxPanel = maxWidth * 0.78f
-    val leadingWidth = if (leadingActions.isEmpty()) 0.dp else minOf(64.dp * leadingActions.size, maxPanel)
-    val trailingWidth = if (trailingActions.isEmpty()) 0.dp else minOf(64.dp * trailingActions.size, maxPanel)
-    val leadingPx = with(LocalDensity.current) { leadingWidth.toPx() }
-    val trailingPx = with(LocalDensity.current) { trailingWidth.toPx() }
-
-    Box(Modifier.clip(shape)) {
-      // Panels sit under the card; at rest the opaque card covers them completely.
-      if (leadingActions.isNotEmpty()) {
-        Box(Modifier.matchParentSize()) {
-          Row(
-            Modifier
-              .align(Alignment.CenterStart)
-              .width(leadingWidth)
-              .fillMaxHeight()
-          ) {
+    Layout(
+      modifier = Modifier
+        .fillMaxWidth()
+        .clip(shape),
+      content = {
+        // Panels only enter composition while a swipe is revealed; at rest rows pay no extra
+        // subcomposition or measurement for the action slots hidden behind the card.
+        if (showLeading) {
+          Row(Modifier.fillMaxHeight()) {
             leadingActions.forEach { action ->
               PopopxSwipeSlot(action, Modifier.weight(1f)) {
                 close()
@@ -96,15 +107,8 @@ actual fun ChatListNavLinkLayout(
             }
           }
         }
-      }
-      if (trailingActions.isNotEmpty()) {
-        Box(Modifier.matchParentSize()) {
-          Row(
-            Modifier
-              .align(Alignment.CenterEnd)
-              .width(trailingWidth)
-              .fillMaxHeight()
-          ) {
+        if (showTrailing) {
+          Row(Modifier.fillMaxHeight()) {
             trailingActions.forEach { action ->
               PopopxSwipeSlot(action, Modifier.weight(1f)) {
                 close()
@@ -113,63 +117,97 @@ actual fun ChatListNavLinkLayout(
             }
           }
         }
-      }
-      Box(
-        Modifier
-          .graphicsLayer { translationX = offset.value * rtlSign }
-          .popopxSpringPress(pressSource)
-          .clip(shape)
-          .then(
-            if (!disabled) Modifier
-              .combinedClickable(
-                interactionSource = pressSource,
-                indication = LocalIndication.current,
-                onClick = { if (offset.value != 0f) close() else click() },
-                onLongClick = { if (offset.value != 0f) close() else showMenu.value = true },
-              )
-              .onRightClick { showMenu.value = true }
-            else Modifier
-          )
-          .then(
-            if (swipable) Modifier.pointerInput(leadingPx, trailingPx) {
-              detectHorizontalDragGestures(
-                onDragEnd = {
-                  val target = when {
-                    offset.value > leadingPx * 0.35f -> leadingPx
-                    offset.value < -trailingPx * 0.35f -> -trailingPx
-                    else -> 0f
-                  }
-                  scope.launch { offset.animateTo(target, tween(160)) }
-                },
-                onDragCancel = { scope.launch { offset.animateTo(0f, tween(160)) } },
-                onHorizontalDrag = { change, dragAmount ->
-                  change.consume()
-                  scope.launch { offset.snapTo((offset.value + dragAmount * rtlSign).coerceIn(-trailingPx, leadingPx)) }
-                }
-              )
-            } else Modifier
-          )
-      ) {
-        Row(
-          modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colors.surface, shape)
-            .background(cardGlass.fill, shape)
-            .popopxGlassRim(
-              cornerRadius = 16.dp,
-              shine = cardGlass.rimShine,
-              edge = cardGlass.edge,
-              topLit = cardGlass.topLitRim,
+        Box(
+          Modifier
+            .popopxSpringPress(pressSource, translationX = translationX)
+            .clip(shape)
+            .then(
+              if (!disabled) Modifier
+                .combinedClickable(
+                  interactionSource = pressSource,
+                  indication = LocalIndication.current,
+                  onClick = { if (offset.value != 0f) close() else click() },
+                  onLongClick = { if (offset.value != 0f) close() else showMenu.value = true },
+                )
+                .onRightClick { showMenu.value = true }
+              else Modifier
             )
-            .padding(12.dp),
-          verticalAlignment = Alignment.Top
+            .then(
+              if (swipable) Modifier.pointerInput(leadingCount, trailingCount, rtlSign) {
+                fun panelBounds(): Pair<Float, Float> {
+                  val maxPanel = size.width * 0.78f
+                  val slotPx = PopopxChatListRowSwipeSlotWidth.toPx()
+                  val leadingPx = if (leadingCount == 0) 0f else minOf(slotPx * leadingCount, maxPanel)
+                  val trailingPx = if (trailingCount == 0) 0f else minOf(slotPx * trailingCount, maxPanel)
+                  return leadingPx to trailingPx
+                }
+                detectHorizontalDragGestures(
+                  onDragEnd = {
+                    val (leadingPx, trailingPx) = panelBounds()
+                    val target = when {
+                      offset.value > leadingPx * 0.35f -> leadingPx
+                      offset.value < -trailingPx * 0.35f -> -trailingPx
+                      else -> 0f
+                    }
+                    scope.launch { offset.animateTo(target, tween(160)) }
+                  },
+                  onDragCancel = { scope.launch { offset.animateTo(0f, tween(160)) } },
+                  onHorizontalDrag = { change, dragAmount ->
+                    change.consume()
+                    val (leadingPx, trailingPx) = panelBounds()
+                    scope.launch { offset.snapTo((offset.value + dragAmount * rtlSign).coerceIn(-trailingPx, leadingPx)) }
+                  }
+                )
+              } else Modifier
+            )
         ) {
-          chatLinkPreview()
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .background(MaterialTheme.colors.surface, shape)
+              .background(cardGlass.fill, shape)
+              .popopxGlassRim(
+                cornerRadius = PopopxChatListRowGlassCornerRadius,
+                shine = cardGlass.rimShine,
+                edge = cardGlass.edge,
+                topLit = cardGlass.topLitRim,
+              )
+              .padding(12.dp),
+            verticalAlignment = Alignment.Top
+          ) {
+            chatLinkPreview()
+          }
         }
       }
-      if (dropdownMenuItems != null) {
-        DefaultDropdownMenu(showMenu, dropdownMenuItems = dropdownMenuItems)
+    ) { measurables, constraints ->
+      val card = measurables.last().measure(constraints)
+      val cardWidth = card.width
+      val cardHeight = card.height
+      val slotPx = PopopxChatListRowSwipeSlotWidth.roundToPx()
+      val maxPanelPx = (cardWidth * 0.78f).roundToInt()
+      var index = 0
+      val leadingPlaceable = if (showLeading) {
+        measurables[index++].measure(
+          Constraints.fixed(minOf(slotPx * leadingCount, maxPanelPx), cardHeight)
+        )
+      } else {
+        null
       }
+      val trailingPlaceable = if (showTrailing) {
+        measurables[index++].measure(
+          Constraints.fixed(minOf(slotPx * trailingCount, maxPanelPx), cardHeight)
+        )
+      } else {
+        null
+      }
+      layout(cardWidth, cardHeight) {
+        leadingPlaceable?.placeRelative(0, 0)
+        trailingPlaceable?.placeRelative(cardWidth - trailingPlaceable.width, 0)
+        card.placeRelative(0, 0)
+      }
+    }
+    if (dropdownMenuItems != null) {
+      DefaultDropdownMenu(showMenu, dropdownMenuItems = dropdownMenuItems)
     }
   }
 }
