@@ -468,7 +468,11 @@ struct ProfileQRCodeSheet: View {
         invite = nil
         qrBitmap = nil
         mintFailure = nil
-        guard let minted = await PopopxInviteLink.mintOneTime(incognito: incognitoGroupDefault.get(), forceNew: forceNew) else {
+        guard let minted = await PopopxInviteLink.mintOneTime(
+            incognito: incognitoGroupDefault.get(),
+            forceNew: forceNew,
+            profileCard: true
+        ) else {
             mintFailure = Copy.mintFailedNote
             logger.error("POPOPX profile QR: the one-time connection link could not be created (apiAddContact returned nil)")
             PopopxHaptics.notice(.error)

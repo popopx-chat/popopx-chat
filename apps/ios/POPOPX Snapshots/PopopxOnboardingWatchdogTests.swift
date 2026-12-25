@@ -1474,4 +1474,24 @@ final class PopopxOnboardingReturnToIdentityTests: XCTestCase {
         XCTAssertTrue(code.contains("apiUpdateProfile(profile: profile, reportError: false)"))
         XCTAssertTrue(code.contains("ChatModel.shared.updateCurrentUser(updatedProfile)"))
     }
+
+    func testReturningToStepOneResetsScrollToTheTopAnchorAndHidesTheKeyboard() throws {
+        let code = try source("apps/ios/Shared/Views/Onboarding/CreateProfile.swift")
+        XCTAssertTrue(code.contains("ScrollViewReader { proxy in"))
+        XCTAssertTrue(code.contains("private static let topAnchorId = \"onboarding-identity-top\""))
+        XCTAssertTrue(code.contains(".id(Self.topAnchorId)"))
+        XCTAssertTrue(code.contains(".onChange(of: scrollResetToken) { _, _ in"))
+        XCTAssertTrue(code.contains("proxy.scrollTo(Self.topAnchorId, anchor: .top)"))
+
+        let resetStart = try XCTUnwrap(code.range(of: "private func resetAfterReturnFromNetworkStep()")?.lowerBound)
+        let resetEnd = try XCTUnwrap(code.range(of: "private func saveIncognitoDefault()", range: resetStart..<code.endIndex)?.lowerBound)
+        let reset = String(code[resetStart..<resetEnd])
+        XCTAssertTrue(reset.contains("hideKeyboard()"), "returning to step 1 must dismiss the keyboard before resetting the scroll position")
+        XCTAssertTrue(reset.contains("scrollResetToken &+= 1"))
+        XCTAssertLessThan(
+            try XCTUnwrap(reset.range(of: "hideKeyboard()")?.lowerBound),
+            try XCTUnwrap(reset.range(of: "scrollResetToken &+= 1")?.lowerBound),
+            "the keyboard dismisses before the scroll reset token fires the top-anchor scroll"
+        )
+    }
 }

@@ -1437,6 +1437,90 @@ final class PopopxContactLinkCreationGate {
     }
 }
 
+struct PopopxProfileCardPendingCleanupPlan: Equatable {
+    let deleteIds: [Int64]
+    let retainedTrackedIds: Set<Int64>
+}
+
+/// Chooses which previously tracked profile-card placeholder rows to remove when a card mints
+/// a fresh code. Only ids this device recorded as profile-card rows are eligible, and only while
+/// they are still pending one-time invitations; direct contacts and ordinary external invites are
+/// absent from `trackedIds` (or not pending one-time rows) and are never touched.
+enum PopopxProfileCardPendingCleanup {
+    static func plan(
+        trackedIds: Set<Int64>,
+        pendingConnections: [PendingContactConnection],
+        newConnectionId: Int64,
+        adoptNew: Bool
+    ) -> PopopxProfileCardPendingCleanupPlan {
+        var tracked = trackedIds
+        if adoptNew {
+            tracked.insert(newConnectionId)
+        }
+        let deletableIds = Set(
+            pendingConnections
+                .filter { $0.initiated && $0.groupLinkId == nil }
+                .map(\.pccConnId)
+        )
+        let staleIds = tracked.subtracting([newConnectionId])
+        let deleteIds = staleIds.intersection(deletableIds).sorted()
+        // Stale tracked ids that are no longer pending one-time rows (connected, deleted or a
+        // different chat type) are forgotten; the current row stays tracked when this card owns it.
+        let retained = tracked.intersection([newConnectionId])
+        return PopopxProfileCardPendingCleanupPlan(deleteIds: deleteIds, retainedTrackedIds: retained)
+    }
+}
+
+/// The ids of pending connection rows created by "My Contact QR" and still owned by that card.
+/// The persisted set lets a later `New code` clean rows minted in an earlier sheet opening or
+/// app launch without ever touching ordinary external invites.
+@MainActor
+enum PopopxProfileCardPendingTracker {
+    static let defaultsKey = "POPOPXProfileCardPendingConnectionIds"
+
+    static func trackedIds(defaults: UserDefaults = .standard) -> Set<Int64> {
+        Set((defaults.array(forKey: defaultsKey) as? [NSNumber] ?? []).map(\.int64Value))
+    }
+
+    static func save(_ ids: Set<Int64>, defaults: UserDefaults = .standard) {
+        defaults.set(ids.sorted().map { NSNumber(value: $0) }, forKey: defaultsKey)
+    }
+
+    static func handleMintedConnection(
+        _ connection: PendingContactConnection,
+        forceNew: Bool,
+        didRun: Bool,
+        defaults: UserDefaults = .standard
+    ) async {
+        let tracked = trackedIds(defaults: defaults)
+        let pending = ChatModel.shared.chats.compactMap { chat -> PendingContactConnection? in
+            if case let .contactConnection(conn) = chat.chatInfo { return conn }
+            return nil
+        }
+        let adoptNew = forceNew || didRun
+        let plan = PopopxProfileCardPendingCleanup.plan(
+            trackedIds: tracked,
+            pendingConnections: pending,
+            newConnectionId: connection.pccConnId,
+            adoptNew: adoptNew
+        )
+        var retained = plan.retainedTrackedIds
+        for id in plan.deleteIds {
+            do {
+                try await apiDeleteChat(type: .contactConnection, id: id, chatDeleteMode: .full(notify: false))
+                ChatModel.shared.removeChat(":\(id)")
+                logger.debug("POPOPX profile QR: removed stale pending connection :\(id)")
+            } catch {
+                logger.error("POPOPX profile QR: removing stale pending connection :\(id) failed: \(responseError(error))")
+                retained.insert(id)
+            }
+        }
+        if retained != tracked {
+            save(retained, defaults: defaults)
+        }
+    }
+}
+
 func popopxReusablePendingInvite(incognito: Bool) -> (CreatedConnLink, PendingContactConnection)? {
     let refs = ChatModel.shared.systemConfigChatRefs()
     for chat in ChatModel.shared.chats {
@@ -1454,7 +1538,8 @@ func popopxReusablePendingInvite(incognito: Bool) -> (CreatedConnLink, PendingCo
 func apiAddContact(
     incognito: Bool,
     forceNew: Bool = false,
-    reusePending: Bool = false
+    reusePending: Bool = false,
+    profileCard: Bool = false
 ) async -> (CreatedConnLink, PendingContactConnection)? {
     guard let userId = ChatModel.shared.currentUser?.userId else {
         logger.error("apiAddContact: no current user")
@@ -1483,7 +1568,16 @@ func apiAddContact(
             return nil
         }
     )
-    if let pair = outcome.pair { return pair }
+    if let pair = outcome.pair {
+        if profileCard {
+            await PopopxProfileCardPendingTracker.handleMintedConnection(
+                pair.1,
+                forceNew: forceNew,
+                didRun: outcome.didRun
+            )
+        }
+        return pair
+    }
     // One popup from the command owner, after every attempt failed, with copy that names no server.
     if outcome.didRun {
         await MainActor.run {

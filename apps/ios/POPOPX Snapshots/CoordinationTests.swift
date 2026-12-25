@@ -946,6 +946,130 @@ final class PopopxContactLinkCreationGateTests: XCTestCase {
     }
 }
 
+// MARK: - Profile card pending-row cleanup (Bug 4 regression)
+
+final class PopopxProfileCardPendingCleanupTests: XCTestCase {
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+
+    private func source(_ relativePath: String) throws -> String {
+        let url = Self.repoRoot.appendingPathComponent(relativePath)
+        return PopopxHealthPrivacyTests.strippingComments(try String(contentsOf: url, encoding: .utf8))
+    }
+
+    private func pending(
+        _ id: Int64,
+        status: ConnStatus = .new,
+        viaContactUri: Bool = false,
+        groupLinkId: String? = nil
+    ) -> PendingContactConnection {
+        var connection = PendingContactConnection.getSampleData(status, viaContactUri: viaContactUri)
+        connection.pccConnId = id
+        connection.groupLinkId = groupLinkId
+        connection.connLinkInv = CreatedConnLink(
+            connFullLink: "https://smp1.example.invalid/a#pending-\(id)",
+            connShortLink: nil
+        )
+        return connection
+    }
+
+    func testForceNewPlanDeletesOnlyPreviousProfileCardPendingRows() {
+        let pending = [
+            self.pending(101),
+            self.pending(102),
+            self.pending(103),
+            self.pending(200),
+            self.pending(201, viaContactUri: true),
+            self.pending(202, status: .joined),
+            self.pending(203, groupLinkId: "group-link")
+        ]
+        let plan = PopopxProfileCardPendingCleanup.plan(
+            trackedIds: [101, 102, 103, 999],
+            pendingConnections: pending,
+            newConnectionId: 103,
+            adoptNew: true
+        )
+        XCTAssertEqual(plan.deleteIds, [101, 102], "only tracked old profile-card pending rows are deleted")
+        XCTAssertEqual(plan.retainedTrackedIds, [103], "the freshly minted card row is the only one kept")
+        XCTAssertFalse(plan.deleteIds.contains(200), "an ordinary external one-time invite must never be touched")
+        XCTAssertFalse(plan.deleteIds.contains(201), "an incoming via-contact-URI invitation must never be touched")
+        XCTAssertFalse(plan.deleteIds.contains(202), "a non-pending connection must never be touched")
+        XCTAssertFalse(plan.deleteIds.contains(203), "a group-link pending row must never be touched")
+    }
+
+    func testReusingAnOrdinaryExternalInviteDoesNotAdoptIt() {
+        let pending = [self.pending(200)]
+        let reused = PopopxProfileCardPendingCleanup.plan(
+            trackedIds: [],
+            pendingConnections: pending,
+            newConnectionId: 200,
+            adoptNew: false
+        )
+        XCTAssertTrue(reused.deleteIds.isEmpty)
+        XCTAssertTrue(reused.retainedTrackedIds.isEmpty, "a cached link minted by another flow is not owned by the profile card")
+
+        let owned = PopopxProfileCardPendingCleanup.plan(
+            trackedIds: [],
+            pendingConnections: pending,
+            newConnectionId: 200,
+            adoptNew: true
+        )
+        XCTAssertTrue(owned.deleteIds.isEmpty)
+        XCTAssertEqual(owned.retainedTrackedIds, [200], "a row actually minted for the card becomes its current row")
+    }
+
+    func testRepeatedNewCodesAlwaysLeaveOneProfileCardPendingRow() {
+        var tracked: Set<Int64> = []
+        var pending = [self.pending(1)]
+        var plan = PopopxProfileCardPendingCleanup.plan(
+            trackedIds: tracked,
+            pendingConnections: pending,
+            newConnectionId: 1,
+            adoptNew: true
+        )
+        tracked = plan.retainedTrackedIds
+        XCTAssertEqual(tracked, [1])
+
+        for next in Int64(2)...Int64(5) {
+            pending.append(self.pending(next))
+            plan = PopopxProfileCardPendingCleanup.plan(
+                trackedIds: tracked,
+                pendingConnections: pending,
+                newConnectionId: next,
+                adoptNew: true
+            )
+            pending.removeAll { plan.deleteIds.contains($0.pccConnId) }
+            tracked = plan.retainedTrackedIds
+            XCTAssertEqual(tracked, [next])
+            XCTAssertEqual(pending.count, 1, "after New code the list must contain only the current profile-card placeholder")
+        }
+    }
+
+    func testMintForceNewWiresProfileCardCleanupToTheSheet() throws {
+        let sheet = try source("apps/ios/Shared/Features/PersonalProfile/ProfileQRCodeSheet.swift")
+        XCTAssertEqual(sheet.components(separatedBy: "await mint(forceNew: true)").count - 1, 2, "Retry and New code both force a fresh code")
+        XCTAssertTrue(sheet.contains("profileCard: true"))
+
+        let invite = try source("apps/ios/Shared/Navigation/PopopxTelemetryHeader.swift")
+        XCTAssertTrue(invite.contains("profileCard: Bool = false"))
+        XCTAssertTrue(invite.contains("reusePending: true, profileCard: profileCard"))
+
+        let api = try source("apps/ios/Shared/Model/POPOPXAPI.swift")
+        XCTAssertTrue(api.contains("profileCard: Bool = false"))
+        XCTAssertTrue(api.contains("PopopxProfileCardPendingTracker.handleMintedConnection("))
+        let start = try XCTUnwrap(api.range(of: "enum PopopxProfileCardPendingCleanup")?.lowerBound)
+        let end = try XCTUnwrap(api.range(of: "func popopxReusablePendingInvite", range: start..<api.endIndex)?.lowerBound)
+        let cleanup = String(api[start..<end])
+        XCTAssertTrue(cleanup.contains("apiDeleteChat(type: .contactConnection, id: id, chatDeleteMode: .full(notify: false))"))
+        XCTAssertTrue(cleanup.contains("ChatModel.shared.removeChat(\":\\(id)\")"))
+        XCTAssertFalse(cleanup.contains("apiDeleteContact"), "real established contacts must never be deleted")
+        XCTAssertFalse(cleanup.contains("type: .direct"), "direct contact chats must never be deleted")
+    }
+}
+
 // MARK: - Device QA defect source tripwires (Bugs 3 and 4)
 
 final class PopopxDualDeviceFixSourceTests: XCTestCase {
@@ -1038,7 +1162,7 @@ final class PopopxDualDeviceFixSourceTests: XCTestCase {
         XCTAssertTrue(gateAndApi.contains(".apiAddContact(userId: userId, incognito: incognito)"))
 
         let invite = try source("apps/ios/Shared/Navigation/PopopxTelemetryHeader.swift")
-        XCTAssertTrue(invite.contains("apiAddContact(incognito: incognito, forceNew: forceNew, reusePending: true)"))
+        XCTAssertTrue(invite.contains("apiAddContact(incognito: incognito, forceNew: forceNew, reusePending: true, profileCard: profileCard)"))
         let newChat = try source("apps/ios/Shared/Views/NewChat/NewChatView.swift")
         XCTAssertTrue(newChat.contains("apiAddContact(incognito: incognitoGroupDefault.get(), reusePending: true)"))
         XCTAssertTrue(newChat.contains("timeout: PopopxTimeouts.contactLinkCreateFence"))

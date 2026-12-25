@@ -277,6 +277,7 @@ struct CreateFirstProfile: View {
     @State private var didCompleteProfileCreation = false
     @State private var isAdvancingExistingProfile = false
     @State private var savedIncognitoDefault = false
+    @State private var scrollResetToken = 0
     @StateObject private var creation: PopopxOnboardingProfileCreation
 
     @MainActor
@@ -287,6 +288,7 @@ struct CreateFirstProfile: View {
 
     // Onboarding screen 2: create the first anonymous identity.
     private static let avatarSize: CGFloat = 112
+    private static let topAnchorId = "onboarding-identity-top"
     private static let nextButtonId = "onboarding-identity-next"
     private static let avatarTints: [Color] = [
         PopopxPalette.brand,
@@ -340,10 +342,19 @@ struct CreateFirstProfile: View {
                     .padding(.top, compact ? PopopxMetrics.spaceS : PopopxMetrics.spaceM)
                     .padding(.bottom, PopopxMetrics.space2XL)
                     .frame(maxWidth: .infinity, minHeight: g.size.height)
+                    .background(alignment: .top) {
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.topAnchorId)
+                    }
                     .popopxAnimation(PopopxSpring.snappy, value: nameIsUsable, reduceMotion: reduceMotion)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .onTapGesture { hideKeyboard() }
+                .onChange(of: scrollResetToken) { _, _ in
+                    hideKeyboard()
+                    proxy.scrollTo(Self.topAnchorId, anchor: .top)
+                }
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button {
@@ -619,6 +630,8 @@ struct CreateFirstProfile: View {
         didCompleteProfileCreation = false
         isAdvancingExistingProfile = false
         savedIncognitoDefault = incognitoDefault
+        hideKeyboard()
+        scrollResetToken &+= 1
     }
 
     @MainActor
