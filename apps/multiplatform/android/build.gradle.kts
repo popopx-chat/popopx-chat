@@ -1,5 +1,13 @@
 @file:Suppress("UnstableApiUsage")
 
+import com.android.build.api.artifact.SingleArtifact
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.TaskAction
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.compose")
@@ -68,6 +76,7 @@ android {
             manifestPlaceholders["provider_authorities"] = "com.popopxchat.popopx${rootProject.extra["application_id.suffix"]}.provider"
         }
         release {
+            isDebuggable = false
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
@@ -146,14 +155,53 @@ android {
             abi {
                 isEnable = true
                 reset()
-                if (isRelease) {
-                    include("arm64-v8a", "armeabi-v7a")
-                } else {
-                    include("arm64-v8a", "armeabi-v7a")
+                val abiFilters = (rootProject.extra["abi_filter"] as String)
+                    .split(',')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .toTypedArray()
+                include(*abiFilters)
+                if (!isRelease) {
                     isUniversalApk = false
                 }
             }
         }
+    }
+}
+
+abstract class StripTestOnlyManifestTask : DefaultTask() {
+    @get:InputFile
+    abstract val inputManifest: RegularFileProperty
+
+    @get:OutputFile
+    abstract val outputManifest: RegularFileProperty
+
+    @TaskAction
+    fun stripTestOnly() {
+        val source = inputManifest.get().asFile
+        val target = outputManifest.get().asFile
+        val stripped = source.readText(Charsets.UTF_8)
+            .replace(Regex("""\s+android:testOnly\s*=\s*["'][^"']*["']"""), "")
+        if (stripped.contains("android:testOnly")) {
+            throw GradleException("Merged release manifest still declares android:testOnly: ${source.path}")
+        }
+        target.parentFile.mkdirs()
+        target.writeText(stripped, Charsets.UTF_8)
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val variantName = variant.name.replaceFirstChar { it.uppercase() }
+        val stripTestOnlyManifest = tasks.register<StripTestOnlyManifestTask>(
+            "strip${variantName}TestOnlyManifest"
+        )
+        variant.artifacts.use(stripTestOnlyManifest)
+            .wiredWithFiles(
+                StripTestOnlyManifestTask::inputManifest,
+                StripTestOnlyManifestTask::outputManifest,
+            )
+            .toTransform(SingleArtifact.MERGED_MANIFEST)
     }
 }
 
