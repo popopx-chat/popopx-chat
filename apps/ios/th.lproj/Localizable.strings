@@ -7108,3 +7108,7 @@ server test failure */
 "Creator Journal" = "บันทึกนักสร้างสรรค์";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "ครีเอเตอร์อิสระแบ่งปันกระบวนการ แรงบันดาลใจ และเรื่องราวเบื้องหลังช่องวิดีโอที่เข้ารหัส";
 "Privacy & security" = "ความเป็นส่วนตัวและความปลอดภัย";
+"Creating your profile…" = "กำลังสร้างโปรไฟล์ของคุณ…";
+"Preparing your photo…" = "กำลังเตรียมรูปภาพของคุณ…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "การสร้างโปรไฟล์ที่เข้ารหัสของคุณใช้เวลานานกว่าที่คาดไว้ โปรดลองอีกครั้ง";
+"This step is taking longer than expected. Please try again." = "ขั้นตอนนี้ใช้เวลานานกว่าที่คาดไว้ โปรดลองอีกครั้ง";

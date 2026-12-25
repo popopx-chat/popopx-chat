@@ -101,6 +101,15 @@ struct PopopxGroupChatInfoView: View {
             .background(PopopxPalette.base)
             .navigationTitle(Copy.pageTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    PopopxInfoSheetCloseButton(
+                        title: Copy.close,
+                        identifier: PopopxInfoSheetClose.identifier(isChannel: groupInfo.isChannel),
+                        action: { dismiss() }
+                    )
+                }
+            }
         }
         .alert(confirmTitle, isPresented: confirmPresented) {
             confirmActions
@@ -130,6 +139,8 @@ struct PopopxGroupChatInfoView: View {
             }
         }
         .popopxToast(toast)
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(false)
     }
 
     // MARK: Top group card
@@ -915,6 +926,7 @@ private struct PopopxDangerRow: View {
 /// Every Chinese sentence on the page appears exactly once, here.
 private enum Copy {
     static let pageTitle = NSLocalizedString("Group info", comment: "")
+    static let close = NSLocalizedString("Close", comment: "")
     static let cancel = NSLocalizedString("Cancel", comment: "")
     static let linkHint = NSLocalizedString("Open", comment: "")
 

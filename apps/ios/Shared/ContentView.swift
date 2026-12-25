@@ -717,11 +717,37 @@ final class AlertManager: ObservableObject {
     @Published var presentAlert = false
     @Published var alertView: Alert?
 
+    private let alertLock = NSLock()
+    private var alertGeneration: UInt64 = 0
+
     func showAlert(_ alert: Alert) {
         logger.debug("AlertManager.showAlert")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+        alertLock.lock()
+        alertGeneration &+= 1
+        let generation = alertGeneration
+        alertLock.unlock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else { return }
+            self.alertLock.lock()
+            let isCurrent = self.alertGeneration == generation
+            self.alertLock.unlock()
+            guard isCurrent else { return }
             self.alertView = alert
             self.presentAlert = true
+        }
+    }
+
+    /// Cancels both a still-pending delayed alert and one already on screen. Used when a late
+    /// profile-creation success arrives after the timeout alert was scheduled or presented.
+    func dismissAlert() {
+        alertLock.lock()
+        alertGeneration &+= 1
+        alertLock.unlock()
+        let apply: () -> Void = { [weak self] in self?.presentAlert = false }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
         }
     }
 

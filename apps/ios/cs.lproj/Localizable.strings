@@ -7543,3 +7543,7 @@ server test failure */
 "Creator Journal" = "Deník tvůrců";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "Nezávislí tvůrci sdílejí svůj proces, inspiraci a příběhy za šifrovanými videokanály.";
 "Privacy & security" = "Soukromí a zabezpečení";
+"Creating your profile…" = "Vytváření vašeho profilu…";
+"Preparing your photo…" = "Příprava vaší fotky…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "Vytvoření vašeho šifrovaného profilu trvá déle, než se očekávalo. Zkuste to prosím znovu.";
+"This step is taking longer than expected. Please try again." = "Tento krok trvá déle, než se očekávalo. Zkuste to prosím znovu.";

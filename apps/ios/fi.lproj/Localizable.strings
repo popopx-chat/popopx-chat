@@ -7191,3 +7191,7 @@ server test failure */
 "Creator Journal" = "Tekijöiden päiväkirja";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "Riippumattomat tekijät kertovat prosessistaan, inspiraatiostaan ja salattujen videokanavien takana olevista tarinoista.";
 "Privacy & security" = "Yksityisyys ja turvallisuus";
+"Creating your profile…" = "Profiilisi luominen…";
+"Preparing your photo…" = "Valokuvasi valmistelu…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "Salatun profiilisi luominen kestää odotettua kauemmin. Yritä uudelleen.";
+"This step is taking longer than expected. Please try again." = "Tämä vaihe kestää odotettua kauemmin. Yritä uudelleen.";

@@ -503,6 +503,12 @@ struct ChatView: View {
             // `chatModel.openAroundItemId` — in the update pass that is the device-measured SwiftUICore fault.
             Task { handleChatIdChange(cId) }
         }
+        .onReceive(chatModel.$chats) { _ in
+            popopxSyncChatFromModel()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .popopxContactConnected)) { _ in
+            popopxSyncChatFromModel()
+        }
         .onChange(of: chatModel.secondaryPendingInviteeChatOpened) { _, opened in
             if im.secondaryIMFilter != nil && !opened {
                 Task {
@@ -901,6 +907,18 @@ struct ChatView: View {
             scrollView.scrollToBottomAnimated()
         case .keepReading:
             scrollView.scroll(by: 34)
+        }
+    }
+
+    private func popopxSyncChatFromModel() {
+        // `updateChats` replaces every `Chat` instance, and `contactConnected` mutates a chat nested
+        // inside the array without republishing the array itself. Re-point `chat` after the current
+        // update pass so the composer sees the connected contact instead of a stale Connect card.
+        DispatchQueue.main.async {
+            let chatId = chatModel.chatId ?? chat.id
+            if let current = chatModel.getChat(chatId), current !== chat {
+                chat = current
+            }
         }
     }
 

@@ -200,11 +200,12 @@ struct NewChatView: View {
             creatingConnReq = true
             Task {
                 _ = try? await Task.sleep(nanoseconds: 250_000000)
-                // The 15 s ceiling is the retry affordance's guarantee: a request the core
-                // never answers puts the button back instead of leaving "Creating link…" up.
+                // The creation fence covers the whole failover chain: a native mint measured
+                // about 29 s, so a 15 s ceiling replaced a healthy request with Retry while the
+                // core went on to create a duplicate pending row. Reuse a still-pending link too.
                 let created = await PopopxAsyncActionGate.raceValue(
-                    { await apiAddContact(incognito: incognitoGroupDefault.get()) },
-                    timeout: PopopxAsyncActionGate.defaultTimeout
+                    { await apiAddContact(incognito: incognitoGroupDefault.get(), reusePending: true) },
+                    timeout: PopopxTimeouts.contactLinkCreateFence
                 ) ?? nil
                 if let (connLink, pcc) = created {
                     await MainActor.run {

@@ -23,12 +23,52 @@ let activationDelay: TimeInterval = 1.5
 
 let nseSuspendTimeout: TimeInterval = 5
 
+enum PopopxSuspendGuard {
+    static func shouldSuspend(hasActiveUser: Bool, state: AppState) -> Bool {
+        hasActiveUser && state.canSuspend
+    }
+
+    static func needsRestoreBeforeProfile(hasActiveUser: Bool, state: AppState, pendingRestore: Bool) -> Bool {
+        guard !hasActiveUser else { return false }
+        return pendingRestore || state != .active
+    }
+}
+
+@MainActor
+func popopxRestoreChatBeforeProfileCreation() {
+    let hasActiveUser = ChatModel.shared.currentUser != nil
+    let state = AppChatState.shared.value
+    let pending = pendingProfileRestoreGroupDefault.get()
+    guard PopopxSuspendGuard.needsRestoreBeforeProfile(hasActiveUser: hasActiveUser, state: state, pendingRestore: pending) else {
+        if pending { pendingProfileRestoreGroupDefault.set(false) }
+        return
+    }
+    pendingProfileRestoreGroupDefault.set(false)
+    PopopxMeshLog.route.notice(
+        "💤 restoring chat before profile creation pending=\(pending, privacy: .public) state=\(state.rawValue, privacy: .public)"
+    )
+    activateChat()
+}
+
 private func _suspendChat(timeout: Int) {
     // this is a redundant check to prevent logical errors, like the one fixed in this PR
     let state = AppChatState.shared.value
-    if !state.canSuspend {
-        logger.error("_suspendChat called, current state: \(state.rawValue)")
-    } else if ChatModel.ok {
+    let hasActiveUser = ChatModel.shared.currentUser != nil
+    guard PopopxSuspendGuard.shouldSuspend(hasActiveUser: hasActiveUser, state: state) else {
+        if !hasActiveUser {
+            // Before the first profile exists the agent has nothing to suspend, and suspending it
+            // here wedges CreateActiveUser behind a closed store. Remember the request so profile
+            // creation explicitly restores the agent before writing the user.
+            pendingProfileRestoreGroupDefault.set(true)
+            PopopxMeshLog.route.notice(
+                "💤 chat suspend skipped before profile creation timeout=\(timeout, privacy: .public)s state=\(state.rawValue, privacy: .public)"
+            )
+        } else {
+            logger.error("_suspendChat called, current state: \(state.rawValue)")
+        }
+        return
+    }
+    if ChatModel.ok {
         AppChatState.shared.set(.suspending)
         PopopxChatFlushGate.shared.storeClosed()
         // The background task has to exist before `apiSuspendChat` starts the timeout: the core
@@ -78,10 +118,15 @@ func terminateChat() {
         switch AppChatState.shared.value {
         case .suspending:
             // suspend instantly if already suspending
-            _chatSuspended()
-            // when apiSuspendChat is called with timeout 0, it won't send any events on suspension
-            if ChatModel.ok { apiSuspendChat(timeoutMicroseconds: 0) }
-            chatCloseStore()
+            if ChatModel.shared.currentUser == nil {
+                pendingProfileRestoreGroupDefault.set(true)
+                PopopxMeshLog.route.notice("💤 chat suspend skipped at termination before profile creation")
+            } else {
+                _chatSuspended()
+                // when apiSuspendChat is called with timeout 0, it won't send any events on suspension
+                if ChatModel.ok { apiSuspendChat(timeoutMicroseconds: 0) }
+                chatCloseStore()
+            }
         case .suspended:
             PopopxChatFlushGate.shared.storeClosed()
             chatCloseStore()

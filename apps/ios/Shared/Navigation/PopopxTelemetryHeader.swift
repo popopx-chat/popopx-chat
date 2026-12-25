@@ -530,8 +530,8 @@ enum PopopxInviteLink {
     ///
     /// Deliberately does not call `PopopxOfflineBridge.normalizedInviteLink`: it only validates and normalises, it does not generate links.
     /// - Returns: nil = the connection failed (`apiAddContact` swallows its own errors and returns nil instead of throwing). Callers must give visible feedback and must never fake a link.
-    static func mintOneTime(incognito: Bool) async -> PopopxMintedInvite? {
-        guard let (link, _) = await apiAddContact(incognito: incognito) else { return nil }
+    static func mintOneTime(incognito: Bool, forceNew: Bool = false, profileCard: Bool = false) async -> PopopxMintedInvite? {
+        guard let (link, _) = await apiAddContact(incognito: incognito, forceNew: forceNew, reusePending: true, profileCard: profileCard) else { return nil }
         // A freshly minted invitation has no short link yet, so what comes back names the SMP server
         // that holds the queue. Sealing it here covers the card, the QR and the share sheet at once.
         let form = PopopxInviteShareForm.make(from: link, short: true)

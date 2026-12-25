@@ -4314,3 +4314,336 @@ final class PopopxRelayLatencySingleFlightTests: XCTestCase {
         XCTAssertEqual(counter.total, 0, "the proxy gate must win over any stored reading")
     }
 }
+
+// MARK: - Messages list row avatar and unread badge
+
+@MainActor
+final class PopopxChatRowAvatarAndUnreadTests: XCTestCase {
+    private struct RGB: Equatable {
+        let r: Int
+        let g: Int
+        let b: Int
+    }
+
+    private func makePNGBase64() throws -> String {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4))
+        let image = renderer.image { context in
+            context.cgContext.setFillColor(UIColor.red.cgColor)
+            context.cgContext.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        return try XCTUnwrap(image.pngData()).base64EncodedString()
+    }
+
+    private func makeContact(image: String?) -> Contact {
+        var contact = Contact.sampleData
+        contact.contactId = 7_101
+        contact.profile = LocalProfile(
+            profileId: 7_101,
+            displayName: "alice",
+            fullName: "Alice",
+            image: image,
+            localAlias: ""
+        )
+        return contact
+    }
+
+    private func makeGroup(useRelays: Bool, image: String?) -> GroupInfo {
+        var group = GroupInfo.sampleData
+        group.groupId = useRelays ? 7_103 : 7_102
+        group.useRelays = useRelays
+        group.groupProfile = GroupProfile(displayName: "team", fullName: "Team", image: image)
+        return group
+    }
+
+    private func rgb(_ color: Color, dark: Bool) -> RGB {
+        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+        let resolved = UIColor(color).resolvedColor(with: traits)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        if resolved.getRed(&red, green: &green, blue: &blue, alpha: &alpha) {
+            return RGB(
+                r: Int((red * 255).rounded()),
+                g: Int((green * 255).rounded()),
+                b: Int((blue * 255).rounded())
+            )
+        }
+        let components = resolved.cgColor.components ?? [0, 0, 0]
+        let r = components.count > 2 ? components[0] : components[0]
+        let g = components.count > 2 ? components[1] : components[0]
+        let b = components.count > 2 ? components[2] : components[0]
+        return RGB(
+            r: Int((r * 255).rounded()),
+            g: Int((g * 255).rounded()),
+            b: Int((b * 255).rounded())
+        )
+    }
+
+    func testDirectContactWithSavedAvatarPrefersTheCustomImage() throws {
+        let png = try makePNGBase64()
+        let withAvatar = ChatInfo.direct(contact: makeContact(image: png))
+        XCTAssertNotNil(imageFromBase64(withAvatar.image), "the fixture PNG must decode through the row's avatar loader")
+        let customKind = PopopxChatAvatarResolver.kind(
+            for: withAvatar,
+            hasCustomAvatar: imageFromBase64(withAvatar.image) != nil
+        )
+        XCTAssertEqual(customKind, .contactCustomImage)
+        XCTAssertNil(customKind.symbolName)
+        XCTAssertEqual(customKind.accessibilityIdentifier, "popopx.avatar.contact.custom")
+
+        let withoutAvatar = ChatInfo.direct(contact: makeContact(image: nil))
+        XCTAssertNil(imageFromBase64(withoutAvatar.image))
+        let fallbackKind = PopopxChatAvatarResolver.kind(
+            for: withoutAvatar,
+            hasCustomAvatar: imageFromBase64(withoutAvatar.image) != nil
+        )
+        XCTAssertEqual(fallbackKind, .contactMonogram)
+        XCTAssertEqual(fallbackKind.accessibilityIdentifier, "popopx.avatar.contact.monogram")
+    }
+
+    func testGroupAndChannelKeepDedicatedIconsEvenWhenTheyCarryAnImage() throws {
+        let png = try makePNGBase64()
+        let groupInfo = makeGroup(useRelays: false, image: png)
+        let channelInfo = makeGroup(useRelays: true, image: png)
+        let group = ChatInfo.group(groupInfo: groupInfo, groupChatScope: nil)
+        let channel = ChatInfo.group(groupInfo: channelInfo, groupChatScope: nil)
+        XCTAssertNotNil(imageFromBase64(group.image))
+        XCTAssertNotNil(imageFromBase64(channel.image))
+
+        let groupKind = PopopxChatAvatarResolver.kind(
+            for: group,
+            hasCustomAvatar: imageFromBase64(group.image) != nil
+        )
+        let channelKind = PopopxChatAvatarResolver.kind(
+            for: channel,
+            hasCustomAvatar: imageFromBase64(channel.image) != nil
+        )
+        XCTAssertEqual(groupKind, .group)
+        XCTAssertEqual(groupKind.symbolName, "person.3.fill")
+        XCTAssertEqual(groupKind.accessibilityIdentifier, "popopx.avatar.group")
+        XCTAssertEqual(groupKind.accessibilityLabelKey, "Group")
+
+        XCTAssertEqual(channelKind, .channel)
+        XCTAssertEqual(channelKind.symbolName, "megaphone.fill")
+        XCTAssertEqual(channelKind.accessibilityIdentifier, "popopx.avatar.channel")
+        XCTAssertEqual(channelKind.accessibilityLabelKey, "Channel")
+    }
+
+    func testAvatarContainersUseDistinctGroupAndChannelColors() {
+        let contactLight = rgb(PopopxChatAvatarStyle.contactFallback.fill, dark: false)
+        let groupLight = rgb(PopopxChatAvatarStyle.group.fill, dark: false)
+        let channelLight = rgb(PopopxChatAvatarStyle.channel.fill, dark: false)
+        XCTAssertEqual(groupLight, RGB(r: 88, g: 86, b: 214))
+        XCTAssertEqual(channelLight, RGB(r: 251, g: 235, b: 210))
+        XCTAssertEqual(contactLight, RGB(r: 227, g: 228, b: 234))
+        XCTAssertNotEqual(groupLight, channelLight)
+        XCTAssertNotEqual(groupLight, contactLight)
+        XCTAssertNotEqual(channelLight, contactLight)
+
+        let contactDark = rgb(PopopxChatAvatarStyle.contactFallback.fill, dark: true)
+        let groupDark = rgb(PopopxChatAvatarStyle.group.fill, dark: true)
+        let channelDark = rgb(PopopxChatAvatarStyle.channel.fill, dark: true)
+        XCTAssertEqual(groupDark, RGB(r: 125, g: 122, b: 255))
+        XCTAssertEqual(channelDark, RGB(r: 58, g: 47, b: 20))
+        XCTAssertNotEqual(groupDark, channelDark)
+        XCTAssertNotEqual(groupDark, contactDark)
+        XCTAssertNotEqual(channelDark, contactDark)
+
+        XCTAssertEqual(rgb(PopopxChatAvatarStyle.group.ink, dark: false), RGB(r: 255, g: 255, b: 255))
+        XCTAssertEqual(rgb(PopopxChatAvatarStyle.group.ink, dark: true), RGB(r: 10, g: 10, b: 31))
+        XCTAssertEqual(rgb(PopopxChatAvatarStyle.channel.ink, dark: false), RGB(r: 178, g: 94, b: 9))
+        XCTAssertEqual(rgb(PopopxChatAvatarStyle.channel.ink, dark: true), RGB(r: 255, g: 214, b: 10))
+    }
+
+    func testUnreadBadgeVisibilityCapAndShape() throws {
+        XCTAssertNil(PopopxUnreadBadgeState(count: 0))
+        XCTAssertNil(PopopxUnreadBadgeState(count: -5))
+
+        let one = try XCTUnwrap(PopopxUnreadBadgeState(count: 1))
+        XCTAssertEqual(one.text, "1")
+        XCTAssertEqual(one.shape, .circle)
+
+        let nine = try XCTUnwrap(PopopxUnreadBadgeState(count: 9))
+        XCTAssertEqual(nine.text, "9")
+        XCTAssertEqual(nine.shape, .circle)
+
+        let ten = try XCTUnwrap(PopopxUnreadBadgeState(count: 10))
+        XCTAssertEqual(ten.text, "10")
+        XCTAssertEqual(ten.shape, .capsule)
+
+        let ninetyNine = try XCTUnwrap(PopopxUnreadBadgeState(count: 99))
+        XCTAssertEqual(ninetyNine.text, "99")
+        XCTAssertEqual(ninetyNine.shape, .capsule)
+
+        let hundred = try XCTUnwrap(PopopxUnreadBadgeState(count: 100))
+        XCTAssertEqual(hundred.text, "99+")
+        XCTAssertEqual(hundred.shape, .capsule)
+
+        let many = try XCTUnwrap(PopopxUnreadBadgeState(count: 1_234))
+        XCTAssertEqual(many.count, 1_234)
+        XCTAssertEqual(many.text, "99+")
+        XCTAssertEqual(many.shape, .capsule)
+    }
+
+    func testUnreadBadgeUsesRedFillWhiteDigitsAndRowColorRimInBothModes() {
+        XCTAssertEqual(rgb(PopopxUnreadBadgeStyle.fill(for: .light), dark: false), RGB(r: 255, g: 59, b: 48))
+        XCTAssertEqual(rgb(PopopxUnreadBadgeStyle.fill(for: .dark), dark: true), RGB(r: 255, g: 69, b: 58))
+        XCTAssertEqual(rgb(PopopxUnreadBadgeStyle.ink, dark: false), RGB(r: 255, g: 255, b: 255))
+        XCTAssertEqual(rgb(PopopxUnreadBadgeStyle.ink, dark: true), RGB(r: 255, g: 255, b: 255))
+        XCTAssertEqual(rgb(PopopxUnreadBadgeStyle.rim, dark: false), RGB(r: 255, g: 255, b: 255))
+        XCTAssertEqual(rgb(PopopxUnreadBadgeStyle.rim, dark: true), RGB(r: 28, g: 28, b: 30))
+        XCTAssertGreaterThanOrEqual(PopopxUnreadBadgeStyle.rimWidth, 1.5)
+        XCTAssertLessThanOrEqual(PopopxUnreadBadgeStyle.rimWidth, 2)
+        XCTAssertEqual(PopopxUnreadBadgeStyle.accessibilityIdentifier, "popopx.avatar.unreadBadge")
+    }
+}
+
+
+// MARK: - Info sheet close button and dismiss path
+
+final class PopopxInfoSheetDismissTests: XCTestCase {
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent() // POPOPX Snapshots
+        .deletingLastPathComponent() // ios
+        .deletingLastPathComponent() // apps
+        .deletingLastPathComponent() // repo root
+
+    private func source(_ relativePath: String) throws -> String {
+        let url = Self.repoRoot.appendingPathComponent(relativePath)
+        return Self.strippingComments(try String(contentsOf: url, encoding: .utf8))
+    }
+
+    func testCloseButtonIdentifiersMatchContract() {
+        XCTAssertEqual(PopopxInfoSheetClose.groupIdentifier, "popopx.groupInfo.closeButton")
+        XCTAssertEqual(PopopxInfoSheetClose.channelIdentifier, "popopx.channelInfo.closeButton")
+        XCTAssertEqual(PopopxInfoSheetClose.contactIdentifier, "popopx.contactInfo.closeButton")
+        XCTAssertEqual(PopopxInfoSheetClose.identifier(isChannel: false), "popopx.groupInfo.closeButton")
+        XCTAssertEqual(PopopxInfoSheetClose.identifier(isChannel: true), "popopx.channelInfo.closeButton")
+    }
+
+    @MainActor
+    func testCloseButtonViewCarriesTitleIdentifierAndInvokesAction() {
+        var invoked = false
+        let title = NSLocalizedString("Close", comment: "")
+        let button = PopopxInfoSheetCloseButton(
+            title: title,
+            identifier: PopopxInfoSheetClose.groupIdentifier,
+            action: { invoked = true }
+        )
+        XCTAssertFalse(button.title.isEmpty)
+        XCTAssertEqual(button.title, title)
+        XCTAssertEqual(button.identifier, "popopx.groupInfo.closeButton")
+        button.action()
+        XCTAssertTrue(invoked, "the shared close button must run its dismiss action")
+    }
+
+    func testSharedCloseButtonExposesAccessibilityAndIdentifier() throws {
+        let code = try source("apps/ios/Shared/Views/Helpers/AppSheet.swift")
+        XCTAssertTrue(code.contains("struct PopopxInfoSheetCloseButton: View"))
+        XCTAssertTrue(code.contains("Button(title, action: action)"))
+        XCTAssertTrue(code.contains(".accessibilityLabel(Text(verbatim: title))"))
+        XCTAssertTrue(code.contains(".accessibilityIdentifier(identifier)"))
+    }
+
+    func testGroupInfoSheetHasToolbarCloseButtonWiredToDismiss() throws {
+        let code = try source("apps/ios/Shared/Features/ChatInfo/PopopxGroupChatInfoView.swift")
+        XCTAssertTrue(code.contains("ToolbarItem(placement: .confirmationAction)"))
+        XCTAssertTrue(code.contains("PopopxInfoSheetCloseButton("))
+        XCTAssertTrue(code.contains("title: Copy.close"))
+        XCTAssertTrue(code.contains("identifier: PopopxInfoSheetClose.identifier(isChannel: groupInfo.isChannel)"))
+        XCTAssertTrue(code.contains("action: { dismiss() }"))
+        XCTAssertTrue(code.contains(".presentationDragIndicator(.visible)"))
+        XCTAssertTrue(code.contains(".interactiveDismissDisabled(false)"))
+        XCTAssertTrue(code.contains("static let close = NSLocalizedString(\"Close\", comment: \"\")"))
+    }
+
+    func testChannelInfoUsesTheSameDismissableToolbarCloseButton() throws {
+        let code = try source("apps/ios/Shared/Features/ChatInfo/PopopxGroupChatInfoView.swift")
+        XCTAssertTrue(code.contains("PopopxInfoSheetClose.identifier(isChannel: groupInfo.isChannel)"),
+                      "channels share this view and must expose the channel close identifier")
+    }
+
+    func testContactInfoSheetHasToolbarCloseButtonWiredToDismiss() throws {
+        let code = try source("apps/ios/Shared/Features/ChatInfo/PopopxChatInfoView.swift")
+        XCTAssertTrue(code.contains("ToolbarItem(placement: .confirmationAction)"))
+        XCTAssertTrue(code.contains("PopopxInfoSheetCloseButton("))
+        XCTAssertTrue(code.contains("title: Copy.close"))
+        XCTAssertTrue(code.contains("identifier: PopopxInfoSheetClose.contactIdentifier"))
+        XCTAssertTrue(code.contains("action: { dismiss() }"))
+        XCTAssertTrue(code.contains(".presentationDragIndicator(.visible)"))
+        XCTAssertTrue(code.contains(".interactiveDismissDisabled(false)"))
+        XCTAssertTrue(code.contains("static let close = NSLocalizedString(\"Done\", comment: \"\")"))
+    }
+
+    func testCloseAndDoneLocalizationKeysExistInEveryLocale() throws {
+        let root = Self.repoRoot.appendingPathComponent("apps/ios")
+        let folders = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "lproj" }
+        XCTAssertEqual(folders.count, 21, "the app ships 21 localized string tables")
+        for folder in folders {
+            let strings = try String(contentsOf: folder.appendingPathComponent("Localizable.strings"), encoding: .utf8)
+            XCTAssertTrue(strings.contains("\"Close\" ="), "\(folder.lastPathComponent) is missing the Close key")
+            XCTAssertTrue(strings.contains("\"Done\" ="), "\(folder.lastPathComponent) is missing the Done key")
+        }
+    }
+
+    func testCommentStrippingKeepsCodeAndDropsProse() {
+        let prose = "// dismiss() in a comment must not count\nlet x = 1 /* PopopxInfoSheetCloseButton */\n"
+        let stripped = Self.strippingComments(prose)
+        XCTAssertFalse(stripped.contains("dismiss()"))
+        XCTAssertFalse(stripped.contains("PopopxInfoSheetCloseButton"))
+        XCTAssertTrue(stripped.contains("let x = 1"))
+        XCTAssertTrue(Self.strippingComments("Button(Copy.close) { dismiss() }\n").contains("dismiss()"))
+    }
+
+    private static func strippingComments(_ source: String) -> String {
+        var output = String()
+        output.reserveCapacity(source.count)
+        var index = source.startIndex
+        var inBlock = false
+        var inLine = false
+        var inString = false
+        var escaped = false
+        while index < source.endIndex {
+            let char = source[index]
+            let nextIndex = source.index(after: index)
+            let next: Character? = nextIndex < source.endIndex ? source[nextIndex] : nil
+            if inLine {
+                if char == "\n" {
+                    inLine = false
+                    output.append(char)
+                }
+            } else if inBlock {
+                if char == "*", next == "/" {
+                    inBlock = false
+                    index = nextIndex
+                } else if char == "\n" {
+                    output.append(char)
+                }
+            } else if inString {
+                output.append(char)
+                if escaped {
+                    escaped = false
+                } else if char == "\\" {
+                    escaped = true
+                } else if char == "\"" {
+                    inString = false
+                }
+            } else if char == "/", next == "/" {
+                inLine = true
+                index = nextIndex
+            } else if char == "/", next == "*" {
+                inBlock = true
+                index = nextIndex
+            } else {
+                output.append(char)
+                if char == "\"" {
+                    inString = true
+                }
+            }
+            index = source.index(after: index)
+        }
+        return output
+    }
+}

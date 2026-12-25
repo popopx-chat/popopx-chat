@@ -7458,3 +7458,7 @@ server test failure */
 "Creator Journal" = "クリエイター ジャーナル";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "独立系クリエイターが、制作の過程やインスピレーション、暗号化された動画チャンネルの舞台裏を語ります。";
 "Privacy & security" = "プライバシーとセキュリティ";
+"Creating your profile…" = "プロフィールを作成しています…";
+"Preparing your photo…" = "写真を準備しています…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "暗号化されたプロフィールの作成に予想以上の時間がかかっています。もう一度お試しください。";
+"This step is taking longer than expected. Please try again." = "この手順には予想以上の時間がかかっています。もう一度お試しください。";

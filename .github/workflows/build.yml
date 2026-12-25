@@ -1118,6 +1118,11 @@ jobs:
           [ "$total" -ge 80 ] || { echo "only $total TorKit tests ran, expected 85"; exit 1; }
           echo "PopopxTorKit tests: $total executed, all passing"
 
+      - name: Build PopopxPECSCore XCFramework
+        timeout-minutes: 15
+        shell: bash
+        run: ./scripts/ios/build-pecs-identity-xcframework.sh
+
       - name: Build iOS app
         timeout-minutes: 60
         shell: bash

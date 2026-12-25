@@ -29,6 +29,30 @@ enum UserProfileAlert: Identifiable {
 
 let MAX_BIO_LENGTH_BYTES = 160
 
+enum PopopxExistingProfileAdvance: Equatable {
+    case unchanged
+    case update
+
+    nonisolated static func plan(current: User, requested: Profile, incognitoChanged: Bool) -> PopopxExistingProfileAdvance {
+        if incognitoChanged || !PopopxOnboardingProfileCreation.profileMatches(current, requested) {
+            return .update
+        }
+        return .unchanged
+    }
+}
+
+enum PopopxOnboardingNextButton {
+    nonisolated static func isEnabled(
+        nameIsUsable: Bool,
+        noteFitsLimit: Bool,
+        isLoading: Bool,
+        avatarProcessing: Bool,
+        didComplete: Bool
+    ) -> Bool {
+        nameIsUsable && noteFitsLimit && !isLoading && !avatarProcessing && !didComplete
+    }
+}
+
 struct CreateProfile: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.dismiss) var dismiss
@@ -43,6 +67,9 @@ struct CreateProfile: View {
     @State private var showTakePhoto = false
     @State private var chosenImage: UIImage? = nil
     @State private var profileImage: String? = nil
+    @State private var preparedAvatar: PopopxPreparedAvatar? = nil
+    @State private var avatarProcessing = false
+    @State private var avatarGeneration = 0
 
     var body: some View {
         List {
@@ -54,7 +81,10 @@ struct CreateProfile: View {
                             ProfileImage(imageStr: profileImage, size: 128)
                             if profileImage != nil {
                                 Button {
+                                    avatarGeneration &+= 1
+                                    preparedAvatar = nil
                                     profileImage = nil
+                                    chosenImage = nil
                                 } label: {
                                     Image(systemName: "multiply")
                                         .resizable()
@@ -108,7 +138,7 @@ struct CreateProfile: View {
                 } label: {
                     settingsRow("checkmark", color: theme.colors.primary) { Text("Create profile") }
                 }
-                .disabled(!canCreateProfile(displayName) || !bioFitsLimit() || isCreatingProfile)
+                .disabled(!canCreateProfile(displayName) || !bioFitsLimit() || isCreatingProfile || avatarProcessing)
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Your profile is stored on your device and only shared with your contacts.")
@@ -143,13 +173,27 @@ struct CreateProfile: View {
             }
         }
         .onChange(of: chosenImage) { _, image in
+            avatarGeneration &+= 1
+            let generation = avatarGeneration
+            preparedAvatar = nil
+            guard let image else {
+                avatarProcessing = false
+                profileImage = nil
+                return
+            }
+            profileImage = nil
+            avatarProcessing = true
             Task {
-                let resized: String? = if let image {
-                    await resizeImageToStrSize(cropToSquare(image), maxDataSize: 12500)
-                } else {
-                    nil
+                let prepared = await prepareAvatarImage(image)
+                await MainActor.run {
+                    guard generation == avatarGeneration else { return }
+                    preparedAvatar = prepared
+                    profileImage = prepared?.imageURI
+                    avatarProcessing = false
+                    if prepared == nil {
+                        logger.error("createProfile: avatar preparation failed; continuing without image")
+                    }
                 }
-                await MainActor.run { profileImage = resized }
             }
         }
         .onAppear() {
@@ -178,15 +222,16 @@ struct CreateProfile: View {
             displayName: displayName.trimmingCharacters(in: .whitespaces),
             fullName: "",
             shortDescr: shortDescr,
-            image: profileImage
+            image: preparedAvatar?.imageURI
         )
         let m = ChatModel.shared
         do {
-            AppChatState.shared.set(.active)
+            popopxRestoreChatBeforeProfileCreation()
             let created = await Task.detached(priority: .userInitiated) { () -> Result<User, Error> in
                 Result { try apiCreateActiveUser(profile) }
             }.value
             m.currentUser = try created.get()
+            PopopxOnboardingLocalCreationGate.shared.release()
             // .isEmpty check is redundant here, but it makes it clearer what is going on
             if m.users.isEmpty || m.users.allSatisfy({ $0.user.hidden }) {
                 try startChat()
@@ -220,21 +265,30 @@ struct CreateFirstProfile: View {
     @State private var note: String = ""
     @State private var profileImage: String? = nil
     @State private var chosenImage: UIImage? = nil
+    @State private var avatarProcessing = false
+    @State private var avatarGeneration = 0
     @State private var avatarTintIndex = 0
     @State private var showChooseSource = false
     @State private var showImagePicker = false
     @State private var showTakePhoto = false
     @State private var nextStepNavLinkActive = false
     @State private var showMigrateSheet = false
+    @State private var preparedAvatar: PopopxPreparedAvatar? = nil
+    @State private var didCompleteProfileCreation = false
+    @State private var isAdvancingExistingProfile = false
+    @State private var savedIncognitoDefault = false
+    @State private var scrollResetToken = 0
     @StateObject private var creation: PopopxOnboardingProfileCreation
 
     @MainActor
     init() {
         _creation = StateObject(wrappedValue: PopopxOnboardingProfileCreation())
+        _savedIncognitoDefault = State(initialValue: incognitoGroupDefault.get())
     }
 
     // Onboarding screen 2: create the first anonymous identity.
     private static let avatarSize: CGFloat = 112
+    private static let topAnchorId = "onboarding-identity-top"
     private static let nextButtonId = "onboarding-identity-next"
     private static let avatarTints: [Color] = [
         PopopxPalette.brand,
@@ -288,10 +342,19 @@ struct CreateFirstProfile: View {
                     .padding(.top, compact ? PopopxMetrics.spaceS : PopopxMetrics.spaceM)
                     .padding(.bottom, PopopxMetrics.space2XL)
                     .frame(maxWidth: .infinity, minHeight: g.size.height)
+                    .background(alignment: .top) {
+                        Color.clear
+                            .frame(height: 1)
+                            .id(Self.topAnchorId)
+                    }
                     .popopxAnimation(PopopxSpring.snappy, value: nameIsUsable, reduceMotion: reduceMotion)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .onTapGesture { hideKeyboard() }
+                .onChange(of: scrollResetToken) { _, _ in
+                    hideKeyboard()
+                    proxy.scrollTo(Self.topAnchorId, anchor: .top)
+                }
                 .toolbar {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button {
@@ -321,6 +384,12 @@ struct CreateFirstProfile: View {
             }
         }
         .background(PopopxPalette.base, ignoresSafeAreaEdges: .all)
+        .navigationBarBackButtonHidden(true)
+        .onChange(of: nextStepNavLinkActive) { _, active in
+            if !active {
+                resetAfterReturnFromNetworkStep()
+            }
+        }
         .confirmationDialog(PopopxOnboardingCopy.profilePhoto, isPresented: $showChooseSource, titleVisibility: .visible) {
             Button("Take picture") {
                 showTakePhoto = true
@@ -343,13 +412,27 @@ struct CreateFirstProfile: View {
             }
         }
         .onChange(of: chosenImage) { _, image in
+            avatarGeneration &+= 1
+            let generation = avatarGeneration
+            preparedAvatar = nil
+            guard let image else {
+                avatarProcessing = false
+                profileImage = nil
+                return
+            }
+            profileImage = nil
+            avatarProcessing = true
             Task {
-                let resized: String? = if let image {
-                    await resizeImageToStrSize(cropToSquare(image), maxDataSize: 12500)
-                } else {
-                    nil
+                let prepared = await prepareAvatarImage(image)
+                await MainActor.run {
+                    guard generation == avatarGeneration else { return }
+                    preparedAvatar = prepared
+                    profileImage = prepared?.imageURI
+                    avatarProcessing = false
+                    if prepared == nil {
+                        logger.error("createProfile: avatar preparation failed; continuing without image")
+                    }
                 }
-                await MainActor.run { profileImage = resized }
             }
         }
         .frame(maxHeight: .infinity)
@@ -391,10 +474,17 @@ struct CreateFirstProfile: View {
                 Text(PopopxOnboardingCopy.profilePhoto)
                     .font(PopopxType.emphasis)
                     .foregroundStyle(PopopxPalette.label)
-                Text(PopopxOnboardingCopy.tapToChoosePhoto)
-                    .font(PopopxType.caption)
-                    .foregroundStyle(PopopxPalette.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: PopopxMetrics.spaceXS) {
+                    if avatarProcessing {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(PopopxPalette.labelSecondary)
+                    }
+                    Text(avatarProcessing ? PopopxOnboardingCopy.preparingPhoto : PopopxOnboardingCopy.tapToChoosePhoto)
+                        .font(PopopxType.caption)
+                        .foregroundStyle(PopopxPalette.labelSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 PopopxButton(
                     PopopxOnboardingCopy.newAvatar,
                     systemImage: "paintpalette.fill",
@@ -499,12 +589,19 @@ struct CreateFirstProfile: View {
     // MARK: - Next step
 
     private var nextButton: some View {
-        PopopxButton(PopopxOnboardingCopy.next, systemImage: "arrow.right",
-                     isLoading: creation.isLoading,
-                     loadingTitle: NSLocalizedString("Entering…", comment: "onboarding in-flight")) {
+        let loading = creation.isLoading || isAdvancingExistingProfile
+        return PopopxButton(PopopxOnboardingCopy.next, systemImage: "arrow.right",
+                     isLoading: loading,
+                     loadingTitle: PopopxOnboardingCopy.creatingProfile) {
             await createProfile()
         }
-        .disabled(!nameIsUsable || !noteFitsLimit || creation.isLoading)
+        .disabled(!PopopxOnboardingNextButton.isEnabled(
+            nameIsUsable: nameIsUsable,
+            noteFitsLimit: noteFitsLimit,
+            isLoading: loading,
+            avatarProcessing: avatarProcessing,
+            didComplete: didCompleteProfileCreation
+        ))
         .navigationDestination(isPresented: $nextStepNavLinkActive) {
             nextStepDestinationView()
         }
@@ -523,28 +620,87 @@ struct CreateFirstProfile: View {
     // Identity creation is local: the user row is written to the local database and the screen
     // advances immediately. Chat start (network config, server connections, notification token)
     // runs afterwards off the navigation path via PopopxOnboardingRuntime. The state machine
-    // (`PopopxOnboardingProfileCreation`) bounds each attempt with the 8 s watchdog and clears
-    // its loading latch on every exit path, so a stuck FFI call can never hold the spinner.
+    // (`PopopxOnboardingProfileCreation`) bounds the wait with the 30 s watchdog, silently polls
+    // the persisted active user every 0.5 s, leaves the create task alive on timeout and calls
+    // `onLateSuccess` when it lands later, and degrades a retried avatar profile to a fast local
+    // identity whose avatar is backfilled asynchronously.
+    @MainActor
+    private func resetAfterReturnFromNetworkStep() {
+        guard !nextStepNavLinkActive else { return }
+        didCompleteProfileCreation = false
+        isAdvancingExistingProfile = false
+        savedIncognitoDefault = incognitoDefault
+        hideKeyboard()
+        scrollResetToken &+= 1
+    }
+
+    @MainActor
+    private func saveIncognitoDefault() {
+        groupDefaults.set(incognitoDefault, forKey: GROUP_DEFAULT_INCOGNITO)
+        savedIncognitoDefault = incognitoDefault
+    }
+
+    @MainActor
+    private func advanceToNetworkStep() {
+        guard !didCompleteProfileCreation else { return }
+        didCompleteProfileCreation = true
+        AlertManager.shared.dismissAlert()
+        onboardingStageDefault.set(.step3_ChooseServerOperators)
+        nextStepNavLinkActive = true
+        PopopxOnboardingLocalCreationGate.shared.release()
+        PopopxOnboardingRuntime.shared.startIfNeeded()
+    }
+
+    @MainActor
+    private func advanceExistingProfile(existing: User, profile: Profile) async {
+        isAdvancingExistingProfile = true
+        defer { isAdvancingExistingProfile = false }
+        let incognitoChanged = incognitoDefault != savedIncognitoDefault
+        switch PopopxExistingProfileAdvance.plan(current: existing, requested: profile, incognitoChanged: incognitoChanged) {
+        case .unchanged:
+            saveIncognitoDefault()
+            logger.debug("createProfile: existing profile unchanged; advancing")
+            advanceToNetworkStep()
+        case .update:
+            do {
+                if let (updatedProfile, _) = try await apiUpdateProfile(profile: profile, reportError: false) {
+                    ChatModel.shared.updateCurrentUser(updatedProfile)
+                    saveIncognitoDefault()
+                    logger.debug("createProfile: existing profile updated; advancing")
+                    advanceToNetworkStep()
+                } else {
+                    showAlert(.duplicateUserError)
+                }
+            } catch {
+                showCreateProfileAlert(showAlert: showAlert, error)
+            }
+        }
+    }
+
     @MainActor
     private func createProfile() async {
-        guard !creation.isLoading else { return }
+        guard !creation.isLoading, !isAdvancingExistingProfile, !didCompleteProfileCreation else { return }
         hideKeyboard()
+        let existingImage = m.currentUser?.image
+        let requestedImage = preparedAvatar?.imageURI ?? (chosenImage == nil ? existingImage : nil)
         let profile = Profile(
             displayName: trimmedName,
             fullName: "",
             shortDescr: note.isEmpty ? nil : note,
-            image: profileImage
+            image: requestedImage
         )
-        let m = ChatModel.shared
-        AppChatState.shared.set(.active)
-        let outcome = await creation.run(
-            operation: {
-                // A timed-out first attempt may still have created the user in Core; a retry then
-                // gets userExists and the existing active user is the success we came for.
-                await PopopxOnboardingProfileCreation.attempt(
-                    create: { try await apiCreateActiveUserAsync(profile) },
-                    activeUser: { try await apiGetActiveUserAsync() }
-                )
+        if let existing = m.currentUser {
+            await advanceExistingProfile(existing: existing, profile: profile)
+            return
+        }
+        popopxRestoreChatBeforeProfileCreation()
+        logger.debug("createProfile: start image=\(profile.image != nil ? 1 : 0)")
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            create: { try await apiCreateActiveUserAsync($0) },
+            activeUser: { try await apiGetActiveUserAsync() },
+            onLateSuccess: { user, usedFastFallback in
+                completeProfileCreation(user: user, profile: profile, usedFastFallback: usedFastFallback)
             },
             onAttempt: { attempt, attemptOutcome in
                 switch attemptOutcome {
@@ -558,20 +714,56 @@ struct CreateFirstProfile: View {
         guard let outcome else { return }
         switch outcome {
         case let .success(user):
-            m.currentUser = user
-            // new users don't need the local file encryption indicator (all files are encrypted); existing users keep it on
-            UserDefaults.standard.set(false, forKey: DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION)
-            onboardingStageDefault.set(.step3_ChooseServerOperators)
-            nextStepNavLinkActive = true
-            PopopxOnboardingRuntime.shared.startIfNeeded()
+            completeProfileCreation(
+                user: user,
+                profile: profile,
+                usedFastFallback: creation.lastRunUsedFastFallback
+            )
         case let .failed(error):
+            guard !didCompleteProfileCreation else { return }
             showCreateProfileAlert(showAlert: showAlert, error)
         case .timedOut:
+            guard !didCompleteProfileCreation else { return }
             let timeout = PopopxOnboardingTimeoutError(
                 step: "createProfile",
                 seconds: Int(PopopxOnboardingWatchdog.stepTimeout.components.seconds)
             )
             showCreateProfileAlert(showAlert: showAlert, timeout)
+        }
+    }
+
+    /// One completion path for immediate success, a late (post-timeout) success and the recovered
+    /// pre-check. It dismisses a timeout alert that may still be scheduled or on screen, releases
+    /// the network gate exactly once, advances the navigation, and backfills an avatar if the
+    /// retry used the fast local fallback.
+    @MainActor
+    private func completeProfileCreation(user: User, profile: Profile, usedFastFallback: Bool) {
+        guard !didCompleteProfileCreation else { return }
+        logger.debug("createProfile: completed image=\(user.image != nil ? 1 : 0) fastFallback=\(usedFastFallback ? 1 : 0)")
+        ChatModel.shared.currentUser = user
+        // new users don't need the local file encryption indicator (all files are encrypted); existing users keep it on
+        UserDefaults.standard.set(false, forKey: DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION)
+        advanceToNetworkStep()
+        if usedFastFallback, let avatar = profile.image, user.image != avatar {
+            backfillProfileAvatar(profile: profile)
+        }
+    }
+
+    /// The fast-fallback identity was created with `image = nil` on purpose; once the runtime is
+    /// up (or after a bounded wait) upload the already-prepared avatar through the normal profile
+    /// update path, silently so a transient network failure never interrupts onboarding.
+    @MainActor
+    private func backfillProfileAvatar(profile: Profile) {
+        Task { @MainActor in
+            _ = await PopopxOnboardingRuntime.shared.waitStarted(timeout: .seconds(10))
+            do {
+                if let (newProfile, _) = try await apiUpdateProfile(profile: profile, reportError: false) {
+                    ChatModel.shared.updateCurrentUser(newProfile)
+                    logger.debug("createProfile: backfilled avatar on fast-fallback profile")
+                }
+            } catch {
+                logger.error("createProfile: avatar backfill failed: \(responseError(error))")
+            }
         }
     }
 }
@@ -581,6 +773,20 @@ private func showCreateProfileAlert(
     _ error: Error
 ) {
     let m = ChatModel.shared
+    if let timeout = error as? PopopxOnboardingTimeoutError {
+        let message = timeout.errorDescription ?? NSLocalizedString(
+            "This step is taking longer than expected. Please try again.",
+            comment: "onboarding step timeout"
+        )
+        let key = LocalizedStringKey(message)
+        if m.currentUser == nil {
+            AlertManager.shared.showAlert(creatUserErrorAlert(key))
+        } else {
+            showAlert(.createUserError(error: key))
+        }
+        logger.error("Failed to create user or start chat: \(String(describing: timeout))")
+        return
+    }
     switch error as? ChatError {
     case .errorStore(.duplicateName),
          .error(.userExists):

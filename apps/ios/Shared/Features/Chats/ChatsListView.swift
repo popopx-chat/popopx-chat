@@ -1320,6 +1320,91 @@ struct ChatsListView: View {
     }
 }
 
+// MARK: - Chat row avatar
+
+enum PopopxChatAvatarKind: Equatable {
+    case contactCustomImage
+    case contactMonogram
+    case group
+    case channel
+    case otherCustomImage
+    case otherFallback
+
+    var symbolName: String? {
+        switch self {
+        case .group: return "person.3.fill"
+        case .channel: return "megaphone.fill"
+        case .contactCustomImage, .contactMonogram, .otherCustomImage, .otherFallback: return nil
+        }
+    }
+
+    var style: PopopxChatAvatarStyle {
+        switch self {
+        case .contactCustomImage, .contactMonogram: return .contactFallback
+        case .group: return .group
+        case .channel: return .channel
+        case .otherCustomImage, .otherFallback: return .otherFallback
+        }
+    }
+
+    var accessibilityIdentifier: String {
+        switch self {
+        case .contactCustomImage: return "popopx.avatar.contact.custom"
+        case .contactMonogram: return "popopx.avatar.contact.monogram"
+        case .group: return "popopx.avatar.group"
+        case .channel: return "popopx.avatar.channel"
+        case .otherCustomImage: return "popopx.avatar.other.custom"
+        case .otherFallback: return "popopx.avatar.other.fallback"
+        }
+    }
+
+    /// Group and channel icons carry a localized spoken label; contact avatars stay decorative
+    /// because the row title already names the contact.
+    var accessibilityLabelKey: String? {
+        switch self {
+        case .group: return "Group"
+        case .channel: return "Channel"
+        case .contactCustomImage, .contactMonogram, .otherCustomImage, .otherFallback: return nil
+        }
+    }
+}
+
+enum PopopxChatAvatarResolver {
+    static func kind(for info: ChatInfo, hasCustomAvatar: Bool) -> PopopxChatAvatarKind {
+        switch info {
+        case .direct:
+            return hasCustomAvatar ? .contactCustomImage : .contactMonogram
+        case .group:
+            return info.isChannel ? .channel : .group
+        case .local, .contactRequest, .contactConnection, .invalidJSON:
+            return hasCustomAvatar ? .otherCustomImage : .otherFallback
+        }
+    }
+}
+
+enum PopopxChatAvatarStyle {
+    case contactFallback
+    case group
+    case channel
+    case otherFallback
+
+    var fill: Color {
+        switch self {
+        case .contactFallback, .otherFallback: return PopopxPalette.separator
+        case .group: return PopopxPalette.brand
+        case .channel: return PopopxPalette.warningFill
+        }
+    }
+
+    var ink: Color {
+        switch self {
+        case .contactFallback, .otherFallback: return PopopxPalette.label
+        case .group: return PopopxPalette.onBrand
+        case .channel: return PopopxPalette.warningInk
+        }
+    }
+}
+
 // MARK: - Chat row
 
 @MainActor private struct PopopxChatRow: View {
@@ -1333,7 +1418,7 @@ struct ChatsListView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The avatar side is `space2XL` (48pt): the badge sits in the right column, the row height is decided by content, and the 44pt hit area is guaranteed by the outer `minHeight`.
+    /// The avatar side is `space2XL` (48pt): the unread badge overlays its top-right corner inside the row's card padding, the row height is decided by content, and the 44pt hit area is guaranteed by the outer `minHeight`.
     private var avatarSide: CGFloat { PopopxMetrics.space2XL }
 
     /// At accessibility font size the preview yields the second row - if one row only ever shows one row, large-font users see nothing but truncation.
@@ -1343,15 +1428,11 @@ struct ChatsListView: View {
         HStack(alignment: .center, spacing: PopopxMetrics.spaceS) {
             avatar
             VStack(alignment: .leading, spacing: PopopxMetrics.space2XS) {
-                HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceXS) {
-                    Text(verbatim: chat.chatInfo.chatViewName)
-                        .font(PopopxType.sectionHeader)
-                        .foregroundStyle(PopopxPalette.label)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    Spacer(minLength: PopopxMetrics.space2XS)
-                    PopopxUnreadMark(chat: chat)
-                }
+                Text(verbatim: chat.chatInfo.chatViewName)
+                    .font(PopopxType.sectionHeader)
+                    .foregroundStyle(PopopxPalette.label)
+                    .lineLimit(1)
+                    .layoutPriority(1)
                 if let pillTask = PopopxAgentTaskScan.pillTask(in: chat) {
                     HStack(spacing: PopopxMetrics.space2XS) {
                         // Status only: at 375pt a second capsule truncates both to uselessness, and the
@@ -1386,24 +1467,72 @@ struct ChatsListView: View {
         .accessibilityIdentifier("popopx.row")
     }
 
+    private var avatarKind: PopopxChatAvatarKind {
+        PopopxChatAvatarResolver.kind(
+            for: chat.chatInfo,
+            hasCustomAvatar: imageFromBase64(chat.chatInfo.image) != nil
+        )
+    }
+
     private var avatar: some View {
-        Group {
+        avatarCore(kind: avatarKind)
+            .overlay(alignment: .topTrailing) {
+                PopopxUnreadMark(count: chat.chatStats.unreadCount)
+                    // The badge hangs 4pt past the avatar's top-right corner, inside the row's 12pt card padding, so the parent never clips the digits.
+                    .offset(x: PopopxMetrics.space2XS, y: -PopopxMetrics.space2XS)
+            }
+    }
+
+    @ViewBuilder
+    private func avatarCore(kind: PopopxChatAvatarKind) -> some View {
+        if let labelKey = kind.accessibilityLabelKey {
+            framedAvatarArtwork(kind: kind)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Copy.key(labelKey))
+                .accessibilityIdentifier(kind.accessibilityIdentifier)
+        } else {
+            framedAvatarArtwork(kind: kind)
+                .accessibilityIdentifier(kind.accessibilityIdentifier)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func framedAvatarArtwork(kind: PopopxChatAvatarKind) -> some View {
+        avatarArtwork(kind: kind)
+            .frame(width: avatarSide, height: avatarSide)
+            .clipShape(.rect(cornerRadius: PopopxMetrics.radiusAvatar, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func avatarArtwork(kind: PopopxChatAvatarKind) -> some View {
+        switch kind {
+        case .contactCustomImage, .otherCustomImage:
             if let image = imageFromBase64(chat.chatInfo.image) {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             } else {
-                ZStack {
-                    PopopxPalette.separator
-                    Text(verbatim: monogram)
-                        .font(PopopxType.secondary)
-                        .foregroundStyle(PopopxPalette.label)
-                }
+                monogramAvatar
+            }
+        case .contactMonogram, .otherFallback:
+            monogramAvatar
+        case .group, .channel:
+            ZStack {
+                kind.style.fill
+                Image(systemName: kind.symbolName ?? "person.3.fill")
+                    .font(PopopxType.title)
+                    .foregroundStyle(kind.style.ink)
             }
         }
-        .frame(width: avatarSide, height: avatarSide)
-        .clipShape(.rect(cornerRadius: PopopxMetrics.radiusAvatar, style: .continuous))
-        .accessibilityHidden(true)
+    }
+
+    private var monogramAvatar: some View {
+        ZStack {
+            PopopxChatAvatarStyle.contactFallback.fill
+            Text(verbatim: monogram)
+                .font(PopopxType.secondary)
+                .foregroundStyle(PopopxChatAvatarStyle.contactFallback.ink)
+        }
     }
 
     private var timestamp: Text {
@@ -1728,8 +1857,8 @@ struct ChatsListView: View {
 
     // MARK: Read / pin / mute
 
-    /// Read / unread. The decision uses the same criterion as `PopopxUnreadMark` (`chatStats.unreadCount` / `unreadChat`),
-    /// so when the badge is lit as unread this button must read 'Read', and otherwise it must read 'Unread' - the two places cannot disagree.
+    /// Read / unread. The row count badge (`PopopxUnreadMark`) is count-only; this button still uses the wider
+    /// `unreadChat` flag so a chat marked unread without a count can still be cleared to read.
     @ViewBuilder private func markReadButton() -> some View {
         if chat.chatStats.unreadCount > 0 || chat.chatStats.unreadChat {
             Button {
@@ -2155,32 +2284,82 @@ struct ChatsListView: View {
 
 // MARK: - Unread mark
 
-@MainActor private struct PopopxUnreadMark: View {
-    @ObservedObject var chat: Chat
+enum PopopxUnreadBadgeShape: Equatable {
+    case circle
+    case capsule
+}
 
-    /// Unread does not use `brand`: cyan and violet must not share a row (§1.1), and the channel badge is this row's colour bearer.
-    /// The inverted `label` fill + `card` ink is far above 4.5:1 in both modes and carries no channel semantics at all.
-    private var fill: Color { PopopxPalette.label }
-    private var ink: Color { PopopxPalette.card }
+struct PopopxUnreadBadgeState: Equatable {
+    static let cap = 99
+
+    let count: Int
+    let text: String
+    let shape: PopopxUnreadBadgeShape
+
+    init?(count: Int) {
+        guard count > 0 else { return nil }
+        self.count = count
+        self.text = count > Self.cap ? "\(Self.cap)+" : "\(count)"
+        self.shape = count < 10 ? .circle : .capsule
+    }
+}
+
+enum PopopxUnreadBadgeStyle {
+    /// Light mode: Apple warning red. Dark mode: the high-contrast dark-system red.
+    static let lightFill = Color.popopx(0xFF3B30)
+    static let darkFill = Color.popopx(0xFF453A)
+    static let ink = Color.popopx(0xFFFFFF)
+    /// Matches the row card (`PopopxPalette.card`): white in light, #1C1C1E in dark, so the badge floats free of the avatar.
+    static let rim = PopopxPalette.card
+    static let rimWidth = PopopxMetrics.stroke
+    static let accessibilityIdentifier = "popopx.avatar.unreadBadge"
+
+    static func fill(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? darkFill : lightFill
+    }
+}
+
+@MainActor private struct PopopxUnreadMark: View {
+    let count: Int
+
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .caption2) private var badgeSide: CGFloat = 20
+    @ScaledMetric(relativeTo: .caption2) private var badgePadding: CGFloat = 5
 
     var body: some View {
-        let count = chat.chatStats.unreadCount
-        let unread = count > 0 || chat.chatStats.unreadChat
-        if unread {
-            if count > 0 {
-                Text(verbatim: count > 99 ? "99+" : "\(count)")
-                    .font(PopopxType.metricSmall)
-                    .foregroundStyle(ink)
-                    .padding(.horizontal, PopopxMetrics.space2XS)
-                    .frame(minWidth: PopopxMetrics.spaceL, minHeight: PopopxMetrics.spaceS)
-                    .background(fill, in: .capsule)
-                    .accessibilityLabel(Copy.unreadCount(count))
-            } else {
-                Circle()
-                    .fill(fill)
-                    .frame(width: PopopxMetrics.spaceXS, height: PopopxMetrics.spaceXS)
-                    .accessibilityLabel(Copy.unreadDot)
-            }
+        if let state = PopopxUnreadBadgeState(count: count) {
+            Text(verbatim: state.text)
+                .font(PopopxType.metricSmall.weight(.bold))
+                .foregroundStyle(PopopxUnreadBadgeStyle.ink)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, state.shape == .capsule ? badgePadding : 0)
+                .frame(minWidth: badgeSide, minHeight: badgeSide)
+                .background(PopopxUnreadBadgeStyle.fill(for: colorScheme), in: badgeShape(state.shape))
+                .overlay {
+                    badgeOutline(state.shape)
+                }
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Copy.unreadCount(count))
+                .accessibilityIdentifier(PopopxUnreadBadgeStyle.accessibilityIdentifier)
+        }
+    }
+
+    private func badgeShape(_ shape: PopopxUnreadBadgeShape) -> AnyShape {
+        switch shape {
+        case .circle: return AnyShape(Circle())
+        case .capsule: return AnyShape(Capsule())
+        }
+    }
+
+    @ViewBuilder
+    private func badgeOutline(_ shape: PopopxUnreadBadgeShape) -> some View {
+        switch shape {
+        case .circle:
+            Circle().strokeBorder(PopopxUnreadBadgeStyle.rim, lineWidth: PopopxUnreadBadgeStyle.rimWidth)
+        case .capsule:
+            Capsule().strokeBorder(PopopxUnreadBadgeStyle.rim, lineWidth: PopopxUnreadBadgeStyle.rimWidth)
         }
     }
 }

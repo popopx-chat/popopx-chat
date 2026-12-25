@@ -78,8 +78,8 @@ The reduced build runs one Linux job, build-linux (ubuntu-22.04 x86_64), for eve
 - Globs:
   - apps/ios/**
   - scripts/ci/ios-stub-libs.sh
-- CI: build-ios: stub libraries, then xcodebuild for the iOS Simulator without signing.
-- Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the xcodebuild command of the step "Build iOS app" of build-ios.
+- CI: build-ios: build the generated PopopxPECSCore XCFramework, stub libraries, then xcodebuild for the iOS Simulator without signing.
+- Local, on macOS: `scripts/ios/build-pecs-identity-xcframework.sh`, `scripts/ci/ios-stub-libs.sh`, then the xcodebuild command of the step "Build iOS app" of build-ios.
 
 #### Scopes lacking CI tests
 

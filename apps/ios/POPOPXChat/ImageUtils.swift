@@ -152,6 +152,220 @@ public func resizeImageToStrSize(_ image: UIImage, maxDataSize: Int64) async -> 
     resizeImageToStrSizeSync(image, maxDataSize: maxDataSize)
 }
 
+private let avatarImageQueue = DispatchQueue(
+    label: "com.popopxchat.popopx.avatar",
+    qos: .userInitiated,
+    attributes: .concurrent
+)
+
+public enum PopopxAvatarPreparationLimits {
+    public static let maxDimension: CGFloat = 256
+    public static let maxJPEGBytes = 80_000
+    public static let maxProfileImageDataSize: Int64 = 12_500
+}
+
+/// A profile avatar prepared on the background queue as soon as the album photo is picked: a
+/// small opaque JPEG plus the already-encoded data URI the chat core accepts for `createActiveUser`.
+/// The creation path passes `imageURI` straight through, so it never decodes or Base64-encodes a
+/// full-resolution photo while the onboarding watchdog is running.
+public struct PopopxPreparedAvatar: Equatable {
+    public let jpegData: Data
+    public let imageURI: String
+    public let pixelSize: Int
+    public let byteCount: Int
+}
+
+private final class PopopxPreparedAvatarCacheEntry {
+    weak var source: UIImage?
+    let prepared: PopopxPreparedAvatar
+
+    init(source: UIImage, prepared: PopopxPreparedAvatar) {
+        self.source = source
+        self.prepared = prepared
+    }
+}
+
+private let avatarPreparationCache: NSCache<NSString, PopopxPreparedAvatarCacheEntry> = {
+    let cache = NSCache<NSString, PopopxPreparedAvatarCacheEntry>()
+    cache.countLimit = 8
+    return cache
+}()
+
+private func avatarCacheKey(
+    for image: UIImage,
+    maxDimension: CGFloat,
+    maxJPEGBytes: Int,
+    maxDataSize: Int64
+) -> NSString {
+    let identity = String(describing: ObjectIdentifier(image))
+    return "\(identity)-\(Int(maxDimension.rounded()))-\(maxJPEGBytes)-\(maxDataSize)" as NSString
+}
+
+func cachedPreparedAvatar(
+    for image: UIImage,
+    maxDimension: CGFloat = PopopxAvatarPreparationLimits.maxDimension,
+    maxJPEGBytes: Int = PopopxAvatarPreparationLimits.maxJPEGBytes,
+    maxDataSize: Int64 = PopopxAvatarPreparationLimits.maxProfileImageDataSize
+) -> PopopxPreparedAvatar? {
+    let key = avatarCacheKey(for: image, maxDimension: maxDimension, maxJPEGBytes: maxJPEGBytes, maxDataSize: maxDataSize)
+    guard let entry = avatarPreparationCache.object(forKey: key) else { return nil }
+    // `ObjectIdentifier` addresses can be reused after deallocation; only trust an entry whose
+    // weak source is still the exact UIImage instance that produced it.
+    guard entry.source === image else {
+        avatarPreparationCache.removeObject(forKey: key)
+        return nil
+    }
+    return entry.prepared
+}
+
+/// Pre-scales, crops and compresses an album avatar to <= 256x256 / <= 80 KB JPEG and caches the
+/// result in memory for the current image instance. All decoding, drawing, JPEG encoding and
+/// core URI encoding happen off the main actor; a cached hit returns immediately.
+public func prepareAvatarImage(
+    _ image: UIImage,
+    maxDimension: CGFloat = PopopxAvatarPreparationLimits.maxDimension,
+    maxJPEGBytes: Int = PopopxAvatarPreparationLimits.maxJPEGBytes,
+    maxDataSize: Int64 = PopopxAvatarPreparationLimits.maxProfileImageDataSize
+) async -> PopopxPreparedAvatar? {
+    if let cached = cachedPreparedAvatar(
+        for: image,
+        maxDimension: maxDimension,
+        maxJPEGBytes: maxJPEGBytes,
+        maxDataSize: maxDataSize
+    ) {
+        return cached
+    }
+    return await withCheckedContinuation { continuation in
+        avatarImageQueue.async {
+            let result: PopopxPreparedAvatar? = autoreleasepool {
+                let key = avatarCacheKey(
+                    for: image,
+                    maxDimension: maxDimension,
+                    maxJPEGBytes: maxJPEGBytes,
+                    maxDataSize: maxDataSize
+                )
+                if let entry = avatarPreparationCache.object(forKey: key), entry.source === image {
+                    return entry.prepared
+                }
+                guard let prepared = prepareAvatarImageSync(
+                    image,
+                    maxDimension: maxDimension,
+                    maxJPEGBytes: maxJPEGBytes,
+                    maxDataSize: maxDataSize
+                ) else { return nil }
+                avatarPreparationCache.setObject(
+                    PopopxPreparedAvatarCacheEntry(source: image, prepared: prepared),
+                    forKey: key
+                )
+                return prepared
+            }
+            continuation.resume(returning: result)
+        }
+    }
+}
+
+private func prepareAvatarImageSync(
+    _ image: UIImage,
+    maxDimension: CGFloat,
+    maxJPEGBytes: Int,
+    maxDataSize: Int64
+) -> PopopxPreparedAvatar? {
+    guard let geometry = avatarSquareGeometry(for: image, maxDimension: maxDimension) else { return nil }
+    let bounds = CGRect(x: 0, y: 0, width: geometry.side, height: geometry.side)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    let square = UIGraphicsImageRenderer(bounds: bounds, format: format).image { context in
+        UIColor.white.setFill()
+        context.fill(bounds)
+        image.draw(in: geometry.drawRect)
+    }
+    guard let compressed = compressAvatarJPEG(square, side: geometry.side, maxBytes: maxJPEGBytes) else { return nil }
+    guard let uri = resizeImageDataToStrSizeSync(compressed.data, maxDataSize: maxDataSize),
+          uri.count <= Int(maxDataSize) else { return nil }
+    return PopopxPreparedAvatar(
+        jpegData: compressed.data,
+        imageURI: uri,
+        pixelSize: Int(compressed.side),
+        byteCount: compressed.data.count
+    )
+}
+
+private func avatarSquareGeometry(
+    for image: UIImage,
+    maxDimension: CGFloat
+) -> (side: CGFloat, drawRect: CGRect)? {
+    let rawSize = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+    let swapsDimensions: Bool
+    switch image.imageOrientation {
+    case .left, .right, .leftMirrored, .rightMirrored:
+        swapsDimensions = true
+    default:
+        swapsDimensions = false
+    }
+    let orientedSize = swapsDimensions
+        ? CGSize(width: rawSize.height, height: rawSize.width)
+        : rawSize
+    let sourceSide = min(orientedSize.width, orientedSize.height)
+    guard sourceSide > 0 else { return nil }
+    let side = min(sourceSide, max(1, floor(maxDimension)))
+    guard side > 0 else { return nil }
+    let scale = side / sourceSide
+    let drawSize = CGSize(width: orientedSize.width * scale, height: orientedSize.height * scale)
+    let drawRect = CGRect(
+        x: (side - drawSize.width) / 2,
+        y: (side - drawSize.height) / 2,
+        width: drawSize.width,
+        height: drawSize.height
+    )
+    return (side: side, drawRect: drawRect)
+}
+
+private func compressAvatarJPEG(
+    _ image: UIImage,
+    side: CGFloat,
+    maxBytes: Int
+) -> (data: Data, side: CGFloat)? {
+    let qualities: [CGFloat] = [0.85, 0.72, 0.6, 0.5, 0.4, 0.3, 0.2, 0.12, 0.05]
+    var current = image
+    var currentSide = side
+    while currentSide >= 16 {
+        for quality in qualities {
+            guard let data = current.jpegData(compressionQuality: quality) else { continue }
+            if data.count <= maxBytes {
+                return (data: data, side: currentSide)
+            }
+        }
+        let nextSide = floor(currentSide * 0.75)
+        guard nextSide >= 16, nextSide < currentSide else { break }
+        let previous = current
+        let bounds = CGRect(x: 0, y: 0, width: nextSide, height: nextSide)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        current = UIGraphicsImageRenderer(bounds: bounds, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(bounds)
+            previous.draw(in: bounds)
+        }
+        currentSide = nextSide
+    }
+    return nil
+}
+
+func resizeImageDataToStrSizeSync(_ data: Data, maxDataSize: Int64) -> String? {
+    guard !data.isEmpty else { return nil }
+    ensureRTSReady()
+    var mutableData = data
+    let str: String? = mutableData.withUnsafeMutableBytes { buffer in
+        guard let base = buffer.baseAddress?.assumingMemoryBound(to: CChar.self) else { return nil }
+        guard let resized = chat_resize_image_uri(base, Int32(buffer.count), Int32(maxDataSize)) else { return nil }
+        return fromCString(resized)
+    }
+    guard let str, !str.isEmpty, str.count <= Int(maxDataSize) else { return nil }
+    return str
+}
+
 private func resizeImageWithCore(_ image: UIImage, hasAlpha: Bool, _ resize: (UnsafeMutablePointer<CChar>, Int32) -> UnsafeMutablePointer<CChar>?) -> String? {
     ensureRTSReady()
     let bounds = CGRect(origin: .zero, size: image.size)
@@ -172,6 +386,12 @@ public func resizeImage(_ image: UIImage, newBounds: CGRect, drawIn: CGRect, has
 
 public func imageHasAlpha(_ img: UIImage) -> Bool {
     if let cgImage = img.cgImage {
+        switch cgImage.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast:
+            return false
+        default:
+            break
+        }
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)
         if let context = CGContext(data: nil, width: cgImage.width, height: cgImage.height, bitsPerComponent: 8, bytesPerRow: cgImage.width * 4, space: colorSpace, bitmapInfo: bitmapInfo.rawValue) {

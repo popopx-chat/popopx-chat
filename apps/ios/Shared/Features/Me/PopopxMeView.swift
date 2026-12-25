@@ -139,11 +139,12 @@ struct PopopxMeView: View {
         // covering every page it pushes; the `showsCreateIdentity` hop has its own separate one (below :152).
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showsProfileQR) {
-            // The detents belong to the caller (the convention at `ProfileQRCodeSheet.swift:19`). This card's content is
-            // card + mode picker + action rows, much taller than the location card in chat, and 0.8 is the tier at which, sharing the screen with `nameCard`,
-            // it does not squeeze out its own action rows.
+            // The detents belong to the caller (the convention at `ProfileQRCodeSheet.swift:19`). The pass card
+            // carries a square QR plate with a white quiet zone plus the mode picker and pinned action rows; a
+            // 0.8 detent clipped the bottom of the code behind that footer, so the sheet gets the large detent
+            // and its own ScrollView keeps every screen size reachable.
             ProfileQRCodeSheet(identityName: chatModel.currentUser?.displayName ?? Copy.profileQRIdentityFallback)
-                .presentationDetents([.fraction(0.8)])
+                .presentationDetents([.large])
         }
         // The second entry of the compute-credits ecosystem. The detents likewise belong to the caller (the convention above): the purchase page's sheet must hold a seven-tier price table,
         // and giving it `.medium` would make it scroll inside its own table; the redemption code is the shortest, so the middle tier is enough.
