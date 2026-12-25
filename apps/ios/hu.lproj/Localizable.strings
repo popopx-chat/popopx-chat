@@ -10951,3 +10951,7 @@ alert title */
 "Creator Journal" = "Készítői napló";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "Független készítők osztják meg folyamatukat, inspirációjukat és a titkosított videócsatornák mögötti történeteket.";
 "Privacy & security" = "Adatvédelem és biztonság";
+"Creating your profile…" = "Profilja létrehozása…";
+"Preparing your photo…" = "Fotó előkészítése…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "A titkosított profil létrehozása a vártnál tovább tart. Kérjük, próbálja újra.";
+"This step is taking longer than expected. Please try again." = "Ez a lépés a vártnál tovább tart. Kérjük, próbálja újra.";

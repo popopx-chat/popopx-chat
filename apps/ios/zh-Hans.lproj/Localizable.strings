@@ -11275,3 +11275,7 @@ alert title */
 "How Bluetooth relays, offline messaging, and neighbour pairing work in practice." = "详解蓝牙中继、断网通信与邻居设备配对的实际用法。";
 "Creator Journal" = "创作者手记";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "独立创作者分享制作过程、灵感来源与加密视频频道背后的故事。";
+"Creating your profile…" = "正在创建资料…";
+"Preparing your photo…" = "正在处理照片…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "创建加密资料耗时较长，请重试。";
+"This step is taking longer than expected. Please try again." = "此步骤耗时较长，请重试。";

@@ -9,7 +9,8 @@
 //
 
 import XCTest
-import POPOPXChat
+import UIKit
+@testable import POPOPXChat
 @testable import POPOPX
 
 private final class PopopxTestAttemptCounter: @unchecked Sendable {
@@ -30,11 +31,100 @@ private final class PopopxTestAttemptCounter: @unchecked Sendable {
     }
 }
 
+private final class PopopxLockedBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+
+    init(_ value: Value) {
+        self.value = value
+    }
+
+    func get() -> Value {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+
+    func set(_ newValue: Value) {
+        lock.lock()
+        value = newValue
+        lock.unlock()
+    }
+}
+
+private final class PopopxProfileRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [Profile] = []
+
+    func append(_ profile: Profile) {
+        lock.lock()
+        values.append(profile)
+        lock.unlock()
+    }
+
+    var all: [Profile] {
+        lock.lock()
+        defer { lock.unlock() }
+        return values
+    }
+}
+
+private func popopxSeconds(_ duration: Duration) -> Double {
+    let components = duration.components
+    return Double(components.seconds) + Double(components.attoseconds) / 1e18
+}
+
+private func popopxUser(
+    for profile: Profile,
+    displayName: String? = nil,
+    image: String? = nil,
+    overrideImage: Bool = false
+) -> User {
+    var user = User.sampleData
+    user.profile.displayName = displayName ?? profile.displayName
+    user.profile.fullName = profile.fullName
+    user.profile.shortDescr = profile.shortDescr
+    user.profile.description = profile.description
+    user.profile.image = overrideImage ? image : profile.image
+    return user
+}
+
+private func popopxNoiseImage(width: Int, height: Int, seed initialSeed: UInt32 = 0x9E3779B9) -> UIImage {
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    var seed = initialSeed
+    for index in stride(from: 0, to: pixels.count, by: 4) {
+        seed = seed &* 1_664_525 &+ 1_013_904_223
+        pixels[index] = UInt8(truncatingIfNeeded: seed >> 24)
+        pixels[index + 1] = UInt8(truncatingIfNeeded: seed >> 16)
+        pixels[index + 2] = UInt8(truncatingIfNeeded: seed >> 8)
+        pixels[index + 3] = 255
+    }
+    let provider = CGDataProvider(data: Data(pixels) as CFData)!
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
+    let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue)
+    let cgImage = CGImage(
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bitsPerPixel: 32,
+        bytesPerRow: width * 4,
+        space: colorSpace,
+        bitmapInfo: bitmapInfo,
+        provider: provider,
+        decode: nil,
+        shouldInterpolate: true,
+        intent: .defaultIntent
+    )!
+    return UIImage(cgImage: cgImage)
+}
+
 final class PopopxOnboardingWatchdogTests: XCTestCase {
     func testWatchdogBudgetsAreTheAgreedConstants() {
-        XCTAssertEqual(PopopxOnboardingWatchdog.stepTimeout, .seconds(8))
+        XCTAssertEqual(PopopxOnboardingWatchdog.stepTimeout, .seconds(30))
         XCTAssertEqual(PopopxOnboardingWatchdog.stepAttempts, 2)
         XCTAssertEqual(PopopxOnboardingWatchdog.retryDelay, .milliseconds(250))
+        XCTAssertEqual(PopopxOnboardingWatchdog.profilePollInterval, .milliseconds(500))
+        XCTAssertEqual(PopopxOnboardingWatchdog.profilePreCheckTimeout, .seconds(2))
     }
 
     func testOutcomeValueExposesOnlySuccess() {
@@ -43,9 +133,31 @@ final class PopopxOnboardingWatchdogTests: XCTestCase {
         XCTAssertNil(PopopxWatchdogOutcome<Int>.timedOut.value)
     }
 
-    func testTimeoutErrorDescriptionNamesStepAndSeconds() {
-        let error = PopopxOnboardingTimeoutError(step: "createProfile", seconds: 8)
-        XCTAssertEqual(error.errorDescription, "createProfile timed out after 8 s")
+    func testTimeoutErrorDescriptionIsFriendlyLocalizedCopy() {
+        let error = PopopxOnboardingTimeoutError(step: "createProfile", seconds: 30)
+        let description = error.errorDescription ?? ""
+        XCTAssertFalse(description.isEmpty)
+        XCTAssertFalse(description.contains("PopopxOnboardingTimeoutError"), "the raw struct must never reach the user")
+        XCTAssertFalse(description.contains("createProfile"))
+        XCTAssertFalse(description.contains("timed out"))
+        XCTAssertEqual(
+            description,
+            NSLocalizedString(
+                "Creating your encrypted profile is taking longer than expected. Please try again.",
+                comment: "onboarding createProfile timeout"
+            )
+        )
+        XCTAssertEqual(error.description, "createProfile timed out after 30 s", "the diagnostic description stays available for logs")
+
+        let generic = PopopxOnboardingTimeoutError(step: "acceptConditions", seconds: 30)
+        XCTAssertEqual(
+            generic.errorDescription,
+            NSLocalizedString(
+                "This step is taking longer than expected. Please try again.",
+                comment: "onboarding step timeout"
+            )
+        )
+        XCTAssertEqual(generic.description, "acceptConditions timed out after 30 s")
     }
 
     func testRaceReturnsTheOperationValueBeforeTheDeadline() async {
@@ -291,9 +403,9 @@ private func popopxWaitUntil(_ timeout: Duration = .seconds(10), _ condition: ()
     return condition()
 }
 
-/// Pins screen 2's profile-creation state machine: every way a creation run can end exits the
-/// loading latch, a duplicate tap while one runs is rejected, and a late answer from a run
-/// that already timed out never touches a later run.
+/// Pins screen 2's profile-creation state machine: the 30 s watchdog, the 0.5 s silent poll,
+/// the non-cancelling timeout with late-success adoption, the idempotent retry after a timeout,
+/// and the fast local fallback (with avatar backfill flag) when a custom avatar retries slowly.
 final class PopopxOnboardingProfileCreationTests: XCTestCase {
     @MainActor
     func testRunClearsLoadingOnSuccess() async {
@@ -373,52 +485,714 @@ final class PopopxOnboardingProfileCreationTests: XCTestCase {
             return .failure(RuntimeError("late failure"))
         }
         if case .timedOut = firstOutcome {} else { XCTFail("expected the first run to time out") }
-
         let secondOutcome = await creation.run(timeout: .seconds(1), attempts: 1) { .success(User.sampleData) }
         XCTAssertEqual(secondOutcome?.value?.userId, User.sampleData.userId)
         XCTAssertFalse(creation.isLoading)
-
         // Let the discarded first operation finish; its late failure must not flip the latch.
         try? await Task.sleep(for: .milliseconds(200))
         XCTAssertFalse(creation.isLoading)
     }
 
-    func testAttemptReturnsTheCreatedUser() async {
-        let outcome = await PopopxOnboardingProfileCreation.attempt(
-            create: { User.sampleData },
-            activeUser: { nil }
+    @MainActor
+    func testSlowCreationOverEightSecondsSucceedsWithoutTimeout() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "slow", fullName: "", shortDescr: "slow note")
+        let createCalls = PopopxTestAttemptCounter()
+        let activeCalls = PopopxTestAttemptCounter()
+        let clock = ContinuousClock()
+        let start = clock.now
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .seconds(30),
+            pollInterval: .milliseconds(500),
+            preCheckTimeout: .milliseconds(200),
+            create: { received in
+                _ = createCalls.next()
+                try? await Task.sleep(for: .milliseconds(8_100))
+                return popopxUser(for: received)
+            },
+            activeUser: { () async throws -> User? in
+                _ = activeCalls.next()
+                return nil
+            }
         )
-        XCTAssertEqual((try? outcome.get())?.userId, User.sampleData.userId)
+        let elapsed = popopxSeconds(start.duration(to: clock.now))
+        XCTAssertEqual(outcome?.value?.displayName, profile.displayName)
+        XCTAssertGreaterThanOrEqual(elapsed, 8.0, "the fixture must actually exceed the old 8 s deadline")
+        XCTAssertLessThan(elapsed, 20.0)
+        XCTAssertEqual(createCalls.count, 1)
+        XCTAssertGreaterThanOrEqual(activeCalls.count, 5, "the 0.5 s poll keeps checking during a slow creation")
+        XCTAssertFalse(creation.isLoading)
+        XCTAssertFalse(creation.hasTimedOut)
     }
 
-    func testAttemptAdoptsTheActiveUserWhenCreateReportsUserExists() async {
-        let outcome = await PopopxOnboardingProfileCreation.attempt(
-            create: { throw ChatError.error(errorType: .userExists) },
-            activeUser: { User.sampleData }
+    @MainActor
+    func testPollingDetectsPersistedActiveUserBeforeCreateResponds() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "poll", fullName: "", shortDescr: "bio")
+        let persisted = popopxUser(for: profile)
+        let createCalls = PopopxTestAttemptCounter()
+        let createFinished = PopopxTestAttemptCounter()
+        let createCancelled = PopopxTestAttemptCounter()
+        let activeCalls = PopopxTestAttemptCounter()
+        let clock = ContinuousClock()
+        let start = clock.now
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .seconds(2),
+            pollInterval: .milliseconds(20),
+            preCheckTimeout: .milliseconds(20),
+            create: { _ in
+                _ = createCalls.next()
+                do {
+                    try await Task.sleep(for: .milliseconds(400))
+                } catch {
+                    _ = createCancelled.next()
+                    throw error
+                }
+                _ = createFinished.next()
+                return popopxUser(for: profile)
+            },
+            activeUser: { () async throws -> User? in
+                let call = activeCalls.next()
+                return call >= 2 ? persisted : nil
+            }
         )
-        if case let .success(user) = outcome {
-            XCTAssertEqual(user.userId, User.sampleData.userId, "userExists with an active user is the success a timed-out attempt went looking for")
+        let elapsed = popopxSeconds(start.duration(to: clock.now))
+        XCTAssertEqual(outcome?.value?.userId, persisted.userId)
+        XCTAssertLessThan(elapsed, 0.3, "the poll must adopt the persisted user before create answers")
+        XCTAssertEqual(createCalls.count, 1)
+        XCTAssertGreaterThanOrEqual(activeCalls.count, 2)
+        let finished = await popopxWaitUntil { createFinished.count == 1 }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(createCancelled.count, 0)
+        XCTAssertFalse(creation.isLoading)
+        XCTAssertFalse(creation.hasTimedOut)
+    }
+
+    @MainActor
+    func testWatchdogTimeoutLeavesCreationAliveAndAdvancesOnLateSuccess() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "late", fullName: "", shortDescr: "late note")
+        let lateUser = PopopxLockedBox<User?>(nil)
+        let lateFastFallback = PopopxLockedBox<Bool?>(nil)
+        let lateCallbacks = PopopxTestAttemptCounter()
+        let createStarted = PopopxTestAttemptCounter()
+        let createFinished = PopopxTestAttemptCounter()
+        let createCancelled = PopopxTestAttemptCounter()
+        let activeCalls = PopopxTestAttemptCounter()
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .milliseconds(80),
+            pollInterval: .milliseconds(20),
+            preCheckTimeout: .milliseconds(20),
+            create: { received in
+                _ = createStarted.next()
+                do {
+                    try await Task.sleep(for: .milliseconds(250))
+                } catch {
+                    _ = createCancelled.next()
+                    throw error
+                }
+                _ = createFinished.next()
+                return popopxUser(for: received)
+            },
+            activeUser: { () async throws -> User? in
+                _ = activeCalls.next()
+                return nil
+            },
+            onLateSuccess: { user, usedFastFallback in
+                lateUser.set(user)
+                lateFastFallback.set(usedFastFallback)
+                _ = lateCallbacks.next()
+            }
+        )
+        if case .timedOut = outcome {} else { XCTFail("expected .timedOut, got \(String(describing: outcome))") }
+        XCTAssertEqual(createStarted.count, 1)
+        XCTAssertEqual(createCancelled.count, 0, "the watchdog must not cancel the in-flight local create")
+        XCTAssertTrue(creation.hasTimedOut)
+        XCTAssertFalse(creation.isLoading)
+
+        let called = await popopxWaitUntil { lateCallbacks.count == 1 }
+        XCTAssertTrue(called, "a create that finishes after the watchdog must still advance the UI")
+        XCTAssertEqual(lateUser.get()?.displayName, profile.displayName)
+        XCTAssertEqual(lateFastFallback.get(), false)
+        XCTAssertEqual(createFinished.count, 1)
+        XCTAssertEqual(createCancelled.count, 0)
+        XCTAssertFalse(creation.hasTimedOut, "late success clears the timed-out state")
+    }
+
+    @MainActor
+    func testPollingAfterTimeoutAdvancesWhenActiveUserAppears() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "late-poll", fullName: "")
+        let persisted = popopxUser(for: profile)
+        let persistedStore = PopopxLockedBox<User?>(nil)
+        let lateUser = PopopxLockedBox<User?>(nil)
+        let lateCallbacks = PopopxTestAttemptCounter()
+        let createFinished = PopopxTestAttemptCounter()
+        let createCancelled = PopopxTestAttemptCounter()
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .milliseconds(70),
+            pollInterval: .milliseconds(20),
+            preCheckTimeout: .milliseconds(20),
+            create: { _ in
+                do {
+                    try await Task.sleep(for: .milliseconds(180))
+                } catch {
+                    _ = createCancelled.next()
+                    throw error
+                }
+                _ = createFinished.next()
+                throw RuntimeError("the abandoned create failed later")
+            },
+            activeUser: { () async throws -> User? in persistedStore.get() },
+            onLateSuccess: { user, _ in
+                lateUser.set(user)
+                _ = lateCallbacks.next()
+            }
+        )
+        if case .timedOut = outcome {} else { XCTFail("expected .timedOut, got \(String(describing: outcome))") }
+        // The persisting write is observed at a later 0.5 s-style poll, i.e. after the watchdog.
+        persistedStore.set(persisted)
+        let called = await popopxWaitUntil { lateCallbacks.count == 1 }
+        XCTAssertTrue(called)
+        XCTAssertEqual(lateUser.get()?.userId, persisted.userId)
+        XCTAssertFalse(creation.hasTimedOut)
+        let finished = await popopxWaitUntil { createFinished.count == 1 }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(createCancelled.count, 0)
+        XCTAssertEqual(lateCallbacks.count, 1)
+    }
+
+    @MainActor
+    func testRetryAfterTimeoutAdoptsPersistedActiveUserWithoutCreatingAgain() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "retry", fullName: "", shortDescr: "retry note")
+        let persisted = popopxUser(for: profile)
+        let persistedStore = PopopxLockedBox<User?>(nil)
+        let createCalls = PopopxTestAttemptCounter()
+        let secondCreateCalls = PopopxTestAttemptCounter()
+        let createFinished = PopopxTestAttemptCounter()
+        let createCancelled = PopopxTestAttemptCounter()
+        let firstLate = PopopxTestAttemptCounter()
+        let secondLate = PopopxTestAttemptCounter()
+        let activeCalls = PopopxTestAttemptCounter()
+
+        let firstOutcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .milliseconds(50),
+            pollInterval: .seconds(5),
+            preCheckTimeout: .milliseconds(20),
+            create: { _ in
+                _ = createCalls.next()
+                do {
+                    try await Task.sleep(for: .milliseconds(250))
+                } catch {
+                    _ = createCancelled.next()
+                    throw error
+                }
+                _ = createFinished.next()
+                return popopxUser(for: profile)
+            },
+            activeUser: { () async throws -> User? in
+                _ = activeCalls.next()
+                return persistedStore.get()
+            },
+            onLateSuccess: { _, _ in _ = firstLate.next() }
+        )
+        if case .timedOut = firstOutcome {} else { XCTFail("expected the first run to time out") }
+        XCTAssertTrue(creation.hasTimedOut)
+
+        // The first attempt persisted the user just after the watchdog; the retry must adopt it.
+        persistedStore.set(persisted)
+        let retried = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .seconds(1),
+            pollInterval: .milliseconds(20),
+            preCheckTimeout: .milliseconds(300),
+            create: { _ in
+                _ = secondCreateCalls.next()
+                return popopxUser(for: profile)
+            },
+            activeUser: { () async throws -> User? in
+                _ = activeCalls.next()
+                return persistedStore.get()
+            },
+            onLateSuccess: { _, _ in _ = secondLate.next() }
+        )
+        XCTAssertEqual(retried?.value?.userId, persisted.userId)
+        XCTAssertEqual(secondCreateCalls.count, 0, "the idempotent pre-check must adopt the existing active user")
+        XCTAssertEqual(createCalls.count, 1)
+        XCTAssertFalse(creation.hasTimedOut, "a recovered run clears the timed-out state")
+        XCTAssertFalse(creation.lastRunUsedFastFallback)
+        let finished = await popopxWaitUntil { createFinished.count == 1 }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(createCancelled.count, 0, "the old create is still never cancelled")
+        XCTAssertEqual(firstLate.count, 0, "the superseded run must not report a late success")
+        XCTAssertEqual(secondLate.count, 0)
+    }
+
+    @MainActor
+    func testRetryAfterTimeoutAdoptsPersistedUserDespiteEditedOptionalFields() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let avatar = "data:image/jpg;base64,AAAA"
+        let profile = Profile(displayName: "edited-retry", fullName: "", shortDescr: "edited note", image: avatar)
+        let persistedProfile = Profile(
+            displayName: profile.displayName,
+            fullName: "",
+            shortDescr: "original note",
+            image: "data:image/jpg;base64,BBBB"
+        )
+        let persisted = popopxUser(for: persistedProfile)
+        let persistedStore = PopopxLockedBox<User?>(nil)
+        let firstCreateCalls = PopopxTestAttemptCounter()
+        let secondCreateCalls = PopopxTestAttemptCounter()
+        let lateCallbacks = PopopxTestAttemptCounter()
+
+        let firstOutcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .milliseconds(50),
+            pollInterval: .seconds(5),
+            preCheckTimeout: .milliseconds(20),
+            create: { _ in
+                _ = firstCreateCalls.next()
+                try? await Task.sleep(for: .milliseconds(150))
+                return persisted
+            },
+            activeUser: { () async throws -> User? in persistedStore.get() },
+            onLateSuccess: { _, _ in _ = lateCallbacks.next() }
+        )
+        if case .timedOut = firstOutcome {} else { XCTFail("expected the first run to time out") }
+        XCTAssertTrue(creation.hasTimedOut)
+
+        persistedStore.set(persisted)
+        let retried = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .seconds(1),
+            pollInterval: .milliseconds(20),
+            preCheckTimeout: .milliseconds(300),
+            create: { _ in
+                _ = secondCreateCalls.next()
+                return popopxUser(for: profile)
+            },
+            activeUser: { () async throws -> User? in persistedStore.get() },
+            onLateSuccess: { _, _ in _ = lateCallbacks.next() }
+        )
+        XCTAssertEqual(retried?.value?.userId, persisted.userId)
+        XCTAssertEqual(firstCreateCalls.count, 1)
+        XCTAssertEqual(secondCreateCalls.count, 0, "the same display name still identifies the persisted user")
+        XCTAssertFalse(creation.hasTimedOut)
+        XCTAssertTrue(creation.lastRunUsedFastFallback)
+        XCTAssertEqual(lateCallbacks.count, 0, "the superseded run must not report a late success")
+    }
+
+    @MainActor
+    func testPollAdoptsSameDisplayNameAfterOptionalFieldEdits() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "poll-edited", fullName: "", shortDescr: "new note")
+        let persisted = popopxUser(for: Profile(
+            displayName: profile.displayName,
+            fullName: "",
+            shortDescr: "old note",
+            image: "data:image/jpg;base64,BBBB"
+        ))
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .milliseconds(500),
+            pollInterval: .milliseconds(20),
+            preCheckTimeout: .milliseconds(20),
+            create: { _ in
+                try? await Task.sleep(for: .milliseconds(200))
+                throw RuntimeError("create arrives later")
+            },
+            activeUser: { () async throws -> User? in persisted }
+        )
+        XCTAssertEqual(outcome?.value?.userId, persisted.userId)
+    }
+
+    @MainActor
+    func testRetryWithAvatarAfterTimeoutFallsBackToFastProfile() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let avatar = "data:image/jpg;base64,AAAA"
+        let profile = Profile(
+            displayName: "avatar",
+            fullName: "",
+            shortDescr: "avatar note",
+            description: "avatar description",
+            image: avatar
+        )
+        let recorder = PopopxProfileRecorder()
+        let createCalls = PopopxTestAttemptCounter()
+        let createFinished = PopopxTestAttemptCounter()
+        let createCancelled = PopopxTestAttemptCounter()
+        let firstLate = PopopxTestAttemptCounter()
+        let secondLate = PopopxTestAttemptCounter()
+
+        let firstOutcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .milliseconds(50),
+            pollInterval: .seconds(5),
+            preCheckTimeout: .milliseconds(20),
+            create: { received in
+                _ = createCalls.next()
+                recorder.append(received)
+                do {
+                    try await Task.sleep(for: .milliseconds(200))
+                } catch {
+                    _ = createCancelled.next()
+                    throw error
+                }
+                _ = createFinished.next()
+                return popopxUser(for: received)
+            },
+            activeUser: { () async throws -> User? in nil },
+            onLateSuccess: { _, _ in _ = firstLate.next() }
+        )
+        if case .timedOut = firstOutcome {} else { XCTFail("expected the first run to time out") }
+        XCTAssertTrue(creation.hasTimedOut)
+
+        let retried = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .seconds(1),
+            pollInterval: .seconds(5),
+            preCheckTimeout: .milliseconds(20),
+            create: { received in
+                _ = createCalls.next()
+                recorder.append(received)
+                return popopxUser(for: received)
+            },
+            activeUser: { () async throws -> User? in nil },
+            onLateSuccess: { _, _ in _ = secondLate.next() }
+        )
+        let receivedProfiles = recorder.all
+        XCTAssertEqual(receivedProfiles.count, 2)
+        XCTAssertEqual(receivedProfiles.first?.image, avatar, "the first attempt keeps the prepared avatar")
+        XCTAssertNil(receivedProfiles.last?.image, "the retry after a timeout drops the avatar for the fast local path")
+        XCTAssertEqual(receivedProfiles.last?.displayName, profile.displayName)
+        XCTAssertEqual(receivedProfiles.last?.fullName, profile.fullName)
+        XCTAssertEqual(receivedProfiles.last?.shortDescr, profile.shortDescr)
+        XCTAssertEqual(receivedProfiles.last?.description, profile.description)
+        XCTAssertEqual(retried?.value?.displayName, profile.displayName)
+        XCTAssertNil(retried?.value?.image)
+        XCTAssertTrue(creation.lastRunUsedFastFallback, "the caller must know to backfill the avatar asynchronously")
+        XCTAssertFalse(creation.hasTimedOut)
+        XCTAssertEqual(secondLate.count, 0)
+
+        let finished = await popopxWaitUntil { createFinished.count == 1 }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(createCancelled.count, 0)
+        XCTAssertEqual(firstLate.count, 0, "the old run was superseded by the fast retry")
+    }
+
+    @MainActor
+    func testSecondProfileRunIsRejectedWhileTheFirstIsInFlight() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "double", fullName: "")
+        let firstCreateCalls = PopopxTestAttemptCounter()
+        let secondCreateCalls = PopopxTestAttemptCounter()
+        let secondActiveCalls = PopopxTestAttemptCounter()
+        let first = Task { @MainActor in
+            await creation.runProfileCreation(
+                profile: profile,
+                timeout: .seconds(2),
+                pollInterval: .milliseconds(20),
+                preCheckTimeout: .milliseconds(10),
+                create: { _ in
+                    _ = firstCreateCalls.next()
+                    try? await Task.sleep(for: .milliseconds(150))
+                    return popopxUser(for: profile)
+                },
+                activeUser: { () async throws -> User? in nil }
+            )
+        }
+        let loading = await popopxWaitUntil { creation.isLoading }
+        XCTAssertTrue(loading)
+        let second = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .seconds(1),
+            pollInterval: .milliseconds(20),
+            preCheckTimeout: .milliseconds(10),
+            create: { _ in
+                _ = secondCreateCalls.next()
+                return popopxUser(for: profile)
+            },
+            activeUser: { () async throws -> User? in
+                _ = secondActiveCalls.next()
+                return nil
+            }
+        )
+        XCTAssertNil(second, "a double tap must not start a second creation")
+        XCTAssertEqual(secondCreateCalls.count, 0)
+        XCTAssertEqual(secondActiveCalls.count, 0)
+        let firstOutcome = await first.value
+        XCTAssertEqual(firstOutcome?.value?.displayName, profile.displayName)
+        XCTAssertEqual(firstCreateCalls.count, 1)
+        XCTAssertFalse(creation.isLoading)
+    }
+
+    @MainActor
+    func testUserExistsAdoptsOnlyAMatchingActiveUser() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "exists", fullName: "", shortDescr: "note")
+        let persisted = popopxUser(for: profile)
+        let createCalls = PopopxTestAttemptCounter()
+        let activeCalls = PopopxTestAttemptCounter()
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .seconds(1),
+            pollInterval: .seconds(5),
+            preCheckTimeout: .milliseconds(20),
+            create: { _ in
+                _ = createCalls.next()
+                throw ChatError.error(errorType: .userExists)
+            },
+            activeUser: { () async throws -> User? in
+                let call = activeCalls.next()
+                return call >= 2 ? persisted : nil
+            }
+        )
+        XCTAssertEqual(outcome?.value?.userId, persisted.userId)
+        XCTAssertEqual(createCalls.count, 1)
+        XCTAssertGreaterThanOrEqual(activeCalls.count, 2)
+        XCTAssertFalse(creation.hasTimedOut)
+    }
+
+    @MainActor
+    func testUserExistsWithoutActiveUserStaysAFailure() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "exists-none", fullName: "")
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .seconds(1),
+            pollInterval: .seconds(5),
+            preCheckTimeout: .milliseconds(20),
+            create: { _ in throw ChatError.error(errorType: .userExists) },
+            activeUser: { () async throws -> User? in nil }
+        )
+        if case .failed = outcome {
+            XCTAssertNil(outcome?.value)
         } else {
-            XCTFail("expected the existing active user to be adopted")
+            XCTFail("expected .failed, got \(String(describing: outcome))")
         }
     }
 
-    func testAttemptFailsWhenUserExistsButNoActiveUserAnswers() async {
-        let outcome = await PopopxOnboardingProfileCreation.attempt(
-            create: { throw ChatError.error(errorType: .userExists) },
-            activeUser: { nil }
+    @MainActor
+    func testUserExistsAdoptsSameDisplayNameAfterOptionalFieldEdits() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "edited-exists", fullName: "", shortDescr: "new note")
+        let persisted = popopxUser(for: Profile(
+            displayName: profile.displayName,
+            fullName: "",
+            shortDescr: "old note",
+            image: "data:image/jpg;base64,BBBB"
+        ))
+        let activeCalls = PopopxTestAttemptCounter()
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .seconds(1),
+            pollInterval: .seconds(5),
+            preCheckTimeout: .milliseconds(20),
+            create: { _ in throw ChatError.error(errorType: .userExists) },
+            activeUser: { () async throws -> User? in
+                _ = activeCalls.next()
+                return persisted
+            }
         )
-        if case .failure = outcome {} else { XCTFail("userExists without an active user must stay a failure") }
+        XCTAssertEqual(outcome?.value?.userId, persisted.userId)
+        XCTAssertGreaterThanOrEqual(activeCalls.count, 2)
     }
 
-    func testAttemptFailsOnOtherErrorsWithoutAskingForTheActiveUser() async {
-        let activeCalls = PopopxTestAttemptCounter()
-        let outcome = await PopopxOnboardingProfileCreation.attempt(
-            create: { throw RuntimeError("boom") },
-            activeUser: { _ = activeCalls.next(); return User.sampleData }
+    @MainActor
+    func testUserExistsWithMismatchedActiveUserIsNotAdopted() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "mine", fullName: "", shortDescr: "note")
+        let someoneElse = popopxUser(for: profile, displayName: "someone-else")
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .seconds(1),
+            pollInterval: .seconds(5),
+            preCheckTimeout: .milliseconds(20),
+            create: { _ in throw ChatError.error(errorType: .userExists) },
+            activeUser: { () async throws -> User? in someoneElse }
         )
-        if case .failure = outcome {} else { XCTFail("a plain error must pass through as .failure") }
-        XCTAssertEqual(activeCalls.count, 0)
+        if case .failed = outcome {
+            XCTAssertNil(outcome?.value, "a different display name is not this onboarding's user")
+        } else {
+            XCTFail("expected .failed, got \(String(describing: outcome))")
+        }
+    }
+
+    @MainActor
+    func testPollDoesNotAdoptAMismatchedActiveUser() async {
+        let creation = PopopxOnboardingProfileCreation()
+        let profile = Profile(displayName: "mine-poll", fullName: "")
+        let someoneElse = popopxUser(for: profile, displayName: "someone-else")
+        let lateCallbacks = PopopxTestAttemptCounter()
+        let activeCalls = PopopxTestAttemptCounter()
+        let createFinished = PopopxTestAttemptCounter()
+        let outcome = await creation.runProfileCreation(
+            profile: profile,
+            timeout: .milliseconds(60),
+            pollInterval: .milliseconds(15),
+            preCheckTimeout: .milliseconds(20),
+            create: { _ in
+                try? await Task.sleep(for: .milliseconds(180))
+                _ = createFinished.next()
+                throw RuntimeError("create failed later")
+            },
+            activeUser: { () async throws -> User? in
+                _ = activeCalls.next()
+                return someoneElse
+            },
+            onLateSuccess: { _, _ in _ = lateCallbacks.next() }
+        )
+        if case .timedOut = outcome {} else { XCTFail("expected .timedOut, got \(String(describing: outcome))") }
+        XCTAssertGreaterThanOrEqual(activeCalls.count, 2, "the poll kept checking and rejected the mismatch")
+        let finished = await popopxWaitUntil { createFinished.count == 1 }
+        XCTAssertTrue(finished)
+        try? await Task.sleep(for: .milliseconds(40))
+        XCTAssertEqual(lateCallbacks.count, 0, "a mismatched active user must never trigger late success")
+    }
+
+    func testProfileMatchesComparesIdentityAndImage() {
+        let avatar = "data:image/jpg;base64,AAAA"
+        let profile = Profile(
+            displayName: "alice",
+            fullName: "",
+            shortDescr: "",
+            description: nil,
+            image: avatar
+        )
+        let matching = popopxUser(for: profile)
+        XCTAssertTrue(PopopxOnboardingProfileCreation.profileMatches(matching, profile))
+
+        let differentImage = popopxUser(for: profile, image: "data:image/jpg;base64,BBBB", overrideImage: true)
+        XCTAssertFalse(PopopxOnboardingProfileCreation.profileMatches(differentImage, profile))
+        XCTAssertTrue(PopopxOnboardingProfileCreation.profileMatches(differentImage, profile, ignoreImage: true))
+
+        let differentName = popopxUser(for: profile, displayName: "bob")
+        XCTAssertFalse(PopopxOnboardingProfileCreation.profileMatches(differentName, profile))
+
+        var differentNote = matching
+        differentNote.profile.shortDescr = "other"
+        XCTAssertFalse(PopopxOnboardingProfileCreation.profileMatches(differentNote, profile))
+
+        var nilNote = matching
+        nilNote.profile.shortDescr = nil
+        XCTAssertTrue(PopopxOnboardingProfileCreation.profileMatches(nilNote, profile), "empty and nil descriptions normalize alike")
+    }
+
+    func testProfileMatchesForRunIsStrictOnFirstAttemptAndDisplayNameOnlyOnRetry() {
+        let profile = Profile(
+            displayName: "alice",
+            fullName: "",
+            shortDescr: "new note",
+            image: "data:image/jpg;base64,AAAA"
+        )
+        let persisted = popopxUser(for: Profile(
+            displayName: "alice",
+            fullName: "",
+            shortDescr: "old note",
+            image: "data:image/jpg;base64,BBBB"
+        ))
+        XCTAssertFalse(PopopxOnboardingProfileCreation.profileMatchesForRun(
+            persisted, profile, ignoreImage: false, isRetry: false
+        ))
+        XCTAssertTrue(PopopxOnboardingProfileCreation.profileMatchesForRun(
+            persisted, profile, ignoreImage: false, isRetry: true
+        ))
+        let other = popopxUser(for: profile, displayName: "someone-else")
+        XCTAssertFalse(PopopxOnboardingProfileCreation.profileMatchesForRun(
+            other, profile, ignoreImage: true, isRetry: true
+        ))
+    }
+
+    func testFastFallbackProfileDropsOnlyTheImage() {
+        let profile = Profile(
+            displayName: "alice",
+            fullName: "Alice",
+            shortDescr: "note",
+            description: "description",
+            image: "data:image/jpg;base64,AAAA"
+        )
+        let fast = PopopxOnboardingProfileCreation.fastFallbackProfile(from: profile)
+        XCTAssertNil(fast.image)
+        XCTAssertEqual(fast.displayName, profile.displayName)
+        XCTAssertEqual(fast.fullName, profile.fullName)
+        XCTAssertEqual(fast.shortDescr, profile.shortDescr)
+        XCTAssertEqual(fast.description, profile.description)
+    }
+}
+
+final class PopopxOnboardingLocalCreationGateTests: XCTestCase {
+    @MainActor
+    func testDeferredGateHoldsActionsUntilRelease() async {
+        let gate = PopopxOnboardingLocalCreationGate(deferred: true)
+        let fired = PopopxTestAttemptCounter()
+        XCTAssertTrue(gate.isDeferred)
+        gate.whenReleased { _ = fired.next() }
+        try? await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(fired.count, 0, "nothing may start while local profile creation is deferred")
+        gate.release()
+        XCTAssertFalse(gate.isDeferred)
+        let released = await popopxWaitUntil { fired.count == 1 }
+        XCTAssertTrue(released)
+        gate.release()
+        try? await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(fired.count, 1, "release is idempotent")
+    }
+
+    @MainActor
+    func testOpenGateRunsActionsOnTheMainThread() async {
+        let gate = PopopxOnboardingLocalCreationGate(deferred: false)
+        let fired = PopopxTestAttemptCounter()
+        let onMain = PopopxLockedBox<Bool>(false)
+        gate.whenReleased {
+            onMain.set(Thread.isMainThread)
+            _ = fired.next()
+        }
+        let done = await popopxWaitUntil { fired.count == 1 }
+        XCTAssertTrue(done)
+        XCTAssertTrue(onMain.get())
+    }
+}
+
+final class PopopxAvatarPreparationTests: XCTestCase {
+    func testPreparedAvatarFitsAllLimitsAndProducesACoreAcceptedURI() async throws {
+        let image = popopxNoiseImage(width: 512, height: 512)
+        let preparedValue = await prepareAvatarImage(image)
+        let prepared = try XCTUnwrap(preparedValue)
+        XCTAssertGreaterThan(prepared.pixelSize, 0)
+        XCTAssertLessThanOrEqual(prepared.pixelSize, 256)
+        XCTAssertLessThanOrEqual(prepared.byteCount, 80_000)
+        XCTAssertEqual(prepared.byteCount, prepared.jpegData.count)
+        XCTAssertEqual(Array(prepared.jpegData.prefix(3)), [0xFF, 0xD8, 0xFF], "must be a real JPEG byte stream")
+        XCTAssertTrue(prepared.imageURI.hasPrefix("data:image/jpg;base64,"))
+        XCTAssertLessThanOrEqual(prepared.imageURI.count, 12_500)
+        let base64 = String(prepared.imageURI.dropFirst("data:image/jpg;base64,".count))
+        XCTAssertNotNil(Data(base64Encoded: base64), "the URI payload must be valid base64")
+    }
+
+    func testPreparedAvatarIsCachedForTheSameImageInstance() async throws {
+        let image = popopxNoiseImage(width: 512, height: 512)
+        let firstValue = await prepareAvatarImage(image)
+        let first = try XCTUnwrap(firstValue)
+        XCTAssertEqual(cachedPreparedAvatar(for: image), first)
+        let second = await prepareAvatarImage(image)
+        XCTAssertEqual(second, first)
+    }
+
+    func testCachedAvatarDoesNotMatchADifferentImageInstance() async throws {
+        let firstImage = popopxNoiseImage(width: 512, height: 512, seed: 1)
+        let secondImage = popopxNoiseImage(width: 512, height: 512, seed: 2)
+        let firstValue = await prepareAvatarImage(firstImage)
+        let first = try XCTUnwrap(firstValue)
+        XCTAssertNil(cachedPreparedAvatar(for: secondImage), "cache identity must be the exact source image instance")
+        let secondValue = await prepareAvatarImage(secondImage)
+        let second = try XCTUnwrap(secondValue)
+        XCTAssertNotEqual(second.imageURI, first.imageURI)
     }
 }
 

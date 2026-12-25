@@ -305,6 +305,19 @@ final class PopopxCommandFenceTests: XCTestCase {
         }
     }
 
+    func testOnboardingCommandsOutliveTheCreateProfileWatchdog() {
+        let commands: [ChatCommand] = [
+            .createActiveUser(profile: nil, pastTimestamp: false),
+            .apiAcceptConditions(conditionsId: 1, operatorIds: []),
+            .apiSetServerOperators(operators: []),
+        ]
+        for cmd in commands {
+            XCTAssertEqual(commandFence(cmd), PopopxTimeouts.onboardingCommandFence, cmd.cmdType)
+        }
+        XCTAssertEqual(seconds(PopopxTimeouts.onboardingCommandFence), 40, accuracy: 1e-9)
+        XCTAssertGreaterThan(PopopxTimeouts.onboardingCommandFence, PopopxOnboardingWatchdog.stepTimeout)
+    }
+
     func testChannelCreationCommandGetsItsOwnRelayRoundTripFence() {
         // apiNewPublicGroup creates the group link and adds up to three relays (short-link
         // request, join connection) before the core answers; measured on I1, the 20 s

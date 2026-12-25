@@ -10940,3 +10940,7 @@ alert title */
 "Creator Journal" = "Kreativ-Journal";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "Unabhängige Kreative teilen ihren Prozess, ihre Inspiration und die Geschichten hinter verschlüsselten Videokanälen.";
 "Privacy & security" = "Privatsphäre und Sicherheit";
+"Creating your profile…" = "Ihr Profil wird erstellt…";
+"Preparing your photo…" = "Ihr Foto wird vorbereitet…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "Das Erstellen Ihres verschlüsselten Profils dauert länger als erwartet. Bitte versuchen Sie es erneut.";
+"This step is taking longer than expected. Please try again." = "Dieser Schritt dauert länger als erwartet. Bitte versuchen Sie es erneut.";

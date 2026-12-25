@@ -10889,3 +10889,7 @@ alert title */
 "How Bluetooth relays, offline messaging, and neighbour pairing work in practice." = "詳解藍牙中繼、斷網訊息與鄰近裝置配對的實際用法。";
 "Creator Journal" = "創作者手記";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "獨立創作者分享製作過程、靈感來源與加密影片頻道背後的故事。";
+"Creating your profile…" = "正在建立個人檔案…";
+"Preparing your photo…" = "正在處理照片…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "建立加密個人檔案所需時間比預期更長，請再試一次。";
+"This step is taking longer than expected. Please try again." = "此步驟所需時間比預期更長，請再試一次。";

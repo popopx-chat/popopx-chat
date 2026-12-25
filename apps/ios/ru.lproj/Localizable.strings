@@ -10861,3 +10861,7 @@ alert title */
 "Creator Journal" = "Дневник авторов";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "Независимые авторы делятся процессом, вдохновением и историями за зашифрованными видеоканалами.";
 "Privacy & security" = "Конфиденциальность и безопасность";
+"Creating your profile…" = "Создание вашего профиля…";
+"Preparing your photo…" = "Подготовка вашей фотографии…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "Создание зашифрованного профиля занимает больше времени, чем ожидалось. Повторите попытку.";
+"This step is taking longer than expected. Please try again." = "Этот шаг занимает больше времени, чем ожидалось. Повторите попытку.";

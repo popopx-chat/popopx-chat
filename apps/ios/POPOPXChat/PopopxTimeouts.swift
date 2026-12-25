@@ -48,6 +48,12 @@ public enum PopopxTimeouts {
     /// budget: a fence timeout is not a retryable error, so the abandoned command is never
     /// re-issued.
     public static let channelCreateCommandFence: Duration = .seconds(120)
+    /// Outer fence for the onboarding local profile/conditions commands (`createActiveUser`,
+    /// `apiAcceptConditions`, `apiSetServerOperators`). They are local database writes, but on a
+    /// cold Low Power Mode launch the first encrypted write/key generation can outlive the 20 s
+    /// single-wait fence. This row sits above the 30 s onboarding watchdog so the watchdog sees
+    /// the slow call instead of the lane abandoning it first.
+    public static let onboardingCommandFence: Duration = .seconds(40)
     /// Outer fence for the create-channel fallback, the deadline that ends the "Creating channel"
     /// spinner. The chain it guards is longer than one command: the server read
     /// (`apiGetUserServers`, `ffiFence`), a relay TLS probe round (3 s ceiling), then

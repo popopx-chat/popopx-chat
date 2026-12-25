@@ -10083,3 +10083,7 @@ alert title */
 "Creator Journal" = "İçerik üreticileri günlüğü";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "Bağımsız içerik üreticileri süreçlerini, ilhamlarını ve şifreli video kanallarının arkasındaki hikâyeleri paylaşıyor.";
 "Privacy & security" = "Gizlilik ve güvenlik";
+"Creating your profile…" = "Profiliniz oluşturuluyor…";
+"Preparing your photo…" = "Fotoğrafınız hazırlanıyor…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "Şifrelenmiş profilinizi oluşturmak beklenenden uzun sürüyor. Lütfen tekrar deneyin.";
+"This step is taking longer than expected. Please try again." = "Bu adım beklenenden uzun sürüyor. Lütfen tekrar deneyin.";

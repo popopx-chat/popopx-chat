@@ -10881,3 +10881,7 @@ alert title */
 "Creator Journal" = "Diario de creadores";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "Creadores independientes comparten su proceso, inspiración e historias detrás de canales de vídeo cifrados.";
 "Privacy & security" = "Privacidad y seguridad";
+"Creating your profile…" = "Creando tu perfil…";
+"Preparing your photo…" = "Preparando tu foto…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "Crear tu perfil cifrado está tardando más de lo esperado. Inténtalo de nuevo.";
+"This step is taking longer than expected. Please try again." = "Este paso está tardando más de lo esperado. Inténtalo de nuevo.";

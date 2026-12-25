@@ -136,6 +136,8 @@ enum PopopxOnboardingCopy {
         "Every new connection gets a fresh random nickname, so one name never links two chats."
     )
     static let next = key("Next")
+    static let preparingPhoto = key("Preparing your photo…")
+    static let creatingProfile = key("Creating your profile…")
 
     // Screen 3 · dual-mode routing and notifications
     static let modesTitle = key("Choose how POPOPX connects and wakes")

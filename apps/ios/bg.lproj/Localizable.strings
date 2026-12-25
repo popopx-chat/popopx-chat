@@ -8204,3 +8204,7 @@ server test failure */
 "Creator Journal" = "Дневник на създателите";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "Независими създатели споделят процеса, вдъхновението и историите зад криптираните видео канали.";
 "Privacy & security" = "Поверителност и сигурност";
+"Creating your profile…" = "Създаване на профила ви…";
+"Preparing your photo…" = "Подготвяне на снимката ви…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "Създаването на криптирания ви профил отнема повече време от очакваното. Опитайте отново.";
+"This step is taking longer than expected. Please try again." = "Тази стъпка отнема повече време от очакваното. Опитайте отново.";

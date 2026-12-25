@@ -351,8 +351,10 @@ enum PopopxConnectFailover {
 
 /// The fence for one command-lane job. The connect family and channel creation make the link
 /// and relay round trips the link names before the core answers, so they run under
-/// `PopopxTimeouts.connectFence` and `PopopxTimeouts.channelCreateCommandFence`; every other
-/// command is one core wait and keeps `PopopxTimeouts.ffiFence`.
+/// `PopopxTimeouts.connectFence` and `PopopxTimeouts.channelCreateCommandFence`; onboarding's
+/// local profile/conditions commands sit under `PopopxTimeouts.onboardingCommandFence` so the
+/// 30 s onboarding watchdog is the outer bound; every other command is one core wait and keeps
+/// `PopopxTimeouts.ffiFence`.
 func commandFence(_ cmd: ChatCommand) -> Duration {
     switch cmd {
     case .apiConnectPlan, .apiConnect, .apiConnectPreparedContact, .apiConnectPreparedGroup,
@@ -360,6 +362,8 @@ func commandFence(_ cmd: ChatCommand) -> Duration {
         return PopopxTimeouts.connectFence
     case .apiNewPublicGroup:
         return PopopxTimeouts.channelCreateCommandFence
+    case .createActiveUser, .apiAcceptConditions, .apiSetServerOperators:
+        return PopopxTimeouts.onboardingCommandFence
     default:
         return PopopxTimeouts.ffiFence
     }
@@ -1701,7 +1705,7 @@ func apiListContacts() throws -> [Contact] {
     throw r.unexpected
 }
 
-func apiUpdateProfile(profile: Profile) async throws -> (Profile, [Contact])? {
+func apiUpdateProfile(profile: Profile, reportError: Bool = true) async throws -> (Profile, [Contact])? {
     let userId = try currentUserId("apiUpdateProfile")
     let r: APIResult<ChatResponse1> = await chatApiSendCmd(.apiUpdateProfile(userId: userId, profile: profile))
     switch r {
@@ -1709,8 +1713,10 @@ func apiUpdateProfile(profile: Profile) async throws -> (Profile, [Contact])? {
     case let .result(.userProfileUpdated(_, _, toProfile, updateSummary)): return (toProfile, updateSummary.changedContacts)
     case .error(.errorStore(.duplicateName)), .error(.error(.userExists)): return nil;
     default:
-        await MainActor.run {
-            showErrorAlert(r.unexpected, NSLocalizedString("Error saving profile", comment: "alert title"))
+        if reportError {
+            await MainActor.run {
+                showErrorAlert(r.unexpected, NSLocalizedString("Error saving profile", comment: "alert title"))
+            }
         }
         throw r.unexpected
     }
@@ -3066,7 +3072,6 @@ func initializeChat(start: Bool, confirmStart: Bool = false, dbKey: String? = ni
         "🧵 chat store opened background=\(openInBackground ? 1 : 0, privacy: .public) ms=\(Int(Date.now.timeIntervalSince(openStarted) * 1000), privacy: .public) protected_data=\(UIApplication.shared.isProtectedDataAvailable ? 1 : 0, privacy: .public)"
     )
     PopopxChatFlushGate.shared.storeOpened()
-    NetworkObserver.shared.restartMonitor()
     // If we migrated successfully means previous re-encryption process on database level finished successfully too
     if encryptionStartedDefault.get() {
         encryptionStartedDefault.set(false)
@@ -3076,6 +3081,13 @@ func initializeChat(start: Bool, confirmStart: Bool = false, dbKey: String? = ni
         try apiSetEncryptLocalFiles(privacyEncryptLocalFilesGroupDefault.get())
         m.chatInitialized = true
         m.currentUser = try apiGetActiveUser()
+        // An existing profile means onboarding will not create a local identity this launch, so
+        // the network observer can start right away. On a fresh install the gate stays held until
+        // `PopopxOnboardingProfileCreation` succeeds, keeping the local create alone on the core.
+        if m.currentUser != nil {
+            PopopxOnboardingLocalCreationGate.shared.release()
+        }
+        NetworkObserver.shared.restartMonitor()
         m.conditions = try getServerOperatorsSync()
         if shouldImportAppSettingsDefault.get() {
             do {
@@ -9530,7 +9542,16 @@ final class PopopxMeshRuntime: ObservableObject {
         // from Settings, and the router's channel choice, the reverse bridge's registration tick and the
         // status banner all read the same shared monitor. Booting it here rather than from whichever
         // view happened to ask first is what keeps "offline" a measurement instead of a default.
-        await NetworkStateMonitor.shared.start()
+        let localCreationGate = PopopxOnboardingLocalCreationGate.shared
+        if localCreationGate.isDeferred {
+            // A fresh install has no active user yet: hold the mesh state monitor until the local
+            // profile is persisted so its path monitor cannot contend with `createActiveUser`.
+            localCreationGate.whenReleased {
+                Task { await NetworkStateMonitor.shared.startIfNeeded() }
+            }
+        } else {
+            await NetworkStateMonitor.shared.start()
+        }
         // A radio change made in Settings — the Airplane Mode flip that creates an island — happens while
         // this process is suspended, and a path monitor can carry the reading it made before that.
         // Coming back to the foreground is the moment to ask the system again. The same argument is

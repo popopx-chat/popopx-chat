@@ -25,6 +25,14 @@ class NetworkObserver {
     private static let reconnectSettle: TimeInterval = 0.3
 
     func restartMonitor() {
+        let gate = PopopxOnboardingLocalCreationGate.shared
+        if gate.isDeferred {
+            logger.debug("restartMonitor deferred until local profile creation completes")
+            gate.whenReleased { [weak self] in
+                self?.restartMonitor()
+            }
+            return
+        }
         monitorLock.sync {
             monitor?.cancel()
             let mon = NWPathMonitor()
@@ -77,6 +85,7 @@ class NetworkObserver {
 
     private func reconnectNow(expected: UserNetworkInfo) {
         // The path moved again while the route settled; that edge scheduled its own reconnect.
+        guard !PopopxOnboardingLocalCreationGate.shared.isDeferred else { return }
         guard prevInfo == expected, hasChatCtrl() else { return }
         guard DispatchQueue.main.sync(execute: { ChatModel.shared.chatRunning == true }) else {
             PopopxMeshLog.route.notice(
@@ -122,6 +131,10 @@ class NetworkObserver {
     private static var networkObserver: NetworkObserver? = nil
 
     private func setNetworkInfo(_ info: UserNetworkInfo) {
+        guard !PopopxOnboardingLocalCreationGate.shared.isDeferred else {
+            logger.debug("setNetworkInfo deferred until local profile creation completes")
+            return
+        }
         logger.debug("setNetworkInfo Network changed: \(String(describing: info))")
         DispatchQueue.main.sync {
             ChatModel.shared.networkInfo = info

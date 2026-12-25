@@ -9860,3 +9860,7 @@ server test failure */
 "Creator Journal" = "Makersjournaal";
 "Independent creators share their process, inspiration, and stories behind encrypted video channels." = "Onafhankelijke makers delen hun proces, inspiratie en de verhalen achter versleutelde videokanalen.";
 "Privacy & security" = "Privacy en beveiliging";
+"Creating your profile…" = "Je profiel wordt gemaakt…";
+"Preparing your photo…" = "Je foto wordt voorbereid…";
+"Creating your encrypted profile is taking longer than expected. Please try again." = "Het maken van je versleutelde profiel duurt langer dan verwacht. Probeer het opnieuw.";
+"This step is taking longer than expected. Please try again." = "Deze stap duurt langer dan verwacht. Probeer het opnieuw.";
