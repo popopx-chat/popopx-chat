@@ -174,6 +174,19 @@ gradle.taskGraph.whenReady {
     if (apkTaskPaths.any { hasTask(it) } && bundleTaskPaths.any { hasTask(it) }) {
         throw GradleException("Build the apks and the bundle in separate invocations, the bundle disables abi splits")
     }
+    if (hasTask("$projectPath:packageFossRelease")) {
+        // AGP treats android.injected.build.abi as an IDE test build unless testOnly is explicitly false.
+        val injectedAbi = providers.gradleProperty("android.injected.build.abi").orNull
+        val injectedTestOnly = providers.gradleProperty("android.injected.testOnly").orNull
+        val testOnlyExplicitlyEnabled = injectedTestOnly?.equals("true", ignoreCase = true) == true
+        val testOnlyImpliedByInjectedAbi =
+            !injectedAbi.isNullOrBlank() && injectedTestOnly?.equals("false", ignoreCase = true) != true
+        if (testOnlyExplicitlyEnabled || testOnlyImpliedByInjectedAbi) {
+            throw GradleException(
+                "Release APKs must not be testOnly; pass -Pandroid.injected.testOnly=false when -Pandroid.injected.build.abi is set"
+            )
+        }
+    }
 }
 
 dependencies {
