@@ -153,9 +153,11 @@ struct PopopxChatInfoView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(Copy.close) { dismiss() }
-                        .font(PopopxType.emphasis)
-                        .foregroundStyle(PopopxPalette.brand)
+                    PopopxInfoSheetCloseButton(
+                        title: Copy.close,
+                        identifier: PopopxInfoSheetClose.contactIdentifier,
+                        action: { dismiss() }
+                    )
                 }
             }
         }
@@ -187,6 +189,8 @@ struct PopopxChatInfoView: View {
                 )
             }
         }
+        .presentationDragIndicator(.visible)
+        .interactiveDismissDisabled(false)
     }
 
     // MARK: Top contact card

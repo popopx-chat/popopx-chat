@@ -9,6 +9,30 @@
 
 import SwiftUI
 
+enum PopopxInfoSheetClose {
+    static let groupIdentifier = "popopx.groupInfo.closeButton"
+    static let channelIdentifier = "popopx.channelInfo.closeButton"
+    static let contactIdentifier = "popopx.contactInfo.closeButton"
+
+    static func identifier(isChannel: Bool) -> String {
+        isChannel ? channelIdentifier : groupIdentifier
+    }
+}
+
+struct PopopxInfoSheetCloseButton: View {
+    let title: String
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .font(PopopxType.emphasis)
+            .foregroundStyle(PopopxPalette.brand)
+            .accessibilityLabel(Text(verbatim: title))
+            .accessibilityIdentifier(identifier)
+    }
+}
+
 class AppSheetState: ObservableObject {
     static let shared = AppSheetState()
     @Published var scenePhaseActive: Bool = false

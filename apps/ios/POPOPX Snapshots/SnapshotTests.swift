@@ -4498,3 +4498,152 @@ final class PopopxChatRowAvatarAndUnreadTests: XCTestCase {
         XCTAssertEqual(PopopxUnreadBadgeStyle.accessibilityIdentifier, "popopx.avatar.unreadBadge")
     }
 }
+
+
+// MARK: - Info sheet close button and dismiss path
+
+final class PopopxInfoSheetDismissTests: XCTestCase {
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent() // POPOPX Snapshots
+        .deletingLastPathComponent() // ios
+        .deletingLastPathComponent() // apps
+        .deletingLastPathComponent() // repo root
+
+    private func source(_ relativePath: String) throws -> String {
+        let url = Self.repoRoot.appendingPathComponent(relativePath)
+        return Self.strippingComments(try String(contentsOf: url, encoding: .utf8))
+    }
+
+    func testCloseButtonIdentifiersMatchContract() {
+        XCTAssertEqual(PopopxInfoSheetClose.groupIdentifier, "popopx.groupInfo.closeButton")
+        XCTAssertEqual(PopopxInfoSheetClose.channelIdentifier, "popopx.channelInfo.closeButton")
+        XCTAssertEqual(PopopxInfoSheetClose.contactIdentifier, "popopx.contactInfo.closeButton")
+        XCTAssertEqual(PopopxInfoSheetClose.identifier(isChannel: false), "popopx.groupInfo.closeButton")
+        XCTAssertEqual(PopopxInfoSheetClose.identifier(isChannel: true), "popopx.channelInfo.closeButton")
+    }
+
+    @MainActor
+    func testCloseButtonViewCarriesTitleIdentifierAndInvokesAction() {
+        var invoked = false
+        let title = NSLocalizedString("Close", comment: "")
+        let button = PopopxInfoSheetCloseButton(
+            title: title,
+            identifier: PopopxInfoSheetClose.groupIdentifier,
+            action: { invoked = true }
+        )
+        XCTAssertFalse(button.title.isEmpty)
+        XCTAssertEqual(button.title, title)
+        XCTAssertEqual(button.identifier, "popopx.groupInfo.closeButton")
+        button.action()
+        XCTAssertTrue(invoked, "the shared close button must run its dismiss action")
+    }
+
+    func testSharedCloseButtonExposesAccessibilityAndIdentifier() throws {
+        let code = try source("apps/ios/Shared/Views/Helpers/AppSheet.swift")
+        XCTAssertTrue(code.contains("struct PopopxInfoSheetCloseButton: View"))
+        XCTAssertTrue(code.contains("Button(title, action: action)"))
+        XCTAssertTrue(code.contains(".accessibilityLabel(Text(verbatim: title))"))
+        XCTAssertTrue(code.contains(".accessibilityIdentifier(identifier)"))
+    }
+
+    func testGroupInfoSheetHasToolbarCloseButtonWiredToDismiss() throws {
+        let code = try source("apps/ios/Shared/Features/ChatInfo/PopopxGroupChatInfoView.swift")
+        XCTAssertTrue(code.contains("ToolbarItem(placement: .confirmationAction)"))
+        XCTAssertTrue(code.contains("PopopxInfoSheetCloseButton("))
+        XCTAssertTrue(code.contains("title: Copy.close"))
+        XCTAssertTrue(code.contains("identifier: PopopxInfoSheetClose.identifier(isChannel: groupInfo.isChannel)"))
+        XCTAssertTrue(code.contains("action: { dismiss() }"))
+        XCTAssertTrue(code.contains(".presentationDragIndicator(.visible)"))
+        XCTAssertTrue(code.contains(".interactiveDismissDisabled(false)"))
+        XCTAssertTrue(code.contains("static let close = NSLocalizedString(\"Close\", comment: \"\")"))
+    }
+
+    func testChannelInfoUsesTheSameDismissableToolbarCloseButton() throws {
+        let code = try source("apps/ios/Shared/Features/ChatInfo/PopopxGroupChatInfoView.swift")
+        XCTAssertTrue(code.contains("PopopxInfoSheetClose.identifier(isChannel: groupInfo.isChannel)"),
+                      "channels share this view and must expose the channel close identifier")
+    }
+
+    func testContactInfoSheetHasToolbarCloseButtonWiredToDismiss() throws {
+        let code = try source("apps/ios/Shared/Features/ChatInfo/PopopxChatInfoView.swift")
+        XCTAssertTrue(code.contains("ToolbarItem(placement: .confirmationAction)"))
+        XCTAssertTrue(code.contains("PopopxInfoSheetCloseButton("))
+        XCTAssertTrue(code.contains("title: Copy.close"))
+        XCTAssertTrue(code.contains("identifier: PopopxInfoSheetClose.contactIdentifier"))
+        XCTAssertTrue(code.contains("action: { dismiss() }"))
+        XCTAssertTrue(code.contains(".presentationDragIndicator(.visible)"))
+        XCTAssertTrue(code.contains(".interactiveDismissDisabled(false)"))
+        XCTAssertTrue(code.contains("static let close = NSLocalizedString(\"Done\", comment: \"\")"))
+    }
+
+    func testCloseAndDoneLocalizationKeysExistInEveryLocale() throws {
+        let root = Self.repoRoot.appendingPathComponent("apps/ios")
+        let folders = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "lproj" }
+        XCTAssertEqual(folders.count, 21, "the app ships 21 localized string tables")
+        for folder in folders {
+            let strings = try String(contentsOf: folder.appendingPathComponent("Localizable.strings"), encoding: .utf8)
+            XCTAssertTrue(strings.contains("\"Close\" ="), "\(folder.lastPathComponent) is missing the Close key")
+            XCTAssertTrue(strings.contains("\"Done\" ="), "\(folder.lastPathComponent) is missing the Done key")
+        }
+    }
+
+    func testCommentStrippingKeepsCodeAndDropsProse() {
+        let prose = "// dismiss() in a comment must not count\nlet x = 1 /* PopopxInfoSheetCloseButton */\n"
+        let stripped = Self.strippingComments(prose)
+        XCTAssertFalse(stripped.contains("dismiss()"))
+        XCTAssertFalse(stripped.contains("PopopxInfoSheetCloseButton"))
+        XCTAssertTrue(stripped.contains("let x = 1"))
+        XCTAssertTrue(Self.strippingComments("Button(Copy.close) { dismiss() }\n").contains("dismiss()"))
+    }
+
+    private static func strippingComments(_ source: String) -> String {
+        var output = String()
+        output.reserveCapacity(source.count)
+        var index = source.startIndex
+        var inBlock = false
+        var inLine = false
+        var inString = false
+        var escaped = false
+        while index < source.endIndex {
+            let char = source[index]
+            let nextIndex = source.index(after: index)
+            let next: Character? = nextIndex < source.endIndex ? source[nextIndex] : nil
+            if inLine {
+                if char == "\n" {
+                    inLine = false
+                    output.append(char)
+                }
+            } else if inBlock {
+                if char == "*", next == "/" {
+                    inBlock = false
+                    index = nextIndex
+                } else if char == "\n" {
+                    output.append(char)
+                }
+            } else if inString {
+                output.append(char)
+                if escaped {
+                    escaped = false
+                } else if char == "\\" {
+                    escaped = true
+                } else if char == "\"" {
+                    inString = false
+                }
+            } else if char == "/", next == "/" {
+                inLine = true
+                index = nextIndex
+            } else if char == "/", next == "*" {
+                inBlock = true
+                index = nextIndex
+            } else {
+                output.append(char)
+                if char == "\"" {
+                    inString = true
+                }
+            }
+            index = source.index(after: index)
+        }
+        return output
+    }
+}
