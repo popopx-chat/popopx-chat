@@ -333,6 +333,19 @@ final class PopopxCommandFenceTests: XCTestCase {
         XCTAssertEqual(seconds(PopopxTimeouts.channelCreateCommandFence), 120, accuracy: 1e-9)
         XCTAssertGreaterThan(PopopxTimeouts.channelCreateCommandFence, PopopxTimeouts.ffiFence)
     }
+
+    func testContactLinkCreationGetsItsOwnRelayRoundTripFence() {
+        // A healthy apiAddContact measured about 29 s on device; the 20 s single-wait fence
+        // abandoned it while the core went on to insert a pending connection row, so every
+        // retry minted another row. The command gets 120 s and the screen fallback covers the
+        // whole failover chain (three attempts plus backoff).
+        let cmd = ChatCommand.apiAddContact(userId: 1, incognito: false)
+        XCTAssertEqual(commandFence(cmd), PopopxTimeouts.contactLinkCreateCommandFence)
+        XCTAssertEqual(seconds(PopopxTimeouts.contactLinkCreateCommandFence), 120, accuracy: 1e-9)
+        XCTAssertEqual(seconds(PopopxTimeouts.contactLinkCreateFence), 420, accuracy: 1e-9)
+        XCTAssertGreaterThan(PopopxTimeouts.contactLinkCreateCommandFence, PopopxTimeouts.ffiFence)
+        XCTAssertGreaterThan(PopopxTimeouts.contactLinkCreateFence, PopopxTimeouts.contactLinkCreateCommandFence * 3)
+    }
 }
 
 final class PopopxConnectPreparedResultTests: XCTestCase {
@@ -356,6 +369,55 @@ final class PopopxConnectPreparedResultTests: XCTestCase {
         let invalid: APIResult<ChatResponse1> = .invalid(type: "contact", json: Data())
         XCTAssertNil(connectPreparedContactResult(invalid))
         XCTAssertNil(connectPreparedContactResult(nil))
+    }
+
+    func testUniqueConnectionConstraintIsRecognisedOnlyForConnectionsContactId() {
+        XCTAssertTrue(popopxIsUniqueConnectionConstraintMessage("UNIQUE constraint failed: connections.contact_id"))
+        XCTAssertTrue(popopxIsUniqueConnectionConstraintMessage("store error: UNIQUE constraint failed: connections.contact_id"))
+        XCTAssertFalse(popopxIsUniqueConnectionConstraintMessage("UNIQUE constraint failed: contacts.contact_id"))
+        XCTAssertFalse(popopxIsUniqueConnectionConstraintMessage("database is locked"))
+
+        let unique: APIResult<ChatResponse1> = .error(.errorStore(storeError: .dBException(message: "UNIQUE constraint failed: connections.contact_id")))
+        XCTAssertTrue(popopxConnectionAlreadyExistsError(unique))
+        let other: APIResult<ChatResponse1> = .error(.errorStore(storeError: .dBException(message: "database is locked")))
+        XCTAssertFalse(popopxConnectionAlreadyExistsError(other))
+        let duplicateCall: APIResult<ChatResponse1> = .result(.contactAlreadyExists(user: user, contact: contact))
+        XCTAssertFalse(popopxConnectionAlreadyExistsError(duplicateCall))
+        XCTAssertFalse(popopxConnectionAlreadyExistsError(nil as APIResult<ChatResponse1>?))
+    }
+
+    func testUniqueConstraintAdoptsTheExistingDirectContactInsteadOfAlerting() {
+        let unique: APIResult<ChatResponse1> = .error(.errorStore(storeError: .dBException(message: "UNIQUE constraint failed: connections.contact_id")))
+        XCTAssertNil(connectPreparedContactResult(unique), "without a lookup there is no contact to adopt")
+        var lookedUp: Int64?
+        let adopted = connectPreparedContactResult(unique, contactId: 3, lookupContact: { id in
+            lookedUp = id
+            return self.contact
+        })
+        XCTAssertEqual(adopted?.contactId, 3)
+        XCTAssertEqual(lookedUp, 3)
+        XCTAssertNil(connectPreparedContactResult(unique, contactId: 3, lookupContact: { _ in nil }))
+    }
+
+    func testContactAlreadyConnectedCoversInFlightAndEstablishedStatuses() {
+        let connected: [ConnStatus] = [.joined, .requested, .accepted, .sndReady, .ready]
+        for status in connected {
+            var candidate = Contact.popopxBridgeIncoming(contactId: 4, displayName: "peer")
+            candidate.activeConn?.connStatus = status
+            XCTAssertTrue(popopxContactIsAlreadyConnected(candidate), "status \(status) must hide the Connect card")
+        }
+        let notConnected: [ConnStatus] = [.new, .prepared, .deleted, .failed(connError: "x")]
+        for status in notConnected {
+            var candidate = Contact.popopxBridgeIncoming(contactId: 4, displayName: "peer")
+            candidate.activeConn?.connStatus = status
+            XCTAssertFalse(popopxContactIsAlreadyConnected(candidate), "status \(status) still needs the Connect action")
+        }
+        var inactive = Contact.popopxBridgeIncoming(contactId: 4, displayName: "peer")
+        inactive.contactStatus = .deleted
+        XCTAssertFalse(popopxContactIsAlreadyConnected(inactive))
+        var noConnection = Contact.popopxBridgeIncoming(contactId: 4, displayName: "peer")
+        noConnection.activeConn = nil
+        XCTAssertFalse(popopxContactIsAlreadyConnected(noConnection))
     }
 }
 
@@ -568,5 +630,418 @@ final class PopopxAIRuntimeTests: XCTestCase {
         let line = PopopxAIBotStudioWire.wireText(prompt: "make a todo list")
         XCTAssertTrue(line.hasPrefix(PopopxSysMarker.marker + "BOT_STUDIO_V1::"))
         XCTAssertTrue(PopopxSysMarker.isSignalText(line))
+    }
+}
+
+// MARK: - Contact-link creation gate (Bug 4)
+
+private final class PopopxLinkGateCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+
+    @discardableResult
+    func next() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        value += 1
+        return value
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+
+@MainActor
+private final class PopopxLinkOutcomeBox {
+    var outcome: PopopxContactLinkCreationOutcome?
+}
+
+@MainActor
+private func popopxWaitOnMain(_ timeout: Duration = .seconds(5), _ condition: () -> Bool) async -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now + timeout
+    while clock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return condition()
+}
+
+@MainActor
+final class PopopxContactLinkCreationGateTests: XCTestCase {
+    private static func link(_ tag: String) -> CreatedConnLink {
+        CreatedConnLink(connFullLink: "https://smp1.example.invalid/a#\(tag)", connShortLink: nil)
+    }
+
+    private static func pending(_ id: Int64) -> PendingContactConnection {
+        var connection = PendingContactConnection.getSampleData()
+        connection.pccConnId = id
+        connection.connLinkInv = link("pending-\(id)")
+        return connection
+    }
+
+    func testConcurrentCreatesShareOneInFlightCommand() async {
+        let gate = PopopxContactLinkCreationGate()
+        let counter = PopopxLinkGateCounter()
+        let pair = (Self.link("one"), Self.pending(11))
+        let box = PopopxLinkOutcomeBox()
+        let first = Task { @MainActor in
+            box.outcome = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+                counter.next()
+                try? await Task.sleep(for: .milliseconds(120))
+                return pair
+            }
+        }
+        let started = await popopxWaitOnMain { counter.count == 1 }
+        XCTAssertTrue(started, "the first operation must be in flight before the second tap")
+        let second = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("two"), Self.pending(22))
+        }
+        await first.value
+        XCTAssertEqual(counter.count, 1, "a second tap while the command is in flight must not mint again")
+        XCTAssertEqual(box.outcome?.didRun, true)
+        XCTAssertFalse(second.didRun)
+        XCTAssertEqual(second.pair?.0.connFullLink, pair.0.connFullLink)
+        XCTAssertEqual(box.outcome?.pair?.1.pccConnId, 11)
+        XCTAssertEqual(second.pair?.1.pccConnId, 11)
+    }
+
+    func testFreshLinkCallersSerializeWithoutSharingTheirLink() async {
+        let gate = PopopxContactLinkCreationGate()
+        let counter = PopopxLinkGateCounter()
+        let first = Task { @MainActor in
+            await gate.create(incognito: true, pendingExists: { _ in true }) {
+                let n = counter.next()
+                try? await Task.sleep(for: .milliseconds(100))
+                return (Self.link("fresh-\(n)"), Self.pending(Int64(80 + n)))
+            }
+        }
+        let started = await popopxWaitOnMain { counter.count == 1 }
+        XCTAssertTrue(started, "the first fresh command must be in flight before the second mints")
+        let second = await gate.create(incognito: true, pendingExists: { _ in true }) {
+            let n = counter.next()
+            return (Self.link("fresh-\(n)"), Self.pending(Int64(80 + n)))
+        }
+        let firstOutcome = await first.value
+        XCTAssertTrue(firstOutcome.didRun)
+        XCTAssertTrue(second.didRun, "a fresh-link caller must run its own command")
+        XCTAssertEqual(counter.count, 2)
+        XCTAssertNotEqual(firstOutcome.pair?.0.connFullLink, second.pair?.0.connFullLink)
+        XCTAssertNotEqual(firstOutcome.pair?.1.pccConnId, second.pair?.1.pccConnId)
+    }
+
+    func testPendingLinkIsReusedOnlyWhileItsRowExists() async {
+        let gate = PopopxContactLinkCreationGate()
+        let counter = PopopxLinkGateCounter()
+        let firstPair = (Self.link("one"), Self.pending(21))
+        let secondPair = (Self.link("two"), Self.pending(22))
+        var pendingExists = true
+
+        let first = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in pendingExists }) {
+            counter.next()
+            return firstPair
+        }
+        XCTAssertTrue(first.didRun)
+        XCTAssertEqual(first.pair?.0.connFullLink, "https://smp1.example.invalid/a#one")
+
+        let reused = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in pendingExists }) {
+            counter.next()
+            return secondPair
+        }
+        XCTAssertFalse(reused.didRun, "a live pending row must be reused instead of minting a duplicate")
+        XCTAssertEqual(reused.pair?.0.connFullLink, "https://smp1.example.invalid/a#one")
+        XCTAssertEqual(counter.count, 1)
+
+        pendingExists = false
+        let fresh = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in pendingExists }) {
+            counter.next()
+            return secondPair
+        }
+        XCTAssertTrue(fresh.didRun, "a consumed pending row must mint a fresh link")
+        XCTAssertEqual(fresh.pair?.0.connFullLink, "https://smp1.example.invalid/a#two")
+        XCTAssertEqual(counter.count, 2)
+
+        pendingExists = true
+        let cachedAgain = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in pendingExists }) {
+            counter.next()
+            return (Self.link("three"), Self.pending(23))
+        }
+        XCTAssertFalse(cachedAgain.didRun)
+        XCTAssertEqual(cachedAgain.pair?.0.connFullLink, "https://smp1.example.invalid/a#two")
+        XCTAssertEqual(counter.count, 2)
+    }
+
+    func testExistingPendingRowSeedsReuseCache() async {
+        let gate = PopopxContactLinkCreationGate()
+        let counter = PopopxLinkGateCounter()
+        let existingQueries = PopopxLinkGateCounter()
+        let existing = (Self.link("existing"), Self.pending(25))
+        var pendingExists = true
+
+        let reused = await gate.create(
+            incognito: false,
+            reusePending: true,
+            existingPending: {
+                existingQueries.next()
+                return existing
+            },
+            pendingExists: { _ in pendingExists }
+        ) {
+            counter.next()
+            return (Self.link("unused"), Self.pending(26))
+        }
+        XCTAssertFalse(reused.didRun, "an existing pending row already supplies the current link")
+        XCTAssertEqual(reused.pair?.0.connFullLink, "https://smp1.example.invalid/a#existing")
+        XCTAssertEqual(reused.pair?.1.pccConnId, 25)
+        XCTAssertEqual(counter.count, 0)
+        XCTAssertEqual(existingQueries.count, 1)
+
+        let cached = await gate.create(
+            incognito: false,
+            reusePending: true,
+            existingPending: {
+                existingQueries.next()
+                return nil
+            },
+            pendingExists: { _ in pendingExists }
+        ) {
+            counter.next()
+            return (Self.link("unused-2"), Self.pending(27))
+        }
+        XCTAssertFalse(cached.didRun, "the existing row must seed the cache so later callers do not rescan or mint")
+        XCTAssertEqual(cached.pair?.0.connFullLink, "https://smp1.example.invalid/a#existing")
+        XCTAssertEqual(counter.count, 0)
+        XCTAssertEqual(existingQueries.count, 1)
+
+        pendingExists = false
+        let fresh = await gate.create(
+            incognito: false,
+            reusePending: true,
+            existingPending: { nil },
+            pendingExists: { _ in pendingExists }
+        ) {
+            counter.next()
+            return (Self.link("fresh"), Self.pending(28))
+        }
+        XCTAssertTrue(fresh.didRun)
+        XCTAssertEqual(fresh.pair?.0.connFullLink, "https://smp1.example.invalid/a#fresh")
+        XCTAssertEqual(counter.count, 1)
+    }
+
+    func testForceNewBypassesAndReplacesTheCachedPendingLink() async {
+        let gate = PopopxContactLinkCreationGate()
+        let counter = PopopxLinkGateCounter()
+        let firstPair = (Self.link("one"), Self.pending(31))
+        let secondPair = (Self.link("two"), Self.pending(32))
+
+        _ = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return firstPair
+        }
+        let forced = await gate.create(incognito: false, forceNew: true, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return secondPair
+        }
+        XCTAssertTrue(forced.didRun)
+        XCTAssertEqual(forced.pair?.0.connFullLink, "https://smp1.example.invalid/a#two")
+
+        let reused = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("three"), Self.pending(33))
+        }
+        XCTAssertFalse(reused.didRun)
+        XCTAssertEqual(reused.pair?.0.connFullLink, "https://smp1.example.invalid/a#two", "a successful New code becomes the current pending link")
+        XCTAssertEqual(counter.count, 2)
+    }
+
+    func testForceNewFailureInvalidatesTheCachedPendingLink() async {
+        let gate = PopopxContactLinkCreationGate()
+        let counter = PopopxLinkGateCounter()
+        _ = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("one"), Self.pending(41))
+        }
+        let forced = await gate.create(incognito: false, forceNew: true, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return nil
+        }
+        XCTAssertTrue(forced.didRun)
+        XCTAssertNil(forced.pair)
+
+        let fresh = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("three"), Self.pending(43))
+        }
+        XCTAssertTrue(fresh.didRun, "the invalidated cache must not serve the older link")
+        XCTAssertEqual(fresh.pair?.0.connFullLink, "https://smp1.example.invalid/a#three")
+        XCTAssertEqual(counter.count, 3)
+    }
+
+    func testNonReusingCallersNeverShareOrCacheAPendingLink() async {
+        let gate = PopopxContactLinkCreationGate()
+        let counter = PopopxLinkGateCounter()
+        let first = await gate.create(incognito: false, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("one"), Self.pending(51))
+        }
+        let second = await gate.create(incognito: false, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("two"), Self.pending(52))
+        }
+        XCTAssertTrue(first.didRun)
+        XCTAssertTrue(second.didRun, "a voucher/blind-relay caller requires a fresh link every time")
+        XCTAssertEqual(second.pair?.0.connFullLink, "https://smp1.example.invalid/a#two")
+        XCTAssertEqual(counter.count, 2)
+
+        let reusing = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("three"), Self.pending(53))
+        }
+        XCTAssertTrue(reusing.didRun, "non-reusing calls must not seed the reuse cache")
+        XCTAssertEqual(counter.count, 3)
+    }
+
+    func testFailureIsNotCachedAndTheNextCallRunsAgain() async {
+        let gate = PopopxContactLinkCreationGate()
+        let counter = PopopxLinkGateCounter()
+        let first = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return nil
+        }
+        XCTAssertTrue(first.didRun)
+        XCTAssertNil(first.pair)
+        let second = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("retry"), Self.pending(62))
+        }
+        XCTAssertTrue(second.didRun)
+        XCTAssertEqual(second.pair?.0.connFullLink, "https://smp1.example.invalid/a#retry")
+        XCTAssertEqual(counter.count, 2)
+    }
+
+    func testIncognitoAndNonIncognitoPendingLinksHaveSeparateLanes() async {
+        let gate = PopopxContactLinkCreationGate()
+        let counter = PopopxLinkGateCounter()
+        let first = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("normal"), Self.pending(71))
+        }
+        let second = await gate.create(incognito: true, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("incognito"), Self.pending(72))
+        }
+        XCTAssertTrue(first.didRun)
+        XCTAssertTrue(second.didRun)
+        XCTAssertEqual(counter.count, 2)
+        let reused = await gate.create(incognito: false, reusePending: true, pendingExists: { _ in true }) {
+            counter.next()
+            return (Self.link("unused"), Self.pending(73))
+        }
+        XCTAssertFalse(reused.didRun)
+        XCTAssertEqual(reused.pair?.0.connFullLink, "https://smp1.example.invalid/a#normal")
+    }
+}
+
+// MARK: - Device QA defect source tripwires (Bugs 3 and 4)
+
+final class PopopxDualDeviceFixSourceTests: XCTestCase {
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent() // POPOPX Snapshots
+        .deletingLastPathComponent() // ios
+        .deletingLastPathComponent() // apps
+        .deletingLastPathComponent() // repo root
+
+    private func source(_ relativePath: String) throws -> String {
+        let url = Self.repoRoot.appendingPathComponent(relativePath)
+        return PopopxHealthPrivacyTests.strippingComments(try String(contentsOf: url, encoding: .utf8))
+    }
+
+    func testContactConnectedUpdatesTheModelThenNotifiesTheOpenChat() throws {
+        let api = try source("apps/ios/Shared/Model/POPOPXAPI.swift")
+        let start = try XCTUnwrap(api.range(of: "case let .contactConnected(user, contact, _):")?.lowerBound)
+        let end = try XCTUnwrap(api.range(of: "case let .contactConnecting(user, contact):", range: start..<api.endIndex)?.lowerBound)
+        let handler = String(api[start..<end])
+        XCTAssertTrue(handler.contains("m.updateContact(contact)"))
+        let updateIndex = try XCTUnwrap(handler.range(of: "m.updateContact(contact)")?.lowerBound)
+        let postIndex = try XCTUnwrap(handler.range(of: "NotificationCenter.default.post(name: .popopxContactConnected")?.lowerBound)
+        XCTAssertLessThan(updateIndex, postIndex, "the notification must fire after the model already carries the connected contact")
+    }
+
+    func testOpenChatViewResynchronizesItsChatOnModelAndNotificationEvents() throws {
+        let view = try source("apps/ios/Shared/Views/Chat/ChatView.swift")
+        XCTAssertTrue(view.contains(".onReceive(chatModel.$chats)"))
+        XCTAssertTrue(view.contains(".onReceive(NotificationCenter.default.publisher(for: .popopxContactConnected))"))
+        XCTAssertTrue(view.contains("popopxSyncChatFromModel()"))
+        let syncStart = try XCTUnwrap(view.range(of: "private func popopxSyncChatFromModel()")?.lowerBound)
+        let syncEnd = try XCTUnwrap(view.range(of: "private func handleChatIdChange", range: syncStart..<view.endIndex)?.lowerBound)
+        let sync = String(view[syncStart..<syncEnd])
+        XCTAssertTrue(sync.contains("chatModel.getChat(chatId)"))
+        XCTAssertTrue(sync.contains("chat = current"))
+    }
+
+    func testConnectTapIsIdempotentAndRefreshesInsteadOfShowingTheDatabaseError() throws {
+        let compose = try source("apps/ios/Shared/Views/Chat/ComposeMessage/ComposeView.swift")
+        let start = try XCTUnwrap(compose.range(of: "private func sendConnectPreparedContact()")?.lowerBound)
+        let end = try XCTUnwrap(compose.range(of: "private func connectPreparedGroup()", range: start..<compose.endIndex)?.lowerBound)
+        let connect = String(compose[start..<end])
+        let guardIndex = try XCTUnwrap(connect.range(of: "guard !composeState.inProgress else { return }")?.lowerBound)
+        let precheckIndex = try XCTUnwrap(connect.range(of: "popopxContactIsAlreadyConnected(contact)")?.lowerBound)
+        let claimIndex = try XCTUnwrap(connect.range(of: "composeState.inProgress = true")?.lowerBound)
+        let taskIndex = try XCTUnwrap(connect.range(of: "Task {")?.lowerBound)
+        XCTAssertLessThan(guardIndex, claimIndex)
+        XCTAssertLessThan(precheckIndex, taskIndex)
+        XCTAssertLessThan(claimIndex, taskIndex, "the loading latch must be claimed synchronously before the Task")
+        XCTAssertTrue(connect.contains("apiConnectPreparedContact"))
+        XCTAssertTrue(compose.contains("(composeState.inProgress || composeState.progressByTimeout)"))
+
+        let api = try source("apps/ios/Shared/Model/POPOPXAPI.swift")
+        XCTAssertTrue(api.contains("popopxIsUniqueConnectionConstraintMessage"))
+        XCTAssertTrue(api.contains("connectPreparedContactResult(r, contactId: contactId, lookupContact: popopxLookupDirectContact)"))
+        let alertStart = try XCTUnwrap(api.range(of: "private func connectionErrorAlert")?.lowerBound)
+        let alertEnd = try XCTUnwrap(api.range(of: "func apiPrepareContact", range: alertStart..<api.endIndex)?.lowerBound)
+        let alert = String(api[alertStart..<alertEnd])
+        XCTAssertTrue(alert.contains("case .errorStore(.dBException) = r.unexpected"))
+        XCTAssertTrue(alert.contains("The service did not respond. Please try again."))
+    }
+
+    func testProfileQRIsSquareWithWhiteQuietZoneAndNoFixedHeightClip() throws {
+        let sheet = try source("apps/ios/Shared/Features/PersonalProfile/ProfileQRCodeSheet.swift")
+        XCTAssertTrue(sheet.contains(".aspectRatio(1, contentMode: .fit)"))
+        XCTAssertTrue(sheet.contains(".padding(Pass.qrQuietZone)"))
+        XCTAssertTrue(sheet.contains(".background(Color.white"))
+        XCTAssertTrue(sheet.contains("static let qrQuietZone: CGFloat = 16"))
+        XCTAssertFalse(sheet.contains("qrPlaceholderHeight"), "the fixed placeholder height that clipped the code must be gone")
+        XCTAssertTrue(sheet.contains("await mint(forceNew: true)"), "Retry and New code must request a fresh link")
+
+        let me = try source("apps/ios/Shared/Features/Me/PopopxMeView.swift")
+        let sheetStart = try XCTUnwrap(me.range(of: "ProfileQRCodeSheet(identityName:")?.lowerBound)
+        let tail = String(me[sheetStart...].prefix(260))
+        XCTAssertTrue(tail.contains(".presentationDetents([.large])"), "the QR sheet must use the large detent so its footer cannot clip the code")
+    }
+
+    func testContactLinkCreationCallSitesOptIntoReuseAndCoverTheWholeFailoverChain() throws {
+        let api = try source("apps/ios/Shared/Model/POPOPXAPI.swift")
+        let gateStart = try XCTUnwrap(api.range(of: "final class PopopxContactLinkCreationGate")?.lowerBound)
+        let gateEnd = try XCTUnwrap(api.range(of: "func apiSetConnectionIncognito", range: gateStart..<api.endIndex)?.lowerBound)
+        let gateAndApi = String(api[gateStart..<gateEnd])
+        XCTAssertTrue(gateAndApi.contains("if let task = inFlight[lane]"))
+        XCTAssertTrue(gateAndApi.contains("if reusePending, !forceNew, let entry = cached[incognito]"))
+        XCTAssertTrue(gateAndApi.contains("existingPending: reusePending ? { popopxReusablePendingInvite(incognito: incognito) } : nil"))
+        XCTAssertTrue(gateAndApi.contains("PopopxSystemChatFilter.hides(chat.chatInfo, refs: refs)"))
+        XCTAssertTrue(gateAndApi.contains("ChatModel.shared.updateContactConnection(connection)"))
+        XCTAssertTrue(gateAndApi.contains("if outcome.didRun"))
+        XCTAssertTrue(gateAndApi.contains("PopopxCreationFailover.runCommand("))
+        XCTAssertTrue(gateAndApi.contains(".apiAddContact(userId: userId, incognito: incognito)"))
+
+        let invite = try source("apps/ios/Shared/Navigation/PopopxTelemetryHeader.swift")
+        XCTAssertTrue(invite.contains("apiAddContact(incognito: incognito, forceNew: forceNew, reusePending: true)"))
+        let newChat = try source("apps/ios/Shared/Views/NewChat/NewChatView.swift")
+        XCTAssertTrue(newChat.contains("apiAddContact(incognito: incognitoGroupDefault.get(), reusePending: true)"))
+        XCTAssertTrue(newChat.contains("timeout: PopopxTimeouts.contactLinkCreateFence"))
+        XCTAssertFalse(newChat.contains("PopopxAsyncActionGate.defaultTimeout"), "the 15 s default must not cut a healthy mint")
     }
 }

@@ -29,6 +29,30 @@ enum UserProfileAlert: Identifiable {
 
 let MAX_BIO_LENGTH_BYTES = 160
 
+enum PopopxExistingProfileAdvance: Equatable {
+    case unchanged
+    case update
+
+    nonisolated static func plan(current: User, requested: Profile, incognitoChanged: Bool) -> PopopxExistingProfileAdvance {
+        if incognitoChanged || !PopopxOnboardingProfileCreation.profileMatches(current, requested) {
+            return .update
+        }
+        return .unchanged
+    }
+}
+
+enum PopopxOnboardingNextButton {
+    nonisolated static func isEnabled(
+        nameIsUsable: Bool,
+        noteFitsLimit: Bool,
+        isLoading: Bool,
+        avatarProcessing: Bool,
+        didComplete: Bool
+    ) -> Bool {
+        nameIsUsable && noteFitsLimit && !isLoading && !avatarProcessing && !didComplete
+    }
+}
+
 struct CreateProfile: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.dismiss) var dismiss
@@ -202,7 +226,7 @@ struct CreateProfile: View {
         )
         let m = ChatModel.shared
         do {
-            AppChatState.shared.set(.active)
+            popopxRestoreChatBeforeProfileCreation()
             let created = await Task.detached(priority: .userInitiated) { () -> Result<User, Error> in
                 Result { try apiCreateActiveUser(profile) }
             }.value
@@ -251,11 +275,14 @@ struct CreateFirstProfile: View {
     @State private var showMigrateSheet = false
     @State private var preparedAvatar: PopopxPreparedAvatar? = nil
     @State private var didCompleteProfileCreation = false
+    @State private var isAdvancingExistingProfile = false
+    @State private var savedIncognitoDefault = false
     @StateObject private var creation: PopopxOnboardingProfileCreation
 
     @MainActor
     init() {
         _creation = StateObject(wrappedValue: PopopxOnboardingProfileCreation())
+        _savedIncognitoDefault = State(initialValue: incognitoGroupDefault.get())
     }
 
     // Onboarding screen 2: create the first anonymous identity.
@@ -346,6 +373,12 @@ struct CreateFirstProfile: View {
             }
         }
         .background(PopopxPalette.base, ignoresSafeAreaEdges: .all)
+        .navigationBarBackButtonHidden(true)
+        .onChange(of: nextStepNavLinkActive) { _, active in
+            if !active {
+                resetAfterReturnFromNetworkStep()
+            }
+        }
         .confirmationDialog(PopopxOnboardingCopy.profilePhoto, isPresented: $showChooseSource, titleVisibility: .visible) {
             Button("Take picture") {
                 showTakePhoto = true
@@ -545,12 +578,19 @@ struct CreateFirstProfile: View {
     // MARK: - Next step
 
     private var nextButton: some View {
-        PopopxButton(PopopxOnboardingCopy.next, systemImage: "arrow.right",
-                     isLoading: creation.isLoading,
+        let loading = creation.isLoading || isAdvancingExistingProfile
+        return PopopxButton(PopopxOnboardingCopy.next, systemImage: "arrow.right",
+                     isLoading: loading,
                      loadingTitle: PopopxOnboardingCopy.creatingProfile) {
             await createProfile()
         }
-        .disabled(!nameIsUsable || !noteFitsLimit || creation.isLoading || avatarProcessing || didCompleteProfileCreation)
+        .disabled(!PopopxOnboardingNextButton.isEnabled(
+            nameIsUsable: nameIsUsable,
+            noteFitsLimit: noteFitsLimit,
+            isLoading: loading,
+            avatarProcessing: avatarProcessing,
+            didComplete: didCompleteProfileCreation
+        ))
         .navigationDestination(isPresented: $nextStepNavLinkActive) {
             nextStepDestinationView()
         }
@@ -574,16 +614,73 @@ struct CreateFirstProfile: View {
     // `onLateSuccess` when it lands later, and degrades a retried avatar profile to a fast local
     // identity whose avatar is backfilled asynchronously.
     @MainActor
+    private func resetAfterReturnFromNetworkStep() {
+        guard !nextStepNavLinkActive else { return }
+        didCompleteProfileCreation = false
+        isAdvancingExistingProfile = false
+        savedIncognitoDefault = incognitoDefault
+    }
+
+    @MainActor
+    private func saveIncognitoDefault() {
+        groupDefaults.set(incognitoDefault, forKey: GROUP_DEFAULT_INCOGNITO)
+        savedIncognitoDefault = incognitoDefault
+    }
+
+    @MainActor
+    private func advanceToNetworkStep() {
+        guard !didCompleteProfileCreation else { return }
+        didCompleteProfileCreation = true
+        AlertManager.shared.dismissAlert()
+        onboardingStageDefault.set(.step3_ChooseServerOperators)
+        nextStepNavLinkActive = true
+        PopopxOnboardingLocalCreationGate.shared.release()
+        PopopxOnboardingRuntime.shared.startIfNeeded()
+    }
+
+    @MainActor
+    private func advanceExistingProfile(existing: User, profile: Profile) async {
+        isAdvancingExistingProfile = true
+        defer { isAdvancingExistingProfile = false }
+        let incognitoChanged = incognitoDefault != savedIncognitoDefault
+        switch PopopxExistingProfileAdvance.plan(current: existing, requested: profile, incognitoChanged: incognitoChanged) {
+        case .unchanged:
+            saveIncognitoDefault()
+            logger.debug("createProfile: existing profile unchanged; advancing")
+            advanceToNetworkStep()
+        case .update:
+            do {
+                if let (updatedProfile, _) = try await apiUpdateProfile(profile: profile, reportError: false) {
+                    ChatModel.shared.updateCurrentUser(updatedProfile)
+                    saveIncognitoDefault()
+                    logger.debug("createProfile: existing profile updated; advancing")
+                    advanceToNetworkStep()
+                } else {
+                    showAlert(.duplicateUserError)
+                }
+            } catch {
+                showCreateProfileAlert(showAlert: showAlert, error)
+            }
+        }
+    }
+
+    @MainActor
     private func createProfile() async {
-        guard !creation.isLoading, !didCompleteProfileCreation else { return }
+        guard !creation.isLoading, !isAdvancingExistingProfile, !didCompleteProfileCreation else { return }
         hideKeyboard()
+        let existingImage = m.currentUser?.image
+        let requestedImage = preparedAvatar?.imageURI ?? (chosenImage == nil ? existingImage : nil)
         let profile = Profile(
             displayName: trimmedName,
             fullName: "",
             shortDescr: note.isEmpty ? nil : note,
-            image: preparedAvatar?.imageURI
+            image: requestedImage
         )
-        AppChatState.shared.set(.active)
+        if let existing = m.currentUser {
+            await advanceExistingProfile(existing: existing, profile: profile)
+            return
+        }
+        popopxRestoreChatBeforeProfileCreation()
         logger.debug("createProfile: start image=\(profile.image != nil ? 1 : 0)")
         let outcome = await creation.runProfileCreation(
             profile: profile,
@@ -629,16 +726,11 @@ struct CreateFirstProfile: View {
     @MainActor
     private func completeProfileCreation(user: User, profile: Profile, usedFastFallback: Bool) {
         guard !didCompleteProfileCreation else { return }
-        didCompleteProfileCreation = true
-        AlertManager.shared.dismissAlert()
         logger.debug("createProfile: completed image=\(user.image != nil ? 1 : 0) fastFallback=\(usedFastFallback ? 1 : 0)")
         ChatModel.shared.currentUser = user
         // new users don't need the local file encryption indicator (all files are encrypted); existing users keep it on
         UserDefaults.standard.set(false, forKey: DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION)
-        onboardingStageDefault.set(.step3_ChooseServerOperators)
-        nextStepNavLinkActive = true
-        PopopxOnboardingLocalCreationGate.shared.release()
-        PopopxOnboardingRuntime.shared.startIfNeeded()
+        advanceToNetworkStep()
         if usedFastFallback, let avatar = profile.image, user.image != avatar {
             backfillProfileAvatar(profile: profile)
         }

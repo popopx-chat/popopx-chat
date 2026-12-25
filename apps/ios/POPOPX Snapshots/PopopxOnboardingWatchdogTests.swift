@@ -1332,3 +1332,146 @@ final class PopopxOnboardingCompletionTests: XCTestCase {
         XCTAssertEqual(applied, 0)
     }
 }
+
+// MARK: - Suspend before profile creation (Bug 1)
+
+final class PopopxSuspendBeforeProfileTests: XCTestCase {
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent() // POPOPX Snapshots
+        .deletingLastPathComponent() // ios
+        .deletingLastPathComponent() // apps
+        .deletingLastPathComponent() // repo root
+
+    private func source(_ relativePath: String) throws -> String {
+        let url = Self.repoRoot.appendingPathComponent(relativePath)
+        return PopopxHealthPrivacyTests.strippingComments(try String(contentsOf: url, encoding: .utf8))
+    }
+
+    func testSuspendIsRefusedBeforeTheFirstProfileExists() {
+        for state in [AppState.active, .activating, .bgRefresh, .suspending, .suspended, .stopped] {
+            XCTAssertFalse(
+                PopopxSuspendGuard.shouldSuspend(hasActiveUser: false, state: state),
+                "state \(state.rawValue) must not suspend the agent before the first profile exists"
+            )
+        }
+    }
+
+    func testSuspendStillRunsForAnActiveProfileInSuspendableStates() {
+        for state in [AppState.active, .activating, .bgRefresh] {
+            XCTAssertTrue(PopopxSuspendGuard.shouldSuspend(hasActiveUser: true, state: state))
+        }
+        for state in [AppState.suspending, .suspended, .stopped] {
+            XCTAssertFalse(PopopxSuspendGuard.shouldSuspend(hasActiveUser: true, state: state))
+        }
+    }
+
+    func testRestoreBeforeProfileCoversPendingMarkerAndNonActiveState() {
+        XCTAssertTrue(PopopxSuspendGuard.needsRestoreBeforeProfile(hasActiveUser: false, state: .active, pendingRestore: true))
+        XCTAssertFalse(PopopxSuspendGuard.needsRestoreBeforeProfile(hasActiveUser: false, state: .active, pendingRestore: false))
+        XCTAssertTrue(PopopxSuspendGuard.needsRestoreBeforeProfile(hasActiveUser: false, state: .suspended, pendingRestore: false))
+        XCTAssertTrue(PopopxSuspendGuard.needsRestoreBeforeProfile(hasActiveUser: false, state: .activating, pendingRestore: false))
+        XCTAssertFalse(PopopxSuspendGuard.needsRestoreBeforeProfile(hasActiveUser: true, state: .suspended, pendingRestore: true))
+    }
+
+    func testPendingRestoreMarkerRoundTripsInGroupDefaults() {
+        let previous = pendingProfileRestoreGroupDefault.get()
+        defer { pendingProfileRestoreGroupDefault.set(previous) }
+        pendingProfileRestoreGroupDefault.set(false)
+        XCTAssertFalse(pendingProfileRestoreGroupDefault.get())
+        pendingProfileRestoreGroupDefault.set(true)
+        XCTAssertTrue(pendingProfileRestoreGroupDefault.get())
+        XCTAssertEqual(GROUP_DEFAULT_PENDING_PROFILE_RESTORE, "pendingProfileRestore")
+    }
+
+    func testLifecycleSuspendPathsUseTheGuardAndRestoreBeforeCreatingProfile() throws {
+        let suspend = try source("apps/ios/Shared/Model/SuspendChat.swift")
+        XCTAssertTrue(suspend.contains("PopopxSuspendGuard.shouldSuspend"))
+        XCTAssertTrue(suspend.contains("pendingProfileRestoreGroupDefault.set(true)"))
+        XCTAssertTrue(suspend.contains("func popopxRestoreChatBeforeProfileCreation()"))
+        XCTAssertTrue(suspend.contains("activateChat()"))
+        let api = try source("apps/ios/Shared/Model/POPOPXAPI.swift")
+        XCTAssertTrue(api.contains("guard ChatModel.shared.currentUser != nil else"))
+        XCTAssertTrue(api.contains("pendingProfileRestoreGroupDefault.set(true)"))
+        let createProfile = try source("apps/ios/Shared/Views/Onboarding/CreateProfile.swift")
+        let restoreIndex = createProfile.range(of: "popopxRestoreChatBeforeProfileCreation()")?.lowerBound
+        let createIndex = createProfile.range(of: "apiCreateActiveUser")?.lowerBound
+        XCTAssertNotNil(restoreIndex)
+        XCTAssertNotNil(createIndex)
+        if let restoreIndex, let createIndex {
+            XCTAssertLessThan(restoreIndex, createIndex, "the agent must be restored before createActiveUser runs")
+        }
+    }
+}
+
+// MARK: - Onboarding step 2 back to step 1 (Bug 2)
+
+final class PopopxOnboardingReturnToIdentityTests: XCTestCase {
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent() // POPOPX Snapshots
+        .deletingLastPathComponent() // ios
+        .deletingLastPathComponent() // apps
+        .deletingLastPathComponent() // repo root
+
+    private func source(_ relativePath: String) throws -> String {
+        let url = Self.repoRoot.appendingPathComponent(relativePath)
+        return PopopxHealthPrivacyTests.strippingComments(try String(contentsOf: url, encoding: .utf8))
+    }
+
+    func testNextButtonIsEnabledAgainAfterReturningFromStepTwo() {
+        XCTAssertTrue(PopopxOnboardingNextButton.isEnabled(
+            nameIsUsable: true,
+            noteFitsLimit: true,
+            isLoading: false,
+            avatarProcessing: false,
+            didComplete: false
+        ), "returning from step 2 resets the latch, so a valid name keeps Next tappable")
+        XCTAssertFalse(PopopxOnboardingNextButton.isEnabled(nameIsUsable: false, noteFitsLimit: true, isLoading: false, avatarProcessing: false, didComplete: false))
+        XCTAssertFalse(PopopxOnboardingNextButton.isEnabled(nameIsUsable: true, noteFitsLimit: false, isLoading: false, avatarProcessing: false, didComplete: false))
+        XCTAssertFalse(PopopxOnboardingNextButton.isEnabled(nameIsUsable: true, noteFitsLimit: true, isLoading: true, avatarProcessing: false, didComplete: false))
+        XCTAssertFalse(PopopxOnboardingNextButton.isEnabled(nameIsUsable: true, noteFitsLimit: true, isLoading: false, avatarProcessing: true, didComplete: false))
+        XCTAssertFalse(PopopxOnboardingNextButton.isEnabled(nameIsUsable: true, noteFitsLimit: true, isLoading: false, avatarProcessing: false, didComplete: true))
+    }
+
+    func testExistingProfileAdvancesWithoutAnUpdateWhenNothingChanged() {
+        let profile = Profile(displayName: "alice", fullName: "Alice", shortDescr: nil, description: nil, image: nil)
+        let existing = popopxUser(for: profile)
+        XCTAssertEqual(
+            PopopxExistingProfileAdvance.plan(current: existing, requested: profile, incognitoChanged: false),
+            .unchanged
+        )
+    }
+
+    func testExistingProfileUpdatesWhenAnyEditableFieldOrIncognitoChanges() {
+        let original = Profile(displayName: "alice", fullName: "Alice", shortDescr: "hello", description: nil, image: "avatar://one")
+        let existing = popopxUser(for: original)
+        let edits: [(String, Profile, Bool)] = [
+            ("displayName", Profile(displayName: "alice2", fullName: "Alice", shortDescr: "hello", description: nil, image: "avatar://one"), false),
+            ("fullName", Profile(displayName: "alice", fullName: "Alicia", shortDescr: "hello", description: nil, image: "avatar://one"), false),
+            ("bio", Profile(displayName: "alice", fullName: "Alice", shortDescr: "changed", description: nil, image: "avatar://one"), false),
+            ("description", Profile(displayName: "alice", fullName: "Alice", shortDescr: "hello", description: "note", image: "avatar://one"), false),
+            ("avatar", Profile(displayName: "alice", fullName: "Alice", shortDescr: "hello", description: nil, image: "avatar://two"), false),
+            ("incognito", original, true),
+        ]
+        for (field, requested, incognitoChanged) in edits {
+            XCTAssertEqual(
+                PopopxExistingProfileAdvance.plan(current: existing, requested: requested, incognitoChanged: incognitoChanged),
+                .update,
+                "\(field) changed, so the existing profile must be updated"
+            )
+        }
+    }
+
+    func testReturningToStepOneResetsLatchAndHidesTheBackButton() throws {
+        let code = try source("apps/ios/Shared/Views/Onboarding/CreateProfile.swift")
+        XCTAssertTrue(code.contains(".navigationBarBackButtonHidden(true)"))
+        XCTAssertTrue(code.contains(".onChange(of: nextStepNavLinkActive)"))
+        XCTAssertTrue(code.contains("resetAfterReturnFromNetworkStep()"))
+        XCTAssertTrue(code.contains("didCompleteProfileCreation = false"))
+        XCTAssertTrue(code.contains("isAdvancingExistingProfile = false"))
+        XCTAssertTrue(code.contains("let loading = creation.isLoading || isAdvancingExistingProfile"))
+        XCTAssertTrue(code.contains("PopopxOnboardingNextButton.isEnabled("))
+        XCTAssertTrue(code.contains("PopopxExistingProfileAdvance.plan("))
+        XCTAssertTrue(code.contains("apiUpdateProfile(profile: profile, reportError: false)"))
+        XCTAssertTrue(code.contains("ChatModel.shared.updateCurrentUser(updatedProfile)"))
+    }
+}

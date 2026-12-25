@@ -362,6 +362,8 @@ func commandFence(_ cmd: ChatCommand) -> Duration {
         return PopopxTimeouts.connectFence
     case .apiNewPublicGroup:
         return PopopxTimeouts.channelCreateCommandFence
+    case .apiAddContact:
+        return PopopxTimeouts.contactLinkCreateCommandFence
     case .createActiveUser, .apiAcceptConditions, .apiSetServerOperators:
         return PopopxTimeouts.onboardingCommandFence
     default:
@@ -580,6 +582,11 @@ func apiActivateChat() {
 
 // Spec: spec/architecture.md#apiSuspendChat
 func apiSuspendChat(timeoutMicroseconds: Int) {
+    guard ChatModel.shared.currentUser != nil else {
+        pendingProfileRestoreGroupDefault.set(true)
+        PopopxMeshLog.route.notice("apiSuspendChat skipped before profile creation")
+        return
+    }
     guard hasChatCtrl() else {
         logger.error("apiSuspendChat: chat controller not initialized")
         return
@@ -1341,20 +1348,150 @@ func apiVerifyGroupMember(_ groupId: Int64, _ groupMemberId: Int64, connectionCo
     return nil
 }
 
-func apiAddContact(incognito: Bool) async -> (CreatedConnLink, PendingContactConnection)? {
+struct PopopxContactLinkCreationOutcome {
+    let pair: (CreatedConnLink, PendingContactConnection)?
+    let didRun: Bool
+}
+
+/// Single-flight + current-session reuse for one-time contact links.
+///
+/// A double tap, a retried screen, or a sheet reopened while a link is still in flight waits for
+/// the one command instead of minting another pending connection row. A flow that opts into
+/// `reusePending` keeps the link only while its pending row still exists in the chat model; an
+/// explicit "New code" bypasses the cached link and replaces it on success. Flows that must mint
+/// a fresh link for every code (voucher redemption, blind-relay return links) leave
+/// `reusePending` false, so they never share or overwrite the cached pending link.
+@MainActor
+final class PopopxContactLinkCreationGate {
+    static let shared = PopopxContactLinkCreationGate()
+
+    private struct Cached {
+        let link: CreatedConnLink
+        let connection: PendingContactConnection
+    }
+
+    private struct Lane: Hashable {
+        let incognito: Bool
+        let reusePending: Bool
+        let forceNew: Bool
+    }
+
+    private struct Tail {
+        let id: UUID
+        let task: Task<Void, Never>
+    }
+
+    private var inFlight: [Lane: Task<(CreatedConnLink, PendingContactConnection)?, Never>] = [:]
+    private var freshTail: [Lane: Tail] = [:]
+    private var cached: [Bool: Cached] = [:]
+
+    func create(
+        incognito: Bool,
+        forceNew: Bool = false,
+        reusePending: Bool = false,
+        existingPending: (() -> (CreatedConnLink, PendingContactConnection)?)? = nil,
+        pendingExists: (PendingContactConnection) -> Bool,
+        operation: @escaping () async -> (CreatedConnLink, PendingContactConnection)?
+    ) async -> PopopxContactLinkCreationOutcome {
+        if reusePending, !forceNew, let entry = cached[incognito], pendingExists(entry.connection) {
+            return PopopxContactLinkCreationOutcome(pair: (entry.link, entry.connection), didRun: false)
+        }
+        let lane = Lane(incognito: incognito, reusePending: reusePending, forceNew: forceNew)
+        if reusePending {
+            if let task = inFlight[lane] {
+                let pair = await task.value
+                return PopopxContactLinkCreationOutcome(pair: pair, didRun: false)
+            }
+            if !forceNew, let existing = existingPending?() {
+                cached[incognito] = Cached(link: existing.0, connection: existing.1)
+                return PopopxContactLinkCreationOutcome(pair: existing, didRun: false)
+            }
+            let previousCached = cached[incognito]
+            let task = Task { await operation() }
+            inFlight[lane] = task
+            let pair = await task.value
+            inFlight[lane] = nil
+            if let pair {
+                cached[incognito] = Cached(link: pair.0, connection: pair.1)
+            } else if forceNew, cached[incognito]?.link.connFullLink == previousCached?.link.connFullLink {
+                cached[incognito] = nil
+            }
+            return PopopxContactLinkCreationOutcome(pair: pair, didRun: true)
+        }
+        // Fresh-link callers (voucher codes, offline pairing, blind relay) must each mint their
+        // own link. They serialize behind the previous fresh call instead of sharing its result:
+        // two vouchers sharing one one-time link would reopen the double-spend window.
+        let previous = freshTail[lane]?.task
+        let sequence = UUID()
+        let task = Task { () -> (CreatedConnLink, PendingContactConnection)? in
+            if let previous { _ = await previous.value }
+            return await operation()
+        }
+        let tail = Tail(id: sequence, task: Task { _ = await task.value })
+        freshTail[lane] = tail
+        let pair = await task.value
+        if freshTail[lane]?.id == sequence {
+            freshTail[lane] = nil
+        }
+        return PopopxContactLinkCreationOutcome(pair: pair, didRun: true)
+    }
+}
+
+func popopxReusablePendingInvite(incognito: Bool) -> (CreatedConnLink, PendingContactConnection)? {
+    let refs = ChatModel.shared.systemConfigChatRefs()
+    for chat in ChatModel.shared.chats {
+        guard !PopopxSystemChatFilter.hides(chat.chatInfo, refs: refs) else { continue }
+        if case let .contactConnection(connection) = chat.chatInfo,
+           connection.initiated,
+           connection.incognito == incognito,
+           let link = connection.connLinkInv {
+            return (link, connection)
+        }
+    }
+    return nil
+}
+
+func apiAddContact(
+    incognito: Bool,
+    forceNew: Bool = false,
+    reusePending: Bool = false
+) async -> (CreatedConnLink, PendingContactConnection)? {
     guard let userId = ChatModel.shared.currentUser?.userId else {
         logger.error("apiAddContact: no current user")
         return nil
     }
-    // Silent relay failover; the per-attempt retry dialog is deliberately not used here.
-    let r: APIResult<ChatResponse1> = await PopopxCreationFailover.runCommand(.apiAddContact(userId: userId, incognito: incognito), bgTask: false)
-    if case let .result(.invitation(_, connLinkInv, connection)) = r { return (connLinkInv, connection) }
-    // One popup, after every attempt failed, with copy that names no server.
-    await MainActor.run {
-        showAlert(
-            NSLocalizedString("Connection error", comment: "alert title"),
-            message: PopopxCreationFailover.failureMessage
-        )
+    let outcome = await PopopxContactLinkCreationGate.shared.create(
+        incognito: incognito,
+        forceNew: forceNew,
+        reusePending: reusePending,
+        existingPending: reusePending ? { popopxReusablePendingInvite(incognito: incognito) } : nil,
+        pendingExists: { connection in ChatModel.shared.hasChat(connection.id) },
+        operation: {
+            // Silent relay failover; the per-attempt retry dialog is deliberately not used here.
+            let r: APIResult<ChatResponse1> = await PopopxCreationFailover.runCommand(
+                .apiAddContact(userId: userId, incognito: incognito),
+                bgTask: false
+            )
+            if case let .result(.invitation(_, connLinkInv, connection)) = r {
+                if reusePending {
+                    await MainActor.run {
+                        ChatModel.shared.updateContactConnection(connection)
+                    }
+                }
+                return (connLinkInv, connection)
+            }
+            return nil
+        }
+    )
+    if let pair = outcome.pair { return pair }
+    // One popup from the command owner, after every attempt failed, with copy that names no server.
+    if outcome.didRun {
+        await MainActor.run {
+            showAlert(
+                NSLocalizedString("Connection error", comment: "alert title"),
+                message: PopopxCreationFailover.failureMessage
+            )
+        }
     }
     return nil
 }
@@ -1538,6 +1675,12 @@ private func connectionErrorAlert<R>(_ r: APIResult<R>) -> (title: String, messa
             message: NSLocalizedString("The service did not respond. Please try again.", comment: "alert message")
         )
     }
+    if case .errorStore(.dBException) = r.unexpected {
+        return (
+            title: NSLocalizedString("Connection error", comment: ""),
+            message: NSLocalizedString("The service did not respond. Please try again.", comment: "alert message")
+        )
+    }
     return networkErrorAlert(r) ?? (
         title: NSLocalizedString("Connection error", comment: ""),
         message: String.localizedStringWithFormat(NSLocalizedString("Error: %@", comment: ""), responseError(r.unexpected))
@@ -1570,19 +1713,65 @@ func apiChangePreparedGroupUser(groupId: Int64, newUserId: Int64) async throws -
     throw r.unexpected
 }
 
+func popopxIsUniqueConnectionConstraintMessage(_ message: String) -> Bool {
+    let lower = message.lowercased()
+    return lower.contains("unique constraint failed") && lower.contains("connections.contact_id")
+}
+
+func popopxConnectionAlreadyExistsError<R>(_ r: APIResult<R>?) -> Bool {
+    guard case let .error(.errorStore(.dBException(message)))? = r else { return false }
+    return popopxIsUniqueConnectionConstraintMessage(message)
+}
+
+func popopxContactIsAlreadyConnected(_ contact: Contact) -> Bool {
+    guard contact.active, let conn = contact.activeConn else { return false }
+    switch conn.connStatus {
+    case .joined, .requested, .accepted, .sndReady, .ready:
+        return true
+    case .new, .prepared, .deleted, .failed:
+        return false
+    }
+}
+
+private func popopxLookupDirectContact(_ contactId: Int64) -> Contact? {
+    if case let .direct(contact) = ChatModel.shared.getContactChat(contactId)?.chatInfo {
+        return contact
+    }
+    return nil
+}
+
 /// The contact a prepared-contact connect adopts in the model, or nil for any non-outcome response.
 /// A retry that reaches the core after a late answer gets `contactAlreadyExists` (core
 /// `connectViaContact` answers it whenever the contact's activeConn exists in any status other than
 /// ConnPrepared): the request already went out, and the chat must leave "Tap Connect to send request".
-func connectPreparedContactResult(_ r: APIResult<ChatResponse1>?) -> Contact? {
+/// A connection row that already exists can also surface as the store's UNIQUE constraint on
+/// `connections.contact_id`; that means connected too, so the existing direct contact is adopted
+/// instead of showing the raw database error.
+func connectPreparedContactResult(
+    _ r: APIResult<ChatResponse1>?,
+    contactId: Int64? = nil,
+    lookupContact: ((Int64) -> Contact?)? = nil
+) -> Contact? {
     if case let .result(.startedConnectionToContact(_, contact)) = r { return contact }
     if case let .result(.contactAlreadyExists(_, contact)) = r { return contact }
+    if popopxConnectionAlreadyExistsError(r), let contactId, let contact = lookupContact?(contactId) {
+        return contact
+    }
     return nil
 }
 
 func apiConnectPreparedContact(contactId: Int64, incognito: Bool, msg: MsgContent?) async -> Contact? {
     let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectPreparedContact(contactId: contactId, incognito: incognito, msg: msg), silentRetries: PopopxConnectFailover.maximumRetries)
-    if let contact = connectPreparedContactResult(r) { return contact }
+    if let contact = connectPreparedContactResult(r, contactId: contactId, lookupContact: popopxLookupDirectContact) {
+        return contact
+    }
+    if popopxConnectionAlreadyExistsError(r) {
+        logger.warning("apiConnectPreparedContact: connection already exists for contact \(contactId, privacy: .public); refreshing")
+        await MainActor.run {
+            NotificationCenter.default.post(name: .popopxContactConnected, object: nil)
+        }
+        return nil
+    }
     if let r { await apiConnectResponseAlert(r) }
     return nil
 }
@@ -2569,6 +2758,9 @@ extension Notification.Name {
     /// Posted on the main queue when the anonymous-relay sent ledger admits a message id, so the open
     /// chat re-reads its bubbles' receipts instead of waiting for the next poll.
     static let popopxRelaySentLedgerChanged = Notification.Name("chat.popopx.relaySentLedgerChanged")
+    /// Posted on the main queue when the core finishes a prepared-contact handshake, so the open chat
+    /// re-syncs its chat info and swaps the Connect card for the message composer immediately.
+    static let popopxContactConnected = Notification.Name("chat.popopx.contactConnected")
 }
 
 func markChatRead(_ im: ItemsModel, _ chat: Chat) async {
@@ -3540,6 +3732,7 @@ func processReceivedMsg(_ res: ChatEvent) async {
                     m.chatAgentConnId = conn.agentConnId
                     m.chatSubStatus = .active
                 }
+                NotificationCenter.default.post(name: .popopxContactConnected, object: nil)
             }
             if !hidden {
                 // The read-only bypass of module 6: it changes nothing, delays nothing, reorders nothing, swallows none of the lines above it -- while the fuse is off it does not even produce a single

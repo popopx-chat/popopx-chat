@@ -103,9 +103,10 @@ struct ProfileQRCodeSheet: View {
             actionRow
         }
         .popopxToast(toast)
-        // The link is minted and the disk read only when it opens: a code sitting on the screen that reused the link from the previous opening
-        // would have a `PendingContactConnection` long since consumed by a scan — the "one-time" of a one-time link is the core's business,
-        // and what can be guaranteed here is "a new one on every opening". `.task` cancels itself when the Sheet disappears, so no onDisappear tidy-up is needed.
+        // The link is minted and the disk read only when it opens. While its pending row is still
+        // alive the gate reuses that link instead of adding another "you shared one-time link" row;
+        // "New code" explicitly mints a fresh one. `.task` cancels itself when the Sheet disappears,
+        // while the gate keeps the single in-flight command alive for the next opening.
         .task {
             await loadProfile()
             await mint()
@@ -213,7 +214,9 @@ struct ProfileQRCodeSheet: View {
                 POPOPXLinkQRCode(uri: invite, withLogo: true, tintColor: qrInk)
                     .environment(\.fixedQRCode, qrBitmap)
                     .aspectRatio(1, contentMode: .fit)
-
+                    .frame(maxWidth: .infinity)
+                    .padding(Pass.qrQuietZone)
+                    .background(Color.white, in: .rect(cornerRadius: PopopxMetrics.radiusControl))
                 Text(linkPreview(invite))
                     .font(PopopxType.metric)
                     .foregroundStyle(PopopxPalette.labelSecondary)
@@ -250,7 +253,7 @@ struct ProfileQRCodeSheet: View {
                         .foregroundStyle(PopopxPalette.danger)
                 }
                 PopopxButton(Copy.retry, systemImage: "arrow.clockwise", role: .secondary) {
-                    await mint()
+                    await mint(forceNew: true)
                 }
             } else {
                 ProgressView()
@@ -262,14 +265,15 @@ struct ProfileQRCodeSheet: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(minHeight: Pass.qrPlaceholderHeight)
+        .padding(.vertical, PopopxMetrics.spaceL)
     }
 
-    /// Scanning reads luminance difference, not brand polish: the code always sits on the `card` surface (a copy of
-    /// the conclusion at PopopxQRCardSheet.swift:115-117).
+    /// Scanning reads luminance difference, not brand polish: the code always sits on the white
+    /// quiet-zone plate, including dark mode, so the ink is resolved from the light-scheme label.
+    /// The dark-mode brand is a light purple that loses contrast on white.
     private var qrInk: UIColor {
-        UIColor(PopopxPalette.brand).resolvedColor(
-            with: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light)
+        UIColor(PopopxPalette.label).resolvedColor(
+            with: UITraitCollection(userInterfaceStyle: .light)
         )
     }
 
@@ -417,6 +421,7 @@ struct ProfileQRCodeSheet: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, PopopxMetrics.gutter)
+        .padding(.bottom, PopopxMetrics.spaceS)
     }
 
     private var closeButton: some View {
@@ -443,7 +448,7 @@ struct ProfileQRCodeSheet: View {
             .accessibilityIdentifier("popopx.profile.qr.saveAlbum")
             .disabled(invite == nil)
             PopopxButton(Copy.regen, systemImage: "arrow.clockwise", role: .ghost, fullWidth: false) {
-                await mint()
+                await mint(forceNew: true)
             }
             .accessibilityIdentifier("popopx.profile.qr.regen")
         }
@@ -456,14 +461,14 @@ struct ProfileQRCodeSheet: View {
     /// `apiAddContact(incognito:)` + `popopxChatUri(short:)` + `popopxChatLink`
     /// (PopopxTelemetryHeader.swift:416-418), and what comes back is already in the `https://popopx.chat/…` form.
     /// On failure `apiAddContact` does not throw, it only returns nil (POPOPXAPI.swift:1050), so visible feedback must be given here.
-    private func mint() async {
+    private func mint(forceNew: Bool = false) async {
         guard !isMinting else { return }
         isMinting = true
         defer { isMinting = false }
         invite = nil
         qrBitmap = nil
         mintFailure = nil
-        guard let minted = await PopopxInviteLink.mintOneTime(incognito: incognitoGroupDefault.get()) else {
+        guard let minted = await PopopxInviteLink.mintOneTime(incognito: incognitoGroupDefault.get(), forceNew: forceNew) else {
             mintFailure = Copy.mintFailedNote
             logger.error("POPOPX profile QR: the one-time connection link could not be created (apiAddContact returned nil)")
             PopopxHaptics.notice(.error)
@@ -534,8 +539,9 @@ struct ProfileQRCodeSheet: View {
 /// The two numbers a pass card needs and the design system does not have (following the `Pass` style of `PopopxQRCardSheet.swift:209-218`).
 private enum Pass {
     static let linkPreviewCharacters = 28
-    /// The placeholder field is the same height as the real code, so the card does not jump when the link mints successfully.
-    static let qrPlaceholderHeight: CGFloat = 180
+    /// White margin around the code on its plate: a scanner needs a quiet zone, and it keeps the
+    /// rounded plate corners away from the modules.
+    static let qrQuietZone: CGFloat = 16
 
     /// Light mode fades further (the tail must read as a deep indigo edge), dark mode fades less (there the ink is near black, so the tail has to be the bright end).
     static func dimOpacity(for scheme: ColorScheme) -> Double {

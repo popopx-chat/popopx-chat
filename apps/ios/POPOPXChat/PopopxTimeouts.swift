@@ -48,6 +48,17 @@ public enum PopopxTimeouts {
     /// budget: a fence timeout is not a retryable error, so the abandoned command is never
     /// re-issued.
     public static let channelCreateCommandFence: Duration = .seconds(120)
+    /// Outer fence for the contact-link creation command `apiAddContact`. The core mints a PQ
+    /// invitation and queues a pending connection, which can outlive `ffiFence`: measured on
+    /// Device_B, a healthy `apiAddContact` answered about 29 s after the tap, while the 20 s
+    /// fence abandoned it and every retry minted another pending row. Still a fence against a
+    /// wedged lane, not a budget: past it the command is never re-issued.
+    public static let contactLinkCreateCommandFence: Duration = .seconds(120)
+    /// Outer fence for the contact-link creation fallback: one `apiAddContact` through
+    /// `PopopxCreationFailover` may issue up to three attempts behind
+    /// `contactLinkCreateCommandFence` plus backoff (about 385 s worst case). The screen's
+    /// spinner must cover the whole chain, not expire in 15 s while a healthy mint is in flight.
+    public static let contactLinkCreateFence: Duration = .seconds(420)
     /// Outer fence for the onboarding local profile/conditions commands (`createActiveUser`,
     /// `apiAcceptConditions`, `apiSetServerOperators`). They are local database writes, but on a
     /// cold Low Power Mode launch the first encrypted write/key generation can outlive the 20 s

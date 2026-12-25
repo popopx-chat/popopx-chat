@@ -1316,7 +1316,7 @@ struct ComposeView: View {
             ZStack(alignment: .trailing) {
                 Label(label, systemImage: icon)
                     .frame(maxWidth: .infinity)
-                if composeState.progressByTimeout && chat.chatInfo.groupInfo?.useRelays != true {
+                if (composeState.inProgress || composeState.progressByTimeout) && chat.chatInfo.groupInfo?.useRelays != true {
                     ProgressView()
                         .padding()
                 }
@@ -2290,6 +2290,14 @@ struct ComposeView: View {
 
     private func sendConnectPreparedContact() {
         guard PopopxMembershipGate.shared.allows(.connect) else { return }
+        // Claim synchronously so a double tap before the Task body runs cannot issue a second connect.
+        guard !composeState.inProgress else { return }
+        if let contact = chat.chatInfo.contact, popopxContactIsAlreadyConnected(contact) {
+            chatModel.updateContact(contact)
+            clearState()
+            return
+        }
+        composeState.inProgress = true
         Task {
             await MainActor.run { hideKeyboard() }
             await sending()
@@ -2308,6 +2316,8 @@ struct ComposeView: View {
 
     private func connectPreparedGroup() {
         guard PopopxMembershipGate.shared.allows(.connect) else { return }
+        guard !composeState.inProgress else { return }
+        composeState.inProgress = true
         Task {
             await MainActor.run { hideKeyboard() }
             await sending()

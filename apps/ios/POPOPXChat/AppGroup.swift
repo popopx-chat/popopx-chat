@@ -15,6 +15,7 @@ public let appSuspendTimeout: Int = 15 // seconds
 public let defaultProfileImageCorner: Double = 22.5
 
 let GROUP_DEFAULT_APP_STATE = "appState"
+public let GROUP_DEFAULT_PENDING_PROFILE_RESTORE = "pendingProfileRestore"
 let GROUP_DEFAULT_NSE_STATE = "nseState"
 let GROUP_DEFAULT_SE_STATE = "seState"
 let GROUP_DEFAULT_DB_CONTAINER = "dbContainer"
@@ -222,6 +223,8 @@ public let ntfPreviewModeGroupDefault = EnumDefault<NotificationPreviewMode>(
 )
 
 public let incognitoGroupDefault = BoolDefault(defaults: groupDefaults, forKey: GROUP_DEFAULT_INCOGNITO)
+
+public let pendingProfileRestoreGroupDefault = BoolDefault(defaults: groupDefaults, forKey: GROUP_DEFAULT_PENDING_PROFILE_RESTORE)
 
 public let appLocalAuthEnabledGroupDefault = BoolDefault(defaults: groupDefaults, forKey: GROUP_DEFAULT_APP_LOCAL_AUTH_ENABLED)
 
