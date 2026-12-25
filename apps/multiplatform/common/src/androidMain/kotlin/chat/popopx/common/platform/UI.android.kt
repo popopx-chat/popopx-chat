@@ -20,7 +20,15 @@ import androidx.compose.ui.platform.LocalContext as LocalContext1
 import chat.popopx.res.*
 import kotlinx.coroutines.*
 
-actual fun showToast(text: String, timeout: Long) = Toast.makeText(androidAppContext, text, Toast.LENGTH_SHORT).show()
+actual fun showToast(text: String, timeout: Long) {
+  if (Looper.myLooper() == null) {
+    Handler(Looper.getMainLooper()).post {
+      Toast.makeText(androidAppContext, text, Toast.LENGTH_SHORT).show()
+    }
+  } else {
+    Toast.makeText(androidAppContext, text, Toast.LENGTH_SHORT).show()
+  }
+}
 
 @Composable
 actual fun LockToCurrentOrientationUntilDispose() {
