@@ -3468,8 +3468,9 @@
   <string name="commerce_badge_product_name">POPOPX 动态隐私节点徽章</string>
   <string name="commerce_credits_amount">%1$d 算力点</string>
   <string name="commerce_gift_caption">对方发来的一张徽章兑换券</string>
+  <string name="commerce_gift_caption_sent">你发出的一张徽章兑换券</string>
   <string name="commerce_note_format">留言：%1$s</string>
-  <string name="commerce_redeem">立即领取</string>
+  <string name="commerce_redeem">立即兑换</string>
   <string name="commerce_sending">正在等待对方…</string>
   <string name="commerce_redeemed_here">这张兑换券已在本机兑换过。</string>
   <string name="commerce_sent_by_you">这是你发出的那一份。</string>
@@ -3483,10 +3484,13 @@
   <string name="commerce_credit_voucher_unavailable">这张算力点礼品卡已失效。</string>
   <string name="commerce_credit_title">算力点礼品卡</string>
   <string name="commerce_credit_caption">对方发来的一张算力点礼品卡</string>
+  <string name="commerce_credit_caption_sent">你发出的一张算力点礼品卡</string>
   <string name="commerce_credit_redeemed_amount">%1$d 算力点已到账。</string>
   <string name="commerce_credit_group_unsupported">算力点礼品卡只能在单聊里兑换。</string>
   <string name="commerce_packet_title">算力点红包</string>
-  <string name="commerce_packet_open">拆红包</string>
+  <string name="commerce_packet_caption">对方发来的一个算力点红包</string>
+  <string name="commerce_packet_caption_sent">你发出的一个算力点红包</string>
+  <string name="commerce_packet_open">拆开红包</string>
   <string name="commerce_packet_split">平均分成 %1$d 份</string>
   <string name="commerce_packet_single">单一接收人</string>
   <string name="commerce_packet_claimed">已拆开 · 入账 %1$d 点</string>

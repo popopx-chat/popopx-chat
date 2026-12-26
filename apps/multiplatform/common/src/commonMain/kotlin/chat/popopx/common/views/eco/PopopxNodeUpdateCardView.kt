@@ -39,6 +39,7 @@ import chat.popopx.common.discover.PopopxNodeUpdateDecision
 import chat.popopx.common.discover.PopopxNodeUpdateWire
 import chat.popopx.common.discover.PopopxSubscriptionEngine
 import chat.popopx.common.discover.popopxNodeReceiptKey
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.glass.PopopxGlassCard
@@ -53,6 +54,9 @@ import chat.popopx.common.ui.theme.PopopxRadiusControl
 import chat.popopx.common.ui.theme.PopopxSnappySpring
 import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.isInDarkTheme
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassButton
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassMaterial
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassSurface
 import chat.popopx.common.ui.theme.sectionCardColor
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
@@ -156,63 +160,95 @@ fun PopopxNodeUpdateCardView(notice: PopopxNodeUpdateWire.Notice, contactId: Lon
   }.joinToString(" · ")
 
   // The mesh-tinted stroke marks this card as node identity; it rides on top of the glass rim.
-  PopopxGlassCard(
-    Modifier
-      .fillMaxWidth()
-      .border(1.dp, PopopxMeshInk.copy(alpha = 0.35f), RoundedCornerShape(PopopxRadiusCard))
-  ) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          Box(
-            Modifier
-              .size(32.dp)
-              .clip(RoundedCornerShape(PopopxRadiusChip))
-              .background(PopopxMeshInk.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center
-          ) {
-            Icon(painterResource(MR.images.ic_desktop), null, Modifier.size(17.dp), tint = PopopxMeshInk)
-          }
-          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(generalGetString(MR.strings.discover_node_heading), fontSize = 12.sp, color = PopopxMeshInk)
-            Text(
-              String.format(generalGetString(MR.strings.node_update_ready_format), notice.version),
-              fontSize = 17.sp,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colors.onBackground
-            )
-          }
+  val cardModifier = Modifier
+    .fillMaxWidth()
+    .border(1.dp, PopopxMeshInk.copy(alpha = 0.35f), RoundedCornerShape(PopopxRadiusCard))
+  if (appPlatform.isAndroid) {
+    LiquidGlassSurface(
+      modifier = cardModifier,
+      material = LiquidGlassMaterial.Frosted,
+      cornerRadius = PopopxRadiusCard,
+    ) {
+      NodeUpdateCardBody(
+        notice = notice,
+        meta = meta,
+        status = status,
+        onApprove = { answer(PopopxNodeUpdateDecision.APPROVED) },
+        onSnooze = { answer(PopopxNodeUpdateDecision.SNOOZED) },
+      )
+    }
+  } else {
+    PopopxGlassCard(cardModifier) {
+      NodeUpdateCardBody(
+        notice = notice,
+        meta = meta,
+        status = status,
+        onApprove = { answer(PopopxNodeUpdateDecision.APPROVED) },
+        onSnooze = { answer(PopopxNodeUpdateDecision.SNOOZED) },
+      )
+    }
+  }
+}
+
+@Composable
+private fun NodeUpdateCardBody(
+  notice: PopopxNodeUpdateWire.Notice,
+  meta: String,
+  status: NodeUpdateStatus?,
+  onApprove: () -> Unit,
+  onSnooze: () -> Unit,
+) {
+  Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+          Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(PopopxRadiusChip))
+            .background(PopopxMeshInk.copy(alpha = 0.12f)),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(painterResource(MR.images.ic_desktop), null, Modifier.size(17.dp), tint = PopopxMeshInk)
         }
-        if (meta.isNotEmpty()) {
-          Text(meta, fontSize = 13.sp, color = MaterialTheme.colors.secondary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(generalGetString(MR.strings.discover_node_heading), fontSize = 12.sp, color = PopopxMeshInk)
+          Text(
+            String.format(generalGetString(MR.strings.node_update_ready_format), notice.version),
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colors.onBackground
+          )
         }
-        if (notice.hasSummary) {
-          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            notice.summaryLines.forEach { line ->
-              Text("· $line", fontSize = 16.sp, color = MaterialTheme.colors.onBackground)
-            }
+      }
+      if (meta.isNotEmpty()) {
+        Text(meta, fontSize = 13.sp, color = MaterialTheme.colors.secondary)
+      }
+      if (notice.hasSummary) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          notice.summaryLines.forEach { line ->
+            Text("· $line", fontSize = 16.sp, color = MaterialTheme.colors.onBackground)
           }
         }
       }
-      if (status != null) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-          status.icon?.let { Icon(painterResource(it), null, Modifier.size(13.dp), tint = status.ink) }
-          Text(status.text, fontSize = 13.sp, color = status.ink)
-        }
+    }
+    if (status != null) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        status.icon?.let { Icon(painterResource(it), null, Modifier.size(13.dp), tint = status.ink) }
+        Text(status.text, fontSize = 13.sp, color = status.ink)
       }
-      if (status?.offersActions ?: true) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          NodeUpdateButton(
-            generalGetString(MR.strings.node_update_now),
-            filled = true,
-            Modifier.weight(1f)
-          ) { answer(PopopxNodeUpdateDecision.APPROVED) }
-          NodeUpdateButton(
-            generalGetString(MR.strings.app_check_for_updates_button_remind_later),
-            filled = false,
-            Modifier.weight(1f)
-          ) { answer(PopopxNodeUpdateDecision.SNOOZED) }
-        }
+    }
+    if (status?.offersActions ?: true) {
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        NodeUpdateButton(
+          generalGetString(MR.strings.node_update_now),
+          filled = true,
+          Modifier.weight(1f)
+        ) { onApprove() }
+        NodeUpdateButton(
+          generalGetString(MR.strings.app_check_for_updates_button_remind_later),
+          filled = false,
+          Modifier.weight(1f)
+        ) { onSnooze() }
       }
     }
   }
@@ -233,6 +269,17 @@ private data class NodeUpdateStatus(
  */
 @Composable
 private fun NodeUpdateButton(title: String, filled: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
+  if (appPlatform.isAndroid) {
+    LiquidGlassButton(
+      text = title,
+      onClick = click,
+      modifier = modifier.heightIn(min = 44.dp),
+      material = LiquidGlassMaterial.Frosted,
+      tint = if (filled) PopopxBrand else PopopxMeshInk,
+      contentColor = if (filled) PopopxBrand else MaterialTheme.colors.onBackground,
+    )
+    return
+  }
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
   val scale by animateFloatAsState(

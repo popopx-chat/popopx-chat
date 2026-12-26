@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -89,9 +92,11 @@ import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.helpers.AlertManager
+import chat.popopx.common.views.helpers.AppBarHeight
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.ModalView
+import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.newchat.qrCodeBitmap
 import chat.popopx.res.*
@@ -482,9 +487,12 @@ fun PopopxGiftBadgeCardSheet(
     Column(
       Modifier
         .fillMaxWidth()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = PopopxSpace.m)
-        .padding(bottom = PopopxSpace.l),
+        .padding(top = AppBarHeight * fontSizeSqrtMultiplier, bottom = PopopxSpace.l),
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
     ) {
       AppBarTitle(PopopxGiftBadgeCopy.title(), withPadding = false, bottomPadding = PopopxSpace.xs)
@@ -696,6 +704,7 @@ private fun CreditAmountChooser(selected: Int, onSelect: (Int) -> Unit) {
             .background(if (isSelected) PopopxBrand else PopopxFieldSurface)
             .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
             .clickable { onSelect(amount) }
+            .padding(horizontal = PopopxSpace.xs, vertical = PopopxSpace.xs)
             .heightIn(min = PopopxSize.hitTarget),
           contentAlignment = Alignment.Center,
         ) {
@@ -703,6 +712,7 @@ private fun CreditAmountChooser(selected: Int, onSelect: (Int) -> Unit) {
             String.format(generalGetString(MR.strings.commerce_credits_amount), amount),
             style = PopopxTypeScale.headline,
             color = if (isSelected) PopopxOnBrand else MaterialTheme.colors.onSurface,
+            textAlign = TextAlign.Center,
           )
         }
       }
@@ -829,6 +839,7 @@ fun PopopxGiftCardPresenter(
   val vault = PopopxP2PVoucherVault.shared
   val router = PopopxSilentSignalingRouter.shared
   val clipboard = LocalClipboardManager.current
+  val haptics = LocalHapticFeedback.current
   val scope = rememberCoroutineScope()
 
   var code by remember { mutableStateOf<String?>(null) }
@@ -878,6 +889,7 @@ fun PopopxGiftCardPresenter(
         }
         if (outcome != null) {
           showToast(PopopxGiftCardCopy.sent())
+          haptics.performHapticFeedback(HapticFeedbackType.LongPress)
           close()
           onSent(outcome.itemId)
         } else {
@@ -916,9 +928,11 @@ fun PopopxGiftCardPresenter(
     Column(
       Modifier
         .fillMaxWidth()
+        .statusBarsPadding()
+        .navigationBarsPadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = PopopxSpace.m)
-        .padding(bottom = PopopxSpace.l),
+        .padding(top = AppBarHeight * fontSizeSqrtMultiplier, bottom = PopopxSpace.l),
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
     ) {
       AppBarTitle(title, withPadding = false, bottomPadding = PopopxSpace.xs)

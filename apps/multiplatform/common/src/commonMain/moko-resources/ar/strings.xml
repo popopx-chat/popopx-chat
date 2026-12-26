@@ -3161,6 +3161,7 @@
     <string name="commerce_badge_product_name">شارة عقدة الخصوصية الديناميكية POPOPX</string>
     <string name="commerce_credits_amount">%1$d من أرصدة الحوسبة</string>
     <string name="commerce_gift_caption">قسيمة شارة أرسلها الطرف الآخر</string>
+    <string name="commerce_gift_caption_sent">قسيمة شارة أرسلتها</string>
     <string name="commerce_note_format">الرسالة: %1$s</string>
     <string name="commerce_redeem">استرداد</string>
     <string name="commerce_sending">بانتظار الطرف الآخر…</string>
@@ -3176,9 +3177,12 @@
     <string name="commerce_credit_voucher_unavailable">بطاقة هدايا أرصدة الحوسبة هذه لم تعد متاحة.</string>
     <string name="commerce_credit_title">بطاقة هدية أرصدة الحوسبة</string>
     <string name="commerce_credit_caption">بطاقة هدية من أرصدة الحوسبة أرسلها الطرف الآخر</string>
+    <string name="commerce_credit_caption_sent">بطاقة هدية من أرصدة الحوسبة أرسلتها</string>
     <string name="commerce_credit_redeemed_amount">تمت إضافة %1$d من أرصدة الحوسبة.</string>
     <string name="commerce_credit_group_unsupported">لا يمكن استبدال بطاقات هدايا أرصدة الحوسبة إلا في محادثة فردية.</string>
     <string name="commerce_packet_title">المظروف الأحمر لأرصدة الحوسبة</string>
+    <string name="commerce_packet_caption">مظروف أحمر لأرصدة الحوسبة أرسله الطرف الآخر</string>
+    <string name="commerce_packet_caption_sent">مظروف أحمر لأرصدة الحوسبة أرسلته</string>
     <string name="commerce_packet_open">فتح الظرف</string>
     <string name="commerce_packet_split">تقسيم بالتساوي على %1$d أجزاء</string>
     <string name="commerce_packet_single">مستلم واحد</string>

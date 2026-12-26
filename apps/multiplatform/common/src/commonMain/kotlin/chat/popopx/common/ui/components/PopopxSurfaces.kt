@@ -16,12 +16,16 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.platform.appPlatform
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassMaterial
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassSurface
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxDangerFill
@@ -57,6 +61,18 @@ fun PopopxCard(
   contentPadding: PaddingValues = PaddingValues(PopopxSpace.m),
   content: @Composable ColumnScope.() -> Unit,
 ) {
+  val defaultShape = remember { RoundedCornerShape(PopopxRadiusCard) }
+  if (appPlatform.isAndroid && color == PopopxSurface && shape == defaultShape) {
+    LiquidGlassSurface(
+      modifier = modifier.fillMaxWidth(),
+      material = LiquidGlassMaterial.Frosted,
+      cornerRadius = PopopxRadiusCard,
+      contentPadding = contentPadding,
+    ) {
+      Column(Modifier.fillMaxWidth(), content = content)
+    }
+    return
+  }
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = shape,
@@ -157,6 +173,17 @@ fun PopopxEmptyCard(
   modifier: Modifier = Modifier,
   content: @Composable ColumnScope.() -> Unit,
 ) {
+  if (appPlatform.isAndroid) {
+    LiquidGlassSurface(
+      modifier = modifier.fillMaxWidth(),
+      material = LiquidGlassMaterial.Clear,
+      cornerRadius = PopopxRadiusCard,
+      contentPadding = PaddingValues(PopopxSpace.l),
+    ) {
+      Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, content = content)
+    }
+    return
+  }
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(PopopxRadiusCard),

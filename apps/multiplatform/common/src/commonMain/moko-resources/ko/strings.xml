@@ -3161,6 +3161,7 @@
     <string name="commerce_badge_product_name">POPOPX 동적 개인정보 보호 노드 배지</string>
     <string name="commerce_credits_amount">컴퓨트 크레딧 %1$d</string>
     <string name="commerce_gift_caption">상대방이 보낸 배지 바우처</string>
+    <string name="commerce_gift_caption_sent">내가 보낸 배지 바우처</string>
     <string name="commerce_note_format">메시지: %1$s</string>
     <string name="commerce_redeem">사용하기</string>
     <string name="commerce_sending">상대방 대기 중…</string>
@@ -3176,9 +3177,12 @@
     <string name="commerce_credit_voucher_unavailable">이 컴퓨트 크레딧 기프트 카드는 더 이상 사용할 수 없어요.</string>
     <string name="commerce_credit_title">컴퓨트 크레딧 기프트 카드</string>
     <string name="commerce_credit_caption">상대방이 보낸 컴퓨트 크레딧 기프트 카드</string>
+    <string name="commerce_credit_caption_sent">내가 보낸 컴퓨트 크레딧 기프트 카드</string>
     <string name="commerce_credit_redeemed_amount">컴퓨트 크레딧 %1$d을 추가했어요.</string>
     <string name="commerce_credit_group_unsupported">컴퓨트 크레딧 기프트 카드는 1대1 채팅에서만 사용할 수 있어요.</string>
     <string name="commerce_packet_title">컴퓨트 크레딧 빨간 봉투</string>
+    <string name="commerce_packet_caption">상대방이 보낸 컴퓨트 크레딧 빨간 봉투</string>
+    <string name="commerce_packet_caption_sent">내가 보낸 컴퓨트 크레딧 빨간 봉투</string>
     <string name="commerce_packet_open">봉투 열기</string>
     <string name="commerce_packet_split">%1$d명에게 균등 분배</string>
     <string name="commerce_packet_single">수신자 1명</string>

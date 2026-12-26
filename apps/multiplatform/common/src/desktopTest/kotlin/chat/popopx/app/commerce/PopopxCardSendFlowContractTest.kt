@@ -38,7 +38,7 @@ class PopopxCardSendFlowContractTest {
       "onSentItem: (Long?) -> Unit = {},",
       "if (stage is PacketStage.Busy) return stage = PacketStage.Busy scope.launch(start = CoroutineStart.UNDISPATCHED) {",
       "withContext(NonCancellable) { onSendText(text) }",
-      "if (outcome != null) { stage = PacketStage.Sent(packet) close() onSentItem(outcome.itemId) } else { stage = PacketStage.Undelivered(packet, text) }",
+      "if (outcome != null) { stage = PacketStage.Sent(packet) haptics.performHapticFeedback(HapticFeedbackType.LongPress) close() onSentItem(outcome.itemId) } else { stage = PacketStage.Undelivered(packet, text) }",
       "loading = stage is PacketStage.Busy, loadingText = PopopxRedPacketCopy.sending(),",
       "if (confirming) { confirming = false performSend(intentAmount, intentNote) }",
       "onClick = { deliver(current.packet, current.text) }",
@@ -72,7 +72,7 @@ class PopopxCardSendFlowContractTest {
       "val outcome: PopopxSilentSendOutcome? = if (isCreditCard) {",
       "withContext(NonCancellable) { router.sendCreditGiftCardTracked(creditGiftCardMessageText(payload), target) }",
       "withContext(NonCancellable) { router.sendGiftCardTracked(giftCardMessageText(payload), target) }",
-      "if (outcome != null) { showToast(PopopxGiftCardCopy.sent()) close() onSent(outcome.itemId) } else { message = PopopxGiftCardCopy.sendFailed() }",
+      "if (outcome != null) { showToast(PopopxGiftCardCopy.sent()) haptics.performHapticFeedback(HapticFeedbackType.LongPress) close() onSent(outcome.itemId) } else { message = PopopxGiftCardCopy.sendFailed() }",
       "finally { busySending = false }",
       "loading = busySending, onClick = { sendToContact(contactId) }",
     )) {

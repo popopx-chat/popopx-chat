@@ -47,7 +47,8 @@ internal class CommerceFixture(ids: List<String> = (1..40).map { "id.$it" }) {
     PopopxCreditsManager(
       defaults = defaults,
       store = PopopxCommerceStore(defaults),
-      vault = PopopxP2PVoucherVault(defaults, store, signature, { clock }),
+      // Same single vault the giver gate reads, mirroring production (`PopopxP2PVoucherVault.shared`).
+      vault = vault,
       nowMs = { clock },
       newId = { if (idQueue.isEmpty()) "id.extra" else idQueue.removeFirst() },
     )

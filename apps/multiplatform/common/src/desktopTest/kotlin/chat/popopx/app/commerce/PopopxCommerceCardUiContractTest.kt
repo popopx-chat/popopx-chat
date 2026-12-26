@@ -77,8 +77,19 @@ class PopopxCommerceCardUiContractTest {
     }
 
     val zh = repoFile("common/src/commonMain/moko-resources/zh-rCN/strings.xml").readText()
-    for (label in listOf("立即领取", "拆红包", "算力点礼品卡", "算力点红包")) {
+    for (label in listOf("立即兑换", "拆开红包", "算力点礼品卡", "算力点红包")) {
       assertTrue(label in zh, "zh-rCN missing card label $label")
+    }
+    for (caption in listOf("你发出的一张算力点礼品卡", "对方发来的一个算力点红包", "你发出的一个算力点红包")) {
+      assertTrue(caption in zh, "zh-rCN missing card caption $caption")
+    }
+    for (token in listOf(
+      "LiquidGlassSurface(",
+      "LiquidGlassButton(",
+      "stringResource(if (context.incoming) MR.strings.commerce_credit_caption else MR.strings.commerce_credit_caption_sent)",
+      "stringResource(if (context.incoming) MR.strings.commerce_packet_caption else MR.strings.commerce_packet_caption_sent)",
+    )) {
+      assertTrue(token in cards, "liquid glass commerce card missing token: $token")
     }
   }
 

@@ -38,6 +38,8 @@ import chat.popopx.common.secure.PopopxGlareDetector
 import chat.popopx.common.secure.popopxReadLumaPlane
 import chat.popopx.common.ui.components.POPOPX_ASYNC_ACTION_TIMEOUT_MS
 import chat.popopx.common.ui.theme.DEFAULT_PADDING_HALF
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassMaterial
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassSurface
 import chat.popopx.common.views.helpers.*
 import chat.popopx.res.*
 import com.google.accompanist.permissions.PermissionStatus
@@ -261,16 +263,22 @@ actual fun QRCodeScanner(
                 .background(Color.Black.copy(alpha = 0.45f)),
               contentAlignment = Alignment.Center,
             ) {
-              Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+              LiquidGlassSurface(
+                material = LiquidGlassMaterial.Frosted,
+                cornerRadius = 24.dp,
+                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 18.dp),
               ) {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
-                Text(
-                  stringResource(MR.strings.qr_parsing),
-                  color = Color.White,
-                  style = MaterialTheme.typography.body2,
-                )
+                Column(
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  CircularProgressIndicator(color = MaterialTheme.colors.primary, strokeWidth = 3.dp)
+                  Text(
+                    stringResource(MR.strings.qr_parsing),
+                    color = MaterialTheme.colors.onSurface,
+                    style = MaterialTheme.typography.body2,
+                  )
+                }
               }
             }
           }

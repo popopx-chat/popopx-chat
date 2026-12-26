@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,6 +33,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -59,9 +64,11 @@ import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.helpers.AlertManager
+import chat.popopx.common.views.helpers.AppBarHeight
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.ModalData
 import chat.popopx.common.views.helpers.ModalView
+import chat.popopx.common.views.helpers.fontSizeSqrtMultiplier
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
@@ -153,6 +160,7 @@ fun ModalData.PopopxSendRedPacketSheet(
 ) {
   val credits = PopopxCreditsManager.shared
   val scope = rememberCoroutineScope()
+  val haptics = LocalHapticFeedback.current
   var balance by remember { mutableStateOf(credits.balance) }
   var amount by remember { mutableStateOf(PopopxCommerceLimits.RED_PACKET_AMOUNTS[0]) }
   var note by remember { mutableStateOf("") }
@@ -183,6 +191,7 @@ fun ModalData.PopopxSendRedPacketSheet(
       }
       if (outcome != null) {
         stage = PacketStage.Sent(packet)
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         close()
         onSentItem(outcome.itemId)
       } else {
@@ -219,9 +228,12 @@ fun ModalData.PopopxSendRedPacketSheet(
     Column(
       Modifier
         .fillMaxWidth()
+        .statusBarsPadding()
+        .navigationBarsPadding()
+        .imePadding()
         .verticalScroll(rememberScrollState())
         .padding(horizontal = PopopxSpace.m)
-        .padding(bottom = PopopxSpace.l),
+        .padding(top = AppBarHeight * fontSizeSqrtMultiplier, bottom = PopopxSpace.l),
       verticalArrangement = Arrangement.spacedBy(PopopxSpace.m)
     ) {
       AppBarTitle(PopopxRedPacketCopy.title(), withPadding = false, bottomPadding = PopopxSpace.xs)

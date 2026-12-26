@@ -759,8 +759,14 @@ class PopopxCreditsManager(
   }
 
   companion object {
-    /** The one instance the app wires: platform defaults, keystore-backed, iOS's `shared` (`:40`). */
-    val shared: PopopxCreditsManager = PopopxCreditsManager()
+    /**
+     * The one instance the app wires: platform defaults, keystore-backed, iOS's `shared` (`:40`), over the
+     * same [PopopxP2PVoucherVault.shared] the signalling gate and giver sheets use. Two vault instances over
+     * one prefs slot would each cache `issued` privately: a voucher minted through this manager would stay
+     * invisible to the gate that must authorise its redemption, and the giver would answer a valid REQ with
+     * silence.
+     */
+    val shared: PopopxCreditsManager = PopopxCreditsManager(vault = PopopxP2PVoucherVault.shared)
   }
 }
 

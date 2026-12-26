@@ -71,6 +71,7 @@ import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.ColumnWithScrollBar
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxDivider
@@ -82,6 +83,8 @@ import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.components.PopopxSwitch
 import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassMaterial
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassTopBar
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxDuration
@@ -623,19 +626,35 @@ fun PopopxCabinView(onBack: () -> Unit) {
   ) {
     // iOS' three toolbar entries, in the app's own capsule shapes: back key, the teal Cabin capsule
     // (the old panel, now a modal — iOS' drawer), and Settings (the offline-mesh settings centre).
-    Row(
-      Modifier
-        .statusBarsPadding()
-        .fillMaxWidth()
-        .padding(horizontal = CABIN_GUTTER)
-        .padding(top = 8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val topContent: @Composable RowScope.() -> Unit = {
       CabinBackCapsule(onBack)
       Spacer(Modifier.weight(1f))
       CabinPanelChip()
       Spacer(Modifier.weight(1f))
       CabinSettingsCapsule(enabled)
+    }
+    if (appPlatform.isAndroid) {
+      LiquidGlassTopBar(
+        modifier = Modifier
+          .statusBarsPadding()
+          .fillMaxWidth()
+          .padding(horizontal = 8.dp, vertical = 4.dp)
+          .height(48.dp),
+        material = LiquidGlassMaterial.Clear,
+        cornerRadius = 24.dp,
+        contentPadding = PaddingValues(horizontal = PopopxSpace.xs, vertical = 0.dp),
+        content = topContent,
+      )
+    } else {
+      Row(
+        Modifier
+          .statusBarsPadding()
+          .fillMaxWidth()
+          .padding(horizontal = CABIN_GUTTER)
+          .padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = topContent,
+      )
     }
 
     // The room: the scope line and the timeline scroll; the footer and the composer stay pinned, the way

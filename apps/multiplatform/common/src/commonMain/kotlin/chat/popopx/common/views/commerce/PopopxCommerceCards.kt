@@ -37,6 +37,7 @@ import chat.popopx.common.commerce.PopopxCommerceLimits
 import chat.popopx.common.commerce.PopopxBadgeCreditsError
 import chat.popopx.common.commerce.commerceNowMs
 import chat.popopx.common.commerce.status
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.signal.PopopxRedemptionOutcome
 import chat.popopx.common.signal.PopopxSignalFailure
 import chat.popopx.common.signal.PopopxSignalTarget
@@ -44,6 +45,10 @@ import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.theme.PopopxLabelHint
 import chat.popopx.common.ui.theme.PopopxSize
 import chat.popopx.common.ui.glass.CommerceSurface as PopopxGlisseCommerceSurface
+import chat.popopx.common.ui.theme.PopopxSpace
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassButton
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassMaterial
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassSurface
 import chat.popopx.common.ui.theme.PopopxMeshInk
 import chat.popopx.common.ui.theme.PopopxSeparator
 import chat.popopx.common.ui.theme.PopopxSuccessInk
@@ -174,7 +179,7 @@ private fun PopopxGiftCardCard(payload: PopopxGiftCardPayload, context: PopopxCo
     CommerceHeader(
       MR.images.ic_id_card,
       stringResource(MR.strings.commerce_badge_days_product, payload.period.days, stringResource(MR.strings.commerce_badge_product_name)),
-      if (payload.note.isEmpty()) stringResource(MR.strings.commerce_gift_caption) else stringResource(MR.strings.commerce_note_format, payload.note),
+      if (payload.note.isEmpty()) stringResource(if (context.incoming) MR.strings.commerce_gift_caption else MR.strings.commerce_gift_caption_sent) else stringResource(MR.strings.commerce_note_format, payload.note),
       PopopxMeshInk,
     )
     Divider(Modifier.fillMaxWidth(), thickness = 0.5.dp, color = PopopxSeparator)
@@ -233,7 +238,7 @@ private fun PopopxCreditGiftCard(payload: PopopxCreditGiftPayload, context: Popo
     CommerceHeader(
       MR.images.ic_bolt_filled,
       stringResource(MR.strings.commerce_credit_title),
-      if (payload.note.isEmpty()) stringResource(MR.strings.commerce_credit_caption) else stringResource(MR.strings.commerce_note_format, payload.note),
+      if (payload.note.isEmpty()) stringResource(if (context.incoming) MR.strings.commerce_credit_caption else MR.strings.commerce_credit_caption_sent) else stringResource(MR.strings.commerce_note_format, payload.note),
       PopopxMeshInk,
     )
     CommerceAmount(payload.creditsAmount)
@@ -295,7 +300,7 @@ private fun PopopxRedPacketCard(payload: PopopxRedPacketPayload, context: Popopx
     CommerceHeader(
       MR.images.ic_bolt_filled,
       stringResource(MR.strings.commerce_packet_title),
-      if (payload.note.isEmpty()) stringResource(MR.strings.commerce_credit_caption) else stringResource(MR.strings.commerce_note_format, payload.note),
+      if (payload.note.isEmpty()) stringResource(if (context.incoming) MR.strings.commerce_packet_caption else MR.strings.commerce_packet_caption_sent) else stringResource(MR.strings.commerce_note_format, payload.note),
       MaterialTheme.colors.error,
     )
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -773,8 +778,22 @@ private fun PopopxBotInvoiceCard(invoice: PopopxBotInvoice, context: PopopxComme
  */
 @Composable
 internal fun CommerceSurface(content: @Composable ColumnScope.() -> Unit) {
-  // Every commerce plate now resolves through the shared Glisse glass material: 16dp corner, 1dp
-  // specular hairline, soft shadow on Android and the legacy surface constants on desktop.
+  if (appPlatform.isAndroid) {
+    LiquidGlassSurface(
+      modifier = Modifier.fillMaxWidth(),
+      material = LiquidGlassMaterial.Frosted,
+      cornerRadius = 16.dp,
+      contentPadding = PaddingValues(15.dp),
+    ) {
+      Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(PopopxSpace.s),
+        content = content,
+      )
+    }
+    return
+  }
+  // Desktop keeps the legacy surface constants so its snapshot baselines stay byte-identical.
   PopopxGlisseCommerceSurface(modifier = Modifier.fillMaxWidth(), content = content)
 }
 
@@ -823,6 +842,30 @@ internal fun CommerceActionButton(label: String, loading: Boolean, primary: Bool
   // once the coroutine runs, so without this a same-frame second tap would spend or send twice.
   var firing by remember { mutableStateOf(false) }
   val busy = loading || firing
+  if (appPlatform.isAndroid) {
+    LiquidGlassButton(
+      text = label,
+      onClick = {
+        if (firing) return@LiquidGlassButton
+        firing = true
+        scope.launch {
+          try {
+            onTap()
+          } finally {
+            firing = false
+          }
+        }
+      },
+      modifier = Modifier.fillMaxWidth(),
+      enabled = !busy,
+      loading = busy,
+      loadingText = stringResource(MR.strings.loading_signing_sending),
+      material = LiquidGlassMaterial.Frosted,
+      tint = if (primary) MaterialTheme.colors.primary else null,
+      contentColor = if (primary) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSurface,
+    )
+    return
+  }
   val shape = RoundedCornerShape(12.dp)
   val fill = if (primary) MaterialTheme.colors.primary else MaterialTheme.colors.surface
   val ink = if (primary) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSurface

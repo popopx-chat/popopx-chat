@@ -3471,6 +3471,7 @@
   <string name="commerce_badge_product_name">POPOPX Dynamic Privacy Node Badge</string>
   <string name="commerce_credits_amount">%1$d Compute Credits</string>
   <string name="commerce_gift_caption">A badge voucher sent by the other person</string>
+  <string name="commerce_gift_caption_sent">A badge voucher you sent</string>
   <string name="commerce_note_format">Message: %1$s</string>
   <string name="commerce_redeem">Redeem</string>
   <string name="commerce_sending">Waiting for the other side…</string>
@@ -3486,9 +3487,12 @@
   <string name="commerce_credit_voucher_unavailable">This Compute Credits gift card is no longer available.</string>
   <string name="commerce_credit_title">Compute Credits gift card</string>
   <string name="commerce_credit_caption">A Compute Credits gift card sent by the other person</string>
+  <string name="commerce_credit_caption_sent">A Compute Credits gift card you sent</string>
   <string name="commerce_credit_redeemed_amount">%1$d Compute Credits added.</string>
   <string name="commerce_credit_group_unsupported">Compute Credits gift cards can only be redeemed in a one-to-one chat.</string>
   <string name="commerce_packet_title">Compute Credits red packet</string>
+  <string name="commerce_packet_caption">A Compute Credits red packet sent by the other person</string>
+  <string name="commerce_packet_caption_sent">A Compute Credits red packet you sent</string>
   <string name="commerce_packet_open">Open the packet</string>
   <string name="commerce_packet_split">Split evenly %1$d ways</string>
   <string name="commerce_packet_single">Single recipient</string>

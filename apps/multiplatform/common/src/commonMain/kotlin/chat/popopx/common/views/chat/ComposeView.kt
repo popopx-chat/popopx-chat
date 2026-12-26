@@ -63,6 +63,10 @@ import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.secure.PopopxSecurePayload
 import chat.popopx.common.signal.PopopxSilentSendOutcome
 import chat.popopx.common.ui.theme.*
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassInput
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassMaterial
+import chat.popopx.common.ui.theme.liquidglass.LocalLiquidGlassBackdrop
+import chat.popopx.common.ui.theme.liquidglass.liquidGlassRealtimeSupported
 import chat.popopx.common.views.agent.PopopxAgentReceiptJournal
 import chat.popopx.common.views.agent.PopopxAgentReceiptResponder
 import chat.popopx.common.views.agent.PopopxAgentTaskScan
@@ -2745,8 +2749,7 @@ fun ComposeView(
     val membershipPhase = rememberPopopxMembershipPhase()
     val membershipSendLocked = popopxComposeSendLocked(chat.chatInfo.chatType, membershipPhase)
     if (membershipSendLocked) {
-      Surface(color = MaterialTheme.colors.background, contentColor = MaterialTheme.colors.onBackground) {
-        Divider()
+      ComposerSurface {
         PopopxMembershipExpiredComposeLock(membershipPhase, onActivate = { showPopopxBadgePaywall(notice = true) })
       }
     } else {
@@ -2775,8 +2778,7 @@ fun ComposeView(
       }
     }
 
-    Surface(color = MaterialTheme.colors.background, contentColor = MaterialTheme.colors.onBackground) {
-      Divider()
+    ComposerSurface {
       if (chat.chatInfo is ChatInfo.Group && chat.chatInfo.groupInfo.nextConnectPrepared) {
         if (chat.chatInfo.groupInfo.businessChat == null) {
           val isChannel = chat.chatInfo.groupInfo.useRelays
@@ -2913,6 +2915,31 @@ fun ComposeView(
         }
       }
     }
+    }
+  }
+}
+
+@Composable
+private fun ComposerSurface(content: @Composable () -> Unit) {
+  if (!appPlatform.isAndroid) {
+    Surface(color = MaterialTheme.colors.background, contentColor = MaterialTheme.colors.onBackground) {
+      Divider()
+      content()
+    }
+    return
+  }
+  val backdrop = LocalLiquidGlassBackdrop.current
+  LiquidGlassInput(
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = 8.dp, vertical = 4.dp),
+    material = LiquidGlassMaterial.Frosted,
+    cornerRadius = 28.dp,
+    backdrop = if (liquidGlassRealtimeSupported()) backdrop else null,
+    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+  ) {
+    Column(Modifier.fillMaxWidth()) {
+      content()
     }
   }
 }

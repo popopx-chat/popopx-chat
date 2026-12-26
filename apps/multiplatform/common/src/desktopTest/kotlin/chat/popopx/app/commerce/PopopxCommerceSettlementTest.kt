@@ -13,6 +13,7 @@ import chat.popopx.common.commerce.PopopxCreditsGrant
 import chat.popopx.common.commerce.PopopxCreditsWallet
 import chat.popopx.common.commerce.PopopxNodeBadgePeriod
 import chat.popopx.common.commerce.PopopxBadgeGrant
+import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.discover.PopopxSubscriptionEngine
 import chat.popopx.common.signal.PopopxRedemptionOutcome
 import chat.popopx.common.signal.PopopxSignal
@@ -156,6 +157,29 @@ class PopopxCommerceSettlementTest {
     assertEquals(500, reopened.balance)
     assertTrue(reopened.needsReconcile)
     assertTrue(reopened.entries.isEmpty())
+  }
+
+  @Test
+  fun aVoucherMintedByTheCreditsManagerIsAuthorisedByTheGate() {
+    // The giver side of an inbound CREDIT_CHAT_REDEEM_REQ: the mint sheet goes through the credits
+    // manager, the signal gate reads the vault. With two vault instances over one prefs slot the
+    // minted voucher sits in the manager's private cache and the gate answers the peer's valid
+    // request with silence (`DeleteRow`) — no ACK, card stuck on "redeem".
+    fixture.seed(500)
+    val voucher = fixture.manager.exchangeCreditsForCreditVoucher(100, 1, "for a friend").single()
+    val answer = assertIs<PopopxSignalDisposition.AnswerRequest>(
+      gate.consume(inbound(PopopxSignalKind.CREDIT_CHAT_REDEEM_REQ, voucher.voucherId))
+    )
+    assertEquals(PopopxSignalKind.CREDIT_EXT_REDEEM_ACK, answer.ackSignal.kind)
+    val grant = assertNotNull(PopopxCommerceGrants.decodeCredit(answer.ackSignal.payload))
+    assertEquals(voucher.voucherId, grant.voucherId)
+    assertEquals(100, grant.creditsAmount)
+    assertEquals(PopopxVoucherState.REDEEMED, fixture.vault.voucher(voucher.voucherId)?.state)
+    // Second REQ for the same voucher is refused (double-spend guard) and deletes the row.
+    assertEquals(
+      PopopxSignalDisposition.DeleteRow,
+      gate.consume(inbound(PopopxSignalKind.CREDIT_CHAT_REDEEM_REQ, voucher.voucherId)),
+    )
   }
 
   @Test

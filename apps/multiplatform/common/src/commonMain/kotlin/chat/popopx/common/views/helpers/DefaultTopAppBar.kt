@@ -15,7 +15,11 @@ import androidx.compose.ui.unit.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import chat.popopx.common.model.ChatController.appPrefs
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.ui.theme.*
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassMaterial
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassSurface
+import chat.popopx.common.ui.theme.liquidglass.LocalLiquidGlassBackdrop
 import chat.popopx.common.views.chat.item.CenteredRowLayout
 import chat.popopx.res.*
 import kotlin.math.absoluteValue
@@ -52,25 +56,41 @@ fun DefaultAppBar(
     }
   }
   val keyboardInset = WindowInsets.ime
+  val androidGlass = appPlatform.isAndroid && onTop
+  val glassBackdrop = LocalLiquidGlassBackdrop.current
   Box(modifier) {
     val density = LocalDensity.current
     val blurRadius = remember { appPrefs.appearanceBarsBlurRadius.state }
-    Box(Modifier
-      .matchParentSize()
-      .blurredBackgroundModifier(keyboardInset, handler, blurRadius, prefAlpha, handler?.keyboardCoversBar == true, onTop, density)
-      .drawWithCache {
-        // store it as a variable, don't put it inside if without holding it here. Compiler don't see it changes otherwise
-        val alpha = prefAlpha.value
-        val backgroundColor = if (title != null || fixedTitleText != null || connection == null || !onTop) {
-          themeBackgroundMix.copy(alpha)
-        } else {
-          themeBackgroundMix.copy(topTitleAlpha(false, connection))
+    if (!androidGlass) {
+      Box(Modifier
+        .matchParentSize()
+        .blurredBackgroundModifier(keyboardInset, handler, blurRadius, prefAlpha, handler?.keyboardCoversBar == true, onTop, density)
+        .drawWithCache {
+          // store it as a variable, don't put it inside if without holding it here. Compiler don't see it changes otherwise
+          val alpha = prefAlpha.value
+          val backgroundColor = if (title != null || fixedTitleText != null || connection == null || !onTop) {
+            themeBackgroundMix.copy(alpha)
+          } else {
+            themeBackgroundMix.copy(topTitleAlpha(false, connection))
+          }
+          onDrawBehind {
+            drawRect(backgroundColor)
+          }
         }
-        onDrawBehind {
-          drawRect(backgroundColor)
-        }
-      }
-    )
+      )
+    } else {
+      LiquidGlassSurface(
+        modifier = Modifier
+          .fillMaxWidth()
+          .statusBarsPadding()
+          .padding(horizontal = 8.dp, vertical = 4.dp)
+          .height((AppBarHeight * fontSizeSqrtMultiplier) - 8.dp),
+        material = LiquidGlassMaterial.Clear,
+        cornerRadius = 24.dp,
+        backdrop = glassBackdrop,
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+      ) {}
+    }
     Box(
       Modifier
         .fillMaxWidth()
@@ -105,7 +125,9 @@ fun DefaultAppBar(
         centered = !showSearch && (title != null || !onTop),
         onTop = onTop,
       )
-      AppBarDivider(onTop, title != null || fixedTitleText != null, connection)
+      if (!androidGlass) {
+        AppBarDivider(onTop, title != null || fixedTitleText != null, connection)
+      }
     }
   }
 }

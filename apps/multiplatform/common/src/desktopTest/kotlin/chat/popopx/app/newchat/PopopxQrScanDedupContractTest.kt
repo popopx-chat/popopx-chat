@@ -167,7 +167,9 @@ class PopopxQrScanDedupContractTest {
       "if (processing) {",
       ".matchParentSize()",
       ".background(Color.Black.copy(alpha = 0.45f))",
-      "CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)",
+      "LiquidGlassSurface(",
+      "material = LiquidGlassMaterial.Frosted",
+      "CircularProgressIndicator(color = MaterialTheme.colors.primary, strokeWidth = 3.dp)",
       "stringResource(MR.strings.qr_parsing)",
     )) {
       assertTrue(token in scanner, "scanner overlay missing token: $token")

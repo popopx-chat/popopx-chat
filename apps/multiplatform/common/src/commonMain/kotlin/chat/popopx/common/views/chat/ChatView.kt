@@ -44,6 +44,10 @@ import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.ui.glass.PopopxGlassTier
 import chat.popopx.common.ui.glass.style
 import chat.popopx.common.ui.theme.*
+import chat.popopx.common.ui.theme.liquidglass.LocalLiquidGlassBackdrop
+import chat.popopx.common.ui.theme.liquidglass.liquidGlassBackdrop
+import chat.popopx.common.ui.theme.liquidglass.liquidGlassRealtimeSupported
+import chat.popopx.common.ui.theme.liquidglass.rememberLiquidGlassBackdrop
 import chat.popopx.common.views.call.*
 import chat.popopx.common.views.chat.group.*
 import chat.popopx.common.views.chat.item.*
@@ -1063,6 +1067,8 @@ fun ChatLayout(
   val chatInfo = remember { derivedStateOf { chat.value?.chatInfo } }
   val scope = rememberCoroutineScope()
   val attachmentDisabled = remember { derivedStateOf { composeState.value.attachmentDisabled } }
+  val liquidBackdrop = rememberLiquidGlassBackdrop()
+  val liquidBackdropEnabled = appPlatform.isAndroid && liquidGlassRealtimeSupported()
   Box(
     Modifier
       .fillMaxWidth()
@@ -1128,6 +1134,7 @@ fun ChatLayout(
                 Modifier
                   .then(if (appPlatform.isAndroid) Modifier.widthIn(max = PopopxContentMaxWidth) else Modifier)
                   .fillMaxHeight()
+                  .liquidGlassBackdrop(liquidBackdrop, enabled = liquidBackdropEnabled)
               ) {
               // disables scrolling to top of chat item on click inside the bubble
               CompositionLocalProvider(
@@ -1227,7 +1234,9 @@ fun ChatLayout(
             ) {
               if (appPlatform.isAndroid) {
                 Box(Modifier.widthIn(max = PopopxContentMaxWidth).fillMaxWidth()) {
-                  composeView(composeViewFocusRequester)
+                  CompositionLocalProvider(LocalLiquidGlassBackdrop provides liquidBackdrop) {
+                    composeView(composeViewFocusRequester)
+                  }
                 }
               } else {
                 composeView(composeViewFocusRequester)
@@ -1306,7 +1315,9 @@ fun ChatLayout(
               Box {
                 if (selectedChatItems.value == null) {
                   if (chatInfo != null) {
-                    ChatInfoToolbar(chatsCtx, chatInfo, back, info, startCall, endCall, addMembers, openGroupLink, changeNtfsState, onSearchValueChanged, showSearch, contentFilter, availableContent, searchPlaceholder)
+                    CompositionLocalProvider(LocalLiquidGlassBackdrop provides liquidBackdrop) {
+                      ChatInfoToolbar(chatsCtx, chatInfo, back, info, startCall, endCall, addMembers, openGroupLink, changeNtfsState, onSearchValueChanged, showSearch, contentFilter, availableContent, searchPlaceholder)
+                    }
                   }
                 } else {
                   SelectedItemsCounterToolbar(selectedChatItems, !oneHandUI.value || !chatBottomBar.value)

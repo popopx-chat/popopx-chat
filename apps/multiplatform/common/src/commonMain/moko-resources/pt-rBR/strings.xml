@@ -3161,6 +3161,7 @@
     <string name="commerce_badge_product_name">Selo de Nó de Privacidade Dinâmica POPOPX</string>
     <string name="commerce_credits_amount">%1$d Créditos de Computação</string>
     <string name="commerce_gift_caption">Um voucher de selo enviado pela outra pessoa</string>
+    <string name="commerce_gift_caption_sent">Um voucher de selo que você enviou</string>
     <string name="commerce_note_format">Mensagem: %1$s</string>
     <string name="commerce_redeem">Resgatar</string>
     <string name="commerce_sending">Aguardando a outra pessoa…</string>
@@ -3176,9 +3177,12 @@
     <string name="commerce_credit_voucher_unavailable">Este cartão-presente de Créditos de Computação não está mais disponível.</string>
     <string name="commerce_credit_title">Vale-presente de Créditos de Computação</string>
     <string name="commerce_credit_caption">Um cartão-presente de Créditos de Computação enviado pela outra pessoa</string>
+    <string name="commerce_credit_caption_sent">Um cartão-presente de Créditos de Computação que você enviou</string>
     <string name="commerce_credit_redeemed_amount">%1$d Créditos de Computação adicionados.</string>
     <string name="commerce_credit_group_unsupported">Vales-presente de Créditos de Computação só podem ser resgatados em uma conversa individual.</string>
     <string name="commerce_packet_title">Envelope vermelho de Créditos de Computação</string>
+    <string name="commerce_packet_caption">Um envelope vermelho de Créditos de Computação enviado pela outra pessoa</string>
+    <string name="commerce_packet_caption_sent">Um envelope vermelho de Créditos de Computação que você enviou</string>
     <string name="commerce_packet_open">Abrir o envelope</string>
     <string name="commerce_packet_split">Divisão igual em %1$d partes</string>
     <string name="commerce_packet_single">Destinatário único</string>

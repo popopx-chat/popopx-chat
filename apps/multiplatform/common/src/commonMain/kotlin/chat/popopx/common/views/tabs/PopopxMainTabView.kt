@@ -45,6 +45,12 @@ import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.isInDarkTheme
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassBackdrop
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassTabBar
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassTabItem
+import chat.popopx.common.ui.theme.liquidglass.liquidGlassBackdrop
+import chat.popopx.common.ui.theme.liquidglass.liquidGlassRealtimeSupported
+import chat.popopx.common.ui.theme.liquidglass.rememberLiquidGlassBackdrop
 import chat.popopx.common.views.cabin.PopopxCabinView
 import chat.popopx.common.views.chatlist.unreadCountStr
 import chat.popopx.common.views.contacts.PopopxContactsTabView
@@ -116,7 +122,7 @@ object PopopxTabRouter {
  * scale. Pages add [LocalPopopxTabBarReserve] (this value plus the inset) at the end of their
  * scroll content.
  */
-private val PopopxTabBarReserve = 76.dp
+private val PopopxTabBarReserve = if (appPlatform.isAndroid) 90.dp else 76.dp
 
 @Composable
 fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
@@ -165,8 +171,15 @@ fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
   // MeshPlazaView.swift:691); a desktop composition never shows CABIN, so only chat can hide it there.
   val barVisible = popopxTabBarVisible(tab, chatOpen = chatModel.chatId.value != null)
   val navigationBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  val backdrop = rememberLiquidGlassBackdrop()
+  val backdropEnabled = appPlatform.isAndroid && liquidGlassRealtimeSupported()
   Box(Modifier.fillMaxSize().background(PopopxCanvas)) {
-    Box(Modifier.fillMaxSize().background(PopopxCanvas)) {
+    Box(
+      Modifier
+        .fillMaxSize()
+        .background(PopopxCanvas)
+        .liquidGlassBackdrop(backdrop, enabled = backdropEnabled)
+    ) {
       CompositionLocalProvider(
         LocalPopopxTabBarReserve provides
           (if (barVisible) PopopxTabBarReserve + navigationBarBottom else navigationBarBottom)
@@ -189,15 +202,52 @@ fun PopopxTabScaffold(userPickerState: MutableStateFlow<AnimatedViewState>) {
     // bar must not compose at all. Left composed, it painted over the chat's composer and
     // swallowed taps meant for the chat bar (phase-1 C2: a tap on the header landed on a tab).
     if (barVisible) {
-      PopopxTabBar(
-        tab,
-        modifier = Modifier.align(Alignment.BottomCenter),
-      ) {
-        if (it == PopopxTab.CHATS) chatsTabClickSignal++
-        selected.value = it.ordinal
+      if (appPlatform.isAndroid) {
+        PopopxLiquidGlassTabBar(
+          selected = tab,
+          backdrop = backdrop,
+          modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+          if (it == PopopxTab.CHATS) chatsTabClickSignal++
+          selected.value = it.ordinal
+        }
+      } else {
+        PopopxTabBar(
+          tab,
+          modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+          if (it == PopopxTab.CHATS) chatsTabClickSignal++
+          selected.value = it.ordinal
+        }
       }
     }
   }
+}
+
+@Composable
+private fun PopopxLiquidGlassTabBar(
+  selected: PopopxTab,
+  backdrop: LiquidGlassBackdrop?,
+  modifier: Modifier = Modifier,
+  onSelect: (PopopxTab) -> Unit,
+) {
+  val unread = popopxTabBadge()
+  val visibleTabs = PopopxTab.entries.filter { it != PopopxTab.CABIN || appPlatform.isAndroid }
+  val items = visibleTabs.map { tab ->
+    LiquidGlassTabItem(
+      label = stringResource(tab.title),
+      icon = tab.icon,
+      badge = if (tab == PopopxTab.CHATS && unread > 0) unreadCountStr(unread) else null,
+    )
+  }
+  val selectedIndex = visibleTabs.indexOf(selected).coerceAtLeast(0)
+  LiquidGlassTabBar(
+    items = items,
+    selectedIndex = selectedIndex,
+    onSelect = { onSelect(visibleTabs[it]) },
+    modifier = modifier,
+    backdrop = backdrop,
+  )
 }
 
 /**

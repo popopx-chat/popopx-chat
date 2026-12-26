@@ -41,6 +41,7 @@ import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.model.User
 import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
+import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.ui.components.LocalPopopxToast
 import chat.popopx.common.ui.components.PopopxToastTone
@@ -61,6 +62,8 @@ import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.ui.theme.PopopxWarningInk
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassMaterial
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassTopBar
 import chat.popopx.common.ui.theme.popopxReducedMotion
 import chat.popopx.common.commerce.PopopxMembershipPhase
 import chat.popopx.common.commerce.popopxExpiredHomeBadgeVisible
@@ -107,22 +110,23 @@ internal fun PopopxMessagesHeader(
   onMintLink: () -> Unit,
   onArchivedContacts: (() -> Unit)? = null,
 ) {
-  Row(
-    Modifier
-      .fillMaxWidth()
-      .background(PopopxCanvas)
-      .statusBarsPadding()
-      .padding(horizontal = PopopxSpace.m)
-      .height(AppBarHeight * fontSizeSqrtMultiplier),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
-  ) {
-    PopopxBrandMark(panicWipe)
-    identity()
-    Spacer(Modifier.weight(1f))
-    buttons.forEach { it() }
-    if (showNewChat) {
-      PopopxPlusMenu(
+  if (appPlatform.isAndroid) {
+    LiquidGlassTopBar(
+      modifier = Modifier
+        .fillMaxWidth()
+        .statusBarsPadding()
+        .padding(horizontal = 8.dp, vertical = 4.dp)
+        .height((AppBarHeight * fontSizeSqrtMultiplier) - 8.dp),
+      material = LiquidGlassMaterial.Clear,
+      cornerRadius = 24.dp,
+      contentPadding = PaddingValues(horizontal = PopopxSpace.s, vertical = 0.dp),
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
+    ) {
+      PopopxMessagesHeaderContent(
+        identity = identity,
+        panicWipe = panicWipe,
+        buttons = buttons,
+        showNewChat = showNewChat,
         onAddFriend = onAddFriend,
         onStartGroupChat = onStartGroupChat,
         onCreateChannel = onCreateChannel,
@@ -132,6 +136,62 @@ internal fun PopopxMessagesHeader(
         onArchivedContacts = onArchivedContacts,
       )
     }
+  } else {
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .background(PopopxCanvas)
+        .statusBarsPadding()
+        .padding(horizontal = PopopxSpace.m)
+        .height(AppBarHeight * fontSizeSqrtMultiplier),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
+    ) {
+      PopopxMessagesHeaderContent(
+        identity = identity,
+        panicWipe = panicWipe,
+        buttons = buttons,
+        showNewChat = showNewChat,
+        onAddFriend = onAddFriend,
+        onStartGroupChat = onStartGroupChat,
+        onCreateChannel = onCreateChannel,
+        onScan = onScan,
+        onMyQR = onMyQR,
+        onMintLink = onMintLink,
+        onArchivedContacts = onArchivedContacts,
+      )
+    }
+  }
+}
+
+@Composable
+private fun RowScope.PopopxMessagesHeaderContent(
+  identity: @Composable RowScope.() -> Unit,
+  panicWipe: PopopxPanicWipeUiState?,
+  buttons: List<@Composable RowScope.() -> Unit>,
+  showNewChat: Boolean,
+  onAddFriend: () -> Unit,
+  onStartGroupChat: () -> Unit,
+  onCreateChannel: () -> Unit,
+  onScan: () -> Unit,
+  onMyQR: () -> Unit,
+  onMintLink: () -> Unit,
+  onArchivedContacts: (() -> Unit)?,
+) {
+  PopopxBrandMark(panicWipe)
+  identity()
+  Spacer(Modifier.weight(1f))
+  buttons.forEach { it() }
+  if (showNewChat) {
+    PopopxPlusMenu(
+      onAddFriend = onAddFriend,
+      onStartGroupChat = onStartGroupChat,
+      onCreateChannel = onCreateChannel,
+      onScan = onScan,
+      onMyQR = onMyQR,
+      onMintLink = onMintLink,
+      onArchivedContacts = onArchivedContacts,
+    )
   }
 }
 

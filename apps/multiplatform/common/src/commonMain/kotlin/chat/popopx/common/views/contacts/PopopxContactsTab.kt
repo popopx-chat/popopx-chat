@@ -33,6 +33,9 @@ import chat.popopx.common.model.*
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.chatModel
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassInput
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassMaterial
+import chat.popopx.common.ui.theme.liquidglass.LiquidGlassTopBar
 import chat.popopx.common.ui.components.*
 import chat.popopx.common.ui.glass.LocalPopopxTabBarReserve
 import chat.popopx.common.ui.theme.*
@@ -393,15 +396,7 @@ fun PopopxContactsTabView() {
 @Composable
 private fun PopopxContactsHeader(indexKeys: List<String>, onJump: (String) -> Unit) {
   var menuExpanded by remember { mutableStateOf(false) }
-  Row(
-    Modifier
-      .fillMaxWidth()
-      .background(PopopxCanvas)
-      .statusBarsPadding()
-      .padding(horizontal = PopopxSpace.m)
-      .height(AppBarHeight * fontSizeSqrtMultiplier),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
+  val content: @Composable RowScope.() -> Unit = {
     Text(
       stringResource(MR.strings.main_tab_contacts),
       style = PopopxTypeScale.title2,
@@ -452,11 +447,60 @@ private fun PopopxContactsHeader(indexKeys: List<String>, onJump: (String) -> Un
       )
     }
   }
+  if (appPlatform.isAndroid) {
+    LiquidGlassTopBar(
+      modifier = Modifier
+        .fillMaxWidth()
+        .statusBarsPadding()
+        .padding(horizontal = 8.dp, vertical = 4.dp)
+        .height((AppBarHeight * fontSizeSqrtMultiplier) - 8.dp),
+      material = LiquidGlassMaterial.Clear,
+      cornerRadius = 24.dp,
+      contentPadding = PaddingValues(horizontal = PopopxSpace.s, vertical = 0.dp),
+      content = content,
+    )
+  } else {
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .background(PopopxCanvas)
+        .statusBarsPadding()
+        .padding(horizontal = PopopxSpace.m)
+        .height(AppBarHeight * fontSizeSqrtMultiplier),
+      verticalAlignment = Alignment.CenterVertically,
+      content = content,
+    )
+  }
 }
 
 /** `.searchable(placement: .navigationBarDrawer(displayMode: .always))` as an always-visible field. */
 @Composable
 private fun PopopxContactsSearchField(value: String, onChange: (String) -> Unit) {
+  if (appPlatform.isAndroid) {
+    LiquidGlassInput(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(start = PopopxSpace.m, end = PopopxSpace.m, bottom = PopopxSpace.xs),
+      material = LiquidGlassMaterial.Clear,
+      cornerRadius = PopopxRadiusControl,
+      contentPadding = PaddingValues(0.dp),
+    ) {
+      PopopxContactsSearchInput(value, onChange, Modifier.fillMaxWidth(), Color.Transparent)
+    }
+  } else {
+    PopopxContactsSearchInput(
+      value,
+      onChange,
+      Modifier
+        .fillMaxWidth()
+        .padding(start = PopopxSpace.m, end = PopopxSpace.m, bottom = PopopxSpace.xs),
+      PopopxFieldSurface,
+    )
+  }
+}
+
+@Composable
+private fun PopopxContactsSearchInput(value: String, onChange: (String) -> Unit, modifier: Modifier, background: Color) {
   TextField(
     value = value,
     onValueChange = onChange,
@@ -494,15 +538,13 @@ private fun PopopxContactsSearchField(value: String, onChange: (String) -> Unit)
     } else null,
     shape = RoundedCornerShape(PopopxRadiusControl),
     colors = TextFieldDefaults.textFieldColors(
-      backgroundColor = PopopxFieldSurface,
+      backgroundColor = background,
       focusedIndicatorColor = Color.Transparent,
       unfocusedIndicatorColor = Color.Transparent,
       cursorColor = PopopxBrand,
       textColor = MaterialTheme.colors.onBackground,
     ),
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(start = PopopxSpace.m, end = PopopxSpace.m, bottom = PopopxSpace.xs),
+    modifier = modifier,
   )
 }
 
