@@ -10,18 +10,6 @@
 import SwiftUI
 import CodeScanner
 
-private enum ScanCodeAlert: Identifiable {
-    case scanner(PopopxScannerErrorAlert)
-    case incorrectCode
-
-    var id: String {
-        switch self {
-        case let .scanner(alert): return alert.id.uuidString
-        case .incorrectCode: return "incorrectCode"
-        }
-    }
-}
-
 struct ScanCodeView: View {
     @Environment(\.dismiss) var dismiss: DismissAction
     @Binding var connectionVerified: Bool
@@ -33,7 +21,7 @@ struct ScanCodeView: View {
     @State private var scanLatch = PopopxScanLatch()
     @State private var scanAttempt = 0
     @State private var scanGeneration: UInt = 0
-    @State private var alert: ScanCodeAlert?
+    @State private var pendingPostDismissAlert: PopopxScannerErrorAlert?
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -41,7 +29,7 @@ struct ScanCodeView: View {
                 CodeScannerView(
                     codeTypes: [.qr],
                     scanMode: .oncePerCode,
-                    isPaused: isProcessingScan || alert != nil,
+                    isPaused: isProcessingScan,
                     completion: handleScan
                 )
                 .id(scanAttempt)
@@ -56,36 +44,23 @@ struct ScanCodeView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .alert(item: $alert) { alert in
-            switch alert {
-            case let .scanner(scannerAlert):
-                return Alert(
-                    title: Text(verbatim: scannerAlert.title),
-                    message: scannerAlert.message.map { Text(verbatim: $0) },
-                    dismissButton: .default(Text(NSLocalizedString("Ok", comment: "alert button"))) {
-                        resetScannerLock()
-                    }
-                )
-            case .incorrectCode:
-                return Alert(
-                    title: Text("Incorrect security code!"),
-                    dismissButton: .default(Text(NSLocalizedString("Ok", comment: "alert button"))) {
-                        resetScannerLock()
-                    }
-                )
-            }
-        }
-        .onChange(of: alert?.id) { _, newId in
-            if newId == nil {
-                resetScannerLock()
-            }
+        .onAppear {
+            scanGeneration &+= 1
+            verifying = false
+            isProcessingScan = false
+            scanLatch = PopopxScanLatch()
+            pendingPostDismissAlert = nil
         }
         .onDisappear {
             scanGeneration &+= 1
-            alert = nil
+            isProcessingScan = false
             scanLatch = PopopxScanLatch()
-            if isProcessingScan {
-                isProcessingScan = false
+            verifying = false
+            if let alert = pendingPostDismissAlert {
+                pendingPostDismissAlert = nil
+                DispatchQueue.main.async {
+                    showAlert(alert.title, message: alert.message)
+                }
             }
         }
     }
@@ -93,15 +68,14 @@ struct ScanCodeView: View {
     private func handleScan(_ resp: Result<ScanResult, ScanError>) {
         switch resp {
         case let .success(result):
-            guard !isProcessingScan, alert == nil, scanLatch.take() else { return }
+            guard !isProcessingScan, scanLatch.take() else { return }
             scanGeneration &+= 1
             let generation = scanGeneration
             isProcessingScan = true
             verifying = true
             PopopxScannerTimeout.schedule {
-                guard isProcessingScan, scanGeneration == generation, alert == nil else { return }
-                scanGeneration &+= 1
-                alert = .scanner(.timeout)
+                guard isProcessingScan, scanGeneration == generation else { return }
+                finishWithAlert(.timeout)
             }
             let code = result.string
             Task {
@@ -112,10 +86,15 @@ struct ScanCodeView: View {
                     if let (ok, _) = verdict {
                         connectionVerified = ok
                         if ok {
-                            resetScannerLock()
+                            scanGeneration &+= 1
+                            isProcessingScan = false
+                            pendingPostDismissAlert = nil
                             dismiss()
                         } else {
-                            alert = .incorrectCode
+                            finishWithAlert(PopopxScannerErrorAlert(
+                                title: NSLocalizedString("Incorrect security code!", comment: ""),
+                                message: nil
+                            ))
                         }
                     } else {
                         // No verdict was produced: re-arm so the next scan can be checked.
@@ -124,18 +103,27 @@ struct ScanCodeView: View {
                 }
             }
         case let .failure(error):
-            guard !isProcessingScan, alert == nil else { return }
+            guard !isProcessingScan else { return }
+            logger.error("ScanCodeView.processQRCode QR code error: \(error.localizedDescription)")
             scanGeneration &+= 1
             isProcessingScan = true
-            logger.error("ScanCodeView.processQRCode QR code error: \(error.localizedDescription)")
-            alert = .scanner(.failure(error))
+            finishWithAlert(.failure(error))
         }
     }
 
-    private func resetScannerLock() {
-        guard isProcessingScan || alert != nil || verifying else { return }
+    /// Closes the scanner first; the alert is presented once the pop has finished.
+    @MainActor private func finishWithAlert(_ alert: PopopxScannerErrorAlert) {
         scanGeneration &+= 1
-        alert = nil
+        verifying = false
+        isProcessingScan = false
+        scanLatch = PopopxScanLatch()
+        pendingPostDismissAlert = alert
+        dismiss()
+    }
+
+    private func resetScannerLock() {
+        guard isProcessingScan || verifying else { return }
+        scanGeneration &+= 1
         scanLatch = PopopxScanLatch()
         scanAttempt += 1
         verifying = false

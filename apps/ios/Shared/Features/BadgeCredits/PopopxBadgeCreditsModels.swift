@@ -671,6 +671,18 @@ struct PopopxGiftCardPayload: Codable, Hashable, Sendable {
         PopopxCommerceSignature.verifySelfIssued(signatureBase64URL: signature, for: canonicalBytes)
     }
 
+    /// Recipient-side field integrity. The self-signature is deliberately excluded: only the minting
+    /// device's key can produce it, and an incoming card's authenticity is the giver-signed ACK grant.
+    var isWellFormedForIncoming: Bool {
+        !voucherId.isEmpty
+            && voucherId.count <= Self.maximumVoucherIdCharacters
+            && note.unicodeScalars.count <= PopopxCommerceLimits.maximumNoteCharacters
+            && mintedAtMs >= 0
+            && mintedAtMs <= 999_999_999_999_999
+            && !signature.isEmpty
+            && signature.count <= Self.maximumSignatureCharacters
+    }
+
     init(voucherId: String, period: PopopxNodeBadgePeriod, note: String, mintedAtMs: Int64, signature: String) {
         self.voucherId = voucherId
         self.period = period
@@ -781,6 +793,24 @@ struct PopopxCreditGiftPayload: Codable, Hashable, Sendable {
         PopopxCommerceSignature.verifySelfIssued(signatureBase64URL: signature, for: canonicalBytes)
     }
 
+    /// The face value must be one of the fixed denominations this card family mints (`PopopxCreditPlan.giftTiers`).
+    var isAmountAuthorized: Bool {
+        PopopxCreditPlan.giftTiers.contains { $0.amount == creditsAmount }
+    }
+
+    /// Recipient-side field integrity, including the legal face value; see `PopopxGiftCardPayload.isWellFormedForIncoming`.
+    var isWellFormedForIncoming: Bool {
+        !voucherId.isEmpty
+            && voucherId.count <= Self.maximumVoucherIdCharacters
+            && creditsAmount > 0
+            && isAmountAuthorized
+            && note.unicodeScalars.count <= PopopxCommerceLimits.maximumNoteCharacters
+            && mintedAtMs >= 0
+            && mintedAtMs <= 999_999_999_999_999
+            && !signature.isEmpty
+            && signature.count <= Self.maximumSignatureCharacters
+    }
+
     init(voucherId: String, creditsAmount: Int, note: String, mintedAtMs: Int64, signature: String) {
         self.voucherId = voucherId
         self.creditsAmount = creditsAmount
@@ -888,6 +918,19 @@ struct PopopxRedPacketPayload: Codable, Hashable, Sendable {
 
     var isSelfSignatureValid: Bool {
         PopopxCommerceSignature.verifySelfIssued(signatureBase64URL: signature, for: canonicalBytes)
+    }
+
+    /// Recipient-side field integrity; the self-signature is excluded like the gift cards, while
+    /// `isAmountAuthorized` and `amountPerRecipient` stay separate gates that apply to every packet.
+    var isWellFormedForIncoming: Bool {
+        !packetId.isEmpty
+            && packetId.count <= Self.maximumPacketIdCharacters
+            && amount > 0
+            && recipients >= 1
+            && recipients <= PopopxCommerceLimits.maximumPacketRecipients
+            && note.unicodeScalars.count <= PopopxCommerceLimits.maximumNoteCharacters
+            && !signature.isEmpty
+            && signature.count <= Self.maximumSignatureCharacters
     }
 
     /// The amount must land back on one of the calibrated tiers: the UI only offers fixed tiers, but **the criterion cannot live only in the UI** —

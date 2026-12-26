@@ -432,6 +432,23 @@ final class PopopxCreditsManager {
         return replay.hasRedeemed(voucherId: voucherId)
     }
 
+    #if DEBUG
+    /// Test seam (Debug builds only): drop the in-memory mirror so a test starts from an empty wallet.
+    /// Keychain slots are cleaned by the test itself; StoreKit's delivery token is left untouched.
+    func resetForCreditsTests() {
+        wallet = PopopxCreditsWallet(version: PopopxCreditsWallet.currentVersion, balance: 0, updatedAtMs: 0, needsReconcile: false)
+        ledger = []
+        replay = PopopxReplayGuard()
+        pendingPackets = []
+        channelTickets = []
+        profileReceipts = []
+        receivedPaymentTxHashes = []
+        ownedCosmetics = []
+        lastReconcileAt = nil
+        loaded = false
+    }
+    #endif
+
     /// The pending record from the sender's perspective (the bubble's "claimed n/N shares"). Returns nil for packets not sent by this device —
     /// when the same packetId shows up in somebody else's chat, no share counts should be displayed from here.
     func pendingPacket(packetId: String) -> PopopxPendingRedPacket? {

@@ -68,13 +68,19 @@ final class PopopxBadgeRedemptionSilenceTests: XCTestCase {
     }
 
     /// Restore the shared singletons to a neutral, entitled state so later suites are not affected.
-    /// The vault keeps its in-memory `received` table (no reset seam exists); the Keychain slot is the
-    /// cross-test surface, and that one is cleared.
+    /// The vault keeps its in-memory tables across tests; the Keychain slots are cleared here, and
+    /// tests that stage received credit grants also call `PopopxP2PVoucherVault.shared.resetForVaultTests()`.
     @MainActor
     private func restoreSharedState() {
         _ = PopopxCommerceKeychain.remove(.badgeRecord)
         _ = PopopxCommerceKeychain.remove(.grants)
+        _ = PopopxCommerceKeychain.remove(.creditGrants)
+        _ = PopopxCommerceKeychain.remove(.wallet)
+        _ = PopopxCommerceKeychain.remove(.ledger)
+        _ = PopopxCommerceKeychain.remove(.replayGuard)
         PopopxBadgeManager.shared.resetForBadgeTests()
+        PopopxCreditsManager.shared.resetForCreditsTests()
+        PopopxSilentSignalingRouter.shared.resetForSignalingTests()
         PopopxMembershipGate.shared.resetForMembershipTests(
             firstEnabledAt: Date(),
             hasActiveSubscription: false,
@@ -84,6 +90,16 @@ final class PopopxBadgeRedemptionSilenceTests: XCTestCase {
         // suite cannot inherit "subscription expired" from this one.
         groupDefaults.removeObject(forKey: PopopxMembershipGate.everEntitledKey)
         PopopxEphemeralChatRegistry.removeAll()
+    }
+
+    @MainActor
+    private func waitUntil(timeout: TimeInterval = 2, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return condition()
     }
 
     // MARK: - ① The expired surfaces and the unblocked redemption signal
@@ -541,6 +557,194 @@ final class PopopxBadgeRedemptionSilenceTests: XCTestCase {
         XCTAssertEqual(
             try JSONDecoder().decode([Int64].self, from: buried).count,
             PopopxEphemeralChatRegistry.maximumTombstones
+        )
+    }
+
+    // MARK: - ⑤ Incoming commerce validation and the read-only channel boundary
+
+    /// Incoming compute-credit gift cards are signed by the giver's device, so `verifySelfIssued` can never
+    /// pass here. The recipient path accepts a foreign signature, validates field integrity and the fixed
+    /// denomination, credits only from the giver-signed ACK grant, and blocks every duplicate path.
+    @MainActor
+    func testIncomingCreditGiftCardRedemptionCreditsBalanceAndBlocksDuplicates() async throws {
+        defer { restoreSharedState() }
+        restoreSharedState()
+        await PopopxP2PVoucherVault.shared.resetForVaultTests()
+
+        let credits = PopopxCreditsManager.shared
+        let router = PopopxSilentSignalingRouter.shared
+        let contactId: Int64 = 999_000_043
+        XCTAssertEqual(credits.balance, 0)
+        XCTAssertTrue(credits.ledger.isEmpty)
+
+        let incomingPayload = PopopxCreditGiftPayload(
+            voucherId: "voucher.1",
+            creditsAmount: 500,
+            note: "cross-device",
+            mintedAtMs: 1_700_000_000_000,
+            signature: "foreign-device-signature"
+        )
+        XCTAssertTrue(incomingPayload.isWellFormedForIncoming)
+        XCTAssertTrue(incomingPayload.isAmountAuthorized)
+        XCTAssertFalse(incomingPayload.isSignatureValid)
+
+        // Outgoing/local redemption still insists on the local self-signature.
+        let selfPath = await router.redeemCreditInChat(incomingPayload, contactId: contactId)
+        XCTAssertEqual(selfPath, .failed(.signalRejected))
+
+        // Incoming redemption skips the local-key check; without a live core chat the REQ reaches the send layer.
+        let incomingPath = await router.redeemCreditInChat(incomingPayload, contactId: contactId, incoming: true)
+        XCTAssertEqual(incomingPath, .failed(.connectionUnavailable))
+
+        // The badge leg follows the same split: foreign signature accepted incoming, refused outgoing.
+        let foreignBadge = PopopxGiftCardPayload(
+            voucherId: "voucher.foreign-badge",
+            period: .monthly,
+            note: "",
+            mintedAtMs: 1_700_000_000_000,
+            signature: "foreign-device-signature"
+        )
+        XCTAssertTrue(foreignBadge.isWellFormedForIncoming)
+        XCTAssertFalse(foreignBadge.isSignatureValid)
+        let badgeSelfPath = await router.redeemInChat(foreignBadge, contactId: contactId)
+        XCTAssertEqual(badgeSelfPath, .failed(.signalRejected))
+        let badgeIncomingPath = await router.redeemInChat(foreignBadge, contactId: contactId, incoming: true)
+        XCTAssertEqual(badgeIncomingPath, .failed(.connectionUnavailable))
+
+        // A denomination outside the fixed tiers is refused before any signal leaves the device.
+        let illegalTier = PopopxCreditGiftPayload(
+            voucherId: "voucher.1",
+            creditsAmount: 999,
+            note: "",
+            mintedAtMs: 1_700_000_000_000,
+            signature: "foreign-device-signature"
+        )
+        XCTAssertFalse(illegalTier.isAmountAuthorized)
+        XCTAssertFalse(illegalTier.isWellFormedForIncoming)
+        let illegalOutcome = await router.redeemCreditInChat(illegalTier, contactId: contactId, incoming: true)
+        XCTAssertEqual(illegalOutcome, .failed(.signalRejected))
+
+        // Malformed fields (empty id, over-long note) are also refused before transport is consulted.
+        let malformed = PopopxCreditGiftPayload(
+            voucherId: "",
+            creditsAmount: 500,
+            note: "",
+            mintedAtMs: 1_700_000_000_000,
+            signature: "foreign-device-signature"
+        )
+        XCTAssertFalse(malformed.isWellFormedForIncoming)
+        let malformedOutcome = await router.redeemCreditInChat(malformed, contactId: contactId, incoming: true)
+        XCTAssertEqual(malformedOutcome, .failed(.signalRejected))
+        let overlongNoteBadge = PopopxGiftCardPayload(
+            voucherId: "voucher.foreign-badge",
+            period: .monthly,
+            note: String(repeating: "x", count: PopopxCommerceLimits.maximumNoteCharacters + 1),
+            mintedAtMs: 0,
+            signature: "foreign-device-signature"
+        )
+        XCTAssertFalse(overlongNoteBadge.isWellFormedForIncoming)
+
+        // ACK leg: the giver-signed grant is the authenticity source and credits this device's wallet.
+        let grant = try XCTUnwrap(PopopxSilentSignalingRouter.decodedCreditGrant(Self.externalCreditGrantPayload))
+        XCTAssertEqual(grant.voucherId, "voucher.1")
+        XCTAssertEqual(grant.creditsAmount, 500)
+        XCTAssertEqual(grant.grantedAtMs, 1_700_000_000_000)
+        XCTAssertTrue(grant.isSignatureValid)
+
+        router.stageAwaitingAckForTests(voucherId: grant.voucherId, contactId: contactId)
+        let ackWire = PopopxSysMarker.wireString(
+            for: PopopxCommerceSignal(kind: .creditChatRedeemAcknowledge, payload: Self.externalCreditGrantPayload)
+        )
+        router.observeIncoming(chatType: .direct, chatId: contactId, itemId: -1, text: ackWire)
+        let credited = await waitUntil {
+            credits.balance == 500
+                && router.outcomesByVoucher[grant.voucherId] == .redeemedCredits(amount: 500, grantedAtMs: 1_700_000_000_000)
+        }
+        XCTAssertTrue(credited, "the verified credit grant must credit the wallet")
+        XCTAssertEqual(credits.balance, 500)
+        XCTAssertTrue(credits.hasRedeemed(voucherId: grant.voucherId))
+        XCTAssertEqual(credits.ledger.filter { $0.kind == .creditGiftReceived }.count, 1)
+        XCTAssertNil(router.awaitingAckVoucherIdForTests(contactId: contactId))
+
+        // Duplicate path 1: tapping the same card again is stopped by the local replay ledger before sending.
+        let duplicateRedeem = await router.redeemCreditInChat(incomingPayload, contactId: contactId, incoming: true)
+        XCTAssertEqual(duplicateRedeem, .failed(.voucherAlreadyRedeemed))
+
+        // Duplicate path 2: a replayed ACK that slips through the in-flight gate cannot credit twice.
+        router.stageAwaitingAckForTests(voucherId: grant.voucherId, contactId: contactId)
+        router.observeIncoming(chatType: .direct, chatId: contactId, itemId: -2, text: ackWire)
+        let replayedAckSettled = await waitUntil {
+            router.awaitingAckVoucherIdForTests(contactId: contactId) == nil
+        }
+        XCTAssertTrue(replayedAckSettled)
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(credits.balance, 500)
+        XCTAssertEqual(credits.ledger.filter { $0.kind == .creditGiftReceived }.count, 1)
+
+        // Duplicate path 3: the wallet's own guard refuses the same grant synchronously.
+        let secondCredit = try credits.creditGiftCard(grant: grant)
+        XCTAssertFalse(secondCredit)
+        XCTAssertEqual(credits.balance, 500)
+        XCTAssertEqual(credits.ledger.filter { $0.kind == .creditGiftReceived }.count, 1)
+
+        await PopopxP2PVoucherVault.shared.resetForVaultTests()
+    }
+
+    /// A channel is a read-only broadcast surface for every commerce card except the channel threshold
+    /// card itself. The mount site resolves the target through `cardTarget`, so nil here is what parks the
+    /// gift card, credit gift card and red packet in their `readOnly` state in a channel.
+    func testChannelContextKeepsCommerceCardsReadOnly() {
+        let creditGift = PopopxCreditGiftPayload(
+            voucherId: "voucher.channel",
+            creditsAmount: 500,
+            note: "",
+            mintedAtMs: 1_700_000_000_000,
+            signature: "foreign"
+        )
+        let gift = PopopxGiftCardPayload(
+            voucherId: "voucher.channel2",
+            period: .monthly,
+            note: "",
+            mintedAtMs: 1_700_000_000_000,
+            signature: "foreign"
+        )
+        let packet = PopopxRedPacketPayload(
+            packetId: "packet.channel",
+            amount: 50,
+            recipients: 5,
+            note: "",
+            signature: "foreign"
+        )
+        let channelCard = PopopxChannelAccessPayload(
+            price: 200,
+            publishedAtMs: 1_700_000_000_000,
+            issuerPublicKeyBase64URL: "foreign-key",
+            signature: "foreign"
+        )
+
+        for card in [PopopxCommerceContent.creditGift(creditGift), .gift(gift), .packet(packet)] {
+            XCTAssertNil(
+                PopopxCommerceTarget.cardTarget(for: card, chatType: .group, chatId: 42, isChannel: true),
+                "\(card) must be read-only inside a channel"
+            )
+        }
+        // Positive control: the channel threshold card itself still resolves to the channel.
+        XCTAssertEqual(
+            PopopxCommerceTarget.cardTarget(for: .channel(channelCard), chatType: .group, chatId: 42, isChannel: true),
+            .group(42)
+        )
+        // Positive control: outside channels the same cards keep their group / direct targets.
+        XCTAssertEqual(
+            PopopxCommerceTarget.cardTarget(for: .creditGift(creditGift), chatType: .group, chatId: 42, isChannel: false),
+            .group(42)
+        )
+        XCTAssertEqual(
+            PopopxCommerceTarget.cardTarget(for: .packet(packet), chatType: .direct, chatId: 7, isChannel: false),
+            .contact(7)
+        )
+        // Conversations with no peer (local notes) stay read-only.
+        XCTAssertNil(
+            PopopxCommerceTarget.cardTarget(for: .gift(gift), chatType: .local, chatId: 9, isChannel: false)
         )
     }
 }

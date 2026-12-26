@@ -79,6 +79,19 @@ enum PopopxCommerceTarget: Hashable, Sendable {
         default: nil
         }
     }
+
+    /// Card-level landing point: a channel renders every card read-only except the channel threshold card itself.
+    static func cardTarget(
+        for card: PopopxCommerceContent,
+        chatType: ChatType,
+        chatId: Int64,
+        isChannel: Bool
+    ) -> PopopxCommerceTarget? {
+        guard let resolved = commerceTarget(chatType: chatType, chatId: chatId) else { return nil }
+        guard isChannel else { return resolved }
+        if case .channel = card { return resolved }
+        return nil
+    }
 }
 
 // MARK: - Result
@@ -481,9 +494,38 @@ final class PopopxSilentSignalingRouter {
         return .initiated
     }
 
+    /// Shared first gate for in-chat card redemption. An incoming card is foreign-signed by construction —
+    /// `verifySelfIssued` only succeeds on the minting device — so its recipient checks field integrity,
+    /// the fixed denomination / period the type carries, and the local replay ledger instead. The giver-signed
+    /// grant in the ACK remains the authenticity proof when the wallet is credited.
+    private func redemptionPreflight(
+        voucherId: String,
+        isWellFormed: Bool,
+        incoming: Bool,
+        selfSignatureValid: () -> Bool
+    ) -> PopopxRedemptionOutcome? {
+        guard isWellFormed else { return .failed(.signalRejected) }
+        if !incoming, !selfSignatureValid() { return .failed(.signalRejected) }
+        guard !PopopxCreditsManager.shared.hasRedeemed(voucherId: voucherId) else {
+            return .failed(.voucherAlreadyRedeemed)
+        }
+        return nil
+    }
+
     /// An in-conversation gift card: there is already a contact, the REQ is sent directly, and after the ACK arrives the contact is **not deleted**.
-    func redeemInChat(_ payload: PopopxGiftCardPayload, contactId: Int64) async -> PopopxRedemptionOutcome {
-        guard payload.isSignatureValid else { return .failed(.signalRejected) }
+    func redeemInChat(
+        _ payload: PopopxGiftCardPayload,
+        contactId: Int64,
+        incoming: Bool = false
+    ) async -> PopopxRedemptionOutcome {
+        if let rejection = redemptionPreflight(
+            voucherId: payload.voucherId,
+            isWellFormed: payload.isWellFormedForIncoming,
+            incoming: incoming,
+            selfSignatureValid: { payload.isSignatureValid }
+        ) {
+            return rejection
+        }
         let wire = PopopxSysMarker.wireString(
             for: PopopxCommerceSignal(kind: .chatRedeemRequest, payload: payload.voucherId)
         )
@@ -554,8 +596,19 @@ final class PopopxSilentSignalingRouter {
     }
 
     /// An in-conversation compute-credit gift card: the contact already exists, so the REQ goes straight out and the contact is **not** deleted.
-    func redeemCreditInChat(_ payload: PopopxCreditGiftPayload, contactId: Int64) async -> PopopxRedemptionOutcome {
-        guard payload.isSignatureValid else { return .failed(.signalRejected) }
+    func redeemCreditInChat(
+        _ payload: PopopxCreditGiftPayload,
+        contactId: Int64,
+        incoming: Bool = false
+    ) async -> PopopxRedemptionOutcome {
+        if let rejection = redemptionPreflight(
+            voucherId: payload.voucherId,
+            isWellFormed: payload.isWellFormedForIncoming,
+            incoming: incoming,
+            selfSignatureValid: { payload.isSignatureValid }
+        ) {
+            return rejection
+        }
         let wire = PopopxSysMarker.wireString(
             for: PopopxCommerceSignal(kind: .creditChatRedeemRequest, payload: payload.voucherId)
         )
@@ -988,6 +1041,24 @@ final class PopopxSilentSignalingRouter {
         else { return nil }
         return grant
     }
+
+    #if DEBUG
+    /// Test seams (Debug builds only): stage the in-flight table and reset in-memory state between cases.
+    func stageAwaitingAckForTests(voucherId: String, contactId: Int64) {
+        awaitingAcks[contactId] = PopopxInflightRedeem(voucherId: voucherId, deletesContactAfterAck: false)
+    }
+
+    func awaitingAckVoucherIdForTests(contactId: Int64) -> String? {
+        awaitingAcks[contactId]?.voucherId
+    }
+
+    func resetForSignalingTests() {
+        awaitingAcks.removeAll()
+        pendingRequestsByConnection.removeAll()
+        outcomesByVoucher.removeAll()
+        lastOutcome = nil
+    }
+    #endif
 }
 
 // MARK: - Local state

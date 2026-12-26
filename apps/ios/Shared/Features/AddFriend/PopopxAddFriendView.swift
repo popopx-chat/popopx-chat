@@ -65,6 +65,14 @@ private enum PopopxAddFriendLink: Hashable {
     }
 }
 
+// MARK: - Scanner follow-up
+
+private enum PopopxAddFriendScanFollowUp {
+    case invalidCode
+    case alert(PopopxScannerErrorAlert)
+    case connect(PopopxScannerConnectOutcome, originalLink: String)
+}
+
 // MARK: - Page
 
 struct PopopxAddFriendView: View {
@@ -82,6 +90,7 @@ struct PopopxAddFriendView: View {
     /// Monotonic token for `refreshClipboard`'s async precheck: results from an older probe are dropped.
     @State private var clipboardProbe = 0
     @State private var showsScanner = false
+    @State private var scanFollowUp: PopopxAddFriendScanFollowUp?
     @State private var showsFaceToFace = false
     @State private var showsIdentityPicker = false
     @State private var showsQRCard = false
@@ -182,13 +191,17 @@ struct PopopxAddFriendView: View {
         .background(PopopxPalette.base)
         .environmentObject(AppTheme.shared)
         .popopxToast(toast)
-        .sheet(isPresented: $showsScanner) {
-            PopopxScannerSheet(onScan: { scanned in
+        .sheet(isPresented: $showsScanner, onDismiss: {
+            guard let followUp = scanFollowUp else { return }
+            scanFollowUp = nil
+            handleScanFollowUp(followUp)
+        }) {
+            PopopxScannerSheet(followUp: $scanFollowUp) { scanned in
                 // A scanned link carries the relay hostname; echo nothing into the field so the
-                // UI never shows smp*/xftp* hosts. The submit toast states the outcome instead.
+                // UI never shows smp*/xftp* hosts. The outcome is reported after the sheet closes.
                 linkText = ""
-                return await submit(scanned, fromScanner: true)
-            })
+                return await scanLink(scanned)
+            }
         }
         .sheet(isPresented: $showsFaceToFace) {
             if #available(iOS 17.0, *) {
@@ -281,6 +294,58 @@ struct PopopxAddFriendView: View {
                 }
                 return false
             }
+        }
+    }
+
+    /// Scanner-only path: the sheet stays up (overlay + paused camera) until the link is
+    /// classified and, for online links, the connection plan resolves or the 15 s scanner
+    /// deadline fires. The follow-up is then presented from the sheet's dismiss completion.
+    @MainActor private func scanLink(_ raw: String) async -> PopopxAddFriendScanFollowUp? {
+        let link = PopopxAddFriendLink.normalized(raw)
+        if PopopxEcoDeepLinkHandler.handle(text: link) {
+            linkText = ""
+            return nil
+        }
+        switch PopopxAddFriendLink.classify(link) {
+        case .offline:
+            do {
+                let acceptance = try await meshRuntime.bridge.acceptOfflineInviteLink(link)
+                linkText = ""
+                PopopxHaptics.notice(.success)
+                switch acceptance.kind {
+                case .confirmation:
+                    toast.show(Copy.offlineConfirmationToast, kind: .mesh)
+                case .invitation:
+                    toast.show(Copy.offlineInvitationToast, kind: .mesh)
+                }
+                return nil
+            } catch let bridgeError {
+                if case .inviteLinkRejected = bridgeError {
+                    return .connect(await resolvePopopxScannerConnect(link), originalLink: link)
+                }
+                logger.error("popopx add friend: offline accept failed: \(String(describing: bridgeError))")
+                PopopxHaptics.notice(.error)
+                return .alert(PopopxScannerErrorAlert(title: PopopxScannerCopy.errorTitle, message: Copy.offlineFailedToast))
+            }
+        case .online:
+            return .connect(await resolvePopopxScannerConnect(link), originalLink: link)
+        case .unknown:
+            PopopxHaptics.notice(.error)
+            return .invalidCode
+        }
+    }
+
+    @MainActor private func handleScanFollowUp(_ followUp: PopopxAddFriendScanFollowUp) {
+        switch followUp {
+        case .invalidCode:
+            showAlert(
+                PopopxScannerCopy.invalidTitle,
+                message: NSLocalizedString("The code you scanned is not a POPOPX link QR code.", comment: "scanner invalid code message")
+            )
+        case let .alert(alert):
+            showAlert(alert.title, message: alert.message)
+        case let .connect(outcome, link):
+            handlePopopxScannerConnectOutcome(outcome, originalLink: link, theme: AppTheme.shared, dismiss: false)
         }
     }
 
@@ -595,7 +660,8 @@ private struct PopopxFeatureRows: View {
 // MARK: - Scanner sheet
 
 private struct PopopxScannerSheet: View {
-    let onScan: (String) async -> Bool
+    @Binding var followUp: PopopxAddFriendScanFollowUp?
+    let onScan: (String) async -> PopopxAddFriendScanFollowUp?
 
     @Environment(\.dismiss) private var dismiss
 
@@ -607,7 +673,6 @@ private struct PopopxScannerSheet: View {
     /// is dropped by this flag, not only by the one-shot latch.
     @State private var isProcessingScan = false
     @State private var scanGeneration: UInt = 0
-    @State private var scannerAlert: PopopxScannerErrorAlert?
     /// Frames keep arriving until the sheet actually dismisses; only the first accepted scan may
     /// navigate. Failure paths leave the latch unspent because nothing was consumed.
     @State private var scanLatch = PopopxScanLatch()
@@ -620,17 +685,10 @@ private struct PopopxScannerSheet: View {
                 .padding(PopopxMetrics.spaceM)
         }
         .task { await ensureCameraAccess() }
-        .alert(item: $scannerAlert) { alert in
-            Alert(
-                title: Text(alert.title),
-                message: alert.message.map { Text($0) },
-                dismissButton: .default(Text(NSLocalizedString("Ok", comment: "alert button"))) {
-                    resetScannerLock()
-                }
-            )
-        }
-        .onChange(of: scannerAlert?.id) { _, newId in
-            if newId == nil { resetScannerLock() }
+        .onDisappear {
+            scanGeneration &+= 1
+            isProcessingScan = false
+            scanLatch = PopopxScanLatch()
         }
     }
 
@@ -699,39 +757,35 @@ private struct PopopxScannerSheet: View {
             scanGeneration &+= 1
             let generation = scanGeneration
             PopopxScannerTimeout.schedule {
-                guard isProcessingScan, scanGeneration == generation, scannerAlert == nil else { return }
-                scanGeneration &+= 1
-                scannerAlert = .timeout
+                guard isProcessingScan, scanGeneration == generation else { return }
+                finish(followUp: .alert(.timeout), generation: generation)
             }
             Task { @MainActor in
-                let handled = await onScan(scan.string)
+                let outcome = await onScan(scan.string)
                 guard isProcessingScan, scanGeneration == generation else { return }
-                if handled {
-                    dismiss()
-                } else {
-                    scannerAlert = .invalid()
-                }
+                finish(followUp: outcome, generation: generation)
             }
         case let .failure(error):
             guard !isProcessingScan else { return }
             isProcessingScan = true
             scanGeneration &+= 1
-            scannerAlert = .failure(error)
+            let generation = scanGeneration
             if case .permissionDenied = error {
                 // The user denied permission inside the camera session: handed back to the switch above, which says 'go to system settings'; retrying is pointless.
                 cameraStatus = AVCaptureDevice.authorizationStatus(for: .video)
             }
+            finish(followUp: .alert(.failure(error)), generation: generation)
         }
     }
 
-    /// Re-arms only after the error/timeout prompt closes (or the sheet goes away), so the
-    /// camera cannot accept a second frame while the first failure is still on screen.
-    private func resetScannerLock() {
-        guard isProcessingScan || scannerAlert != nil else { return }
+    /// Stores the result and closes the sheet; the page presents the alert or connect flow from
+    /// the sheet's dismiss completion, once the scanner is gone.
+    @MainActor private func finish(followUp outcome: PopopxAddFriendScanFollowUp?, generation: UInt) {
+        guard isProcessingScan, scanGeneration == generation else { return }
         scanGeneration &+= 1
         isProcessingScan = false
-        scanLatch = PopopxScanLatch()
-        scanAttempt += 1
+        followUp = outcome
+        dismiss()
     }
 }
 

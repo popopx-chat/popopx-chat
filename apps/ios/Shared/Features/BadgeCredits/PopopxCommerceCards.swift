@@ -187,7 +187,9 @@ struct PopopxGiftCardBubble: View {
             PopopxCommerceCardHeader(
                 systemImage: "giftcard.fill",
                 title: Copy.title(payload.period.days),
-                caption: payload.note.isEmpty ? Copy.caption : Copy.note(payload.note),
+                caption: payload.note.isEmpty
+                    ? (context.incoming ? Copy.caption : Copy.sentCaption)
+                    : Copy.note(payload.note),
                 ink: PopopxPalette.meshInk
             )
             Divider().overlay(PopopxPalette.separator)
@@ -204,9 +206,9 @@ struct PopopxGiftCardBubble: View {
 
     @ViewBuilder private var state: some View {
         // Only a card this device minted can be signature-checked here: `verifySelfIssued` verifies against the
-        // local key, so every card from another device would fail it. An incoming card's authenticity is the
-        // encrypted channel it arrived on and the giver-signed ACK, never this branch.
-        if !context.incoming, !payload.isSignatureValid {
+        // local key, so every card from another device would fail it. Incoming cards are held to field
+        // integrity and the giver-signed ACK grant, never this branch.
+        if !payload.isWellFormedForIncoming || (!context.incoming && !payload.isSignatureValid) {
             PopopxCommerceCardNote(systemImage: "xmark.seal", text: Copy.rejected, ink: PopopxPalette.dangerInk)
         } else if credits.hasRedeemed(voucherId: payload.voucherId) {
             PopopxCommerceCardNote(systemImage: "checkmark.seal.fill", text: Copy.redeemedHere, ink: PopopxPalette.successInk)
@@ -259,7 +261,7 @@ struct PopopxGiftCardBubble: View {
         guard case let .contact(contactId) = context.target else { return }
         opening = true
         immediate = nil
-        let outcome = await router.redeemInChat(payload, contactId: contactId)
+        let outcome = await router.redeemInChat(payload, contactId: contactId, incoming: context.incoming)
         if case .initiated = outcome {
             PopopxHaptics.notice(.warning)
         } else {
@@ -299,7 +301,9 @@ struct PopopxCreditGiftBubble: View {
             PopopxCommerceCardHeader(
                 systemImage: "giftcard.fill",
                 title: Copy.creditTitle,
-                caption: payload.note.isEmpty ? Copy.creditCaption : Copy.note(payload.note),
+                caption: payload.note.isEmpty
+                    ? (context.incoming ? Copy.creditCaption : Copy.creditSentCaption)
+                    : Copy.note(payload.note),
                 ink: PopopxPalette.meshInk
             )
             amountLine
@@ -325,9 +329,9 @@ struct PopopxCreditGiftBubble: View {
 
     @ViewBuilder private var state: some View {
         // Only a card this device minted can be signature-checked here: `verifySelfIssued` verifies against the
-        // local key, so every card from another device would fail it. An incoming card's authenticity is the
-        // encrypted channel it arrived on and the giver-signed ACK, never this branch.
-        if !context.incoming, !payload.isSignatureValid {
+        // local key, so every card from another device would fail it. Incoming cards are held to field
+        // integrity, the fixed denomination, and the giver-signed ACK grant, never this branch.
+        if !payload.isWellFormedForIncoming || (!context.incoming && !payload.isSignatureValid) {
             PopopxCommerceCardNote(systemImage: "xmark.seal", text: Copy.rejected, ink: PopopxPalette.dangerInk)
         } else if credits.hasRedeemed(voucherId: payload.voucherId) {
             PopopxCommerceCardNote(systemImage: "checkmark.seal.fill", text: Copy.redeemedHere, ink: PopopxPalette.successInk)
@@ -377,7 +381,7 @@ struct PopopxCreditGiftBubble: View {
         guard case let .contact(contactId) = context.target else { return }
         opening = true
         immediate = nil
-        let outcome = await router.redeemCreditInChat(payload, contactId: contactId)
+        let outcome = await router.redeemCreditInChat(payload, contactId: contactId, incoming: context.incoming)
         if case .initiated = outcome {
             PopopxHaptics.notice(.warning)
         } else {
@@ -415,7 +419,9 @@ struct PopopxRedPacketBubble: View {
             PopopxCommerceCardHeader(
                 systemImage: context.incoming ? "gift.fill" : "giftcard.fill",
                 title: Copy.title,
-                caption: payload.note.isEmpty ? Copy.caption : Copy.note(payload.note),
+                caption: payload.note.isEmpty
+                    ? (context.incoming ? Copy.packetCaption : Copy.packetSentCaption)
+                    : Copy.note(payload.note),
                 ink: PopopxPalette.danger
             )
             amountLine
@@ -438,9 +444,12 @@ struct PopopxRedPacketBubble: View {
     }
 
     @ViewBuilder private var state: some View {
-        // The self-signature only exists on the minting device (`verifySelfIssued`); the tier and even-split
-        // gates below still apply to every packet, because they bound what this device would credit itself.
-        if !context.incoming, !payload.isSelfSignatureValid || !payload.isAmountAuthorized || payload.amountPerRecipient == nil {
+        // The self-signature only exists on the minting device (`verifySelfIssued`); the structural,
+        // tier and even-split gates apply to every packet, because they bound what this device would credit itself.
+        if !payload.isWellFormedForIncoming
+            || !payload.isAmountAuthorized
+            || payload.amountPerRecipient == nil
+            || (!context.incoming && !payload.isSelfSignatureValid) {
             PopopxCommerceCardNote(systemImage: "xmark.seal", text: Copy.rejected, ink: PopopxPalette.dangerInk)
         } else if credits.hasClaimed(packetId: payload.packetId) {
             claimedRow
@@ -635,6 +644,7 @@ private enum Copy {
     // gift card
     static func title(_ days: Int) -> String { String(format: NSLocalizedString("%1$lld-day %2$@", comment: "POPOPX gift card bubble title"), days, PopopxCommerceCopy.badgeProductName) }
     static let caption = NSLocalizedString("A badge voucher sent by the other person", comment: "POPOPX gift card bubble")
+    static let sentCaption = NSLocalizedString("A badge voucher you sent", comment: "POPOPX gift card bubble")
     static func note(_ text: String) -> String { String(format: NSLocalizedString("Message: %@", comment: "POPOPX commerce card note"), text) }
     static let redeem = NSLocalizedString("Redeem", comment: "POPOPX gift card bubble")
     static let confirmTitle = NSLocalizedString("Confirm redemption", comment: "POPOPX gift card consent title")
@@ -657,12 +667,15 @@ private enum Copy {
     // source sentence in one shared table buys nothing and costs one more translation to keep in step.
     static let creditTitle = NSLocalizedString("Compute Credits gift card", comment: "POPOPX credit gift card bubble")
     static let creditCaption = NSLocalizedString("A Compute Credits gift card sent by the other person", comment: "POPOPX credit gift card bubble")
+    static let creditSentCaption = NSLocalizedString("A Compute Credits gift card you sent", comment: "POPOPX credit gift card bubble")
     static func creditRedeemed(_ credits: Int) -> String { String(format: NSLocalizedString("%lld Compute Credits added.", comment: "POPOPX credit gift card bubble"), credits) }
     static let creditGroupUnsupported = NSLocalizedString("Compute Credits gift cards can only be redeemed in a one-to-one chat.", comment: "POPOPX credit gift card bubble")
 
     // red packet
     static let open = NSLocalizedString("Open the packet", comment: "POPOPX red packet button")
     static let title = NSLocalizedString("Compute Credits red packet", comment: "POPOPX red packet card")
+    static let packetCaption = NSLocalizedString("A Compute Credits red packet sent by the other person", comment: "POPOPX red packet card")
+    static let packetSentCaption = NSLocalizedString("A Compute Credits red packet you sent", comment: "POPOPX red packet card")
     static func split(_ count: Int) -> String { count > 1 ? String(format: NSLocalizedString("Split evenly %lld ways", comment: "POPOPX red packet card"), count) : NSLocalizedString("Single recipient", comment: "POPOPX red packet card") }
     static func claimed(_ share: Int) -> String { String(format: NSLocalizedString("Opened · %lld credits credited", comment: "POPOPX red packet card"), share) }
     static func sent(_ claimed: Int, _ total: Int) -> String { String(format: NSLocalizedString("Claimed %1$lld of %2$lld shares", comment: "POPOPX red packet card"), claimed, total) }

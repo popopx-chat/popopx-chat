@@ -92,6 +92,17 @@ actor PopopxP2PVoucherVault {
         notes = PopopxCommerceKeychain.decode([String: String].self, .voucherNotes) ?? [:]
     }
 
+    #if DEBUG
+    /// Test seam (Debug builds only): drop the in-memory mirror; the Keychain slots are cleaned by the test.
+    func resetForVaultTests() {
+        issued = []
+        received = [:]
+        receivedCredits = [:]
+        notes = [:]
+        loaded = false
+    }
+    #endif
+
     // MARK: Minting vouchers
 
     /// Mint `quantity` vouchers in one go. The quantity cap exists for exactly one reason:

@@ -235,21 +235,22 @@ struct MigrateToDevice: View {
                         externalAlertPresented: Binding(
                             get: { alert != nil || databaseAlert != nil },
                             set: { _ in }
-                        )
-                    ) { resp in
-                        switch resp {
-                        case let .success(r):
-                            let link = r.string
-                            if strHasPopopxFileLink(link.trimmingCharacters(in: .whitespaces)) {
-                                releaseScannerLock()
-                                migrationState = .linkDownloading(link: link.trimmingCharacters(in: .whitespaces))
-                            } else {
-                                alert = .error(title: "Invalid link", error: "The text you pasted is not a POPOPX link.")
+                        ),
+                        processQRCode: { resp in
+                            switch resp {
+                            case let .success(r):
+                                let link = r.string
+                                if strHasPopopxFileLink(link.trimmingCharacters(in: .whitespaces)) {
+                                    releaseScannerLock()
+                                    migrationState = .linkDownloading(link: link.trimmingCharacters(in: .whitespaces))
+                                } else {
+                                    alert = .error(title: "Invalid link", error: "The text you pasted is not a POPOPX link.")
+                                }
+                            case .failure:
+                                break
                             }
-                        case .failure:
-                            break
                         }
-                    }
+                    )
                 }
                 Section(header: Text("Or paste archive link").foregroundColor(theme.colors.secondary)) {
                     pasteLinkView()

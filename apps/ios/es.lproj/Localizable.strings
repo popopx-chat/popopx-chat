@@ -10886,3 +10886,7 @@ alert title */
 "Creating your encrypted profile is taking longer than expected. Please try again." = "Crear tu perfil cifrado está tardando más de lo esperado. Inténtalo de nuevo.";
 "This step is taking longer than expected. Please try again." = "Este paso está tardando más de lo esperado. Inténtalo de nuevo.";
 "Scanning timed out. Please try again." = "Se agotó el tiempo de escaneo. Inténtalo de nuevo.";
+"A badge voucher you sent" = "Un vale de insignia enviado por ti";
+"A Compute Credits gift card you sent" = "Una tarjeta de regalo de créditos de cálculo enviada por ti";
+"A Compute Credits red packet sent by the other person" = "Un sobre rojo de créditos de cálculo enviado por la otra persona";
+"A Compute Credits red packet you sent" = "Un sobre rojo de créditos de cálculo enviado por ti";

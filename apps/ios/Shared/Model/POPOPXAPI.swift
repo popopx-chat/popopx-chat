@@ -151,7 +151,7 @@ func chatSendCmd<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDe
 // Spec: spec/api.md#chatApiSendCmdWithRetry
 /// `silentRetries` re-issues a retryable network error that many extra times after a short backoff
 /// before the Cancel/Retry alert, so a command can fail over without a dialog per attempt.
-func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDelay: Double? = nil, inProgress: BoxedValue<Bool>? = nil, retryNum: Int32 = 0, log: Bool = true, silentRetries: Int = 0) async -> APIResult<R>? {
+func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool = true, bgDelay: Double? = nil, inProgress: BoxedValue<Bool>? = nil, retryNum: Int32 = 0, log: Bool = true, silentRetries: Int = 0, interactiveRetry: Bool = true) async -> APIResult<R>? {
     let (r, attemptRetryNum): (APIResult<R>, Int32) = await PopopxConnectFailover.run(
         retries: silentRetries,
         retryNum: retryNum,
@@ -164,7 +164,8 @@ func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool 
             await chatApiSendCmd(cmd, bgTask: bgTask, bgDelay: bgDelay, retryNum: n, log: log)
         }
     )
-    if inProgress == nil || inProgress?.boxedValue == true,
+    if interactiveRetry,
+       inProgress == nil || inProgress?.boxedValue == true,
        case let .error(e) = r, let alert = retryableNetworkErrorAlert(e) {
         return await withCheckedContinuation { cont in
             showRetryAlert(
@@ -173,7 +174,7 @@ func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool 
                     cont.resume(returning: nil)
                 },
                 onRetry: {
-                    let r1: APIResult<R>? = await chatApiSendCmdWithRetry(cmd, bgTask: bgTask, bgDelay: bgDelay, inProgress: inProgress, retryNum: attemptRetryNum + 1, log: log, silentRetries: silentRetries)
+                    let r1: APIResult<R>? = await chatApiSendCmdWithRetry(cmd, bgTask: bgTask, bgDelay: bgDelay, inProgress: inProgress, retryNum: attemptRetryNum + 1, log: log, silentRetries: silentRetries, interactiveRetry: interactiveRetry)
                     cont.resume(returning: r1)
                 }
             )
@@ -1602,12 +1603,16 @@ func apiChangeConnectionUser(connId: Int64, userId: Int64) async throws -> Pendi
     if let r { throw r.unexpected } else { return nil }
 }
 
-func apiConnectPlan(connLink: String, resolveMode: PlanResolveMode = .unknown, linkOwnerSig: LinkOwnerSig? = nil, inProgress: BoxedValue<Bool>) async -> ConnectionPlanResult? {
+func apiConnectPlanRaw(connLink: String, resolveMode: PlanResolveMode = .unknown, linkOwnerSig: LinkOwnerSig? = nil, inProgress: BoxedValue<Bool>, interactiveRetry: Bool) async -> APIResult<ChatResponse1>? {
     guard let userId = ChatModel.shared.currentUser?.userId else {
         logger.error("apiConnectPlan: no current user")
         return nil
     }
-    let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectPlan(userId: userId, connLink: connLink, resolveMode: resolveMode, linkOwnerSig: linkOwnerSig), inProgress: inProgress, silentRetries: PopopxConnectFailover.maximumRetries)
+    return await chatApiSendCmdWithRetry(.apiConnectPlan(userId: userId, connLink: connLink, resolveMode: resolveMode, linkOwnerSig: linkOwnerSig), inProgress: inProgress, silentRetries: PopopxConnectFailover.maximumRetries, interactiveRetry: interactiveRetry)
+}
+
+func apiConnectPlan(connLink: String, resolveMode: PlanResolveMode = .unknown, linkOwnerSig: LinkOwnerSig? = nil, inProgress: BoxedValue<Bool>) async -> ConnectionPlanResult? {
+    let r = await apiConnectPlanRaw(connLink: connLink, resolveMode: resolveMode, linkOwnerSig: linkOwnerSig, inProgress: inProgress, interactiveRetry: true)
     if case let .result(.connectionPlan(_, connLink, planPopopxName, otherPopopxName, connPlan)) = r {
         return ConnectionPlanResult(connLink: connLink, planPopopxName: planPopopxName, otherPopopxName: otherPopopxName, connectionPlan: connPlan)
     }
@@ -1641,7 +1646,7 @@ func apiConnect(incognito: Bool, connLink: CreatedConnLink) async -> (ConnReqTyp
     return nil
 }
 
-private func apiConnectResponseAlert<R>(_ r: APIResult<R>) async {
+func apiConnectResponseAlert<R>(_ r: APIResult<R>) async {
     await MainActor.run {
         switch r.unexpected {
         case .error(.invalidConnReq):

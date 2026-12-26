@@ -626,6 +626,12 @@ private struct ActiveProfilePicker: View {
     }
 }
 
+private enum PopopxConnectScannerFollowUp {
+    case connect(PopopxScannerConnectOutcome, originalLink: String)
+    case invalidCode
+    case failure(String)
+}
+
 private struct ConnectView: View {
     @Environment(\.colorScheme) var colorScheme
     @StateObject private var connectProgressManager = ConnectProgressManager.shared
@@ -640,6 +646,7 @@ private struct ConnectView: View {
     @State var scannerPaused: Bool = false
     @State private var isProcessingScan = false
     @State private var scannerRestartToken = 0
+    @State private var pendingScannerFollowUp: PopopxConnectScannerFollowUp?
     @State private var initialScanConsumed = false
     /// The desktop pairing page scanned into this page: presented in a sheet, and any code that
     /// belongs to a different flow is handed back through `desktopHandoffText` for re-routing.
@@ -667,7 +674,9 @@ private struct ConnectView: View {
                         get: { alert != nil },
                         set: { _ in }
                     ),
-                    processQRCode: processQRCode
+                    processQRCode: processQRCode,
+                    processQRCodeAsync: processScannedQRCodeAsync,
+                    onScannerHidden: handleScannerHidden
                 )
                 PopopxScanFromPhotoButton { text in handleScannedText(text) }
                     .listRowBackground(Color.clear)
@@ -692,6 +701,7 @@ private struct ConnectView: View {
         }
         .onChange(of: alert?.id) { _, alertId in
             if alertId == nil {
+                scannerPaused = false
                 releaseScannerLock()
                 scannerRestartToken += 1
             }
@@ -875,6 +885,73 @@ private struct ConnectView: View {
         }
     }
 
+    /// Live-scanner path: keeps the scanner and its processing overlay up until the connection
+    /// plan resolves or the 15 s scanner deadline fires, then hides the scanner and reports the
+    /// result from `onScannerHidden`.
+    @MainActor private func processScannedQRCodeAsync(_ resp: Result<ScanResult, ScanError>) async {
+        switch resp {
+        case let .success(r):
+            await handleScannedTextFromScanner(r.string)
+        case let .failure(e):
+            logger.error("processQRCode QR code error: \(e.localizedDescription)")
+            pendingScannerFollowUp = .failure(PopopxScannerCopy.failureMessage(e.localizedDescription))
+            scannerPaused = true
+            showQRCodeScanner = false
+        }
+    }
+
+    @MainActor private func handleScannedTextFromScanner(_ text: String) async {
+        switch PopopxScanRouter.classify(text) {
+        case .chatLink, .opaqueChatLink, .contactName:
+            guard !ConnectProgressManager.shared.isInProgress else {
+                scannerPaused = false
+                showQRCodeScanner = false
+                releaseScannerLock()
+                return
+            }
+            let outcome = await resolvePopopxScannerConnect(text)
+            pendingScannerFollowUp = .connect(outcome, originalLink: text)
+            scannerPaused = true
+            showQRCodeScanner = false
+        case .unknown:
+            pendingScannerFollowUp = .invalidCode
+            scannerPaused = true
+            showQRCodeScanner = false
+        default:
+            handleScannedText(text)
+        }
+    }
+
+    @MainActor private func handleScannerHidden() {
+        guard let followUp = pendingScannerFollowUp else { return }
+        pendingScannerFollowUp = nil
+        switch followUp {
+        case .invalidCode:
+            scannerPaused = false
+            invalidCodeAlert()
+        case let .failure(message):
+            scannerPaused = false
+            alert = .newChatSomeAlert(alert: SomeAlert(
+                alert: mkAlert(
+                    title: LocalizedStringKey(PopopxScannerCopy.errorTitle),
+                    message: LocalizedStringKey(message)
+                ),
+                id: "processQRCode: failure"
+            ))
+        case let .connect(outcome, link):
+            handlePopopxScannerConnectOutcome(
+                outcome,
+                originalLink: link,
+                theme: theme,
+                dismiss: true,
+                cleanup: {
+                    pastedLink = ""
+                    scannerPaused = false
+                }
+            )
+        }
+    }
+
     private var connectSectionHeader: some View {
         #if POPOPX_ASSETS || SIMPLEX_ASSETS
         VStack(alignment: .leading, spacing: 0) {
@@ -921,6 +998,8 @@ struct ScannerInView: View {
     var scannerRestartToken: Binding<Int>? = nil
     var externalAlertPresented: Binding<Bool>? = nil
     let processQRCode: (_ resp: Result<ScanResult, ScanError>) -> Void
+    let processQRCodeAsync: ((_ resp: Result<ScanResult, ScanError>) async -> Void)?
+    let onScannerHidden: (() -> Void)?
     @State private var cameraAuthorizationStatus: AVAuthorizationStatus?
     @State private var scanLatch = PopopxScanLatch()
     @State private var scanAttempt = 0
@@ -928,6 +1007,30 @@ struct ScannerInView: View {
     @State private var scannerAlert: PopopxScannerErrorAlert?
     var scanMode: ScanMode = .continuous
     var placeholderBackground = Color(uiColor: .secondarySystemGroupedBackground)
+
+    init(
+        showQRCodeScanner: Binding<Bool>,
+        isProcessingScan: Binding<Bool>,
+        scannerPaused: Binding<Bool>? = nil,
+        scannerRestartToken: Binding<Int>? = nil,
+        externalAlertPresented: Binding<Bool>? = nil,
+        processQRCode: @escaping (_ resp: Result<ScanResult, ScanError>) -> Void,
+        processQRCodeAsync: ((_ resp: Result<ScanResult, ScanError>) async -> Void)? = nil,
+        onScannerHidden: (() -> Void)? = nil,
+        scanMode: ScanMode = .continuous,
+        placeholderBackground: Color = Color(uiColor: .secondarySystemGroupedBackground)
+    ) {
+        _showQRCodeScanner = showQRCodeScanner
+        _isProcessingScan = isProcessingScan
+        self.scannerPaused = scannerPaused
+        self.scannerRestartToken = scannerRestartToken
+        self.externalAlertPresented = externalAlertPresented
+        self.processQRCode = processQRCode
+        self.processQRCodeAsync = processQRCodeAsync
+        self.onScannerHidden = onScannerHidden
+        self.scanMode = scanMode
+        self.placeholderBackground = placeholderBackground
+    }
 
     private var isScannerPaused: Bool {
         (scannerPaused?.wrappedValue ?? false) || isProcessingScan || scannerAlert != nil
@@ -1028,14 +1131,17 @@ struct ScannerInView: View {
             restartScanner()
         }
         .onChange(of: showQRCodeScanner) { _, show in
+            scanGeneration &+= 1
+            scannerAlert = nil
+            scanLatch = PopopxScanLatch()
+            if isProcessingScan {
+                isProcessingScan = false
+            }
+            scanAttempt += 1
             if !show {
-                scanGeneration &+= 1
-                if isProcessingScan {
-                    isProcessingScan = false
+                DispatchQueue.main.async {
+                    onScannerHidden?()
                 }
-                scanAttempt += 1
-            } else if isProcessingScan || scannerAlert != nil {
-                resetScannerLock()
             }
         }
         .onDisappear {
@@ -1055,20 +1161,39 @@ struct ScannerInView: View {
             scanGeneration &+= 1
             let generation = scanGeneration
             isProcessingScan = true
-            processQRCode(.success(result))
-            PopopxScannerTimeout.schedule {
-                guard isProcessingScan, scanGeneration == generation, scannerAlert == nil,
-                      externalAlertPresented?.wrappedValue != true else { return }
-                scanGeneration &+= 1
-                scannerAlert = .timeout
+            if let processQRCodeAsync {
+                // The async host owns the 15 s deadline and hides the scanner itself; if it
+                // returns without hiding (or after a stale generation), re-arm below.
+                Task { @MainActor in
+                    await processQRCodeAsync(.success(result))
+                    guard isProcessingScan, scanGeneration == generation else { return }
+                    resetScannerLock()
+                }
+            } else {
+                processQRCode(.success(result))
+                PopopxScannerTimeout.schedule {
+                    guard isProcessingScan, scanGeneration == generation, scannerAlert == nil,
+                          externalAlertPresented?.wrappedValue != true else { return }
+                    scanGeneration &+= 1
+                    scannerAlert = .timeout
+                }
             }
         case let .failure(error):
             guard !isProcessingScan, scannerAlert == nil,
                   externalAlertPresented?.wrappedValue != true else { return }
             scanGeneration &+= 1
+            let generation = scanGeneration
             isProcessingScan = true
             logger.error("QR code scanner error: \(error.localizedDescription)")
-            scannerAlert = .failure(error)
+            if let processQRCodeAsync {
+                Task { @MainActor in
+                    await processQRCodeAsync(.failure(error))
+                    guard isProcessingScan, scanGeneration == generation else { return }
+                    resetScannerLock()
+                }
+            } else {
+                scannerAlert = .failure(error)
+            }
         }
     }
 
@@ -1637,15 +1762,29 @@ private func showOpenKnownGroupAlert(
 }
 
 // Spec: spec/client/navigation.md#planAndConnect
-func planAndConnect(
-    _ shortOrFullLink: String,
-    linkOwnerSig: LinkOwnerSig? = nil,
-    theme: AppTheme,
-    dismiss: Bool,
-    cleanup: (() -> Void)? = nil,
-    filterKnownContact: ((Contact) -> Void)? = nil,
-    filterKnownGroup: ((GroupInfo) -> Void)? = nil
-) {
+struct PopopxScannerResolvedConnectPlan {
+    let result: ConnectionPlanResult
+    let scannedMeshFingerprint: String?
+}
+
+enum PopopxScannerConnectOutcome {
+    case plan(PopopxScannerResolvedConnectPlan)
+    case apiError(APIResult<ChatResponse1>)
+    case timeout
+    case invalidOpaqueLink
+    case relayAddress
+    case blocked
+}
+
+private enum PopopxConnectLinkPreparation {
+    case ready(plainLink: String, scannedMeshFingerprint: String?)
+    case invalidOpaqueLink
+    case relayAddress
+}
+
+/// The one link-preparation path shared by `planAndConnect` and the scanner's awaited plan
+/// resolution: opaque invite unwrapping, binding the mesh fingerprint and the relay-address gate.
+private func preparePopopxConnectLink(_ shortOrFullLink: String) -> PopopxConnectLinkPreparation {
     // A `/i/v1/` share carries its connection address sealed inside the link, so the envelope has to
     // be opened before anything below looks at it: the classifier, the plan request and the core all
     // speak the plain address. Unwrapped here rather than at each entry point on purpose — pasted,
@@ -1656,12 +1795,7 @@ func planAndConnect(
     if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(shortOrFullLink) {
         guard let opened = PopopxOpaqueInviteCodec.uriIfOpaqueLink(shortOrFullLink),
               PopopxOpaqueInviteCodec.isConnectableOpened(opened) else {
-            cleanup?()
-            showAlert(
-                NSLocalizedString("Invite link", comment: "alert title"),
-                message: NSLocalizedString("This invite link could not be read — it may have been damaged when it was copied or sent. Ask for a new one.", comment: "alert message")
-            )
-            return
+            return .invalidOpaqueLink
         }
         let extracted = PopopxInviteMeshFingerprint.extract(from: opened)
         plainLink = extracted.cleanURI
@@ -1678,36 +1812,207 @@ func planAndConnect(
     switch strConnectTarget(plainLink) {
     case let .link(_, linkType, _):
         if linkType == .relay {
+            return .relayAddress
+        }
+    // A PopopxName falls through to apiConnectPlan, which resolves it on the
+    // core (the /_connect plan command accepts a name target, not only a link).
+    case .name, .none: break
+    }
+    return .ready(plainLink: plainLink, scannedMeshFingerprint: scannedMeshFingerprint)
+}
+
+private enum PopopxRawScannerConnectOutcome {
+    case plan(ConnectionPlanResult)
+    case apiError(APIResult<ChatResponse1>)
+    case unresolved
+}
+
+private func resolvePopopxRawScannerConnect(
+    plainLink: String,
+    linkOwnerSig: LinkOwnerSig?,
+    inProgress: BoxedValue<Bool>
+) async -> PopopxRawScannerConnectOutcome {
+    let r = await apiConnectPlanRaw(
+        connLink: plainLink,
+        linkOwnerSig: linkOwnerSig,
+        inProgress: inProgress,
+        interactiveRetry: false
+    )
+    if case let .result(.connectionPlan(_, connLink, planPopopxName, otherPopopxName, connPlan)) = r {
+        return .plan(ConnectionPlanResult(
+            connLink: connLink,
+            planPopopxName: planPopopxName,
+            otherPopopxName: otherPopopxName,
+            connectionPlan: connPlan
+        ))
+    }
+    // A .never (typing) search that matches nothing locally — or a network failure — must hold the
+    // scanner open until the shared 15 s deadline, not close it early with a network alert.
+    if case .error(.error(.notResolvedLocally)) = r { return .unresolved }
+    if let r {
+        if case let .error(e) = r,
+           retryableNetworkErrorAlert(e) != nil || getNetworkErrorAlert(e) != nil {
+            return .unresolved
+        }
+        return .apiError(r)
+    }
+    return .unresolved
+}
+
+/// Scanner-side connect plan resolution: validation and membership gate first, then the raw plan
+/// request raced against the 15 s scanner deadline. Network failures deliberately never return
+/// early: the unresolved branch sleeps until the deadline wins the race, so weak/offline network
+/// surfaces the same timeout alert as a hung request.
+func resolvePopopxScannerConnect(
+    _ shortOrFullLink: String,
+    linkOwnerSig: LinkOwnerSig? = nil
+) async -> PopopxScannerConnectOutcome {
+    let plainLink: String
+    let scannedMeshFingerprint: String?
+    switch preparePopopxConnectLink(shortOrFullLink) {
+    case .invalidOpaqueLink:
+        return .invalidOpaqueLink
+    case .relayAddress:
+        return .relayAddress
+    case let .ready(link, fingerprint):
+        plainLink = link
+        scannedMeshFingerprint = fingerprint
+    }
+    if !PopopxMembershipGate.shared.allows(.connect) { return .blocked }
+    let inProgress = BoxedValue(true)
+    let resolved = await PopopxAsyncActionGate.raceValue({
+        let raw = await resolvePopopxRawScannerConnect(
+            plainLink: plainLink,
+            linkOwnerSig: linkOwnerSig,
+            inProgress: inProgress
+        )
+        if case .unresolved = raw {
+            try? await Task.sleep(for: PopopxScannerTimeout.duration)
+        }
+        return raw
+    }, timeout: PopopxScannerTimeout.duration)
+    guard let resolved else {
+        inProgress.boxedValue = false
+        return .timeout
+    }
+    switch resolved {
+    case let .plan(result):
+        return .plan(PopopxScannerResolvedConnectPlan(result: result, scannedMeshFingerprint: scannedMeshFingerprint))
+    case let .apiError(r):
+        return .apiError(r)
+    case .unresolved:
+        inProgress.boxedValue = false
+        return .timeout
+    }
+}
+
+/// Presents the result of a scanner plan resolution after the scanner page has been dismissed.
+@MainActor
+func handlePopopxScannerConnectOutcome(
+    _ outcome: PopopxScannerConnectOutcome,
+    originalLink: String,
+    theme: AppTheme,
+    dismiss: Bool,
+    cleanup: (() -> Void)? = nil
+) {
+    switch outcome {
+    case let .plan(resolved):
+        planAndConnect(
+            originalLink,
+            theme: theme,
+            dismiss: dismiss,
+            cleanup: cleanup,
+            preResolved: resolved
+        )
+    case let .apiError(r):
+        Task {
+            await apiConnectResponseAlert(r)
+            await MainActor.run { cleanup?() }
+        }
+    case .timeout:
+        showAlert(PopopxScannerCopy.errorTitle, message: PopopxScannerCopy.timeoutMessage)
+        cleanup?()
+    case .invalidOpaqueLink:
+        showAlert(
+            NSLocalizedString("Invite link", comment: "alert title"),
+            message: NSLocalizedString("This invite link could not be read — it may have been damaged when it was copied or sent. Ask for a new one.", comment: "alert message")
+        )
+        cleanup?()
+    case .relayAddress:
+        showAlert(
+            NSLocalizedString("Relay address", comment: "alert title"),
+            message: NSLocalizedString("This is a chat relay address, it cannot be used to connect.", comment: "alert message")
+        )
+        cleanup?()
+    case .blocked:
+        cleanup?()
+    }
+}
+
+func planAndConnect(
+    _ shortOrFullLink: String,
+    linkOwnerSig: LinkOwnerSig? = nil,
+    theme: AppTheme,
+    dismiss: Bool,
+    cleanup: (() -> Void)? = nil,
+    filterKnownContact: ((Contact) -> Void)? = nil,
+    filterKnownGroup: ((GroupInfo) -> Void)? = nil,
+    preResolved: PopopxScannerResolvedConnectPlan? = nil
+) {
+    let plainLink: String
+    let scannedMeshFingerprint: String?
+    if let preResolved {
+        plainLink = ""
+        scannedMeshFingerprint = preResolved.scannedMeshFingerprint
+    } else {
+        switch preparePopopxConnectLink(shortOrFullLink) {
+        case .invalidOpaqueLink:
+            cleanup?()
+            showAlert(
+                NSLocalizedString("Invite link", comment: "alert title"),
+                message: NSLocalizedString("This invite link could not be read — it may have been damaged when it was copied or sent. Ask for a new one.", comment: "alert message")
+            )
+            return
+        case .relayAddress:
             showAlert(
                 NSLocalizedString("Relay address", comment: "alert title"),
                 message: NSLocalizedString("This is a chat relay address, it cannot be used to connect.", comment: "alert message")
             )
             cleanup?()
             return
+        case let .ready(link, fingerprint):
+            plainLink = link
+            scannedMeshFingerprint = fingerprint
         }
-    // A PopopxName falls through to apiConnectPlan, which resolves it on the
-    // core (the /_connect plan command accepts a name target, not only a link).
-    case .name, .none: break
+        // The membership gate, after the two alert-only branches above (a relay address is not a
+        // connection, and it must keep saying so). Everything below — the plan request, the contact
+        // request, the group join, the channel — is server communication, so a lapsed member stops here,
+        // before any progress bar is shown. `cleanup` is deliberately not called: the paywall presents
+        // over the caller's sheet, and when it is dismissed the user is back where they started.
+        if !PopopxMembershipGate.shared.allows(.connect) { return }
     }
-    // The membership gate, after the two alert-only branches above (a relay address is not a
-    // connection, and it must keep saying so). Everything below — the plan request, the contact
-    // request, the group join, the channel — is server communication, so a lapsed member stops here,
-    // before any progress bar is shown. `cleanup` is deliberately not called: the paywall presents
-    // over the caller's sheet, and when it is dismissed the user is back where they started.
-    if !PopopxMembershipGate.shared.allows(.connect) { return }
-    ConnectProgressManager.shared.cancelConnectProgress()
     let inProgress = BoxedValue(true)
+    if preResolved == nil {
+        ConnectProgressManager.shared.cancelConnectProgress()
+    }
     connectTask(inProgress)
-    ConnectProgressManager.shared.startConnectProgress(NSLocalizedString("Loading profile…", comment: "in progress text")) {
-        inProgress.boxedValue = false
-        cleanup?()
+    if preResolved == nil {
+        ConnectProgressManager.shared.startConnectProgress(NSLocalizedString("Loading profile…", comment: "in progress text")) {
+            inProgress.boxedValue = false
+            cleanup?()
+        }
     }
 
     func connectTask(_ inProgress: BoxedValue<Bool>) {
         Task {
-            let result = await apiConnectPlan(connLink: plainLink, linkOwnerSig: linkOwnerSig, inProgress: inProgress)
-            await MainActor.run {
-                ConnectProgressManager.shared.stopConnectProgress()
+            let result: ConnectionPlanResult?
+            if let preResolved {
+                result = preResolved.result
+            } else {
+                result = await apiConnectPlan(connLink: plainLink, linkOwnerSig: linkOwnerSig, inProgress: inProgress)
+                await MainActor.run {
+                    ConnectProgressManager.shared.stopConnectProgress()
+                }
             }
             if !inProgress.boxedValue { return }
             if let result {

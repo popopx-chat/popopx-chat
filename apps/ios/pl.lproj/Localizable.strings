@@ -10150,3 +10150,7 @@ alert title */
 "Creating your encrypted profile is taking longer than expected. Please try again." = "Tworzenie zaszyfrowanego profilu trwa dłużej niż oczekiwano. Spróbuj ponownie.";
 "This step is taking longer than expected. Please try again." = "Ten krok trwa dłużej niż oczekiwano. Spróbuj ponownie.";
 "Scanning timed out. Please try again." = "Skanowanie przekroczyło limit czasu. Spróbuj ponownie.";
+"A badge voucher you sent" = "Bon odznaki wysłany przez ciebie";
+"A Compute Credits gift card you sent" = "Karta podarunkowa na punkty obliczeniowe wysłana przez ciebie";
+"A Compute Credits red packet sent by the other person" = "Czerwona koperta punktów obliczeniowych wysłana przez drugą osobę";
+"A Compute Credits red packet you sent" = "Czerwona koperta punktów obliczeniowych wysłana przez ciebie";

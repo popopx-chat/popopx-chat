@@ -24,21 +24,71 @@ func getTopViewController() -> UIViewController? {
     return nil
 }
 
-func showShareSheet(items: [Any], completed: (() -> Void)? = nil) {
-    if let topController = getTopViewController() {
-        let activityViewController = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        if let completed = completed {
-            activityViewController.completionWithItemsHandler = { _, _, _, _ in
-                completed()
-            }
+/// Returns the top controller only when it can present right now. While a dismissal, presentation
+/// or interactive transition is in flight (including a sheet closing after scanner success), the
+/// caller must wait instead of letting `present` silently drop the alert.
+func getTopPresentableViewController() -> UIViewController? {
+    guard let top = getTopViewController(),
+          let window = top.viewIfLoaded?.window,
+          window.isKeyWindow,
+          !top.isBeingPresented,
+          !top.isBeingDismissed,
+          top.presentedViewController == nil,
+          !(top is UIAlertController),
+          !(top is OpenChatAlertViewController) else { return nil }
+    if let parent = top.parent, parent.isBeingPresented || parent.isBeingDismissed { return nil }
+    if let presenting = top.presentingViewController, presenting.isBeingDismissed || presenting.isBeingPresented { return nil }
+    if let coordinator = top.transitionCoordinator, coordinator.isAnimated { return nil }
+    return top
+}
+
+/// Retries presentation on the main queue until the top controller is no longer transitioning.
+/// UIKit refuses to present over a controller that is dismissing or presenting, and a one-shot
+/// check simply loses the alert; polling keeps the single pending controller alive instead.
+func presentWhenTopReady(
+    _ controller: UIViewController,
+    attempt: Int = 0,
+    maximumAttempts: Int = 600,
+    beforePresent: ((UIViewController) -> Void)? = nil,
+    onUnableToPresent: (() -> Void)? = nil
+) {
+    DispatchQueue.main.async {
+        if let top = getTopPresentableViewController() {
+            beforePresent?(top)
+            top.present(controller, animated: true)
+            return
         }
+        guard attempt < maximumAttempts else {
+            onUnableToPresent?()
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            presentWhenTopReady(
+                controller,
+                attempt: attempt + 1,
+                maximumAttempts: maximumAttempts,
+                beforePresent: beforePresent,
+                onUnableToPresent: onUnableToPresent
+            )
+        }
+    }
+}
+
+func showShareSheet(items: [Any], completed: (() -> Void)? = nil) {
+    guard getTopViewController() != nil else { return }
+    let activityViewController = UIActivityViewController(activityItems: items, applicationActivities: nil)
+    if let completed = completed {
+        activityViewController.completionWithItemsHandler = { _, _, _, _ in
+            completed()
+        }
+    }
+    presentWhenTopReady(activityViewController) { topController in
         // On iPad the share sheet is a popover — without an anchor UIKit throws at presentation.
         if let popover = activityViewController.popoverPresentationController {
             popover.sourceView = topController.view
             popover.sourceRect = CGRect(x: topController.view.bounds.midX, y: topController.view.bounds.midY, width: 0, height: 0)
             popover.permittedArrowDirections = []
         }
-        topController.present(activityViewController, animated: true)
     }
 }
 
@@ -65,16 +115,15 @@ func showAlert(
     buttonAction: @escaping () -> Void,
     cancelButton: Bool
 ) -> Void {
-    if let topController = getTopViewController() {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: buttonTitle, style: .default) { _ in
-            buttonAction()
-        })
-        if cancelButton {
-            alert.addAction(cancelAlertAction)
-        }
-        topController.present(alert, animated: true)
+    guard getTopViewController() != nil else { return }
+    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: buttonTitle, style: .default) { _ in
+        buttonAction()
+    })
+    if cancelButton {
+        alert.addAction(cancelAlertAction)
     }
+    presentWhenTopReady(alert)
 }
 
 func showAlert(_ a: (title: String, message: String?)) {
@@ -86,11 +135,10 @@ func showAlert(
     message: String? = nil,
     actions: () -> [UIAlertAction] = { [okAlertAction] }
 ) {
-    if let topController = getTopViewController() {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        for action in actions() { alert.addAction(action) }
-        topController.present(alert, animated: true)
-    }
+    guard getTopViewController() != nil else { return }
+    let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+    for action in actions() { alert.addAction(action) }
+    presentWhenTopReady(alert)
 }
 
 func showSheet(
@@ -99,18 +147,17 @@ func showSheet(
     actions: () -> [UIAlertAction] = { [okAlertAction] },
     sourceView: UIView? = nil  // For iPad support
 ) {
-    if let topController = getTopViewController() {
-        let sheet = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
-        for action in actions() { sheet.addAction(action) }
-
+    guard getTopViewController() != nil else { return }
+    let sheet = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
+    for action in actions() { sheet.addAction(action) }
+    let anchor = sourceView
+    presentWhenTopReady(sheet) { topController in
         // Required for iPad: Configure popover presentation
         if let popover = sheet.popoverPresentationController {
-            popover.sourceView = sourceView ?? topController.view
-            popover.sourceRect = sourceView?.bounds ?? CGRect(x: topController.view.bounds.midX, y: topController.view.bounds.midY, width: 0, height: 0)
+            popover.sourceView = anchor ?? topController.view
+            popover.sourceRect = anchor?.bounds ?? CGRect(x: topController.view.bounds.midX, y: topController.view.bounds.midY, width: 0, height: 0)
             popover.permittedArrowDirections = []
         }
-
-        topController.present(sheet, animated: true)
     }
 }
 
@@ -174,6 +221,7 @@ class OpenChatAlertViewController: UIViewController {
     private let onConfirm: (() -> Void)?
     private let onSecond: (() -> Void)?
     private static weak var activeAlert: OpenChatAlertViewController?
+    private static var pendingAlert: OpenChatAlertViewController?
     private var isFinishing = false
 
     init(
@@ -213,18 +261,28 @@ class OpenChatAlertViewController: UIViewController {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     static func claimPresentation(_ controller: OpenChatAlertViewController) -> Bool {
+        if pendingAlert != nil { return false }
         if let active = activeAlert,
            active.presentingViewController != nil || active.isBeingPresented || active.isBeingDismissed {
             return false
         }
+        pendingAlert = controller
         activeAlert = controller
         return true
+    }
+
+    static func abandonPending(_ controller: OpenChatAlertViewController) {
+        if pendingAlert === controller { pendingAlert = nil }
+        if activeAlert === controller { activeAlert = nil }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         if OpenChatAlertViewController.activeAlert === self {
             OpenChatAlertViewController.activeAlert = nil
+        }
+        if OpenChatAlertViewController.pendingAlert === self {
+            OpenChatAlertViewController.pendingAlert = nil
         }
     }
 
@@ -487,27 +545,24 @@ func showOpenChatAlert<Content: View>(
     let hostedView = hostingController.view!
     hostedView.backgroundColor = .clear
 
-    if let topVC = getTopViewController(),
-       !topVC.isBeingPresented,
-       !topVC.isBeingDismissed,
-       topVC.presentedViewController == nil,
-       !(topVC is OpenChatAlertViewController) {
-        let alertVC = OpenChatAlertViewController(
-            profileName: profileName,
-            profileFullName: profileFullName,
-            profileImage: hostedView,
-            profileBadge: profileBadge,
-            subtitle: subtitle,
-            information: information,
-            secondaryInformation: secondaryInformation,
-            cancelTitle: cancelTitle,
-            confirmTitle: confirmTitle,
-            secondTitle: secondTitle,
-            onCancel: onCancel,
-            onConfirm: onConfirm,
-            onSecond: onSecond
-        )
-        guard OpenChatAlertViewController.claimPresentation(alertVC) else { return }
-        topVC.present(alertVC, animated: true)
-    }
+    guard getTopViewController() != nil else { return }
+    let alertVC = OpenChatAlertViewController(
+        profileName: profileName,
+        profileFullName: profileFullName,
+        profileImage: hostedView,
+        profileBadge: profileBadge,
+        subtitle: subtitle,
+        information: information,
+        secondaryInformation: secondaryInformation,
+        cancelTitle: cancelTitle,
+        confirmTitle: confirmTitle,
+        secondTitle: secondTitle,
+        onCancel: onCancel,
+        onConfirm: onConfirm,
+        onSecond: onSecond
+    )
+    guard OpenChatAlertViewController.claimPresentation(alertVC) else { return }
+    presentWhenTopReady(alertVC, onUnableToPresent: {
+        OpenChatAlertViewController.abandonPending(alertVC)
+    })
 }

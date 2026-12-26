@@ -1383,18 +1383,12 @@ enum PopopxBubbleMount {
         let isChannel = chat.chatInfo.groupInfo?.isChannel == true
         let commerceContext: PopopxCommerceCardContext?
         if case let .commerce(card) = content {
-            let resolved = PopopxCommerceTarget.commerceTarget(chatType: chat.chatInfo.chatType,
-                                                               chatId: chat.chatInfo.apiId)
-            let target: PopopxCommerceTarget?
-            if isChannel {
-                if case .channel = card {
-                    target = resolved
-                } else {
-                    target = nil
-                }
-            } else {
-                target = resolved
-            }
+            let target = PopopxCommerceTarget.cardTarget(
+                for: card,
+                chatType: chat.chatInfo.chatType,
+                chatId: chat.chatInfo.apiId,
+                isChannel: isChannel
+            )
             commerceContext = PopopxCommerceCardContext(
                 target: target,
                 incoming: !ci.chatDir.sent,
