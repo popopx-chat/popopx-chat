@@ -40,6 +40,10 @@ store no profile and see no conversation.
    every ratchet step combines `sntrup761` with X25519. Disappearing messages, a biometric lock, duress
    erasure and panic wipe are built in, and pictures, video and PDF leave the device with EXIF/GPS metadata
    stripped.
+6. **C11 embedded SDK (PECS).** A small C11 core and PECS Mobile Profile for optional external hardware,
+   with UART and BLE GATT reference transports and example firmware targets. It is protocol- and
+   host/compile-verified only; hardware bring-up is pending
+   (`apps/ios/Vendor/PopopxPECSCore/`, `docs/embedded/`).
 
 ## Official ecosystem portals
 
@@ -49,6 +53,7 @@ store no profile and see no conversation.
 | Mac Node | `https://node.popopx.chat/` | self-hosting the server cluster on your own Mac |
 | Service Suite | `https://mp.popopx.chat/` | service accounts and the channel ecosystem |
 | Bot Studio | `https://bot.popopx.chat/` | running your own bots against a server you control |
+| Embedded | `https://embedded.popopx.chat/` | POPOPX Embedded: PECS C11 SDK docs and host-verified pilot (hardware bring-up pending) |
 | Security | `https://popopx.chat/security` | the security and privacy evidence page |
 | Status | `https://status.popopx.chat/` | live service status |
 
@@ -75,9 +80,22 @@ That is a deliberate trade-off, stated plainly: **short links created against th
 resolve** on this build. What you gain is that a fresh install talks to exactly one operator — the one named
 on the consent screen — and nothing else.
 
-Versions shipped from this repository: the iOS client is **1.2.0 (build 100)**
-(`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `apps/ios/POPOPX.xcodeproj/project.pbxproj`), the
-Haskell core is **7.1.2.0** (`popopx-chat.cabal:8`).
+**Upstream SimpleX interoperability note.** Because the upstream default relay presets were removed and
+POPOPX's brand and route identifiers (operator trade name, bundle/application ids, link domain and preset
+endpoints) are independent, old third-party SimpleX relay short links are **not in this build's default
+resolution scope**: a link created against a removed SimpleX relay has no default preset entry to resolve
+against and will not open the way it did on upstream builds. Connecting to a compatible relay remains
+possible by configuring it explicitly.
+
+**Current release state (2026-12-27).** The iOS source is `1.2.0` with
+`CURRENT_PROJECT_VERSION = 125` (`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in
+`apps/ios/POPOPX.xcodeproj/project.pbxproj`); iOS `1.2.0 (Build 125)` has been submitted for App Store
+Review, the store record does not resolve yet, and no public App Store link is published. Android `1.2.0
+(versionCode 394)` has a release-signed arm64-v8a APK at `https://popopx.chat/download/` (`313,056,862`
+bytes; SHA-256 `e72c1c00c5af551c379b6242be83fc2d718c82ebd236b3523e287aee3b788e9c`), with verified v2/v3
+signatures and neither `android:debuggable` nor `android:testOnly`. The GitHub release still carries an
+older debug-signed Android APK; it is not the official release-signed build. The Haskell core is
+**7.1.2.0** (`popopx-chat.cabal:8`).
 
 ## How connection works
 
@@ -103,6 +121,16 @@ is compiled unconditionally from the pinned `popopxmq` dependency, so it does no
 This kind of PQ encryption is upstream's protocol design and this fork inherits it; the evidence cited here
 is ours.
 
+### Transport layers and boundaries
+
+These are distinct transports, not interchangeable uses of the word "Bluetooth" or "radio":
+
+| Layer | Path and scope | What is in this repository | Default | Boundaries |
+|---|---|---|---|---|
+| Internet SMP queues | Store-and-forward unidirectional queues on configured relays over the Internet (optionally through a user-supplied Tor/SOCKS proxy) | Upstream SMP protocol plus POPOPX's relay presets (`src/Popopx/Chat/Operators/Presets.hs`) | Used for normal chats when a relay is configured | Requires reachable relays; relays hold queued ciphertext; not a direct peer-to-peer or offline path |
+| Near-field Cabin BLE | Phone-to-phone Bluetooth LE between nearby devices, with multi-hop forwarding | iOS MeshKit and Android `PopopxDirectMeshChat` / bridge, `Noise_XX_25519`, shared dedup | Opt-in; kill-switch defaults to **off** | Short-range local link only — not a cellular/Internet substitute across distance, and not LoRa or other long-range RF |
+| Optional external hardware adapters | Phone/SDK to an external device over the device's own link; PECS reference transports are UART and BLE GATT | PECS C11 SDK (`docs/embedded/`, `apps/ios/Vendor/PopopxPECSCore/`, `https://embedded.popopx.chat/`) and example firmware targets (ESP32-S3, Zephyr nRF52, STM32F407/H563, RP2040) | Optional; not part of normal chat | Not a radio stack: no Meshtastic protocol implementation or shipped LoRa adapter is bundled. LoRa/Meshtastic-class networks are integrator-supplied custom adapters. Hardware bring-up is pending; all hardware claims are **NOT RUN** (`docs/embedded/known-limitations.md`) |
+
 ### Offline delivery without a push dependency
 
 A message is stored on the relay queue until the app fetches it, so delivery does not require a push service
@@ -110,6 +138,9 @@ to succeed. Apple's and Google's notification channels are used only to *wake* t
 carries encrypted metadata — see [Privacy](./PRIVACY.md).
 
 ### Two channels for one contact, Bluetooth included
+
+This section covers the two phone-side paths (SMP and near-field Cabin BLE); optional external hardware
+adapters are separate and are described in the transport table above.
 
 `PopopxMessageRouter` publishes a `.dualChannel` status when a peer is reachable over more than one path
 (`apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Router/PopopxMessageRouter.swift`), and
@@ -185,6 +216,21 @@ Every server the app presets is replaceable in Settings without a rebuild, and t
 the same ones this project operates: `node.popopx.chat/` documents doing it on your own Mac. Relay keys are
 part of the address, so switching relays means new addresses for existing contacts — read the app's
 server-switch flow before migrating a live contact.
+
+## Verifiable source and release verification
+
+| What to verify | Source or entry point |
+|---|---|
+| Upstream import, protocol/crypto inheritance and audit boundary | [`FORK.md`](./FORK.md) — import `db0768c21`; SMP and double ratchet are upstream's; Trail of Bits v4.2 covers upstream only |
+| Preset topology and production-host redaction | `src/Popopx/Chat/Operators/Presets.hs`, `src/Popopx/Chat/Operators/PresetNodes.hs`, `src/Popopx/Chat.hs` (`presetDomains = []`), `scripts/ci/check-no-prod-servers.sh` |
+| Multi-channel routing and deduplication | iOS `apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Router/PopopxMessageRouter.swift` and `.../Route/PopopxMeshDeduplicator.swift`; Android `apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/mesh/PopopxOfflineQueue.kt` (`PopopxMessageRouter`) and `.../mesh/PopopxCrossChannelDedup.kt` |
+| Cabin BLE, Noise and kill switch | `apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Crypto/PopopxNoiseXX.swift`, `.../PopopxMeshUI/PopopxMeshKillSwitch.swift`, `apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/mesh/PopopxDirectMeshChat.kt`, `.../mesh/PopopxMeshBridge.kt` |
+| Mac Node pairing and local compute | `apps/ios/Shared/Features/Discover/MacNodePairingSheet.swift`, `apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Node/PopopxNodeFeedWire.swift`, `.../Node/PopopxNodeUpdateWire.swift`, `https://node.popopx.chat/` |
+| Privacy schedule negotiation | `apps/ios/Shared/Features/ChatRoom/PopopxInputBar.swift`, `apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Schedule/PopopxScheduleWire.swift` |
+| C11 embedded SDK (PECS) | `apps/ios/Vendor/PopopxPECSCore/` (pinned vendored slice; full SDK source `https://github.com/popopx-chat/popopx-embedded`), `docs/embedded/README.md`, `docs/embedded/known-limitations.md`, `docs/HARDWARE_INTEROP_TEST_PLAN.md`, `https://embedded.popopx.chat/` |
+| iOS release readiness checks | `scripts/ios/verify-release-readiness.sh` (checks ignored `Local.xcconfig`, TURN credential presence and version agreement; not an app-signature verifier) |
+| Android release signing and signature verification | `apps/multiplatform/android/build.gradle.kts`, `scripts/android/compress-and-sign-apk.sh`; verify a downloaded APK with `apksigner verify --min-sdk-version 26 --print-certs <apk>` (expected certificate SHA-256 `d15c93a420a55b8cb5b445e0da454c6a9f653e458723f5c65b0c7329f4e0be35`) |
+| Official download, byte size and SHA-256 | `https://popopx.chat/download/` — Android `1.2.0` signed APK `POPOPX-v1.2.0-arm64-release-signed.apk`, `313,056,862` bytes, SHA-256 `e72c1c00c5af551c379b6242be83fc2d718c82ebd236b3523e287aee3b788e9c`; verify with `sha256sum POPOPX-v1.2.0-arm64-release-signed.apk` (macOS: `shasum -a 256`) |
 
 ## Building from source
 

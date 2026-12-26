@@ -38,8 +38,8 @@ POPOPX Chat 1.2.0 是 iOS 与 Android 同步发布的正式版本：iOS `1.2.0 (
 | --- | --- |
 | 文件 | `POPOPX-v1.2.0-arm64-release-signed.apk` |
 | 架构 / 风味 | arm64-v8a，FOSS |
-| 文件大小 | `312,983,190` 字节 |
-| SHA-256 | `9159ca2680c6a10bad67949295995f4d52fb394a154060a83247b9e6f18efbff` |
+| 文件大小 | `313,056,862` 字节 |
+| SHA-256 | `e72c1c00c5af551c379b6242be83fc2d718c82ebd236b3523e287aee3b788e9c` |
 | 签名验证 | V1 + V2 + V3 均通过 |
 | Manifest | `android:testOnly` 与 `android:debuggable` 均不存在 |
 
@@ -88,8 +88,8 @@ POPOPX Chat 1.2.0 is the synchronized production release for iOS and Android: iO
 | --- | --- |
 | File | `POPOPX-v1.2.0-arm64-release-signed.apk` |
 | ABI / flavor | arm64-v8a, FOSS |
-| Size | `312,983,190` bytes |
-| SHA-256 | `9159ca2680c6a10bad67949295995f4d52fb394a154060a83247b9e6f18efbff` |
+| Size | `313,056,862` bytes |
+| SHA-256 | `e72c1c00c5af551c379b6242be83fc2d718c82ebd236b3523e287aee3b788e9c` |
 | Signature verification | V1 + V2 + V3 all passed |
 | Manifest | Neither `android:testOnly` nor `android:debuggable` is present |
 

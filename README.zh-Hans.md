@@ -33,6 +33,9 @@
 5. **零账号身份与硬件级防窥安全。** 默认启用后量子混合加密——每一次棘轮推进都把 `sntrup761` 与 X25519
    组合使用。阅后即焚、生物识别锁、胁迫擦除与恐慌擦除（Panic Wipe）均为内置能力，图片、视频与 PDF 离开
    设备前会剥离 EXIF / GPS 元数据。
+6. **C11 嵌入式 SDK（PECS）。** 一个面向可选外置硬件的小型 C11 核心与 PECS Mobile Profile，提供 UART 与
+   BLE GATT 参考传输及示例固件目标。目前只完成协议与主机/编译层验证，硬件联调尚未进行
+   （`apps/ios/Vendor/PopopxPECSCore/`、`docs/embedded/`）。
 
 ## 官方生态门户
 
@@ -42,6 +45,7 @@
 | Mac Node | `https://node.popopx.chat/` | 在你自己的 Mac 上自托管服务器集群 |
 | Service Suite | `https://mp.popopx.chat/` | 服务账号与频道生态 |
 | Bot Studio | `https://bot.popopx.chat/` | 在你自己控制的服务器上运行你自己的 bot |
+| Embedded | `https://embedded.popopx.chat/` | POPOPX Embedded：PECS C11 SDK 文档与主机验证试点（硬件联调待完成） |
 | 安全 | `https://popopx.chat/security` | 安全与隐私证据页 |
 | 状态 | `https://status.popopx.chat/` | 实时服务状态 |
 
@@ -64,8 +68,19 @@ serverDomains = ["example.invalid"], conditionsAcceptance = CARequired Nothing
 这是一个刻意的取舍，说清楚：在这个构建上，**针对被移除的中继创建的短链接不再可解析**。你换来的是
 一次全新安装只与一个运营方通信——同意页面上写名的那一个，此外没有别的。
 
-本仓库发布的版本：iOS 客户端为 **1.2.0 (build 100)**（`apps/ios/POPOPX.xcodeproj/project.pbxproj` 中的
-`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`），Haskell 核心为 **7.1.2.0**（`popopx-chat.cabal:8`）。
+**与上游 SimpleX 的互通说明。** 由于上游默认中继预设已被移除，且 POPOPX 的品牌与路由标识（运营方展示名、
+bundle/application id、链接域名与预设端点）相互独立，旧的 SimpleX 第三方中继短链接**不在本构建的默认解析
+范围内**：针对被移除的 SimpleX 中继创建的链接没有默认可解析的预置项，不会像在 upstream 构建上那样直接打开。
+仍可通过在设置中显式配置兼容中继来连接。
+
+**当前发布状态（2026-12-27）。** iOS 源码为 `1.2.0`，`CURRENT_PROJECT_VERSION = 125`
+（`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` 位于 `apps/ios/POPOPX.xcodeproj/project.pbxproj`）；
+iOS `1.2.0 (Build 125)` 已提交 App Store Review，商店记录目前仍无法解析，因此未公开发布商店链接。Android
+`1.2.0 (versionCode 394)` 的正式签名 arm64-v8a APK 已在 `https://popopx.chat/download/` 提供
+（`313,056,862` 字节；SHA-256
+`e72c1c00c5af551c379b6242be83fc2d718c82ebd236b3523e287aee3b788e9c`），v2/v3 签名验证通过，且不含
+`android:debuggable` 与 `android:testOnly`。GitHub Release 仍附带较早的 debug 签名 Android APK，它不是
+官方正式签名包。Haskell 核心为 **7.1.2.0**（`popopx-chat.cabal:8`）。
 
 ## 连接如何工作
 
@@ -88,12 +103,24 @@ serverDomains = ["example.invalid"], conditionsAcceptance = CARequired Nothing
 固定版本的 `popopxmq` 依赖中无条件编译进来，因此不依赖任何构建开关。这类后量子加密是上游的协议设计，
 本 fork 继承它；上面引用的证据是我们自己的。
 
+### 传输层能力分层与边界
+
+这些是彼此独立的传输层，不能把「蓝牙」或「射频」混为一谈：
+
+| 层级 | 路径与范围 | 本仓库中的实现 | 默认状态 | 边界 |
+|---|---|---|---|---|
+| 互联网 SMP 队列 | 通过已配置中继（可经用户自备 Tor/SOCKS 代理）的单向存储转发队列 | 上游 SMP 协议及 POPOPX 自己的中继预设（`src/Popopx/Chat/Operators/Presets.hs`） | 配置中继后用于普通聊天 | 需要可达中继；中继只持有队列密文；不是点对点直连，也不是离线路径 |
+| 手机间近场 Cabin BLE | 附近手机之间的蓝牙 LE 直连，支持多跳转发 | iOS MeshKit 与 Android `PopopxDirectMeshChat` / 桥接、`Noise_XX_25519`、共享去重 | 可选开启；kill-switch 默认 **关闭** | 仅限近场短距连接——不是跨距离的蜂窝/互联网替代，也不是 LoRa 等远距射频 |
+| 可选外置硬件适配 | 手机/SDK 通过设备自身链路连接外置设备；PECS 参考传输为 UART 与 BLE GATT | PECS C11 SDK（`docs/embedded/`、`apps/ios/Vendor/PopopxPECSCore/`、`https://embedded.popopx.chat/`）与示例固件目标（ESP32-S3、Zephyr nRF52、STM32F407/H563、RP2040） | 可选；不属于普通聊天路径 | 不是射频协议栈：仓库不附带 Meshtastic 协议实现或 LoRa 适配器；LoRa / Meshtastic 类链路需由集成方自行提供自定义适配器。硬件联调尚未完成，所有硬件声明均为 **NOT RUN**（`docs/embedded/known-limitations.md`） |
+
 ### 不依赖推送服务的离线投递
 
 消息会存储在中继队列上直到应用取走它，因此投递不依赖推送服务是否成功。Apple 与 Google 的通知通道只用于
 *唤醒*应用，而唤醒包携带的是加密元数据——见 [Privacy](./PRIVACY.md)。
 
 ### 一个联系人的两条通道，包含蓝牙
+
+本节只描述手机侧的两条路径（SMP 与近场 Cabin BLE）；可选外置硬件适配是独立的，见上方传输层分层表。
 
 当对端可以经多条路径到达时，`PopopxMessageRouter` 会发布 `.dualChannel` 状态
 （`apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Router/PopopxMessageRouter.swift`），其背后的 central 与
@@ -157,6 +184,21 @@ PDF 逐页重绘且不带页面信息）。文档则改用 LZFSE 容器封装—
 应用预设的每一台服务器都能在设置中替换而无需重新构建，而你可以运行的二进制就是本项目自己运营的那批：
 `node.popopx.chat/` 记录的是在你自己的 Mac 上做这件事。中继密钥是地址的一部分，因此切换中继意味着已有
 联系人要换新地址——迁移一个活跃联系人之前，应该先读应用里的切换服务器流程。
+
+## 可核验源码与发布校验
+
+| 核验对象 | 源码或入口 |
+|---|---|
+| 上游导入点、协议/密码学继承与审计边界 | [`FORK.md`](./FORK.md) — 导入点 `db0768c21`；SMP 与双棘轮继承自上游；Trail of Bits v4.2 只覆盖上游 |
+| 预设拓扑与生产主机脱敏 | `src/Popopx/Chat/Operators/Presets.hs`、`src/Popopx/Chat/Operators/PresetNodes.hs`、`src/Popopx/Chat.hs`（`presetDomains = []`）、`scripts/ci/check-no-prod-servers.sh` |
+| 多通道路由与去重 | iOS `apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Router/PopopxMessageRouter.swift` 与 `.../Route/PopopxMeshDeduplicator.swift`；Android `apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/mesh/PopopxOfflineQueue.kt`（`PopopxMessageRouter`）与 `.../mesh/PopopxCrossChannelDedup.kt` |
+| Cabin BLE、Noise 与 kill switch | `apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Crypto/PopopxNoiseXX.swift`、`.../PopopxMeshUI/PopopxMeshKillSwitch.swift`、`apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/mesh/PopopxDirectMeshChat.kt`、`.../mesh/PopopxMeshBridge.kt` |
+| Mac Node 配对与本地计算 | `apps/ios/Shared/Features/Discover/MacNodePairingSheet.swift`、`apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Node/PopopxNodeFeedWire.swift`、`.../Node/PopopxNodeUpdateWire.swift`、`https://node.popopx.chat/` |
+| 隐私日程协商 | `apps/ios/Shared/Features/ChatRoom/PopopxInputBar.swift`、`apps/ios/PopopxMeshKit/Sources/PopopxMeshKit/Schedule/PopopxScheduleWire.swift` |
+| C11 嵌入式 SDK（PECS） | `apps/ios/Vendor/PopopxPECSCore/`（固定版本的 vendored 切片；完整 SDK 源码 `https://github.com/popopx-chat/popopx-embedded`）、`docs/embedded/README.md`、`docs/embedded/known-limitations.md`、`docs/HARDWARE_INTEROP_TEST_PLAN.md`、`https://embedded.popopx.chat/` |
+| iOS 发布就绪检查 | `scripts/ios/verify-release-readiness.sh`（检查 `Local.xcconfig` 未被跟踪、TURN 凭据存在与版本一致；不是应用签名校验器） |
+| Android 发布签名与签名校验 | `apps/multiplatform/android/build.gradle.kts`、`scripts/android/compress-and-sign-apk.sh`；用 `apksigner verify --min-sdk-version 26 --print-certs <apk>` 校验下载的 APK（预期证书 SHA-256 为 `d15c93a420a55b8cb5b445e0da454c6a9f653e458723f5c65b0c7329f4e0be35`） |
+| 官方下载、字节数与 SHA-256 | `https://popopx.chat/download/` — Android `1.2.0` 正式签名 APK `POPOPX-v1.2.0-arm64-release-signed.apk`，`313,056,862` 字节，SHA-256 `e72c1c00c5af551c379b6242be83fc2d718c82ebd236b3523e287aee3b788e9c`；用 `sha256sum POPOPX-v1.2.0-arm64-release-signed.apk`（macOS：`shasum -a 256`）校验 |
 
 ## 从源码构建
 

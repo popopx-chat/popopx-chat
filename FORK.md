@@ -23,9 +23,36 @@ sponsored by, or endorsed by SimpleX Chat Ltd.
 
 ## What was changed
 
-The changes so far are a **name and identifier rebranding** (`simplex` → `popopx`,
-`SimpleX` → `POPOPX`), not a functional rewrite of the protocol or the cryptography. In
-summary:
+The first stage was a **name and identifier rebranding** (`simplex` → `popopx`,
+`SimpleX` → `POPOPX`). It is not a functional rewrite of the upstream protocol or
+cryptography: the SMP queue protocol, the double ratchet, the post-quantum hybrid default
+(`sntrup761` + X25519) and the wire protocol are inherited from SimpleX Chat at import point
+`db0768c21` (2026-11-11). On top of that base, later stages added POPOPX-specific modules that
+are **not** part of upstream:
+
+- **Multi-channel message routing and deduplication** — `PopopxMessageRouter` and
+  `PopopxSharedMessageDeduplicator` on iOS, `PopopxMessageRouter` (`PopopxOfflineQueue.kt`) and
+  `PopopxCrossChannelDedup` on Android, race SMP queue delivery against the near-field BLE
+  path and keep one shared delivery ledger.
+- **Cabin offline Bluetooth** — an opt-in, default-off BLE mesh (Noise_XX_25519 handshake,
+  multi-hop forwarding, queued offline sends) for nearby phones with no relay, handing back to
+  SMP when the network returns.
+- **Mac Node local compute** — signed `PPXNODE1-…` QR pairing between the phone and a Mac, an
+  encrypted command channel bound to one user-chosen chat, and explicit approve/snooze before
+  the Mac executes high-risk actions.
+- **Privacy schedule negotiation** — redacted free/busy time-slot exchange inside the encrypted
+  conversation (`PopopxScheduleWire`), with signed receipts and EventKit calendar writes.
+- **C11 embedded SDK** — the PECS Mobile Profile / POPOPX Embedded SDK and its vendored
+  `PopopxPECSCore` identity-eligibility slice: a C11 codebase with UART and BLE GATT reference
+  transports and example firmware targets, host/compile-verified only, with hardware bring-up
+  still pending.
+
+The source paths and verification entry points are listed in
+[`README.md`](./README.md#verifiable-source-and-release-verification). Upstream's Trail of Bits
+assessment covers upstream SimpleX Chat v4.2 only and does **not** automatically cover these
+downstream modules (see the audit boundary below).
+
+The rebranding pass itself is summarised as:
 
 1. **Identifiers** — iOS bundle ids, App Group, keychain access group, team id, Android
    `applicationId`, notification-channel and preference-store ids, macOS `bundleID`,
@@ -50,8 +77,9 @@ summary:
    name from the build tree instead of hard-coding it.
 
 5. **Download links** (2026-11-13) — every user-facing link that pointed at an APK asset now points at
-   the Google Play listing, because this fork had no APK at the time (see "What is still unset"; the
-   v1.2.0 release now attaches a debug-signed arm64 APK). 25 URLs in
+   the Google Play listing, because this fork had no APK at the time (see "What is still unset";
+   the GitHub v1.2.0 release still attaches an older debug-signed arm64 APK, while the official
+   release-signed Android 1.2.0 APK is published at `https://popopx.chat/download/`). 25 URLs in
    README, `docs/DOWNLOADS.md`, the three `docs/lang/*/README.md` and 8 website pages. This leaves pages
    that show a Play badge next to a badge still labelled "APK"; relabelling or removing those is a copy
    decision, not a wire one. The three places that then still named upstream's APK were
@@ -834,39 +862,59 @@ replaced is `git show 056aff908:PRIVACY.md`. The release record is
 `CHANGELOG-POPOPX.md` and replaced upstream's file of that name
 (`git show 056aff908:CHANGELOG.md`).
 
-What remains below is not an undecided attribution — it is infrastructure this fork does not have
-yet. Before any build of this fork is distributed:
+**Current status (re-measured 2026-12-27).** The infrastructure described as missing in the
+2026-11 entries below is no longer all missing, and the dated sentences that follow are kept as
+history rather than current claims:
 
-- **No service is operated *by this fork* — except that `popopx.chat` is now in use anyway.** Ruled
-  2026-11-13: the domain is used before its infrastructure is complete, and the gap is recorded rather
-  than held. Since items 8 and 9 and the website pass, every self-declaration and every live link in the
-  site, the app display copy, the SDKs, the Flatpak metainfo and the docs names `popopx.chat`, and the
-  contact is `chat@popopx.chat`. One thing is still missing on that host and it is a silent-to-loud
-  failure to fix there, not in code: neither `.well-known/apple-app-site-association` nor
-  `.well-known/assetlinks.json` is served — both answered 404 again when re-measured 2026-11-15, while the
-  TLS name mismatch this bullet used to report was retired the day before (see the certificate item under
-  "Link claims are inert" below). So universal
-  links and `autoVerify` cannot be claimed by an installed app yet, link unescaping falls back to the
-  scheme, and the dependency's served `assetlinks.json` stopped being the mismatched half of the pair on
-  2026-11-14 — its fingerprints are ours now (see "the other half of the pair" under the signing identity
-  below). It still verifies nothing: the debug-signed GitHub APK is not the Play-signed build those
-  fingerprints describe. The relay presets and the directory/badge service
-  still name infrastructure SimpleX Chat Ltd operates, because a preset needs their key material and
-  `example.invalid` relays have none published yet. `chat@popopx.chat` is unverified rather than known dead:
-  measured 2026-11-17, no MX record is published for the domain (`dig +short MX popopx.chat` is empty
-  while `dig +short A popopx.chat` answers `43.129.4.33` and the site there answers `200`), and the
-  host's SMTP behaviour was not measured - an A-record fallback may accept mail. So nothing here claims
-  the address is dead, and nothing here promises it is read either.
-- **Android APK.** The `v1.2.0` tag job (`build-android` in `.github/workflows/build.yml`) builds a
-  **debug-signed, arm64-v8a FOSS APK** and attaches it to the GitHub release as
-  `popopx-android-arm64-v8a-debug.apk`. It is not release-signed and does not read the release signing
-  key; the release build type still has no `signingConfig`. `scripts/ci/android/release-apk.sh` still
-  downloads **upstream's** release APK and verifies its signing certificate for the emulator smoke
-  test, and `scripts/popopx-chat-reproduce-builds-android.sh` still reproduces upstream's APK, not
-  ours. The gradle release names (`popopx-arm64-v8a.apk`, `popopx-armv7a.apk`) remain local-only until
-  a release signing config is wired. Ruled 2026-11-13: the documentation links point at the stores
-  (item 5 above) — but note that our Play listing is itself not published yet, so those links 404
-  *for us* until it is.
+- **Official sites and independent preset deployment.** Five official domains answer `200`:
+  `popopx.chat` (main site, policies, downloads and security), `node.popopx.chat` (Mac Node
+  self-hosting), `mp.popopx.chat` (Service Suite), `bot.popopx.chat` (Bot Studio) and
+  `embedded.popopx.chat` (POPOPX Embedded / PECS C11 SDK); `status.popopx.chat` serves live
+  status. The upstream default relay presets have been removed. `src/Popopx/Chat/Operators/Presets.hs`
+  declares only the POPOPX operator; the public tree carries `example.invalid` placeholders and
+  `src/Popopx/Chat.hs:108` has `presetDomains = []`. Production node lists are injected at build
+  time from git-ignored private material, and `scripts/ci/check-no-prod-servers.sh` rejects
+  production host literals in tracked files. Both
+  `https://popopx.chat/.well-known/apple-app-site-association` and
+  `https://popopx.chat/.well-known/assetlinks.json` now answer `200`; the AASA names
+  `PDBA6XRBQT.com.popopxchat.popopx`, but `assetlinks.json` still lists only the 2026-11-14 key
+  fingerprint `3A:7F:67:1A:8F:21:D3:93:6D:46:78:DE:1D:4F:0E:29:C3:DF:9E:35:2A:CB:26:0D:02:6A:DD:0C:17:FA:4C:CB`,
+  which does **not** match the certificate that signs the published Android APK (`d15c93a4…`
+  below). Android `autoVerify` App Links therefore cannot be claimed for the published APK until
+  `assetlinks.json` is updated. `chat@popopx.chat` still has no published MX record and no
+  OpenPGP key (last measured 2026-11-17); delivery is not claimed to be verified or monitored.
+- **iOS.** `1.2.0 (Build 125)` has been submitted for App Store Review; as of 2026-12-27 the
+  store lookup still returns no record (`resultCount: 0`), so no public App Store link is published.
+  Source version settings are `MARKETING_VERSION = 1.2.0` and `CURRENT_PROJECT_VERSION = 125`
+  (`apps/ios/POPOPX.xcodeproj/project.pbxproj`).
+- **Android APK.** Android `1.2.0 (versionCode 394)` is **release-signed** (FOSS, arm64-v8a,
+  Android 8.0+) and published at `https://popopx.chat/download/` as
+  `POPOPX-v1.2.0-arm64-release-signed.apk`:
+  - size: `313,056,862` bytes; SHA-256:
+    `e72c1c00c5af551c379b6242be83fc2d718c82ebd236b3523e287aee3b788e9c`
+    (the download page prints this value and the check `sha256sum POPOPX-v1.2.0-arm64-release-signed.apk`);
+  - signature: single signer, certificate DN `CN=POPOPX, OU=Release, O=POPOPX, C=US`, RSA 4096,
+    certificate SHA-256 `d15c93a420a55b8cb5b445e0da454c6a9f653e458723f5c65b0c7329f4e0be35`;
+    `apksigner verify --min-sdk-version 26` reports verified v2 and v3 signatures (v1 is not
+    required at minSdk 26; v4 is off);
+  - manifest: neither `android:testOnly` nor `android:debuggable` is present.
+
+  The release build type sets `isDebuggable = false`, rejects `testOnly` release manifests, and
+  signs through `scripts/android/compress-and-sign-apk.sh` (`zipalign -p -f 4` + `apksigner
+  sign`) when release signing properties are supplied. What remains true from the earlier
+  record: the GitHub `v1.2.0` release job (`build-android` in `.github/workflows/build.yml`)
+  still builds and attaches an older **debug-signed** `popopx-android-arm64-v8a-debug.apk`, which
+  is not the official release-signed build; `scripts/ci/android/release-apk.sh` still downloads
+  **upstream's** APK for the emulator smoke test; and
+  `scripts/popopx-chat-reproduce-builds-android.sh` still reproduces upstream's APK, not
+  POPOPX's. No Google Play or F-Droid listing is published; the official APK is a sideload
+  download.
+
+*Historical record (2026-11-13–27).* Earlier revisions of this section recorded that the fork
+had no APK, that the `v1.2.0` tag job produced only a debug-signed APK, that the release build
+type had no `signingConfig`, and that `.well-known` answered `404`. Those measurements were
+accurate when taken; they are superseded by the status above.
+
 - **The bug-report address is ours.** Every holder of `github.com/simplex-chat/simplex-chat/issues`
   moved to our repository on 2026-11-13, once our own tracker existed (`fork:false`, issues enabled) -
   the earlier hold was written as "until our own is set up". Holders: the desktop startup dialog
@@ -1103,6 +1151,11 @@ yet. Before any build of this fork is distributed:
     2026-11-13 — `website/` by item 10 above (`9996634ee`), the workflow with it — and that removal took
     the six `website/src/.well-known/` files, which were this repository's only copy of the association
     work. What answers on these domains is a different deployment, described next.
+  - *Dated historical record; superseded 2026-12-27.* The measurements in the next sub-bullets
+    describe 2026-11-12–15. The fork now serves the five official domains and both `.well-known`
+    files on `popopx.chat` answer `200`; see the current status under "What is still unset"
+    above, including the note that `assetlinks.json` is still out of sync with the release
+    signing certificate.
   - *Measured 2026-11-12, corrected by a closer look on 2026-11-13.* `popopx.chat` is registered
     (Namecheap) and resolves to `43.129.40.33` — identically from 1.1.1.1, 8.8.8.8 and 9.9.9.9, unlike
     `simplex.chat`, which answers a different address per resolver on this network, so these records are real
@@ -1119,7 +1172,8 @@ yet. Before any build of this fork is distributed:
       `assetlinks.json` with `com.popopxchat.popopx` and the single release-certificate fingerprint
       `3A:7F:67:1A…FA:4C:CB`, plus a README naming the source of every value) — they are not in this git
       tree, which holds no copy since `website/` was removed, so copying them into the served root is the
-      remaining step. Both still answer `404` until that is done.
+      remaining step. Both answered `404` at that measurement; as of 2026-12-27 both answer
+      `200` (see current status above).
     - **The certificate blocker cleared the day this paragraph was written; the paragraph measured the old
       one.** Two Let's Encrypt YR1 certificates are installed, one per name pair: `CN=popopx.chat` with
       `DNS:popopx.chat, DNS:www.popopx.chat` (`notBefore` 2026-11-13 04:04:23Z, `notAfter` 2027-02-11) and
@@ -1141,10 +1195,13 @@ yet. Before any build of this fork is distributed:
       be `application/octet-stream`. `assetlinks.json` is stricter: exactly one path, `200`,
       `application/json`, no redirect and no HTML error page, and Android reads it before it will verify
       `autoVerify` for `com.popopxchat.popopx`.
-    - **Nothing is published under `/.well-known/` on either name** — each returns the PHP application's 404
-      HTML page. Re-measured 2026-11-14: `apple-app-site-association`, `assetlinks.json` on `popopx.chat` and
-      `assetlinks.json` on `www.popopx.chat` are all `404` while `/` on the same three hosts is `200`, so this
-      is a missing location, not a missing certificate. The copies that existed here
+    - **At the 2026-11-14 measurement nothing was published under `/.well-known/` on either name** — each
+      returned the PHP application's 404 HTML page. That measurement is superseded: both files now
+      answer `200` on `popopx.chat`, although `assetlinks.json` still lists the older 2026-11-14
+      certificate fingerprint and does not match the certificate that signs the published APK (see
+      current status above). Re-measured 2026-11-14: `apple-app-site-association`, `assetlinks.json` on `popopx.chat` and
+      `assetlinks.json` on `www.popopx.chat` were all `404` while `/` on the same three hosts was `200`, so at
+      that time it was a missing location, not a missing certificate. The copies that existed here
       (`website/src/.well-known/`, six files) were never served from this tree either, and left with it on
       2026-11-13. The dependency's copies are served only by a relay, and no relay answers HTTPS at all yet
       (`https://smp1.example.invalid/.well-known/assetlinks.json` failed to connect on the same measurement), so
@@ -1213,15 +1270,24 @@ yet. Before any build of this fork is distributed:
     popopx-release -out popopx-release.p12`, and the certificate read back out of that container has the
     digest above (this LibreSSL rejects the `file:` scheme on `-passin`/`-passout` with "Error reading
     password from BIO", so pass it as `env:`). Gradle then needs a `signingConfig` reading
-    `storeFile`/`storePassword`/`keyAlias = "popopx-release"`. Nothing reads
-    it yet — the v1.2.0 tag job publishes a **debug-signed** APK, and
-    `apps/multiplatform/android/build.gradle.kts` still carries no release `signingConfig` (measured
-    2026-11-27). **Losing this key pair loses the signature**: an update
-    signed with a different certificate is refused, and with Play App Signing the upload key can be rotated
-    but this is the digest F-Droid and any sideloaded install trust — back it up off this machine before the
-    first release-signed APK, where Play App Signing's and F-Droid's own fingerprints join this same array.
-    The 2026-11-15 release #56 shipped no APK; the v1.2.0 APK is debug-signed, so this deadline still has
-    not passed.
+    `storeFile`/`storePassword`/`keyAlias = "popopx-release"`. **Dated record (measured
+    2026-11-27):** at that time nothing read it, the v1.2.0 tag job published a debug-signed APK,
+    and `apps/multiplatform/android/build.gradle.kts` carried no release `signingConfig`; release
+    #56 shipped no APK. **Superseded 2026-12-26/27:** Android `1.2.0 (versionCode 394)` is now
+    release-signed and published at `https://popopx.chat/download/`. The certificate that signs
+    that APK has DN `CN=POPOPX, OU=Release, O=POPOPX, C=US` and SHA-256
+    `d15c93a420a55b8cb5b445e0da454c6a9f653e458723f5c65b0c7329f4e0be35` (RSA 4096); it is **not**
+    the 2026-11-14 key whose fingerprint is quoted above. The live
+    `https://popopx.chat/.well-known/assetlinks.json` still lists only
+    `3A:7F:67:1A:…:4C:CB`, so it is out of sync with the published APK and Android `autoVerify`
+    cannot be claimed until that file is updated. `build.gradle.kts` now refuses `testOnly` release
+    manifests and signs through injected signing properties / `compress-and-sign-apk.sh` when
+    release material is supplied; the GitHub `v1.2.0` asset remains an older debug-signed APK.
+    **Losing the signing key pair loses the signature**: an update signed with a different
+    certificate is refused, and with Play App Signing the upload key can be rotated but the release
+    certificate digest is what sideloaded installs and any future F-Droid build trust — back it up
+    off this machine. Play and F-Droid fingerprints are not yet published because neither listing
+    exists.
     Ship route: popopxmq `25d7213d` = tag `popopx-pin-4` was the pin at the time, our pin moved with it (`cabal.project:24`,
     `scripts/nix/sha256map.nix:2`). The hash came from the command that file's own generator calls
     (`nix-prefetch-git --fetch-submodules`, per `scripts/nix/update-sha256.awk`), and the method was proven
@@ -1281,8 +1347,10 @@ yet. Before any build of this fork is distributed:
   published it to the site root, so removing it changes nothing that was ever served. What still makes link
   handling inert is one thing, not two: the certificate now covers the domain — measured 2026-11-13, the leaf
   is `CN=popopx.chat` (Let's Encrypt) with `DNS:popopx.chat, DNS:www.popopx.chat` in the SAN — while
-  `/.well-known/apple-app-site-association`, `/.well-known/assetlinks.json` and the `www` copy of the first all
-  answer 404.
+  `/.well-known/apple-app-site-association`, `/.well-known/assetlinks.json` and the `www` copy of the first
+  all answered 404 at that 2026-11-13 measurement. Superseded 2026-12-27: both files now answer `200` on
+  `popopx.chat`, though `assetlinks.json` still lists a certificate fingerprint that does not match the
+  release-signed APK (see current status above).
 - **Our own relay hosts are now claimed by the iOS app (`*.example.invalid`, 2026-11-14, #33 item 2 executed).**
   `apps/ios/POPOPX (iOS).entitlements` went from 5 to 7 `applinks` rows: `applinks:*.example.invalid` and its
   `?mode=developer` twin, added as the pair `*.simplex.im` already carries (`tools/r7/r33_2_applinks.py`).
@@ -1328,7 +1396,13 @@ yet. Before any build of this fork is distributed:
     `fastlane/metadata/android/en-US/full_description.txt:2` keeps the citation and the link but now says the
     November 2022 Trail of Bits assessment covers the upstream project this app is forked from and is not an
     audit of this fork. The audit was of SimpleX Chat v4.2, so presenting it as POPOPX's own would be a
-    misattribution, and dropping the link alone would leave an uncited claim. Only `en-US` exists under
+    misattribution, and dropping the link alone would leave an uncited claim. The audit boundary is
+    unchanged and explicit: the SMP protocol, double ratchet and post-quantum hybrid default are
+    inherited from SimpleX upstream at import point `db0768c21`, but the 2022 Trail of Bits assessment
+    of SimpleX Chat v4.2 is **not** an audit of this fork and does not automatically cover
+    POPOPX-added modules — multi-channel routing and deduplication, Cabin offline Bluetooth, Mac Node,
+    privacy schedule negotiation, or the C11 embedded SDK. No third-party audit of those downstream
+    modules is claimed. Only `en-US` exists under
     `fastlane/metadata/android/`, and this was the sole holder of that slug in the tree besides
     `README.md:20`, which already named `simplex.chat`.
   - **A6's follow-up, ruled the same day as 品牌更新 and executed as `e338bbcdd`: the rest of that store
@@ -1350,8 +1424,12 @@ yet. Before any build of this fork is distributed:
   `ProtocolServersView`). Those figures are the tree as this pass measured it; these two records naming the
   URL raises the live count above 31. A later ruling can move the holders as one unit; nothing here claims the
   paths resolve.
-- **Store links 404.** Every `market://` / `details?id=com.popopxchat.popopx` / App Store URL in
-  this repository names an app record that does not exist yet.
+- **Store links 404 (status 2026-12-27).** No App Store, Google Play or F-Droid record resolves
+  yet. iOS `1.2.0 (Build 125)` has been submitted for App Store Review, but the store lookup still
+  returns zero results, so no store link is published; Android `1.2.0 (versionCode 394)` is
+  distributed as the release-signed sideload APK from `https://popopx.chat/download/`, not through
+  Play. Every `market://` / `details?id=com.popopxchat.popopx` / App Store URL stored in this
+  repository therefore still names a record that does not exist yet.
 - **Everything that ships an image is either ours or is still upstream's, and the line is drawn by the
   bytes.** Measured 2026-11-15 on `23e22c439` against `db0768c21`, at the same path or at the brand-restored
   one: of **1562** tracked image files, **911** are POPOPX's bytes and **651** are byte-identical to upstream's.
@@ -1388,7 +1466,7 @@ service and the directory rows are still upstream-operated; the badge *purchase 
 | --- | --- | --- |
 | badge service contact (an SMP relay + its key, in one address) | `src/Popopx/Chat.hs:73` | **silent**: TLS fingerprint mismatch, retried forever |
 | notification servers preset (`ntf://<key>@ntf1/2/3.example.invalid,…onion:5226` — this fork's own cluster since 2026-11-23, keys supplied by the operator) | `src/Popopx/Chat/Library/Commands.hs:166-168` | **silent**: same class. This was the one upstream preset still enabled in the client until it moved — the SMP/XFTP presets in `Chat.hs` were emptied, these were not. Kept populated on purpose: the list is a plain `[NtfServer]` (`Controller.hs:275`, and nothing downstream forces `NonEmpty` — in the dependency, `popopxmq:src/Popopx/Messaging/Agent/NtfSubSupervisor.hs:591` `getNtfServer` returns `Nothing` for the empty list at its `:595`, and the call site `popopxmq:src/Popopx/Messaging/Agent.hs:3273` then fails token registration with `PROHIBITED` at `:3284`), so emptying it would be implementable but only costs push, exactly like the relays cost messaging. It moves with them |
-| which stored relays count as "presets" | `src/Popopx/Chat.hs:102` `presetDomains = [".simplex.im"]` — `.simplexonflux.com` went with the deleted Flux operator, and `.example.invalid` is **deliberately absent**: adding it would force our port-less preset rows onto 443, where this cluster serves the web site, not SMP (see `CHANGELOG.md`) | **silent**: keyed on the host suffix, so renamed relays stop matching any stored row |
+| which stored relays count as "presets" | `src/Popopx/Chat.hs:108` `presetDomains = []` (re-measured 2026-12-27; the earlier entry `src/Popopx/Chat.hs:102` `presetDomains = [".simplex.im"]` records the 2026-11 state) — `.simplexonflux.com` went with the deleted Flux operator, upstream and third-party relay presets have since been removed, and `.example.invalid` is **deliberately absent**: adding it would force our port-less preset rows onto 443, where this cluster serves the web site, not SMP (see `CHANGELOG.md`) | **silent**: keyed on the host suffix, so renamed relays stop matching any stored row |
 | shared directory listing | the page that read it, `website/src/js/directory.jsc:1` (`/data/`, filter at `:149`), was deleted with `website/` on 2026-11-13; the server half is `apps/popopx-directory-service` and its `src/Directory/Listing.hs:93-96` still records the pair | **silent-empty**: the fetch fails and the page shows no results |
 | badge embed allow-list | `apps/popopx-badge-service/web/src/embed.ts:56`, inside `trustedHost` (`:46-57`) | **silent**: the widget refuses an origin outside `simplex.chat`/`.simplex.chat` and renders blank |
 | badge purchase links | iOS `apps/ios/Shared/Views/Badges/BadgeStore.swift:36`, desktop/Android `apps/multiplatform/common/src/commonMain/kotlin/chat/popopx/common/views/badges/BadgeStore.kt:53-55` | **visible**: left `badges.simplex.chat` on 2026-11-25 for this fork's own site. iOS opens `https://popopx.chat` and reaches no payment page at all — badge purchase in the App Store build is StoreKit (`badgeProductIds` in the same file, `PopopxStoreKitManager.swift`), and a browser-out link to a page that can offer external token payment is exactly the §3.1.1 exposure this removes. Desktop and Android keep the return-hint form (`?app=true` / `?app=desktop`). Measured 2026-11-25 with `curl --noproxy '*'`: `https://popopx.chat` and both `?app=` forms answer `200` (the same 125,159-byte page). What is **not** there yet is a checkout: `popopx.chat/badge` answers `404`, and `node.popopx.chat/badge` serves the Mac Node SPA, whose bundle contains no `/badge` route and never reads `app=` — so every one of these links lands on the site, not on a purchase |
@@ -1487,9 +1565,21 @@ the release of another. In order:
    open database keeps working. The policy documents stop publishing an inventory of cluster
    hostnames.
 
-Still ahead, in no particular order: the App Store submission of 1.2.0; a per-build TURN credential
-supply a release engineer can audit without reading the tree; and the disclosure infrastructure the
-policy documents now describe as not yet deployed — a working mail route, a published key, and a live
+6. **POPOPX architecture additions** (2026-11-26 → 2026-12-26). On top of upstream's protocol
+   and cryptography, the fork added multi-channel message routing and shared deduplication
+   (`PopopxMessageRouter`, `PopopxSharedMessageDeduplicator`, `PopopxCrossChannelDedup`), Cabin
+   offline Bluetooth mesh, Mac Node pairing/local compute, privacy schedule negotiation
+   (`PopopxScheduleWire`), and the C11 embedded SDK (`PopopxPECSCore` / PECS). It also moved
+   Android release signing to the official release certificate and published the signed 1.2.0
+   APK on `popopx.chat/download/`. None of these additions is covered by upstream's Trail of Bits
+   v4.2 audit.
+
+Still ahead, in no particular order: the App Store review outcome for 1.2.0 (Build 125 was
+submitted and the store record does not resolve yet as of 2026-12-27); synchronising
+`https://popopx.chat/.well-known/assetlinks.json` with the certificate that signs the published
+Android APK; a per-build TURN credential supply a release engineer can audit without reading the
+tree; independent audits of the POPOPX-added modules; and the disclosure infrastructure the policy
+documents now describe as not yet deployed — a working mail route, a published key, and a live
 `security.txt`.
 
 ## Obtaining the source
@@ -1514,7 +1604,12 @@ checksums in `<tag>-popopx-chat/_sha256sums`.
 
 The Android script reproduces upstream's APK, not ours: `REPO_NAME`, `REPO`, `SIMPLEX_REPO` and
 `SIMPLEX_KEY` (the signing certificate fingerprint) name upstream's artefacts, which is why they keep
-upstream's spelling, and the fork's GitHub APK is debug-signed, so this script does not verify it. It
+upstream's spelling. It verifies neither the fork's GitHub release asset (an older debug-signed APK)
+nor the official release-signed APK published at `https://popopx.chat/download/`. To verify the
+official APK, compare its SHA-256 with the value on that page (`sha256sum
+POPOPX-v1.2.0-arm64-release-signed.apk` or `shasum -a 256`) and check its signature with `apksigner
+verify --min-sdk-version 26 --print-certs POPOPX-v1.2.0-arm64-release-signed.apk` (expected
+certificate SHA-256 `d15c93a420a55b8cb5b445e0da454c6a9f653e458723f5c65b0c7329f4e0be35`). It
 raises `kernel.pid_max` through sudo or doas,
 builds `aarch64` and `armv7a` (override with `ARCHES`), and compares the rebuilt APK once
 `apksigcopier` has copied upstream's signature onto it. No workflow calls it; it is run by hand.
