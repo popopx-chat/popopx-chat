@@ -15,7 +15,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.rememberPopopxMeshTurnOn
@@ -149,7 +148,6 @@ fun PopopxOnboardingNetwork(chatModel: ChatModel) {
                   )
                 } else {
                   RelayReadyRow(
-                    host = serverOperators.value.firstOrNull()?.serverDomains?.firstOrNull(),
                     compact = compact,
                     onOpen = openOperators
                   )
@@ -232,7 +230,7 @@ private fun RelayPickerRow(selected: Int, total: Int, onOpen: () -> Unit) {
 
 /** The single-operator state: a status line rather than a "1 / 1" picker, still leading to the same sheet. */
 @Composable
-private fun RelayReadyRow(host: String?, compact: Boolean, onOpen: () -> Unit) {
+private fun RelayReadyRow(compact: Boolean, onOpen: () -> Unit) {
   Row(
     Modifier
       .fillMaxWidth()
@@ -248,9 +246,11 @@ private fun RelayReadyRow(host: String?, compact: Boolean, onOpen: () -> Unit) {
         style = PopopxTypeScale.headline,
         color = popopxOnboardingLabel()
       )
-      if (host != null) {
-        Text(host, style = PopopxTypeScale.subheadline, color = popopxOnboardingSecondary(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-      }
+      Text(
+        stringResource(MR.strings.popopx_e2e_encryption_row_label),
+        style = PopopxTypeScale.subheadline,
+        color = popopxOnboardingSecondary()
+      )
     }
     Spacer(Modifier.width(PopopxSpace.xs))
     PopopxOnboardingChip(stringResource(MR.strings.onboarding_v2_relay_auto_routing))

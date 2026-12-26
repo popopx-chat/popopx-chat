@@ -867,7 +867,7 @@ fun ServersErrorFooter(errStr: String) {
     )
     TextIconSpaced()
     Text(
-      errStr,
+      popopxSanitizeUserFacingText(errStr),
       color = MaterialTheme.colors.secondary,
       lineHeight = 18.sp,
       fontSize = 14.sp
@@ -891,7 +891,7 @@ fun ServersWarningFooter(warnStr: String) {
     )
     TextIconSpaced()
     Text(
-      warnStr,
+      popopxSanitizeUserFacingText(warnStr),
       color = MaterialTheme.colors.secondary,
       lineHeight = 18.sp,
       fontSize = 14.sp

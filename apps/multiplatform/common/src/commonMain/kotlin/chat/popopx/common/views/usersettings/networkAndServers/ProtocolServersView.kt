@@ -40,6 +40,7 @@ fun ModalData.YourServersView(
   rhId: Long?
 ) {
   val testing = remember { mutableStateOf(false) }
+  var revealServers by remember { mutableStateOf(false) }
   // The last relay latency round, held here so every SMP row and the re-test row read one answer
   // rather than each starting a probe. PopopxRelayLatency keeps at most one round in flight, so two
   // screens opened at once cannot double-probe the same relays.
@@ -58,6 +59,7 @@ fun ModalData.YourServersView(
   Box {
     ColumnWithScrollBar {
       AppBarTitle(stringResource(MR.strings.your_servers))
+      PopopxRevealRow(revealed = revealServers, onToggle = { revealServers = !revealServers })
       YourServersViewLayout(
         scope,
         userServers,
@@ -71,7 +73,8 @@ fun ModalData.YourServersView(
         rhId,
         testing,
         latencyProbes,
-        latencyProbing
+        latencyProbing,
+        revealServers
       )
     }
 
@@ -93,7 +96,8 @@ fun YourServersViewLayout(
   rhId: Long?,
   testing: MutableState<Boolean>,
   latencyProbes: MutableState<Map<String, PopopxRelayProbe>>,
-  latencyProbing: MutableState<Boolean>
+  latencyProbing: MutableState<Boolean>,
+  revealServers: Boolean = false
 ) {
   val duplicateHosts = findDuplicateHosts(serverErrors.value)
 
@@ -103,7 +107,7 @@ fun YourServersViewLayout(
       SectionView(generalGetString(MR.strings.chat_relays)) {
         userServers.value[operatorIndex].chatRelays.forEachIndexed { i, relay ->
           if (relay.deleted) return@forEachIndexed
-          ChatRelayViewLink(relay, duplicateRelayAddresses) {
+          ChatRelayViewLink(relay, duplicateRelayAddresses, revealed = revealServers) {
             navigateToChatRelayView(userServers, serverErrors, serverWarnings, operatorIndex, i, relay, rhId)
           }
         }
@@ -121,7 +125,8 @@ fun YourServersViewLayout(
               srv = server,
               serverProtocol = ServerProtocol.SMP,
               duplicateHosts = duplicateHosts,
-              probes = latencyProbes.value
+              probes = latencyProbes.value,
+              revealed = revealServers
             )
           }
         }
@@ -155,7 +160,8 @@ fun YourServersViewLayout(
             ProtocolServerViewLink(
               srv = server,
               serverProtocol = ServerProtocol.XFTP,
-              duplicateHosts = duplicateHosts
+              duplicateHosts = duplicateHosts,
+              revealed = revealServers
             )
           }
         }
@@ -351,7 +357,8 @@ fun ProtocolServerViewLink(
   // null = this screen has no latency view for the row (the operator screens, xftp). An empty map is
   // different: it means there are no readings, which is what a closed proxy gate looks like, and the
   // row must still say 不可测 rather than say nothing.
-  probes: Map<String, PopopxRelayProbe>? = null
+  probes: Map<String, PopopxRelayProbe>? = null,
+  revealed: Boolean = false
 ) {
   val address = parseServerAddress(srv.server)
   when {
@@ -360,7 +367,7 @@ fun ProtocolServerViewLink(
     else -> ShowTestStatus(srv)
   }
   Spacer(Modifier.padding(horizontal = 4.dp))
-  val text = address?.hostnames?.firstOrNull() ?: srv.server
+  val text = popopxSettingsServerDisplay(srv.server, revealed)
   if (srv.enabled) {
     Text(text, color = MaterialTheme.colors.onBackground, maxLines = 1, style = TextStyle(textDirection = TextDirection.Ltr))
   } else {
@@ -418,7 +425,7 @@ private suspend fun testServers(
     val msg = failures.joinToString("\n")
     AlertManager.shared.showAlertMsg(
       title = generalGetString(MR.strings.smp_servers_test_failed),
-      text = generalGetString(MR.strings.smp_servers_test_some_failed) + "\n" + msg
+      text = popopxSanitizeUserFacingText(generalGetString(MR.strings.smp_servers_test_some_failed) + "\n" + msg)
     )
   }
 }

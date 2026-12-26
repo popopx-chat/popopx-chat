@@ -48,6 +48,7 @@ import chat.popopx.common.embedded.popopxPecsPushDatagram
 import chat.popopx.common.embedded.popopxRevokeEmbeddedDevice
 import chat.popopx.common.embedded.rememberPopopxPecsBle
 import chat.popopx.common.mesh.PopopxRadioReadiness
+import chat.popopx.common.model.popopxSanitizeUserFacingText
 import chat.popopx.common.mesh.rememberPopopxMeshRadioGate
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.TAG
@@ -553,7 +554,7 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
             modifier = Modifier.padding(top = PopopxSpace.xs),
           )
           false -> Text(
-            String.format(stringResource(MR.strings.embedded_push_failed), "${record.lanAddress}:${record.port}"),
+            String.format(stringResource(MR.strings.embedded_push_failed), popopxSanitizeUserFacingText("${record.lanAddress}:${record.port}")),
             style = PopopxTypeScale.caption,
             color = MaterialTheme.colors.error,
             modifier = Modifier.padding(top = PopopxSpace.xs),
@@ -653,7 +654,7 @@ fun PopopxEmbeddedDeviceDetailSheet(deviceId: String, close: () -> Unit) {
               modifier = Modifier.padding(top = PopopxSpace.xs),
             )
             false -> Text(
-              String.format(stringResource(MR.strings.embedded_push_failed), "${record.lanAddress}:${record.port}"),
+              String.format(stringResource(MR.strings.embedded_push_failed), popopxSanitizeUserFacingText("${record.lanAddress}:${record.port}")),
               style = PopopxTypeScale.caption,
               color = MaterialTheme.colors.error,
               modifier = Modifier.padding(top = PopopxSpace.xs),

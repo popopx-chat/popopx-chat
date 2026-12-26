@@ -568,6 +568,20 @@ fun GroupMemberInfoLayout(
       SectionDividerSpaced()
     }
 
+    val conn = member.activeConn
+    if (conn != null) {
+      SectionView {
+        InfoRow(
+          stringResource(MR.strings.popopx_e2e_encryption_row_label),
+          stringResource(
+            if (conn.connPQEnabled) MR.strings.popopx_e2e_quantum_resistant_value
+            else MR.strings.popopx_e2e_standard_value
+          )
+        )
+      }
+      SectionDividerSpaced()
+    }
+
     if (member.contactLink != null) {
       SectionView(stringResource(MR.strings.address_section_title)) {
         // The QR and the share carry the sealed code: a member address names its SMP host in
@@ -610,16 +624,6 @@ fun GroupMemberInfoLayout(
       } else {
         InfoRow(stringResource(MR.strings.role_in_group), member.memberRole.text(isChannel = groupInfo.isChannel))
       }
-      val relayLink = member.relayLink
-      if (relayLink != null) {
-        InfoRow(stringResource(MR.strings.info_row_relay_link), String.format(generalGetString(MR.strings.via_relay_hostname), hostFromRelayLink(relayLink)))
-      }
-      val relayAddress = groupRelay?.userChatRelay?.address
-      if (relayAddress != null) {
-        InfoRow(stringResource(MR.strings.info_row_relay_address), String.format(generalGetString(MR.strings.via_relay_hostname), hostFromRelayLink(relayAddress)))
-        val clipboard = LocalClipboardManager.current
-        ShareRelayAddressButton { clipboard.shareText(popopxChatLink(relayAddress)) }
-      }
       if (groupRelay?.relayStatus == RelayStatus.Rejected) {
         InfoRow(stringResource(MR.strings.member_info_status), stringResource(MR.strings.member_info_relay_status_rejected_by_operator))
       }
@@ -630,62 +634,13 @@ fun GroupMemberInfoLayout(
         else stringResource(MR.strings.relay_section_footer_subscriber)
       )
     }
-    if (cStats != null) {
-      SectionDividerSpaced()
-      SectionView(title = stringResource(MR.strings.conn_stats_section_title_servers)) {
-        val subStatus = cStats.subStatus
-        if (subStatus != null) {
-          SectionItemView({
-            AlertManager.shared.showAlertMsg(
-              generalGetString(MR.strings.network_status),
-              subStatus.statusExplanation
-            )
-          }) {
-            SubStatusRow(subStatus)
-          }
-        }
-        SwitchAddressButton(
-          disabled = cStats.rcvQueuesInfo.any { it.rcvSwitchStatus != null } || !member.sendMsgEnabled,
-          switchAddress = switchMemberAddress
-        )
-        if (cStats.rcvQueuesInfo.any { it.rcvSwitchStatus != null }) {
-          AbortSwitchAddressButton(
-            disabled = cStats.rcvQueuesInfo.any { it.rcvSwitchStatus != null && !it.canAbortSwitch } || !member.sendMsgEnabled,
-            abortSwitchAddress = abortSwitchMemberAddress
-          )
-        }
-        val rcvServers = cStats.rcvQueuesInfo.map { it.rcvServer }
-        if (rcvServers.isNotEmpty()) {
-          PopopxServers(stringResource(MR.strings.receiving_via), rcvServers)
-        }
-        val sndServers = cStats.sndQueuesInfo.map { it.sndServer }
-        if (sndServers.isNotEmpty()) {
-          PopopxServers(stringResource(MR.strings.sending_via), sndServers)
-        }
-      }
-    } else if (!connectionLoaded && memberConnected) {
-      SectionDividerSpaced()
-      SectionView(title = stringResource(MR.strings.conn_stats_section_title_servers)) {
-        // the status is set from the same receiving queues as the servers below, so it is reserved with them
-        SectionItemView {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(MR.strings.network_status))
-            Icon(painterResource(MR.images.ic_info), stringResource(MR.strings.network_status), tint = MaterialTheme.colors.secondary)
-          }
-        }
-        SwitchAddressButton(disabled = true, switchAddress = {})
-        PopopxServers(stringResource(MR.strings.receiving_via), emptyList())
-        PopopxServers(stringResource(MR.strings.sending_via), emptyList())
-      }
-    }
-
     val connFailedErr = member.activeConn?.connFailedErr
     if (connFailedErr != null) {
       SectionDividerSpaced()
       SectionView(title = stringResource(MR.strings.info_row_connection_failed), icon = painterResource(MR.images.ic_warning), iconTint = Color.Red, leadingIcon = true) {
         SectionItemView {
           Text(
-            connFailedErr,
+            popopxSanitizeUserFacingText(connFailedErr),
             color = MaterialTheme.colors.secondary
           )
         }
@@ -832,17 +787,6 @@ fun DeleteMemberMessagesButton(onClick: () -> Unit) {
     click = onClick,
     textColor = Color.Red,
     iconColor = Color.Red,
-  )
-}
-
-@Composable
-fun ShareRelayAddressButton(onClick: () -> Unit) {
-  SettingsActionItem(
-    painterResource(MR.images.ic_share_filled),
-    stringResource(MR.strings.share_relay_address),
-    onClick,
-    iconColor = MaterialTheme.colors.primary,
-    textColor = MaterialTheme.colors.primary,
   )
 }
 

@@ -106,7 +106,7 @@ fun ProtocolServerView(
                   if (failure != null) {
                     AlertManager.shared.showAlertMsg(
                       title = generalGetString(MR.strings.smp_servers_test_failed),
-                      text = failure.localizedDescription
+                      text = popopxSanitizeUserFacingText(failure.localizedDescription)
                     )
                   }
                 }
@@ -135,13 +135,14 @@ private fun ProtocolServerLayout(
   testServer: () -> Unit,
   onDelete: () -> Unit,
 ) {
+  var revealServers by remember { mutableStateOf(false) }
   ColumnWithScrollBar {
     AppBarTitle(stringResource(if (serverProtocol == ServerProtocol.XFTP) MR.strings.xftp_server else MR.strings.smp_server))
-
+    PopopxRevealRow(revealed = revealServers, onToggle = { revealServers = !revealServers })
     if (server.value.preset) {
-      PresetServer(server, testing, testServer)
+      PresetServer(server, testing, testServer, revealServers)
     } else {
-      CustomServer(server, testing, testServer, onDelete, serverProtocol, userServers)
+      CustomServer(server, testing, testServer, onDelete, serverProtocol, userServers, revealServers)
     }
     SectionBottomSpacer()
   }
@@ -151,12 +152,13 @@ private fun ProtocolServerLayout(
 private fun PresetServer(
   server: MutableState<UserServer>,
   testing: Boolean,
-  testServer: () -> Unit
+  testServer: () -> Unit,
+  revealed: Boolean = false
 ) {
   SectionView(stringResource(MR.strings.smp_servers_preset_address)) {
     SelectionContainer {
       Text(
-        server.value.server,
+        popopxSettingsServerDisplay(server.value.server, revealed),
         Modifier.padding(start = DEFAULT_PADDING, top = 5.dp, end = DEFAULT_PADDING, bottom = 10.dp),
         style = TextStyle(
           fontFamily = FontFamily.Monospace, fontSize = 16.sp,
@@ -176,7 +178,8 @@ fun CustomServer(
   testServer: () -> Unit,
   onDelete: (() -> Unit)?,
   serverProtocol: ServerProtocol? = null,
-  userServers: MutableState<List<UserOperatorServers>>? = null
+  userServers: MutableState<List<UserOperatorServers>>? = null,
+  revealed: Boolean = false
 ) {
   val serverAddress = remember { mutableStateOf(server.value.server) }
   val valid = remember { derivedStateOf { parseServerAddress(serverAddress.value)?.valid == true } }
@@ -209,7 +212,7 @@ fun CustomServer(
     ServerRolesSection(server, op?.smpRoles ?: ServerRoles.noOperatorDefault)
   }
 
-  if (valid.value) {
+  if (valid.value && revealed) {
     SectionDividerSpaced()
     SectionView(stringResource(MR.strings.smp_servers_add_to_another_device)) {
       QRCode(serverAddress.value, small = true)

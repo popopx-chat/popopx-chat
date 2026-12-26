@@ -3058,7 +3058,7 @@ private fun OwnerChannelRelayBar(
             {
               AlertManager.shared.showAlertMsg(
                 title = generalGetString(MR.strings.relay_connection_failed),
-                text = failedErr
+                text = popopxSanitizeUserFacingText(failedErr)
               )
             }
           } else null
@@ -3168,13 +3168,16 @@ private fun SubscriberChannelRelayBar(
               {
                 AlertManager.shared.showAlertMsg(
                   title = generalGetString(MR.strings.relay_connection_failed),
-                  text = failedErr
+                  text = popopxSanitizeUserFacingText(failedErr)
                 )
               }
             } else null
           ) {
             Text(
-              String.format(generalGetString(MR.strings.via_relay_hostname), host?.let { popopxDisplayServerHost(it) } ?: m.chatViewName),
+              String.format(
+                generalGetString(MR.strings.via_relay_hostname),
+                host?.let { popopxDisplayServerHost(it) } ?: popopxSanitizeUserFacingText(m.chatViewName)
+              ),
               color = MaterialTheme.colors.secondary,
               fontSize = 12.sp
             )

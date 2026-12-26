@@ -150,7 +150,7 @@ private fun RelayMemberRow(member: GroupMember, statusText: String) {
     Spacer(Modifier.width(2.dp))
     Column(Modifier.weight(1f)) {
       Text(
-        member.chatViewName,
+        popopxSanitizeUserFacingText(member.chatViewName),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         color = MaterialTheme.colors.onBackground

@@ -129,8 +129,6 @@ private suspend fun planAndConnectTask(
   if (!inProgress.value) { return completable }
   if (result != null) {
     val (connectionLink, planPopopxName, otherPopopxName, connectionPlan) = result
-    val target = strConnectTarget(shortOrFullLink.trim())
-    val linkText = if (target is ConnectTarget.Link) "<br><br><u>${target.linkText}</u>" else ""
     // the name can also resolve to the other kind; its type picks the verb, its short form the label and target
     val connectOtherLink = otherPopopxName?.shortStr
     val connectOtherButton = otherPopopxName?.let {
@@ -156,7 +154,7 @@ private suspend fun planAndConnectTask(
             askCurrentOrIncognitoProfileAlert(
               chatModel, rhId, connectionLink, connectionPlan, close,
               title = generalGetString(MR.strings.connect_via_invitation_link),
-              text = generalGetString(MR.strings.profile_will_be_sent_to_contact_sending_link) + linkText,
+              text = generalGetString(MR.strings.profile_will_be_sent_to_contact_sending_link),
               connectDestructive = false,
               cleanup = cleanup,
               ownerVerification = connectionPlan.invitationLinkPlan.ownerVerification,
@@ -167,7 +165,7 @@ private suspend fun planAndConnectTask(
           askCurrentOrIncognitoProfileAlert(
             chatModel, rhId, connectionLink, connectionPlan, close,
             title = generalGetString(MR.strings.connect_plan_connect_to_yourself),
-            text = generalGetString(MR.strings.connect_plan_this_is_your_own_one_time_link) + linkText,
+            text = generalGetString(MR.strings.connect_plan_this_is_your_own_one_time_link),
             connectDestructive = true,
             cleanup = cleanup,
           )
@@ -186,7 +184,7 @@ private suspend fun planAndConnectTask(
           } else {
             AlertManager.privacySensitive.showAlertMsg(
               generalGetString(MR.strings.connect_plan_already_connecting),
-              generalGetString(MR.strings.connect_plan_you_are_already_connecting_via_this_one_time_link) + linkText,
+              generalGetString(MR.strings.connect_plan_you_are_already_connecting_via_this_one_time_link),
               hostDevice = hostDevice(rhId),
             )
             cleanup()
@@ -225,7 +223,7 @@ private suspend fun planAndConnectTask(
             askCurrentOrIncognitoProfileAlert(
               chatModel, rhId, connectionLink, connectionPlan, close,
               title = generalGetString(MR.strings.connect_via_contact_link),
-              text = generalGetString(MR.strings.profile_will_be_sent_to_contact_sending_link) + linkText,
+              text = generalGetString(MR.strings.profile_will_be_sent_to_contact_sending_link),
               connectDestructive = false,
               cleanup,
               ownerVerification = connectionPlan.contactAddressPlan.ownerVerification,
@@ -238,7 +236,7 @@ private suspend fun planAndConnectTask(
           askCurrentOrIncognitoProfileAlert(
             chatModel, rhId, connectionLink, connectionPlan, close,
             title = generalGetString(MR.strings.connect_plan_connect_to_yourself),
-            text = generalGetString(MR.strings.connect_plan_this_is_your_own_popopx_address) + linkText,
+            text = generalGetString(MR.strings.connect_plan_this_is_your_own_popopx_address),
             connectDestructive = true,
             cleanup = cleanup,
             connectOtherButton = connectOtherButton,
@@ -250,7 +248,7 @@ private suspend fun planAndConnectTask(
           askCurrentOrIncognitoProfileAlert(
             chatModel, rhId, connectionLink, connectionPlan, close,
             title = generalGetString(MR.strings.connect_plan_repeat_connection_request),
-            text = generalGetString(MR.strings.connect_plan_you_have_already_requested_connection_via_this_address) + linkText,
+            text = generalGetString(MR.strings.connect_plan_you_have_already_requested_connection_via_this_address),
             connectDestructive = true,
             cleanup = cleanup,
             connectOtherButton = connectOtherButton,
@@ -323,7 +321,7 @@ private suspend fun planAndConnectTask(
             askCurrentOrIncognitoProfileAlert(
               chatModel, rhId, connectionLink, connectionPlan, close,
               title = generalGetString(MR.strings.connect_via_group_link),
-              text = generalGetString(MR.strings.you_will_join_group) + linkText,
+              text = generalGetString(MR.strings.you_will_join_group),
               connectDestructive = false,
               cleanup = cleanup,
               ownerVerification = connectionPlan.groupLinkPlan.ownerVerification,
@@ -337,7 +335,7 @@ private suspend fun planAndConnectTask(
           if (filterKnownGroup != null) {
             filterKnownGroup(groupInfo)
           } else {
-            ownGroupLinkConfirmConnect(chatModel, rhId, connectionLink, linkText, connectionPlan, groupInfo, close, cleanup, planPopopxName = planPopopxName, connectOtherButton = connectOtherButton, connectOtherLink = connectOtherLink)
+            ownGroupLinkConfirmConnect(chatModel, rhId, connectionLink, connectionPlan, groupInfo, close, cleanup, planPopopxName = planPopopxName, connectOtherButton = connectOtherButton, connectOtherLink = connectOtherLink)
           }
         }
         GroupLinkPlan.ConnectingConfirmReconnect -> {
@@ -345,7 +343,7 @@ private suspend fun planAndConnectTask(
           askCurrentOrIncognitoProfileAlert(
             chatModel, rhId, connectionLink, connectionPlan, close,
             title = generalGetString(MR.strings.connect_plan_repeat_join_request),
-            text = generalGetString(MR.strings.connect_plan_you_are_already_joining_the_group_via_this_link) + linkText,
+            text = generalGetString(MR.strings.connect_plan_you_are_already_joining_the_group_via_this_link),
             connectDestructive = true,
             cleanup = cleanup,
             connectOtherButton = connectOtherButton,
@@ -359,18 +357,18 @@ private suspend fun planAndConnectTask(
             if (groupInfo.businessChat == null) {
               AlertManager.privacySensitive.showAlertMsg(
                 generalGetString(MR.strings.connect_plan_group_already_exists),
-                String.format(generalGetString(MR.strings.connect_plan_you_are_already_joining_the_group_vName), groupInfo.displayName) + linkText
+                String.format(generalGetString(MR.strings.connect_plan_you_are_already_joining_the_group_vName), groupInfo.displayName)
               )
             } else {
               AlertManager.privacySensitive.showAlertMsg(
                 generalGetString(MR.strings.connect_plan_chat_already_exists),
-                String.format(generalGetString(MR.strings.connect_plan_you_are_already_connecting_to_vName), groupInfo.displayName) + linkText
+                String.format(generalGetString(MR.strings.connect_plan_you_are_already_connecting_to_vName), groupInfo.displayName)
               )
             }
           } else {
             AlertManager.privacySensitive.showAlertMsg(
               generalGetString(MR.strings.connect_plan_already_joining_the_group),
-              generalGetString(MR.strings.connect_plan_you_are_already_joining_the_group_via_this_link) + linkText,
+              generalGetString(MR.strings.connect_plan_you_are_already_joining_the_group_via_this_link),
               hostDevice = hostDevice(rhId),
             )
           }
@@ -644,7 +642,6 @@ fun ownGroupLinkConfirmConnect(
   chatModel: ChatModel,
   rhId: Long?,
   connectionLink: CreatedConnLink,
-  linkText: String,
   connectionPlan: ConnectionPlan?,
   groupInfo: GroupInfo,
   close: (() -> Unit)?,
@@ -688,7 +685,7 @@ fun ownGroupLinkConfirmConnect(
   } else {
     AlertManager.privacySensitive.showAlertDialogButtonsColumn(
       title = generalGetString(MR.strings.connect_plan_join_your_group),
-      text = String.format(generalGetString(MR.strings.connect_plan_this_is_your_link_for_group_vName), groupInfo.displayName) + linkText,
+      text = String.format(generalGetString(MR.strings.connect_plan_this_is_your_link_for_group_vName), groupInfo.displayName),
       buttons = {
         Column {
           // Open group

@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.popopx.common.model.ChatModel
+import chat.popopx.common.model.POPOPX_MASKED_SERVER
+import chat.popopx.common.model.popopxSanitizeUserFacingText
 import chat.popopx.common.platform.ColumnWithScrollBar
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.call.parseRTCIceServers
@@ -98,6 +100,7 @@ fun RTCServersLayout(
   saveRTCServers: () -> Unit,
   editOn: () -> Unit,
 ) {
+  var revealServers by remember { mutableStateOf(false) }
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.your_ICE_servers))
     Column(
@@ -149,6 +152,7 @@ fun RTCServersLayout(
             }
           }
         } else {
+          PopopxRevealRow(revealed = revealServers, onToggle = { revealServers = !revealServers })
           Surface(
             modifier = Modifier
               .height(160.dp)
@@ -161,7 +165,7 @@ fun RTCServersLayout(
               Modifier.verticalScroll(rememberScrollState())
             ) {
               Text(
-                userRTCServersStr.value,
+                if (revealServers) userRTCServersStr.value else maskIceServers(userRTCServersStr.value),
                 Modifier
                   .padding(vertical = 5.dp, horizontal = 7.dp),
                 style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp),
@@ -205,3 +209,21 @@ private fun howToButton() {
     )
   }
 }
+
+
+private fun maskIceServers(raw: String): String =
+  raw.lines().joinToString("\n") { line ->
+    val trimmed = line.trim()
+    if (trimmed.isEmpty()) {
+      line
+    } else if ("://" in trimmed) {
+      popopxSanitizeUserFacingText(line)
+    } else {
+      val separator = trimmed.indexOf(':')
+      if (separator > 0 && trimmed.substring(0, separator).all { it.isLetterOrDigit() || it in "+-." }) {
+        trimmed.substring(0, separator) + ":" + POPOPX_MASKED_SERVER
+      } else {
+        popopxSanitizeUserFacingText(line)
+      }
+    }
+  }

@@ -54,7 +54,7 @@ fun PopopxNameView(
         val (newV, reason) = res
         // show the reason on a manual run, or on an inconclusive auto run (state stayed null)
         if (reason != null && (manual || newV == null)) {
-          AlertManager.shared.showAlertMsg(generalGetString(MR.strings.popopx_name_not_verified), reason)
+          AlertManager.shared.showAlertMsg(generalGetString(MR.strings.popopx_name_not_verified), popopxSanitizeUserFacingText(reason))
         }
       }
     }

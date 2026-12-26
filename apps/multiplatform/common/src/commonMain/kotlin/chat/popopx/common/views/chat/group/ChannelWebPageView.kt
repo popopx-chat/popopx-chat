@@ -111,11 +111,13 @@ private fun ChannelWebPageLayout(
   save: () -> Unit
 ) {
   val clipboard = LocalClipboardManager.current
+  val revealRelays = rememberSaveable { mutableStateOf(false) }
   ColumnWithScrollBar {
     AppBarTitle(stringResource(if (isChannel) MR.strings.channel_webpage else MR.strings.group_webpage))
 
-    val embedCode = embedCode(groupRelays, groupInfo)
-    if (embedCode != null) {
+    val rawEmbedCode = embedCode(groupRelays, groupInfo, revealed = true)
+    if (rawEmbedCode != null) {
+      val embedCode = embedCode(groupRelays, groupInfo, revealed = revealRelays.value) ?: rawEmbedCode
       SectionTextFooter(stringResource(MR.strings.webpage_info))
       SectionDividerSpaced()
 
@@ -128,8 +130,12 @@ private fun ChannelWebPageLayout(
             overflow = TextOverflow.Ellipsis
           )
         }
+        PopopxRevealRow(
+          revealed = revealRelays.value,
+          onToggle = { revealRelays.value = !revealRelays.value }
+        )
         SectionItemView({
-          clipboard.setText(AnnotatedString(embedCode))
+          clipboard.setText(AnnotatedString(rawEmbedCode))
           showToast(generalGetString(MR.strings.copied))
         }) {
           Icon(painterResource(MR.images.ic_content_copy), null, tint = MaterialTheme.colors.primary)
@@ -170,11 +176,11 @@ private fun ChannelWebPageLayout(
   }
 }
 
-private fun embedCode(groupRelays: List<GroupRelay>, groupInfo: GroupInfo): String? {
+private fun embedCode(groupRelays: List<GroupRelay>, groupInfo: GroupInfo, revealed: Boolean = false): String? {
   val pg = groupInfo.groupProfile.publicGroup ?: return null
   val relayDomains = groupRelays.mapNotNull { it.relayCap.webDomain }
   if (relayDomains.isEmpty()) return null
-  val domains = relayDomains.joinToString(",")
+  val domains = if (revealed) relayDomains.joinToString(",") else relayDomains.joinToString(",") { POPOPX_MASKED_SERVER }
   return """<div data-popopx-channel-preview
   data-channel-link="${pg.groupLink}"
   data-channel-id="${pg.publicGroupId}"

@@ -39,7 +39,7 @@ import chat.popopx.common.model.ChatController.chatModel
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.PresentedServersSummary
 import chat.popopx.common.model.RemoteHostInfo
-import chat.popopx.common.model.popopxDisplayServer
+import chat.popopx.common.model.popopxSettingsServerDisplay
 import chat.popopx.common.model.SMPServerSubs
 import chat.popopx.common.model.SMPServerSummary
 import chat.popopx.common.model.SMPTotals
@@ -177,7 +177,7 @@ private fun serverAddress(server: String): String {
 }
 
 @Composable
-private fun SMPServerView(srvSumm: SMPServerSummary, statsStartedAt: Instant, rh: RemoteHostInfo?) {
+private fun SMPServerView(srvSumm: SMPServerSummary, statsStartedAt: Instant, rh: RemoteHostInfo?, revealed: Boolean = false) {
   SectionItemView(
     click = {
       ModalManager.start.showCustomModal { close ->
@@ -191,7 +191,7 @@ private fun SMPServerView(srvSumm: SMPServerSummary, statsStartedAt: Instant, rh
     }
   ) {
     Text(
-      popopxDisplayServer(srvSumm.smpServer),
+      popopxSettingsServerDisplay(srvSumm.smpServer, revealed),
       style = TextStyle(textDirection = TextDirection.Ltr),
       modifier = Modifier.weight(10f, fill = true)
     )
@@ -218,12 +218,12 @@ private fun SessionActiveColor(): Color {
 }
 
 @Composable
-private fun SMPServersListView(servers: List<SMPServerSummary>, statsStartedAt: Instant, header: String? = null, footer: String? = null, rh: RemoteHostInfo?) {
+private fun SMPServersListView(servers: List<SMPServerSummary>, statsStartedAt: Instant, header: String? = null, footer: String? = null, rh: RemoteHostInfo?, revealed: Boolean = false) {
   val sortedServers = servers.sortedWith(compareBy<SMPServerSummary> { !it.hasSubs }
     .thenBy { serverAddress(it.smpServer) })
 
   SectionView(header) {
-    sortedServers.map { svr -> SMPServerView(srvSumm = svr, statsStartedAt = statsStartedAt, rh = rh) }
+    sortedServers.map { svr -> SMPServerView(srvSumm = svr, statsStartedAt = statsStartedAt, rh = rh, revealed = revealed) }
   }
   if (footer != null) {
     SectionTextFooter(
@@ -252,7 +252,7 @@ fun prettySize(sizeInKB: Long): String {
 }
 
 @Composable
-private fun XFTPServerView(srvSumm: XFTPServerSummary, statsStartedAt: Instant, rh: RemoteHostInfo?) {
+private fun XFTPServerView(srvSumm: XFTPServerSummary, statsStartedAt: Instant, rh: RemoteHostInfo?, revealed: Boolean = false) {
   SectionItemView(
     click = {
       ModalManager.start.showCustomModal { close ->
@@ -266,7 +266,7 @@ private fun XFTPServerView(srvSumm: XFTPServerSummary, statsStartedAt: Instant, 
     }
   ) {
     Text(
-      popopxDisplayServer(srvSumm.xftpServer),
+      popopxSettingsServerDisplay(srvSumm.xftpServer, revealed),
       style = TextStyle(textDirection = TextDirection.Ltr),
       modifier = Modifier.weight(10f, fill = true)
     )
@@ -288,11 +288,11 @@ private fun XFTPServerInProgressIcon(srvSumm: XFTPServerSummary) {
 }
 
 @Composable
-private fun XFTPServersListView(servers: List<XFTPServerSummary>, statsStartedAt: Instant, header: String? = null, rh: RemoteHostInfo?) {
+private fun XFTPServersListView(servers: List<XFTPServerSummary>, statsStartedAt: Instant, header: String? = null, rh: RemoteHostInfo?, revealed: Boolean = false) {
   val sortedServers = servers.sortedBy { serverAddress(it.xftpServer) }
 
   SectionView(header) {
-    sortedServers.map { svr -> XFTPServerView(svr, statsStartedAt, rh) }
+    sortedServers.map { svr -> XFTPServerView(svr, statsStartedAt, rh, revealed) }
   }
 }
 
@@ -532,11 +532,11 @@ fun DetailedXFTPStatsLayout(stats: AgentXFTPServerStatsData, statsStartedAt: Ins
 }
 
 @Composable
-fun XFTPServerSummaryLayout(summary: XFTPServerSummary, statsStartedAt: Instant, rh: RemoteHostInfo?) {
+fun XFTPServerSummaryLayout(summary: XFTPServerSummary, statsStartedAt: Instant, rh: RemoteHostInfo?, revealed: Boolean = false) {
   SectionView(generalGetString(MR.strings.server_address)) {
     SelectionContainer {
       Text(
-        summary.xftpServer,
+        popopxSettingsServerDisplay(summary.xftpServer, revealed),
         Modifier.padding(start = DEFAULT_PADDING, top = 5.dp, end = DEFAULT_PADDING, bottom = 10.dp),
         style = TextStyle(
           fontFamily = FontFamily.Monospace, fontSize = 16.sp,
@@ -560,11 +560,11 @@ fun XFTPServerSummaryLayout(summary: XFTPServerSummary, statsStartedAt: Instant,
 }
 
 @Composable
-fun SMPServerSummaryLayout(summary: SMPServerSummary, statsStartedAt: Instant, rh: RemoteHostInfo?) {
+fun SMPServerSummaryLayout(summary: SMPServerSummary, statsStartedAt: Instant, rh: RemoteHostInfo?, revealed: Boolean = false) {
   SectionView(generalGetString(MR.strings.server_address)) {
     SelectionContainer {
       Text(
-        summary.smpServer,
+        popopxSettingsServerDisplay(summary.smpServer, revealed),
         Modifier.padding(start = DEFAULT_PADDING, top = 5.dp, end = DEFAULT_PADDING, bottom = 10.dp),
         style = TextStyle(
           fontFamily = FontFamily.Monospace, fontSize = 16.sp,
@@ -610,7 +610,9 @@ fun ModalData.SMPServerSummaryView(
         hostDevice(rh?.remoteHostId),
         bottomPadding = bottomPadding
       )
-      SMPServerSummaryLayout(summary, statsStartedAt, rh)
+      var revealServers by remember { mutableStateOf(false) }
+      PopopxRevealRow(revealed = revealServers, onToggle = { revealServers = !revealServers })
+      SMPServerSummaryLayout(summary, statsStartedAt, rh, revealServers)
     }
   }
 }
@@ -686,7 +688,9 @@ fun ModalData.XFTPServerSummaryView(
           bottomPadding = bottomPadding
         )
       }
-      XFTPServerSummaryLayout(summary, statsStartedAt, rh)
+      var revealServers by remember { mutableStateOf(false) }
+      PopopxRevealRow(revealed = revealServers, onToggle = { revealServers = !revealServers })
+      XFTPServerSummaryLayout(summary, statsStartedAt, rh, revealServers)
     }
   }
 }
@@ -695,6 +699,7 @@ fun ModalData.XFTPServerSummaryView(
 fun ModalData.ServersSummaryView(rh: RemoteHostInfo?, serversSummary: MutableState<PresentedServersSummary?>) {
   ColumnWithScrollBar {
     var showUserSelection by remember { mutableStateOf(false) }
+    var revealServers by remember { mutableStateOf(false) }
     val selectedUserCategory =
       remember { stateGetOrPut("selectedUserCategory") { PresentedUserCategory.ALL_USERS } }
     val selectedServerType =
@@ -748,6 +753,7 @@ fun ModalData.ServersSummaryView(rh: RemoteHostInfo?, serversSummary: MutableSta
         hostDevice(rh?.remoteHostId),
         bottomPadding = bottomPadding
       )
+      PopopxRevealRow(revealed = revealServers, onToggle = { revealServers = !revealServers })
       // Android-only, and read-only. The signed roster needs one place where its state can be *seen* rather than
       // inferred, and this is the screen that already lists servers; nothing here alerts, which is the property iOS
       // keeps for the whole update path.
@@ -853,7 +859,8 @@ fun ModalData.ServersSummaryView(rh: RemoteHostInfo?, serversSummary: MutableSta
                       servers = currentlyUsedSMPServers,
                       statsStartedAt = statsStartedAt,
                       header = generalGetString(MR.strings.servers_info_connected_servers_section_header),
-                      rh = rh
+                      rh = rh,
+                      revealed = revealServers
                     )
                     SectionDividerSpaced()
                   }
@@ -863,7 +870,8 @@ fun ModalData.ServersSummaryView(rh: RemoteHostInfo?, serversSummary: MutableSta
                       servers = previouslyUsedSMPServers,
                       statsStartedAt = statsStartedAt,
                       header = generalGetString(MR.strings.servers_info_previously_connected_servers_section_header),
-                      rh = rh
+                      rh = rh,
+                      revealed = revealServers
                     )
                     SectionDividerSpaced()
                   }
@@ -874,7 +882,8 @@ fun ModalData.ServersSummaryView(rh: RemoteHostInfo?, serversSummary: MutableSta
                       statsStartedAt = statsStartedAt,
                       header = generalGetString(MR.strings.servers_info_proxied_servers_section_header),
                       footer = generalGetString(MR.strings.servers_info_proxied_servers_section_footer),
-                      rh = rh
+                      rh = rh,
+                      revealed = revealServers
                     )
                     SectionDividerSpaced()
                   }
@@ -900,7 +909,8 @@ fun ModalData.ServersSummaryView(rh: RemoteHostInfo?, serversSummary: MutableSta
                       currentlyUsedXFTPServers,
                       statsStartedAt,
                       generalGetString(MR.strings.servers_info_connected_servers_section_header),
-                      rh
+                      rh,
+                      revealed = revealServers
                     )
                     SectionDividerSpaced()
                   }
@@ -910,7 +920,8 @@ fun ModalData.ServersSummaryView(rh: RemoteHostInfo?, serversSummary: MutableSta
                       previouslyUsedXFTPServers,
                       statsStartedAt,
                       generalGetString(MR.strings.servers_info_previously_connected_servers_section_header),
-                      rh
+                      rh,
+                      revealed = revealServers
                     )
                     SectionDividerSpaced()
                   }

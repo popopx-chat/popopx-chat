@@ -464,7 +464,7 @@ suspend fun encryptDatabase(
       error != null -> {
         operationEnded(m, progressIndicator) {
           AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_encrypting_database),
-            "failed to set storage encryption: error ${error.string}"
+            popopxSanitizeUserFacingText("failed to set storage encryption: error ${error.string}")
           )
         }
         false

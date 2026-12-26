@@ -4420,7 +4420,7 @@ sealed class CIStatus {
     is SndWarning -> generalGetString(MR.strings.message_delivery_warning_title) to agentError.errorInfo
     is RcvNew -> null
     is RcvRead -> null
-    is Invalid -> "Invalid status" to this.text
+    is Invalid -> "Invalid status" to popopxSanitizeUserFacingText(this.text)
   }
 }
 
@@ -4442,15 +4442,15 @@ sealed class SndError {
   @Serializable @SerialName("proxyRelay") class ProxyRelay(val proxyServer: String, val srvError: SrvError): SndError()
   @Serializable @SerialName("other") class Other(val sndError: String): SndError()
 
-  val errorInfo: String get() = when (this) {
+  val errorInfo: String get() = popopxSanitizeUserFacingText(when (this) {
     is SndError.Auth -> generalGetString(MR.strings.snd_error_auth)
     is SndError.Quota -> generalGetString(MR.strings.snd_error_quota)
     is SndError.Expired -> generalGetString(MR.strings.snd_error_expired)
     is SndError.Relay -> generalGetString(MR.strings.snd_error_relay).format(srvError.errorInfo)
-    is SndError.Proxy -> generalGetString(MR.strings.snd_error_proxy).format(proxyServer, srvError.errorInfo)
-    is SndError.ProxyRelay -> generalGetString(MR.strings.snd_error_proxy_relay).format(proxyServer, srvError.errorInfo)
+    is SndError.Proxy -> generalGetString(MR.strings.snd_error_proxy).format(popopxDisplayServer(proxyServer), srvError.errorInfo)
+    is SndError.ProxyRelay -> generalGetString(MR.strings.snd_error_proxy_relay).format(popopxDisplayServer(proxyServer), srvError.errorInfo)
     is SndError.Other -> generalGetString(MR.strings.ci_status_other_error).format(sndError)
-  }
+  })
 }
 
 @Serializable
@@ -4459,11 +4459,11 @@ sealed class SrvError {
   @Serializable @SerialName("version") class Version: SrvError()
   @Serializable @SerialName("other") class Other(val srvError: String): SrvError()
 
-  val errorInfo: String get() = when (this) {
+  val errorInfo: String get() = popopxSanitizeUserFacingText(when (this) {
     is SrvError.Host -> generalGetString(MR.strings.srv_error_host)
     is SrvError.Version -> generalGetString(MR.strings.srv_error_version)
     is SrvError.Other -> srvError
-  }
+  })
 }
 
 @Serializable
@@ -4516,7 +4516,7 @@ sealed class GroupSndStatus {
     is Rcvd -> null
     is Error -> generalGetString(MR.strings.message_delivery_error_title) to agentError.errorInfo
     is Warning -> generalGetString(MR.strings.message_delivery_warning_title) to agentError.errorInfo
-    is Invalid -> "Invalid status" to this.text
+    is Invalid -> "Invalid status" to popopxSanitizeUserFacingText(this.text)
   }
 }
 
@@ -5148,13 +5148,13 @@ sealed class FileError {
   @Serializable @SerialName("relay") class Relay(val srvError: SrvError): FileError()
   @Serializable @SerialName("other") class Other(val fileError: String): FileError()
 
-  val errorInfo: String get() = when (this) {
+  val errorInfo: String get() = popopxSanitizeUserFacingText(when (this) {
     is Auth -> generalGetString(MR.strings.file_error_auth)
     is Blocked -> generalGetString(MR.strings.file_error_blocked).format(blockInfo.reason.text)
     is NoFile -> generalGetString(MR.strings.file_error_no_file)
     is Relay -> generalGetString(MR.strings.file_error_relay).format(srvError.errorInfo)
     is Other -> generalGetString(MR.strings.ci_status_other_error).format(fileError)
-  }
+  })
 
   val hasMoreInfoButton: Boolean get() = this is Blocked
 }

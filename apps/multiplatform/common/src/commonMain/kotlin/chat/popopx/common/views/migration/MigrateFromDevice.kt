@@ -474,7 +474,7 @@ private suspend fun MutableState<MigrationFromState>.verifyDatabasePassphrase(db
   } else {
     AlertManager.shared.showAlertMsg(
       title = generalGetString(MR.strings.error),
-      text = generalGetString(MR.strings.migrate_from_device_error_verifying_passphrase) + " " + error.string
+      text = generalGetString(MR.strings.migrate_from_device_error_verifying_passphrase) + " " + popopxSanitizeUserFacingText(error.string)
     )
   }
 }

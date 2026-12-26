@@ -156,8 +156,12 @@ fun AddChannelView(chatModel: ChatModel, rh: RemoteHostInfo?, close: () -> Unit,
                   creationInProgress.value = false
                   AlertManager.shared.showAlertMsg(
                     title = generalGetString(MR.strings.error_creating_channel),
-                    text = generalGetString(MR.strings.relay_results) + "\n" +
-                      result.addRelayResults.joinToString("\n") { "${chatRelayDisplayName(it.relay)}: ${it.relayError?.let { e -> ChatController.connErrorText(e) } ?: "ok"}" }
+                    text = popopxSanitizeUserFacingText(
+                      generalGetString(MR.strings.relay_results) + "\n" +
+                        result.addRelayResults.joinToString("\n") {
+                          "${chatRelayDisplayName(it.relay)}: ${it.relayError?.let { e -> ChatController.connErrorText(e) } ?: "ok"}"
+                        }
+                    )
                   )
                 }
               }
@@ -170,7 +174,7 @@ fun AddChannelView(chatModel: ChatModel, rh: RemoteHostInfo?, close: () -> Unit,
               creationInProgress.value = false
               AlertManager.shared.showAlertMsg(
                 title = generalGetString(MR.strings.error_creating_channel),
-                text = e.message
+                text = popopxSanitizeUserFacingText(e.message ?: generalGetString(MR.strings.error_prefix))
               )
             }
           }
@@ -446,7 +450,7 @@ private fun ProgressStepView(
                 click = {
                   AlertManager.shared.showAlertMsg(
                     title = generalGetString(MR.strings.relay_connection_failed),
-                    text = failedErr
+                    text = popopxSanitizeUserFacingText(failedErr)
                   )
                 },
                 minHeight = 30.dp,
@@ -576,15 +580,16 @@ private fun LinkStepView(
 }
 
 fun relayDisplayName(relay: GroupRelay): String {
-  if (relay.userChatRelay.displayName.isNotEmpty()) return relay.userChatRelay.displayName
-  relay.userChatRelay.domains.firstOrNull()?.let { return it }
-  relay.relayLink?.let { return hostFromRelayLink(it) }
-  return "relay ${relay.groupRelayId}"
+  if (relay.userChatRelay.displayName.isNotEmpty()) return popopxSanitizeUserFacingText(relay.userChatRelay.displayName)
+  if (relay.userChatRelay.address.isNotEmpty()) return popopxDisplayServerAddress(relay.userChatRelay.address)
+  relay.relayLink?.let { return popopxDisplayServerHost(hostFromRelayLink(it)) }
+  return popopxOfficialRelayLabel()
 }
 
 fun chatRelayDisplayName(relay: UserChatRelay): String {
-  if (relay.displayName.isNotEmpty()) return relay.displayName
-  return relay.address
+  if (relay.displayName.isNotEmpty()) return popopxSanitizeUserFacingText(relay.displayName)
+  if (relay.address.isNotEmpty()) return popopxDisplayServerAddress(relay.address)
+  return popopxOfficialRelayLabel()
 }
 
 @Composable

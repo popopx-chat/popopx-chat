@@ -578,7 +578,7 @@ private suspend fun connectDesktop(sessionAddress: MutableState<String>, connect
       else -> {
         val errMsg = "error: ${e.string}"
         Log.e(TAG, "bad response: $errMsg")
-        AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error), errMsg)
+        AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error), popopxSanitizeUserFacingText(errMsg))
       }
     }
   }
@@ -677,7 +677,7 @@ private fun showDesktopDisconnectedErrorAlert() {
   AlertManager.shared.showAlertMsg(
     title = generalGetString(MR.strings.desktop_connection_terminated),
     text = if (endpoint != null) {
-      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc_named).format(endpoint)
+      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc_named).format(popopxSanitizeUserFacingText(endpoint))
     } else {
       generalGetString(MR.strings.remote_ctrl_connection_stopped_desc)
     },

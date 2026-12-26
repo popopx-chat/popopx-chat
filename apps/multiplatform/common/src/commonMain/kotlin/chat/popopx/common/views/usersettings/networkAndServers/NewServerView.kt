@@ -53,7 +53,7 @@ fun ModalData.NewServerView(
                   if (failure != null) {
                     AlertManager.shared.showAlertMsg(
                       title = generalGetString(MR.strings.smp_servers_test_failed),
-                      text = failure.localizedDescription
+                      text = popopxSanitizeUserFacingText(failure.localizedDescription)
                     )
                   }
                 }
@@ -78,9 +78,11 @@ private fun NewServerLayout(
   testing: Boolean,
   testServer: () -> Unit,
 ) {
+  var revealServers by remember { mutableStateOf(false) }
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.smp_servers_new_server))
-    CustomServer(server, testing, testServer, onDelete = null)
+    PopopxRevealRow(revealed = revealServers, onToggle = { revealServers = !revealServers })
+    CustomServer(server, testing, testServer, onDelete = null, revealed = revealServers)
     SectionBottomSpacer()
   }
 }

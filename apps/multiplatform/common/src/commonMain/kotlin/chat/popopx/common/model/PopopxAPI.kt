@@ -718,11 +718,11 @@ object ChatController {
         is BadgeRedeemError.StorePurchaseOpen ->
           return generalGetString(if (purchase) MR.strings.badges_error_store_purchase_open_purchase else MR.strings.badges_error_store_purchase_open)
         is BadgeRedeemError.ServiceError -> badgeServiceErrorText(e.serviceError)?.let { return it }
-        is BadgeRedeemError.InvalidResponse -> return String.format(generalGetString(MR.strings.badges_error_bad_service_response), e.message)
+        is BadgeRedeemError.InvalidResponse -> return String.format(generalGetString(MR.strings.badges_error_bad_service_response), popopxSanitizeUserFacingText(e.message))
         is BadgeRedeemError.UnknownKeyIndex, is BadgeRedeemError.CredentialNotVerified -> return generalGetString(MR.strings.badges_error_credential_not_verified)
       }
     }
-    return "${generalGetString(MR.strings.error_prefix)}: ${err?.string ?: generalGetString(MR.strings.badges_error_unknown)}"
+    return "${generalGetString(MR.strings.error_prefix)}: ${popopxSanitizeUserFacingText(err?.string ?: generalGetString(MR.strings.badges_error_unknown))}"
   }
 
   suspend fun apiGetBadgeState(rh: Long?, userId: Long): Pair<BadgeState?, List<OpenStorePurchase>> {
@@ -1171,7 +1171,7 @@ object ChatController {
     ) {
       AlertManager.shared.showAlertMsg(generalGetString(MR.strings.failed_to_create_user_invalid_title), generalGetString(MR.strings.failed_to_create_user_invalid_desc))
     } else {
-      AlertManager.shared.showAlertMsg(generalGetString(MR.strings.failed_to_create_user_title), r.details)
+      AlertManager.shared.showAlertMsg(generalGetString(MR.strings.failed_to_create_user_title), popopxSanitizeUserFacingText(r.details))
     }
     Log.d(TAG, "apiCreateActiveUser: ${r.responseType} ${r.details}")
     return null
@@ -1396,7 +1396,7 @@ object ChatController {
     val r = sendCmd(rh, CC.ApiGetChatTags(userId))
     if (r is API.Result && r.res is CR.ChatTags) return r.res.userTags
     Log.e(TAG, "apiGetChatTags bad response: ${r.responseType} ${r.details}")
-    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_loading_chat_tags), "${r.responseType}: ${r.details}")
+    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_loading_chat_tags), popopxSanitizeUserFacingText("${r.responseType}: ${r.details}"))
     return null
   }
 
@@ -1418,7 +1418,7 @@ object ChatController {
     val r = sendCmd(rh, CC.ApiGetChatContentTypes(type, id, scope))
     if (r is API.Result && r.res is CR.ChatContentTypes) return r.res.contentTypes.filter { it !is MsgContentTag.Unknown }
     Log.e(TAG, "apiGetChatContentTypes bad response: ${r.responseType} ${r.details}")
-    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_loading_details), "${r.responseType}: ${r.details}")
+    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_loading_details), popopxSanitizeUserFacingText("${r.responseType}: ${r.details}"))
     return null
   }
 
@@ -1426,7 +1426,7 @@ object ChatController {
     val r = sendCmd(rh, CC.ApiCreateChatTag(tag))
     if (r is API.Result && r.res is CR.ChatTags) return r.res.userTags
     Log.e(TAG, "apiCreateChatTag bad response: ${r.responseType} ${r.details}")
-    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_creating_chat_tags), "${r.responseType}: ${r.details}")
+    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_creating_chat_tags), popopxSanitizeUserFacingText("${r.responseType}: ${r.details}"))
     return null
   }
 
@@ -1434,7 +1434,7 @@ object ChatController {
     val r = sendCmd(rh, CC.ApiSetChatTags(type, id, tagIds))
     if (r is API.Result && r.res is CR.TagsUpdated) return r.res.userTags to r.res.chatTags
     Log.e(TAG, "apiSetChatTags bad response: ${r.responseType} ${r.details}")
-    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_updating_chat_tags), "${r.responseType}: ${r.details}")
+    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_updating_chat_tags), popopxSanitizeUserFacingText("${r.responseType}: ${r.details}"))
     return null
   }
 
@@ -1671,7 +1671,7 @@ object ChatController {
     if (r.result is CR.CmdOk) return true
     AlertManager.shared.showAlertMsg(
       generalGetString(MR.strings.failed_to_save_servers),
-      "${r.responseType}: ${r.details}"
+      popopxSanitizeUserFacingText("${r.responseType}: ${r.details}")
     )
     Log.e(TAG, "setUserServers bad response: ${r.responseType} ${r.details}")
     return false
@@ -1704,7 +1704,7 @@ object ChatController {
     if (r is API.Result && r.res is CR.ServerOperatorConditions) return r.res.conditions
     AlertManager.shared.showAlertMsg(
       generalGetString(MR.strings.error_accepting_operator_conditions),
-      "${r.responseType}: ${r.details}"
+      popopxSanitizeUserFacingText("${r.responseType}: ${r.details}")
     )
     Log.e(TAG, "acceptConditions bad response: ${r.responseType} ${r.details}")
     return null
@@ -1744,7 +1744,7 @@ object ChatController {
     if (showAlertOnError) {
       AlertManager.shared.showAlertMsg(
         generalGetString(MR.strings.error_setting_network_config),
-        "${r.responseType}: ${r.details}"
+        popopxSanitizeUserFacingText("${r.responseType}: ${r.details}")
       )
     }
     return false
@@ -2077,7 +2077,7 @@ object ChatController {
           )
           is NameErrorType.RESOLVER -> AlertManager.shared.showAlertMsg(
             generalGetString(MR.strings.popopx_name_error),
-            generalGetString(MR.strings.popopx_name_resolver_error_desc).format(nameErr.resolverErr)
+            generalGetString(MR.strings.popopx_name_resolver_error_desc).format(popopxSanitizeUserFacingText(nameErr.resolverErr))
           )
         }
       }
@@ -2102,7 +2102,7 @@ object ChatController {
           && r.err.agentError.smpErr is SMPErrorType.BLOCKED -> {
         showContentBlockedAlert(
           generalGetString(MR.strings.connection_error_blocked),
-          generalGetString(MR.strings.connection_error_blocked_desc).format(r.err.agentError.smpErr.blockInfo.reason.text),
+          generalGetString(MR.strings.connection_error_blocked_desc).format(popopxSanitizeUserFacingText(r.err.agentError.smpErr.blockInfo.reason.text)),
         )
       }
       r is API.Error && r.err is ChatError.ChatErrorAgent
@@ -2147,13 +2147,13 @@ object ChatController {
     e is ChatError.ChatErrorAgent && e.agentError is AgentErrorType.SMP && e.agentError.smpErr is SMPErrorType.AUTH ->
       generalGetString(MR.strings.connection_error_auth)
     e is ChatError.ChatErrorAgent && e.agentError is AgentErrorType.SMP && e.agentError.smpErr is SMPErrorType.BLOCKED ->
-      "${generalGetString(MR.strings.connection_error_blocked)}: ${e.agentError.smpErr.blockInfo.reason.text}"
+      "${generalGetString(MR.strings.connection_error_blocked)}: ${popopxSanitizeUserFacingText(e.agentError.smpErr.blockInfo.reason.text)}"
     e is ChatError.ChatErrorAgent && e.agentError is AgentErrorType.SMP && e.agentError.smpErr is SMPErrorType.QUOTA ->
       generalGetString(MR.strings.connection_reached_limit_of_undelivered_messages)
     e is ChatError.ChatErrorAgent && e.agentError is AgentErrorType.BROKER ->
       generalGetString(MR.strings.network_error)
     else ->
-      "${generalGetString(MR.strings.error_prefix)}: ${e.string}"
+      "${generalGetString(MR.strings.error_prefix)}: ${popopxSanitizeUserFacingText(e.string)}"
   }
 
   suspend fun apiPrepareContact(rh: Long?, connLink: CreatedConnLink, contactShortLinkData: ContactShortLinkData, verifiedDomain: PopopxDomain? = null): Chat? {
@@ -2161,7 +2161,7 @@ object ChatController {
     val r = sendCmd(rh, CC.APIPrepareContact(userId, connLink, contactShortLinkData, verifiedDomain))
     if (r is API.Result && r.res is CR.NewPreparedChat) return if (rh == null) r.res.chat else r.res.chat.copy(remoteHostId = rh)
     Log.e(TAG, "apiPrepareContact bad response: ${r.responseType} ${r.details}")
-    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_preparing_contact), "${r.responseType}: ${r.details}")
+    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_preparing_contact), popopxSanitizeUserFacingText("${r.responseType}: ${r.details}"))
     return null
   }
 
@@ -2170,7 +2170,7 @@ object ChatController {
     val r = sendCmd(rh, CC.APIPrepareGroup(userId, connLink, directLink, groupShortLinkData, verifiedDomain))
     if (r is API.Result && r.res is CR.NewPreparedChat) return if (rh == null) r.res.chat else r.res.chat.copy(remoteHostId = rh)
     Log.e(TAG, "apiPrepareGroup bad response: ${r.responseType} ${r.details}")
-    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_preparing_group), "${r.responseType}: ${r.details}")
+    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_preparing_group), popopxSanitizeUserFacingText("${r.responseType}: ${r.details}"))
     return null
   }
 
@@ -2178,7 +2178,7 @@ object ChatController {
     val r = sendCmd(rh, CC.APIChangePreparedContactUser(contactId, newUserId))
     if (r is API.Result && r.res is CR.ContactUserChanged) return r.res.toContact
     Log.e(TAG, "apiChangePreparedContactUser bad response: ${r.responseType} ${r.details}")
-    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_changing_user), "${r.responseType}: ${r.details}")
+    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_changing_user), popopxSanitizeUserFacingText("${r.responseType}: ${r.details}"))
     return null
   }
 
@@ -2186,7 +2186,7 @@ object ChatController {
     val r = sendCmd(rh, CC.APIChangePreparedGroupUser(groupId, newUserId))
     if (r is API.Result && r.res is CR.GroupUserChanged) return r.res.toGroup
     Log.e(TAG, "apiChangePreparedGroupUser bad response: ${r.responseType} ${r.details}")
-    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_changing_user), "${r.responseType}: ${r.details}")
+    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_changing_user), popopxSanitizeUserFacingText("${r.responseType}: ${r.details}"))
     return null
   }
 
@@ -2418,7 +2418,7 @@ object ChatController {
     if (r is API.Error && (r.err is ChatError.ChatErrorStore && r.err.storeError is StoreError.DuplicateName || r.err is ChatError.ChatErrorChat && r.err.errorType is ChatErrorType.UserExists)) {
       AlertManager.shared.showAlertMsg(generalGetString(MR.strings.failed_to_create_user_duplicate_title), generalGetString(MR.strings.failed_to_create_user_duplicate_desc))
     } else if (!(networkErrorAlert(r))) {
-      AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_saving_profile), "${r.responseType}: ${r.details}")
+      AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error_saving_profile), popopxSanitizeUserFacingText("${r.responseType}: ${r.details}"))
     }
     Log.e(TAG, "apiUpdateProfile bad response: ${r.responseType} ${r.details}")
     return null
@@ -2741,7 +2741,7 @@ object ChatController {
       r.res.fileTransferMeta to null
     } else {
       Log.e(TAG, "uploadStandaloneFile error: $r")
-      null to r.toString()
+      null to popopxSanitizeUserFacingText(r.toString())
     }
   }
 
@@ -2751,7 +2751,7 @@ object ChatController {
       r.res.rcvFileTransfer to null
     } else {
       Log.e(TAG, "downloadStandaloneFile error: $r")
-      null to r.toString()
+      null to popopxSanitizeUserFacingText(r.toString())
     }
   }
 
@@ -2845,7 +2845,7 @@ object ChatController {
           }
         }
       } else if (otherFileErrs.size > 1) { // If there are multiple other errors, we show general alert
-        val errsStr = otherFileErrs.map { json.encodeToString(it) }.joinToString(separator = "\n")
+        val errsStr = popopxSanitizeUserFacingText(otherFileErrs.map { json.encodeToString(it) }.joinToString(separator = "\n"))
         AlertManager.shared.showAlertMsg(
           generalGetString(MR.strings.error_receiving_file),
           text = String.format(generalGetString(MR.strings.n_file_errors), otherFileErrs.size, errsStr),
@@ -2869,7 +2869,7 @@ object ChatController {
       if (otherFileErrs.isNotEmpty()) {
         val clipboard = LocalClipboardManager.current
         SimpleButtonFrame(click = {
-          clipboard.setText(AnnotatedString(otherFileErrs.map { json.encodeToString(it) }.joinToString(separator = "\n")))
+          clipboard.setText(AnnotatedString(popopxSanitizeUserFacingText(otherFileErrs.map { json.encodeToString(it) }.joinToString(separator = "\n"))))
         }) {
           Icon(
             painterResource(MR.images.ic_content_copy),
@@ -3069,14 +3069,14 @@ object ChatController {
     return when {
       r is API.Result && r.res is CR.GroupUpdated -> r.res.toGroup
       r is API.Error -> {
-        AlertManager.shared.showAlertMsg(generalGetString(errorTitle), r.err.string)
+        AlertManager.shared.showAlertMsg(generalGetString(errorTitle), popopxSanitizeUserFacingText(r.err.string))
         null
       }
       else -> {
         Log.e(TAG, "apiUpdateGroup bad response: ${r.responseType} ${r.details}")
         AlertManager.shared.showAlertMsg(
           generalGetString(errorTitle),
-          "${r.responseType}: ${r.details}"
+          popopxSanitizeUserFacingText("${r.responseType}: ${r.details}")
         )
         null
       }
@@ -3453,7 +3453,7 @@ object ChatController {
   private fun apiErrorAlert(method: String, title: String, r: API) {
     val errMsg = "${r.responseType}: ${r.details}"
     Log.e(TAG, "$method bad response: $errMsg")
-    AlertManager.shared.showAlertMsg(title, errMsg)
+    AlertManager.shared.showAlertMsg(title, popopxSanitizeUserFacingText(errMsg))
   }
 
   // Spec: spec/api.md#processReceivedMsg
@@ -4513,7 +4513,7 @@ object ChatController {
                 if (r.rhStopReason.chatError is ChatError.ChatErrorRemoteHost) {
                   r.rhStopReason.chatError.remoteHostError.localizedString(deviceName)
                 } else {
-                  generalGetString(MR.strings.remote_host_disconnected_from).format(deviceName, r.rhStopReason.chatError.string)
+                  generalGetString(MR.strings.remote_host_disconnected_from).format(deviceName, popopxSanitizeUserFacingText(r.rhStopReason.chatError.string))
                 }
               )
             }
@@ -4523,7 +4523,7 @@ object ChatController {
                 if (r.rhStopReason.chatError is ChatError.ChatErrorRemoteHost) {
                   r.rhStopReason.chatError.remoteHostError.localizedString(deviceName)
                 } else {
-                  generalGetString(MR.strings.remote_host_disconnected_from).format(deviceName, r.rhStopReason.chatError.string)
+                  generalGetString(MR.strings.remote_host_disconnected_from).format(deviceName, popopxSanitizeUserFacingText(r.rhStopReason.chatError.string))
                 }
               )
             }
@@ -4585,7 +4585,7 @@ object ChatController {
                     // generic same-network advice into an address the user can actually check.
                     val endpoint = chatModel.remoteCtrlAttemptedEndpoint.value
                     if (endpoint != null) {
-                      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc_named).format(endpoint)
+                      generalGetString(MR.strings.remote_ctrl_connection_stopped_desc_named).format(popopxSanitizeUserFacingText(endpoint))
                     } else {
                       generalGetString(MR.strings.remote_ctrl_connection_stopped_desc)
                     }
@@ -4599,7 +4599,7 @@ object ChatController {
                       }
                       val clipboard = LocalClipboardManager.current
                       SectionItemView({
-                        clipboard.setText(AnnotatedString(json.encodeToString(r.rcStopReason)))
+                        clipboard.setText(AnnotatedString(popopxSanitizeUserFacingText(json.encodeToString(r.rcStopReason))))
                         AlertManager.shared.hideAlert()
                       }) {
                         Text(stringResource(MR.strings.copy_error), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
@@ -6226,7 +6226,7 @@ data class ProtocolTestFailure(
       testError is AgentErrorType.BROKER && testError.brokerErr is BrokerErrorType.NETWORK && testError.brokerErr.networkError is NetworkError.UnknownCAError ->
         err + " " + generalGetString(MR.strings.error_smp_test_certificate)
       else ->
-        err + " " + String.format(generalGetString(MR.strings.error_with_info), testError.toString())
+        err + " " + popopxSanitizeUserFacingText(String.format(generalGetString(MR.strings.error_with_info), testError.toString()))
     }
   }
 }
@@ -6264,7 +6264,7 @@ data class RelayTestFailure(
         rtfError.agentError.brokerErr.networkError is NetworkError.UnknownCAError ->
           err + " " + generalGetString(MR.strings.error_smp_test_certificate)
       else ->
-        err + " " + String.format(generalGetString(MR.strings.error_with_info), rtfError.string)
+        err + " " + popopxSanitizeUserFacingText(String.format(generalGetString(MR.strings.error_with_info), rtfError.string))
     }
   }
 }
@@ -8794,7 +8794,7 @@ sealed class SubscriptionStatus {
     when (this) {
       is Active -> generalGetString(MR.strings.connected_to_server_to_receive_messages_from_contact)
       is Pending -> generalGetString(MR.strings.trying_to_connect_to_server_to_receive_messages)
-      is Removed -> String.format(generalGetString(MR.strings.error_connecting_to_server_to_receive_messages), subError)
+      is Removed -> String.format(generalGetString(MR.strings.error_connecting_to_server_to_receive_messages), popopxSanitizeUserFacingText(subError))
       is NoSub -> generalGetString(MR.strings.not_connected_to_server_to_receive_messages_no_sub)
     }
 }
@@ -10108,7 +10108,7 @@ fun showClientNoticeAlert(server: String, preset: Boolean, expiresAt: Instant?) 
   val serverKind = generalGetString(
     if (preset) MR.strings.popopx_client_notice_server_preset else MR.strings.popopx_client_notice_server_this
   )
-  var message = String.format(generalGetString(MR.strings.popopx_client_notice_body), server, serverKind)
+  var message = String.format(generalGetString(MR.strings.popopx_client_notice_body), popopxDisplayServer(server), serverKind)
   if (expiresAt != null) {
     val tz = TimeZone.currentSystemDefault()
     val formatter = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT)

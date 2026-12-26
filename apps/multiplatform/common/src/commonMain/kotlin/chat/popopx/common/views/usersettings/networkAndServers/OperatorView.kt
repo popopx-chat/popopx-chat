@@ -184,8 +184,12 @@ fun OperatorViewLayout(
   val operator by remember { derivedStateOf { userServers.value[operatorIndex].operator_ } }
   val scope = rememberCoroutineScope()
   val duplicateHosts = findDuplicateHosts(serverErrors.value)
+  var revealServers by remember { mutableStateOf(false) }
 
   Column {
+    if (operator.enabled) {
+      PopopxRevealRow(revealed = revealServers, onToggle = { revealServers = !revealServers })
+    }
     SectionView(generalGetString(MR.strings.operator)) {
       SectionItemView({ ModalManager.start.showModalCloseable { _ -> OperatorInfoView(operator) } }) {
         Row(
@@ -250,7 +254,7 @@ fun OperatorViewLayout(
         SectionView(generalGetString(MR.strings.chat_relays)) {
           userServers.value[operatorIndex].chatRelays.forEachIndexed { index, relay ->
             if (!relay.deleted) {
-              ChatRelayViewLink(relay, duplicateRelayAddresses) {
+              ChatRelayViewLink(relay, duplicateRelayAddresses, revealed = revealServers) {
                 navigateToChatRelayView(userServers, serverErrors, serverWarnings, operatorIndex, index, relay, rhId)
               }
             }
@@ -342,7 +346,8 @@ fun OperatorViewLayout(
               ProtocolServerViewLink(
                 srv = server,
                 serverProtocol = ServerProtocol.SMP,
-                duplicateHosts = duplicateHosts
+                duplicateHosts = duplicateHosts,
+                revealed = revealServers
               )
             }
           }
@@ -376,7 +381,8 @@ fun OperatorViewLayout(
               ProtocolServerViewLink(
                 srv = server,
                 serverProtocol = ServerProtocol.SMP,
-                duplicateHosts = duplicateHosts
+                duplicateHosts = duplicateHosts,
+                revealed = revealServers
               )
             }
           }
@@ -425,7 +431,8 @@ fun OperatorViewLayout(
               ProtocolServerViewLink(
                 srv = server,
                 serverProtocol = ServerProtocol.XFTP,
-                duplicateHosts = duplicateHosts
+                duplicateHosts = duplicateHosts,
+                revealed = revealServers
               )
             }
           }
@@ -459,7 +466,8 @@ fun OperatorViewLayout(
               ProtocolServerViewLink(
                 srv = server,
                 serverProtocol = ServerProtocol.XFTP,
-                duplicateHosts = duplicateHosts
+                duplicateHosts = duplicateHosts,
+                revealed = revealServers
               )
             }
           }

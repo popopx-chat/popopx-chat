@@ -308,16 +308,6 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
         }
       }
     }
-    if (ci.file != null && ciInfo.fileXftpServers.isNotEmpty()) {
-      SectionDividerSpaced(maxTopPadding = true, maxBottomPadding = false)
-      SectionView(stringResource(MR.strings.info_row_file_servers)) {
-        ciInfo.fileXftpServers.forEach { server ->
-          SectionItemView {
-            Text(popopxDisplayServer(server), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
-          }
-        }
-      }
-    }
   }
 
   @Composable
@@ -616,9 +606,6 @@ fun itemInfoShareText(chatModel: ChatModel, ci: ChatItem, chatItemInfo: ChatItem
     if (ci.file != null) {
       shareText.add(String.format(generalGetString(MR.strings.share_text_file_status), jsonShort.encodeToString(ci.file.fileStatus)))
     }
-  }
-  if (ci.file != null && chatItemInfo.fileXftpServers.isNotEmpty()) {
-    shareText.add(String.format(generalGetString(MR.strings.share_text_file_servers), chatItemInfo.fileXftpServers.joinToString(", ") { popopxDisplayServer(it) }))
   }
   val qi = ci.quotedItem
   if (qi != null) {

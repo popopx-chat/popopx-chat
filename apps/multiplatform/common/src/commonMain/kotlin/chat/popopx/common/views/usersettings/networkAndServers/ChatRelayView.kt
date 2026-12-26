@@ -167,10 +167,12 @@ private fun ChatRelayLayout(
 ) {
   val testing = remember { mutableStateOf(false) }
   Box {
+    var revealServers by remember { mutableStateOf(false) }
     ColumnWithScrollBar {
       AppBarTitle(stringResource(MR.strings.chat_relay))
       if (relay.value.preset) {
-        PresetRelay(relay, testing)
+        PopopxRevealRow(revealed = revealServers, onToggle = { revealServers = !revealServers })
+        PresetRelay(relay, testing, revealServers)
       } else {
         CustomRelay(relay, onDelete, testing)
       }
@@ -183,11 +185,11 @@ private fun ChatRelayLayout(
 }
 
 @Composable
-private fun PresetRelay(relay: MutableState<UserChatRelay>, testing: MutableState<Boolean>) {
+private fun PresetRelay(relay: MutableState<UserChatRelay>, testing: MutableState<Boolean>, revealed: Boolean = false) {
   SectionView(stringResource(MR.strings.preset_relay_address)) {
     SelectionContainer {
       Text(
-        relay.value.address,
+        popopxSettingsServerAddress(relay.value.address, revealed),
         Modifier.padding(start = DEFAULT_PADDING, top = 5.dp, end = DEFAULT_PADDING, bottom = 10.dp),
         color = MaterialTheme.colors.secondary
       )
@@ -196,7 +198,7 @@ private fun PresetRelay(relay: MutableState<UserChatRelay>, testing: MutableStat
   SectionDividerSpaced()
   SectionView(stringResource(MR.strings.preset_relay_name)) {
     SectionItemView {
-      Text(relay.value.displayName)
+      Text(if (revealed) relay.value.displayName else popopxSanitizeUserFacingText(relay.value.displayName))
     }
   }
   SectionDividerSpaced()
@@ -300,7 +302,7 @@ private fun UseRelaySection(
               if (f != null) {
                 AlertManager.shared.showAlertMsg(
                   title = generalGetString(MR.strings.relay_test_failed_alert),
-                  text = f.localizedDescription
+                  text = popopxSanitizeUserFacingText(f.localizedDescription)
                 )
               }
             } finally {
@@ -332,6 +334,7 @@ private fun UseRelaySection(
 fun ChatRelayViewLink(
   relay: UserChatRelay,
   duplicateRelayAddresses: Set<String>,
+  revealed: Boolean = false,
   onClick: () -> Unit
 ) {
   SectionItemView(onClick) {
@@ -343,7 +346,11 @@ fun ChatRelayViewLink(
       }
     }
     Spacer(Modifier.padding(horizontal = 4.dp))
-    val displayName = relay.displayName.ifEmpty { relay.domains.firstOrNull() ?: relay.address }
+    val displayName = when {
+      relay.displayName.isNotEmpty() -> if (revealed) relay.displayName else popopxSanitizeUserFacingText(relay.displayName)
+      relay.domains.isNotEmpty() -> popopxSettingsServerHost(relay.domains.first(), revealed)
+      else -> popopxSettingsServerAddress(relay.address, revealed)
+    }
     if (relay.enabled) {
       Text(displayName, color = MaterialTheme.colors.onBackground, maxLines = 1)
     } else {

@@ -51,7 +51,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
-import kotlinx.serialization.encodeToString
 import java.io.File
 
 @Composable
@@ -661,43 +660,6 @@ fun ChatInfoLayout(
       SectionDividerSpaced()
     }
 
-    if (contact.ready && contact.active) {
-      SectionView(title = stringResource(MR.strings.conn_stats_section_title_servers)) {
-        val chatSubStatus = chatModel.chatSubStatus.value
-        if (chatSubStatus != null) {
-          SectionItemView({
-            AlertManager.shared.showAlertMsg(
-              generalGetString(MR.strings.network_status),
-              chatSubStatus.statusExplanation
-            )
-          }) {
-            SubStatusRow(chatSubStatus)
-          }
-        }
-        if (cStats != null) {
-          SwitchAddressButton(
-            disabled = cStats.rcvQueuesInfo.any { it.rcvSwitchStatus != null } || cStats.ratchetSyncSendProhibited,
-            switchAddress = switchContactAddress
-          )
-          if (cStats.rcvQueuesInfo.any { it.rcvSwitchStatus != null }) {
-            AbortSwitchAddressButton(
-              disabled = cStats.rcvQueuesInfo.any { it.rcvSwitchStatus != null && !it.canAbortSwitch } || cStats.ratchetSyncSendProhibited,
-              abortSwitchAddress = abortSwitchContactAddress
-            )
-          }
-          val rcvServers = cStats.rcvQueuesInfo.map { it.rcvServer }
-          if (rcvServers.isNotEmpty()) {
-            PopopxServers(stringResource(MR.strings.receiving_via), rcvServers)
-          }
-          val sndServers = cStats.sndQueuesInfo.map { it.sndServer }
-          if (sndServers.isNotEmpty()) {
-            PopopxServers(stringResource(MR.strings.sending_via), sndServers)
-          }
-        }
-      }
-      SectionDividerSpaced()
-    }
-
     SectionView {
       ClearChatButton(clearChat)
       DeleteContactButton(deleteContact)
@@ -1154,18 +1116,6 @@ private fun ServerImage(subStatus: SubscriptionStatus) {
 }
 
 @Composable
-fun PopopxServers(text: String, servers: List<String>) {
-  val neutral = stringResource(MR.strings.popopx_relay_network_neutral)
-  fun display(server: String) = if (popopxIsOfficialRelay(server)) neutral else server.substringAfter("@")
-  val info = servers.joinToString(separator = ", ") { display(it) }
-  val clipboardManager: ClipboardManager = LocalClipboardManager.current
-  InfoRowEllipsis(text, info) {
-    clipboardManager.setText(AnnotatedString(servers.joinToString(separator = ",") { display(it) }))
-    showToast(generalGetString(MR.strings.copied))
-  }
-}
-
-@Composable
 fun SwitchAddressButton(disabled: Boolean, switchAddress: () -> Unit) {
   SectionItemView(switchAddress, disabled = disabled) {
     Text(
@@ -1439,11 +1389,6 @@ fun showFixConnectionAlert(syncConnection: () -> Unit) {
   )
 }
 
-fun queueInfoText(info: Pair<RcvMsgInfo?, ServerQueueInfo>): String {
-  val (rcvMsgInfo, qInfo) = info
-  val msgInfo: String = if (rcvMsgInfo != null) json.encodeToString(rcvMsgInfo) else generalGetString(MR.strings.message_queue_info_none)
-  return generalGetString(MR.strings.message_queue_info_server_info).format(json.encodeToString(qInfo), msgInfo)
-}
 
 fun setChatTTLAlert(
   chatsCtx: ChatModel.ChatsContext,

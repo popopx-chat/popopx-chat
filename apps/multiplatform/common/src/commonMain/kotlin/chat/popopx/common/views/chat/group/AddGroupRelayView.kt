@@ -217,6 +217,7 @@ private suspend fun addSelectedRelays(
         }
         val errorLines = results.filter { it.relayError != null }
           .map { "${chatRelayDisplayName(it.relay)}: ${it.relayError?.let { e -> ChatController.connErrorText(e) } ?: ""}" }
+          .map { popopxSanitizeUserFacingText(it) }
         val successNames = results.filter { it.relayError == null }
           .map { chatRelayDisplayName(it.relay) }
         var msg = errorLines.joinToString("\n")
@@ -225,7 +226,7 @@ private suspend fun addSelectedRelays(
         }
         AlertManager.shared.showAlertMsg(
           title = generalGetString(MR.strings.error_adding_relays),
-          text = msg
+          text = popopxSanitizeUserFacingText(msg)
         )
         updateState(newSelectedIds, newAvailableRelays)
       }
@@ -233,7 +234,7 @@ private suspend fun addSelectedRelays(
   } catch (e: Exception) {
     AlertManager.shared.showAlertMsg(
       title = generalGetString(MR.strings.error_adding_relays),
-      text = e.message ?: ""
+      text = popopxSanitizeUserFacingText(e.message ?: generalGetString(MR.strings.error_prefix))
     )
     updateState(selectedRelayIds, availableRelays)
   }
