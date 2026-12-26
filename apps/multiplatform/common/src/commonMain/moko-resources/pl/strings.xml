@@ -2765,4 +2765,8 @@
   <string name="cabin_pending_accepted_toast">Offline contact bound</string>
   <string name="cabin_pending_declined_toast">Pairing declined</string>
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
+    <string name="commerce_gift_caption_sent">Wysłany przez Ciebie kupon odznaki</string>
+    <string name="commerce_credit_caption_sent">Wysłana przez Ciebie karta podarunkowa Kredytów Obliczeniowych</string>
+    <string name="commerce_packet_caption">Czerwona koperta z Kredytami Obliczeniowymi wysłana przez drugą osobę</string>
+    <string name="commerce_packet_caption_sent">Wysłana przez Ciebie czerwona koperta z Kredytami Obliczeniowymi</string>
 </resources>

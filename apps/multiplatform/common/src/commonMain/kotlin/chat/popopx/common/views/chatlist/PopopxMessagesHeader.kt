@@ -444,7 +444,7 @@ internal fun PopopxHomeStatusRow(onBadgeClick: () -> Unit) {
     if (popopxExpiredHomeBadgeVisible(phase)) {
       PopopxMembershipExpiredCapsule(phase, onClick = { showPopopxBadgePaywall(notice = true) })
     } else {
-      PopopxBadgeCapsule(onClick = onBadgeClick)
+      PopopxBadgeCapsule(onClick = onBadgeClick, animated = chatModel.chatId.value == null)
     }
   }
 }
@@ -503,7 +503,10 @@ private fun PopopxStatusCapsule(
   leading: (@Composable () -> Unit)? = null,
 ) {
   val reduced = popopxReducedMotion()
-  val dim: State<Float> = if (pulsing && !reduced) {
+  // The home scaffold stays composed behind an open chat; stop the breathing loop while another
+  // page covers it so the chat page stops receiving vsync frames from the hidden home.
+  val visible = chatModel.chatId.value == null
+  val dim: State<Float> = if (pulsing && visible && !reduced) {
     val transition = rememberInfiniteTransition(label = "popopx-home-status-breath")
     transition.animateFloat(
       initialValue = 1f,

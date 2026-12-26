@@ -119,12 +119,22 @@ private val popopxEcoSuppression: PopopxRenderSuppression = popopxSysSignalSuppr
     PopopxAgentReceiptWire.isReceiptText(it) || PopopxScheduleReceiptWire.isReceiptText(it)
 }
 
+fun popopxEcoSuppressesTextOnHost(text: String?): Boolean =
+  text != null && popopxEcoSuppression.suppresses(text)
+
 /**
  * Whether a line must never be drawn. Android only: the desktop app has never run the service-account
  * ecosystem, and hiding a peer's machine line there would be a behaviour change this port did not earn.
  */
 fun popopxEcoSuppressesText(text: String?): Boolean =
-  appPlatform.isAndroid && text != null && popopxEcoSuppression.suppresses(text)
+  appPlatform.isAndroid && popopxEcoSuppressesTextOnHost(text)
+
+/**
+ * Hidden signal rows (Silent Signaling / ACK markers) must never surface as a chat-list preview. The
+ * node feed artifact is excluded: its preview renders the Discover update card, not a raw line.
+ */
+fun popopxHiddenPreviewItem(cItem: ChatItem): Boolean =
+  appPlatform.isAndroid && popopxEcoSuppressesTextOnHost(cItem.content.msgContent?.text)
 
 /**
  * The row-level form of the same question, and the one the three render sites ask (the conversation row, the

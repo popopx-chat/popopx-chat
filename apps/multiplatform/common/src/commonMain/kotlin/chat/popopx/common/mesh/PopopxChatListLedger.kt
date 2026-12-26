@@ -1,5 +1,6 @@
 package chat.popopx.common.mesh
 
+import chat.popopx.common.eco.popopxHiddenPreviewItem
 import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
@@ -68,8 +69,9 @@ object PopopxChatListLedger {
   fun effectivePreview(
     chat: Chat,
     snapshot: PopopxChatListLedgerSnapshot,
+    hiddenPreview: (ChatItem) -> Boolean = ::popopxHiddenPreviewItem,
   ): PopopxChatListPreview {
-    val coreItem = chat.chatItems.lastOrNull()
+    val coreItem = chat.chatItems.lastOrNull { !hiddenPreview(it) }
     val coreTsMs = coreItem?.meta?.itemTs?.toEpochMilliseconds()
       ?: chat.chatInfo.chatTs.toEpochMilliseconds()
     val fallback = PopopxChatListPreview(coreItem, coreTsMs, fromLocalLedger = false)
@@ -120,11 +122,12 @@ object PopopxChatListLedger {
   fun sortByEffectiveTimestamp(
     chats: List<Chat>,
     snapshot: PopopxChatListLedgerSnapshot,
+    hiddenPreview: (ChatItem) -> Boolean = ::popopxHiddenPreviewItem,
   ): List<Chat> {
     if (snapshot.isEmpty || chats.size < 2) return chats
     return chats.withIndex().sortedWith(
       compareByDescending<IndexedValue<Chat>> {
-        effectivePreview(it.value, snapshot).timestampMs
+        effectivePreview(it.value, snapshot, hiddenPreview).timestampMs
       }.thenBy { it.index }
     ).map { it.value }
   }

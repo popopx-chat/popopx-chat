@@ -52,6 +52,7 @@ import chat.popopx.common.model.GroupFeature.Files
 import chat.popopx.common.autoreply.popopxAutoReplyObserveIncoming
 import chat.popopx.common.eco.PopopxEcoRuntime
 import chat.popopx.common.eco.popopxEcoObserveIncoming
+import chat.popopx.common.eco.popopxHiddenPreviewItem
 import chat.popopx.common.eco.popopxNodeArtifact
 import chat.popopx.common.eco.popopxNodeIngestArtifact
 import chat.popopx.common.eco.popopxNodeShouldAutoReceive
@@ -622,6 +623,7 @@ object ChatController {
   val chatModel = ChatModel
   private val shortLinkRoster = PopopxShortLinkRosterCache()
   private var receiverJob: Job? = null
+  private var hiddenPreviewBackfillDeferred = false
   var lastMsgReceivedTimestamp: Long = System.currentTimeMillis()
     private set
 
@@ -814,6 +816,7 @@ object ChatController {
         Log.d(TAG, "startChat: running")
       }
       apiStartChat()
+      refreshDeferredHiddenPreviews()
       appPrefs.chatStopped.set(false)
       withLongRunningApi { BadgeStore.presentUnfinished() }
       if (appPrefs.shouldDeleteDatabaseBackups.get()) {
@@ -1326,10 +1329,66 @@ object ChatController {
     val userId = kotlin.runCatching { currentUserId("apiGetChats") }.getOrElse { return emptyList() }
     PopopxMeshCarrierStartupScrub.ensure(rh)
     val r = sendCmd(rh, CC.ApiGetChats(userId))
-    if (r is API.Result && r.res is CR.ApiChats) return if (rh == null) r.res.chats else r.res.chats.map { it.copy(remoteHostId = rh) }
+    if (r is API.Result && r.res is CR.ApiChats) {
+      val chats = if (rh == null) r.res.chats else r.res.chats.map { it.copy(remoteHostId = rh) }
+      return if (appPlatform.isAndroid) backfillHiddenPreviews(rh, chats) else chats
+    }
     Log.e(TAG, "failed getting the list of chats: ${r.responseType} ${r.details}")
     AlertManager.shared.showAlertMsg(generalGetString(MR.strings.failed_to_parse_chats_title), generalGetString(MR.strings.contact_developers))
     return emptyList()
+  }
+
+  /**
+   * The core chat list carries only the newest item per chat, which may be a hidden signal row
+   * (Silent Signaling / ACK). Walk backwards in bounded pages until a visible item is found so the
+   * home preview never blanks or falls back to a deleted marker when the signal row is removed.
+   */
+  private suspend fun backfillHiddenPreviews(rh: Long?, chats: List<Chat>): List<Chat> {
+    var deferred = false
+    val backfilled = chats.map { chat ->
+      val preview = chat.chatItems.lastOrNull() ?: return@map chat
+      if (!popopxHiddenPreviewItem(preview)) return@map chat
+      val (visible, chatNotStarted) = findLatestVisiblePreviewItem(rh, chat.chatInfo, preview.id)
+      if (chatNotStarted) deferred = true
+      chat.copy(chatItems = if (visible != null) arrayListOf(visible) else emptyList())
+    }
+    hiddenPreviewBackfillDeferred = deferred
+    return backfilled
+  }
+
+  private suspend fun refreshDeferredHiddenPreviews() {
+    if (!hiddenPreviewBackfillDeferred) return
+    val chats = apiGetChats(null)
+    withContext(Dispatchers.Main) {
+      chatModel.chatsContext.fillMissingPreviews(chats)
+    }
+  }
+
+  private suspend fun findLatestVisiblePreviewItem(rh: Long?, cInfo: ChatInfo, newestItemId: Long): Pair<ChatItem?, Boolean> {
+    if (cInfo.groupChatScope() != null) return null to false
+    val type: ChatType
+    val id: Long
+    when (cInfo) {
+      is ChatInfo.Direct -> { type = ChatType.Direct; id = cInfo.apiId }
+      is ChatInfo.Group -> { type = ChatType.Group; id = cInfo.apiId }
+      else -> return null to false
+    }
+    if (id <= 0L) return null to false
+    val pageSize = 30
+    var pagination: ChatPagination = ChatPagination.Last(pageSize)
+    repeat(3) {
+      val res = sendCmd(rh, CC.ApiGetChat(type, id, null, null, pagination, ""), log = false)
+      if (res is API.Error && (res.err as? ChatError.ChatErrorChat)?.errorType is ChatErrorType.ChatNotStarted) {
+        return null to true
+      }
+      val items = (res as? API.Result)?.let { (it.res as? CR.ApiChat)?.chat?.chatItems } ?: return null to false
+      val visible = items.lastOrNull { it.id != newestItemId && !popopxHiddenPreviewItem(it) }
+      if (visible != null) return visible to false
+      if (items.size < pageSize) return null to false
+      val oldest = items.firstOrNull() ?: return null to false
+      pagination = ChatPagination.Before(oldest.id, pageSize)
+    }
+    return null to false
   }
 
   private suspend fun apiGetChatTags(rh: Long?): List<ChatTag>?{

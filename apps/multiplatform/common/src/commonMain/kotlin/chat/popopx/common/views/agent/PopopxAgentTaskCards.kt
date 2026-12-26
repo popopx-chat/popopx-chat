@@ -28,6 +28,7 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -604,13 +606,19 @@ fun PopopxAgentStatusPill(task: PopopxAgentTask, showsRetention: Boolean = false
     ) {
       if (task.status == PopopxAgentTask.Status.RUNNING) {
         val transition = rememberInfiniteTransition(label = "popopx-agent-breathing")
-        val alpha by transition.animateFloat(
+        val alpha: State<Float> = transition.animateFloat(
           initialValue = 1f,
           targetValue = 0.35f,
           animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
           label = "popopx-agent-breathing-alpha"
         )
-        Box(Modifier.size(6.dp).clip(CircleShape).background(PopopxBrand.copy(alpha = alpha)))
+        Box(
+          Modifier
+            .size(6.dp)
+            .clip(CircleShape)
+            .graphicsLayer { this.alpha = alpha.value }
+            .background(PopopxBrand)
+        )
       }
       Text(PopopxAgentCopy.status(task.status), fontSize = 12.sp, color = pillInk(task), maxLines = 1)
     }

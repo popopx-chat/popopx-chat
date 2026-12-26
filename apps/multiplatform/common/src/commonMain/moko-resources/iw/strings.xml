@@ -2153,4 +2153,8 @@
   <string name="cabin_pending_accepted_toast">Offline contact bound</string>
   <string name="cabin_pending_declined_toast">Pairing declined</string>
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
+    <string name="commerce_gift_caption_sent">שובר תג ששלחת</string>
+    <string name="commerce_credit_caption_sent">כרטיס מתנה של קרדיטי חישוב ששלחת</string>
+    <string name="commerce_packet_caption">מעטפה אדומה של קרדיטי חישוב שנשלחה על ידי הצד השני</string>
+    <string name="commerce_packet_caption_sent">מעטפה אדומה של קרדיטי חישוב ששלחת</string>
 </resources>

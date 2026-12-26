@@ -38,10 +38,22 @@ class AlertManager {
   // Don't use mutableStateOf() here, because it produces this if showing from POPOPXAPI.startChat():
   // java.lang.IllegalStateException: Reading a state that was created after the snapshot was taken or in a snapshot that has not yet been applied
   private var alertViews = MutableStateFlow(listOf<(@Composable () -> Unit)>())
+  // A pinned alert is a modal confirmation that must survive unrelated stack pushes/pops and any
+  // system dismiss request (outside tap / back); only its own buttons or hideAllAlerts() close it.
+  private var pinnedAlert = MutableStateFlow<(@Composable () -> Unit)?>(null)
 
   fun showAlert(alert: @Composable () -> Unit) {
     Log.d(TAG, "AlertManager.showAlert")
     alertViews.value += alert
+  }
+
+  fun showPinnedAlert(alert: @Composable () -> Unit) {
+    Log.d(TAG, "AlertManager.showPinnedAlert")
+    pinnedAlert.value = alert
+  }
+
+  fun hidePinnedAlert() {
+    pinnedAlert.value = null
   }
 
   fun hideAlert() {
@@ -50,9 +62,10 @@ class AlertManager {
 
   fun hideAllAlerts() {
     alertViews.value = listOf()
+    pinnedAlert.value = null
   }
 
-  fun hasAlertsShown() = alertViews.value.isNotEmpty()
+  fun hasAlertsShown() = alertViews.value.isNotEmpty() || pinnedAlert.value != null
 
   fun showAlertDialogButtons(
     title: String,
@@ -319,12 +332,11 @@ class AlertManager {
     dismissText: String = generalGetString(MR.strings.cancel_verb),
     onDismiss: (() -> Unit)? = null,
   ) {
-    showAlert {
+    showPinnedAlert {
       AlertDialog(
-        onDismissRequest = {
-          onDismiss?.invoke()
-          hideAlert()
-        },
+        // The confirm dialog stays until one of its buttons is tapped: an outside touch, back press
+        // or system cancel request is ignored instead of dismissing it and cancelling the flow.
+        onDismissRequest = {},
         buttons = {
           AlertContent(text = null as String?, null) {
             Column(
@@ -416,7 +428,7 @@ class AlertManager {
                 if (confirmText != null && onConfirm != null) {
                   TextButton(onClick = {
                     onConfirm.invoke()
-                    hideAlert()
+                    hidePinnedAlert()
                   }, Modifier.focusRequester(focusRequester)) {
                     Text(confirmText)
                   }
@@ -424,14 +436,14 @@ class AlertManager {
                 if (connectOtherButton != null && onConnectOther != null) {
                   TextButton(onClick = {
                     onConnectOther.invoke()
-                    hideAlert()
+                    hidePinnedAlert()
                   }) {
                     Text(connectOtherButton)
                   }
                 }
                 TextButton(onClick = {
                   onDismiss?.invoke()
-                  hideAlert()
+                  hidePinnedAlert()
                 }, if (confirmText == null) Modifier.focusRequester(focusRequester) else Modifier) {
                   Text(dismissText)
                 }
@@ -448,7 +460,9 @@ class AlertManager {
 
   @Composable
   fun showInView() {
-    alertViews.collectAsState().value.lastOrNull()?.invoke()
+    val pinned = pinnedAlert.collectAsState().value
+    val alerts = alertViews.collectAsState().value
+    (pinned ?: alerts.lastOrNull())?.invoke()
   }
 
   companion object {

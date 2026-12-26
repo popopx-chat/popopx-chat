@@ -366,4 +366,8 @@
   <string name="cabin_pending_accepted_toast">Offline contact bound</string>
   <string name="cabin_pending_declined_toast">Pairing declined</string>
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
+    <string name="commerce_gift_caption_sent">आपके द्वारा भेजा गया बैज वाउचर</string>
+    <string name="commerce_credit_caption_sent">आपके द्वारा भेजा गया कंप्यूट क्रेडिट गिफ्ट कार्ड</string>
+    <string name="commerce_packet_caption">दूसरे व्यक्ति द्वारा भेजा गया कंप्यूट क्रेडिट लाल लिफ़ाफ़ा</string>
+    <string name="commerce_packet_caption_sent">आपके द्वारा भेजा गया कंप्यूट क्रेडिट लाल लिफ़ाफ़ा</string>
 </resources>

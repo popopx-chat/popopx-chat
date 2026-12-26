@@ -146,4 +146,17 @@ class PopopxCommerceCardUiContractTest {
     assertEquals(true, "outcomesByVoucher: Map<String, PopopxRedemptionOutcome> by mutableStateOf(emptyMap())" in
       normalized("common/src/commonMain/kotlin/chat/popopx/common/signal/PopopxSilentSignalingRouter.kt"))
   }
+
+  @Test
+  fun cardsSeedRedeemedAndClaimedStateFromPersistedReplayGuard() {
+    val cards = normalized("common/src/commonMain/kotlin/chat/popopx/common/views/commerce/PopopxCommerceCards.kt")
+    val seed = "var immediate by remember(payload.voucherId) { mutableStateOf<PopopxRedemptionOutcome?>( " +
+      "if (credits.hasRedeemed(payload.voucherId)) PopopxRedemptionOutcome.Completed(payload.voucherId) else null ) }"
+    val seeds = Regex(Regex.escape(seed)).findAll(cards).count()
+    assertEquals(2, seeds, "gift and credit-gift cards must seed redeemed state from the replay guard")
+    assertTrue(
+      "var opened by remember(payload.packetId) { mutableStateOf(credits.hasClaimed(payload.packetId)) }" in cards,
+      "red packet card must seed opened state from the replay guard",
+    )
+  }
 }

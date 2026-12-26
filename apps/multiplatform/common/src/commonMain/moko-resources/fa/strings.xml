@@ -2735,4 +2735,8 @@
   <string name="cabin_pending_accepted_toast">Offline contact bound</string>
   <string name="cabin_pending_declined_toast">Pairing declined</string>
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
+    <string name="commerce_gift_caption_sent">یک ووچر نشان که ارسال کردید</string>
+    <string name="commerce_credit_caption_sent">یک کارت هدیه اعتبار محاسباتی که ارسال کردید</string>
+    <string name="commerce_packet_caption">یک پاکت قرمز اعتبار محاسباتی که طرف مقابل ارسال کرده است</string>
+    <string name="commerce_packet_caption_sent">یک پاکت قرمز اعتبار محاسباتی که ارسال کردید</string>
 </resources>

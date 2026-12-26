@@ -3624,4 +3624,8 @@
   <string name="popopx_e2e_encryption_row_label">端對端加密</string>
   <string name="popopx_e2e_quantum_resistant_value">抗量子</string>
   <string name="popopx_e2e_standard_value">標準</string>
+    <string name="commerce_gift_caption_sent">你送出的一張徽章兌換券</string>
+    <string name="commerce_credit_caption_sent">你送出的一張算力點禮品卡</string>
+    <string name="commerce_packet_caption">對方傳來的一個算力點紅包</string>
+    <string name="commerce_packet_caption_sent">你送出的一個算力點紅包</string>
 </resources>

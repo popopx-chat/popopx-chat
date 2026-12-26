@@ -3055,4 +3055,8 @@
   <string name="cabin_pending_accepted_toast">Offline contact bound</string>
   <string name="cabin_pending_declined_toast">Pairing declined</string>
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
+    <string name="commerce_gift_caption_sent">Gönderdiğiniz rozet kuponu</string>
+    <string name="commerce_credit_caption_sent">Gönderdiğiniz Hesaplama Kredisi hediye kartı</string>
+    <string name="commerce_packet_caption">Diğer kişinin gönderdiği Hesaplama Kredisi kırmızı zarfı</string>
+    <string name="commerce_packet_caption_sent">Gönderdiğiniz Hesaplama Kredisi kırmızı zarfı</string>
 </resources>

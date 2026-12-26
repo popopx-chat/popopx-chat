@@ -172,7 +172,13 @@ private fun PopopxGiftCardCard(payload: PopopxGiftCardPayload, context: PopopxCo
   var opening by remember(payload.voucherId) { mutableStateOf(false) }
   // Only the "fails on the spot" kinds live here. Once the request is out, the terminal state comes from
   // `outcomesByVoucher`, and the two sources never cover each other up (Swift:179-181).
-  var immediate by remember(payload.voucherId) { mutableStateOf<PopopxRedemptionOutcome?>(null) }
+  // Seed from the persisted replay guard so a process restart keeps the redeemed state even before
+  // any router outcome is observed again.
+  var immediate by remember(payload.voucherId) {
+    mutableStateOf<PopopxRedemptionOutcome?>(
+      if (credits.hasRedeemed(payload.voucherId)) PopopxRedemptionOutcome.Completed(payload.voucherId) else null
+    )
+  }
   LaunchedEffect(Unit) { credits.loadIfNeeded() }
 
   CommerceSurface {
@@ -231,7 +237,11 @@ private fun PopopxCreditGiftCard(payload: PopopxCreditGiftPayload, context: Popo
   val credits = PopopxCreditsManager.shared
   val router = PopopxSilentSignalingRouter.shared
   var opening by remember(payload.voucherId) { mutableStateOf(false) }
-  var immediate by remember(payload.voucherId) { mutableStateOf<PopopxRedemptionOutcome?>(null) }
+  var immediate by remember(payload.voucherId) {
+    mutableStateOf<PopopxRedemptionOutcome?>(
+      if (credits.hasRedeemed(payload.voucherId)) PopopxRedemptionOutcome.Completed(payload.voucherId) else null
+    )
+  }
   LaunchedEffect(Unit) { credits.loadIfNeeded() }
 
   CommerceSurface {
@@ -288,7 +298,7 @@ private fun PopopxRedPacketCard(payload: PopopxRedPacketPayload, context: Popopx
   val credits = PopopxCreditsManager.shared
   val router = PopopxSilentSignalingRouter.shared
   var opening by remember(payload.packetId) { mutableStateOf(false) }
-  var opened by remember(payload.packetId) { mutableStateOf(false) }
+  var opened by remember(payload.packetId) { mutableStateOf(credits.hasClaimed(payload.packetId)) }
   // Lives for the life of the process only, exactly as iOS says: "was the receipt delivered" has no locally
   // persistable criterion, so a restart stops prompting rather than pretending to know (Swift:23-26).
   var receiptStuck by remember(payload.packetId) { mutableStateOf(false) }

@@ -2503,4 +2503,8 @@
   <string name="cabin_pending_accepted_toast">Offline contact bound</string>
   <string name="cabin_pending_declined_toast">Pairing declined</string>
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
+    <string name="commerce_gift_caption_sent">Ваучер за значка, изпратен от вас</string>
+    <string name="commerce_credit_caption_sent">Подаръчна карта за кредити за изчисления, изпратена от вас</string>
+    <string name="commerce_packet_caption">Червен плик за кредити за изчисления, изпратен от другия човек</string>
+    <string name="commerce_packet_caption_sent">Червен плик за кредити за изчисления, изпратен от вас</string>
 </resources>

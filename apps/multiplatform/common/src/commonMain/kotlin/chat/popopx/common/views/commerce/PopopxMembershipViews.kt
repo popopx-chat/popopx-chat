@@ -224,10 +224,11 @@ fun PopopxBadgeCapsule(
   onClick: (() -> Unit)? = null,
   phaseOverride: PopopxBadgePhase? = null,
   modifier: Modifier = Modifier,
+  animated: Boolean = true,
 ) {
   var now by remember { mutableStateOf(commerceNowMs()) }
-  LaunchedEffect(phaseOverride) {
-    if (phaseOverride != null) return@LaunchedEffect
+  LaunchedEffect(phaseOverride, animated) {
+    if (phaseOverride != null || !animated) return@LaunchedEffect
     while (true) {
       delay(30_000)
       now = commerceNowMs()
@@ -244,7 +245,7 @@ fun PopopxBadgeCapsule(
   // route. Both sit inside the disc; the capsule container itself never moves. The animated values
   // stay as State and are read inside graphicsLayer, so each animation frame invalidates only the
   // layer draw instead of recomposing the capsule.
-  val breath: State<Float> = if (state == PopopxBadgeCapsuleState.TRIAL_PULSING && !reduced) {
+  val breath: State<Float> = if (animated && state == PopopxBadgeCapsuleState.TRIAL_PULSING && !reduced) {
     val transition = rememberInfiniteTransition(label = "popopx-capsule-breath")
     transition.animateFloat(
       initialValue = 1f,
@@ -253,7 +254,7 @@ fun PopopxBadgeCapsule(
       label = "popopx-capsule-breath-alpha"
     )
   } else remember { mutableStateOf(1f) }
-  val spin: State<Float> = if (state == PopopxBadgeCapsuleState.ACTIVE_LIT && !reduced) {
+  val spin: State<Float> = if (animated && state == PopopxBadgeCapsuleState.ACTIVE_LIT && !reduced) {
     val transition = rememberInfiniteTransition(label = "popopx-capsule-spin")
     transition.animateFloat(
       initialValue = 0f,

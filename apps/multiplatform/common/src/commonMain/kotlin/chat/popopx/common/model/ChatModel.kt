@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
 import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.cfgsec.popopxServerConfigHiddenChatId
+import chat.popopx.common.eco.popopxHiddenPreviewItem
 import chat.popopx.common.mesh.PopopxMeshBridgeInboundRouting
 import chat.popopx.common.mesh.PopopxSyntheticInboxStore
 import chat.popopx.common.signal.popopxHidesSilentChat
@@ -444,6 +445,7 @@ object ChatModel {
   class ChatsContext(
     val secondaryContextFilter: SecondaryContextFilter?,
     private val syntheticInbox: PopopxSyntheticInboxStore = PopopxSyntheticInboxStore.shared,
+    private val hiddenPreview: (ChatItem) -> Boolean = ::popopxHiddenPreviewItem,
   ) {
     val chats = mutableStateOf(SnapshotStateList<Chat>())
     /** if you modify the items by adding/removing them, use helpers methods like [addToChatItems], [removeLastChatItems], [removeAllAndNotify], [clearAndNotify] and so on.
@@ -455,6 +457,22 @@ object ChatModel {
     val chatState = ActiveChatState()
     private val syntheticUnreadKeys = HashMap<ChatId, MutableSet<String>>()
     private val chatsLoaded = MutableStateFlow(false)
+    private val lastVisiblePreviews = HashMap<ChatId, ChatItem>()
+
+    private fun recordPreview(chatId: ChatId, item: ChatItem) {
+      if (!hiddenPreview(item)) lastVisiblePreviews[chatId] = item
+    }
+
+    private fun normalizePreviewChat(chat: Chat): Chat {
+      val preview = chat.chatItems.lastOrNull() ?: return chat
+      val visible = chat.chatItems.lastOrNull { !hiddenPreview(it) }
+      if (visible != null) {
+        recordPreview(chat.id, visible)
+        return if (visible === preview) chat else chat.copy(chatItems = arrayListOf(visible))
+      }
+      val fallback = lastVisiblePreviews[chat.id]
+      return chat.copy(chatItems = if (fallback != null) arrayListOf(fallback) else emptyList())
+    }
 
     private fun syntheticUnreadKey(item: ChatItem): String? =
       item.meta.itemSharedMsgId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
@@ -524,6 +542,7 @@ object ChatModel {
       }
 
     suspend fun addChat(chat: Chat) {
+      chat.chatItems.lastOrNull { !hiddenPreview(it) }?.let { recordPreview(chat.id, it) }
       chats.add(index = 0, chat)
       popChatCollector.throttlePopChat(chat.remoteHostId, chat.id, currentPosition = 0)
     }
@@ -591,18 +610,21 @@ object ChatModel {
     }
 
     fun updateChats(newChats: List<Chat>, keepingChatId: String? = null) {
+      val sanitized = newChats.map { normalizePreviewChat(it) }
       if (keepingChatId != null) {
         val chatToKeep = getChat(keepingChatId)
-        val indexToRemove = newChats.indexOfFirst { it.id == keepingChatId }
+        val indexToRemove = sanitized.indexOfFirst { it.id == keepingChatId }
         if (chatToKeep != null && indexToRemove != -1) {
-          val remainingNewChats = newChats.toMutableList().apply { removeAt(indexToRemove) }
-          chats.replaceAll(listOf(chatToKeep) + remainingNewChats)
+          val remainingNewChats = sanitized.toMutableList().apply { removeAt(indexToRemove) }
+          chats.replaceAll(listOf(normalizePreviewChat(chatToKeep)) + remainingNewChats)
         } else {
-          chats.replaceAll(newChats)
+          chats.replaceAll(sanitized)
         }
       } else {
-        chats.replaceAll(newChats)
+        chats.replaceAll(sanitized)
       }
+      val knownIds = chats.value.mapTo(HashSet()) { it.id }
+      lastVisiblePreviews.keys.retainAll(knownIds)
       syntheticUnreadKeys.clear()
       popChatCollector.clear()
       chatsLoaded.value = true
@@ -614,6 +636,18 @@ object ChatModel {
       }
     }
 
+    fun fillMissingPreviews(newChats: List<Chat>) {
+      for (newChat in newChats) {
+        val i = getChatIndex(newChat.remoteHostId, newChat.id)
+        if (i < 0) continue
+        val chat = chats[i]
+        if (chat.chatItems.any { !hiddenPreview(it) }) continue
+        val visible = newChat.chatItems.lastOrNull { !hiddenPreview(it) } ?: continue
+        recordPreview(newChat.id, visible)
+        chats[i] = chat.copy(chatItems = arrayListOf(visible))
+      }
+    }
+
     /** True once the chat list has loaded and [contactId] has no direct chat row (deleted contact). */
     fun isContactDeleted(contactId: Long): Boolean =
       contactId > 0L &&
@@ -622,6 +656,8 @@ object ChatModel {
         chats.value.none { it.chatInfo is ChatInfo.Direct && it.chatInfo.apiId == contactId }
 
     suspend fun replaceChat(rhId: Long?, id: String, chat: Chat) {
+      val visible = chat.chatItems.lastOrNull { !hiddenPreview(it) }
+      if (visible != null) recordPreview(chat.id, visible) else if (chat.chatItems.isEmpty()) lastVisiblePreviews.remove(chat.id)
       val i = getChatIndex(rhId, id)
       if (i >= 0) {
         chats[i] = chat
@@ -670,29 +706,27 @@ object ChatModel {
         chat = chats[i]
         // update preview (for chat from main scope to show new items for invitee in pending status)
         if (cInfo.inMainChatList) {
-          val newPreviewItem = when (cInfo) {
+          val hiddenNew = hiddenPreview(cItem)
+          val newPreviewItem: ChatItem? = when (cInfo) {
             is ChatInfo.Group -> {
-              val currentPreviewItem = chat.chatItems.firstOrNull()
-              if (currentPreviewItem != null) {
-                if (cItem.meta.itemTs >= currentPreviewItem.meta.itemTs) {
-                  cItem
-                } else {
-                  currentPreviewItem
-                }
-              } else {
-                cItem
+              val currentPreviewItem = chat.chatItems.firstOrNull { !hiddenPreview(it) } ?: lastVisiblePreviews[chat.id]
+              when {
+                hiddenNew -> currentPreviewItem
+                currentPreviewItem != null && cItem.meta.itemTs < currentPreviewItem.meta.itemTs -> currentPreviewItem
+                else -> cItem
               }
             }
 
-            else -> cItem
+            else -> if (hiddenNew) chat.chatItems.lastOrNull { !hiddenPreview(it) } ?: lastVisiblePreviews[chat.id] else cItem
           }
+          if (newPreviewItem != null) recordPreview(chat.id, newPreviewItem)
           val wasUnread = chat.unreadTag
           // iOS closes the same hole at this counter (`ChatModel.swift:1175-1185`): a hidden operator
           // conversation must not raise its own unread count or the profile's stored total, because the
           // lists filter the row but the number would still be read by the badge and identity rows.
           val hiddenSysCfg = popopxHiddenChat(chat)
           chats[i] = chat.copy(
-            chatItems = arrayListOf(newPreviewItem),
+            chatItems = if (newPreviewItem != null) arrayListOf(newPreviewItem) else emptyList(),
             chatStats =
             if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null && !hiddenSysCfg) {
               increaseUnreadCounter(rhId, currentUser.value!!)
@@ -711,7 +745,13 @@ object ChatModel {
         }
       } else {
         if (cInfo.groupChatScope() == null) {
-          addChat(Chat(remoteHostId = rhId, chatInfo = cInfo, chatItems = arrayListOf(cItem)))
+          addChat(
+            Chat(
+              remoteHostId = rhId,
+              chatInfo = cInfo,
+              chatItems = if (hiddenPreview(cItem)) emptyList() else arrayListOf(cItem),
+            )
+          )
         } else {
           addChat(Chat(remoteHostId = rhId, chatInfo = cInfo, chatItems = emptyList()))
         }
@@ -757,7 +797,9 @@ object ChatModel {
           chat = chats[i]
           val pItem = chat.chatItems.lastOrNull()
           if (pItem?.id == cItem.id) {
-            chats[i] = chat.copy(chatItems = arrayListOf(cItem))
+            val newPreviewItem = if (hiddenPreview(cItem)) lastVisiblePreviews[chat.id] else cItem
+            if (newPreviewItem != null) recordPreview(chat.id, newPreviewItem)
+            chats[i] = chat.copy(chatItems = if (newPreviewItem != null) arrayListOf(newPreviewItem) else emptyList())
             if (pItem.isRcvNew && !cItem.isRcvNew) {
               // status changed from New to Read, update counter
               decreaseCounterInPrimaryContext(rhId, cInfo.id)
@@ -765,7 +807,13 @@ object ChatModel {
             }
           }
         } else {
-          addChat(Chat(remoteHostId = rhId, chatInfo = cInfo, chatItems = arrayListOf(cItem)))
+          addChat(
+            Chat(
+              remoteHostId = rhId,
+              chatInfo = cInfo,
+              chatItems = if (hiddenPreview(cItem)) emptyList() else arrayListOf(cItem),
+            )
+          )
           itemAdded = true
         }
       }
@@ -821,7 +869,13 @@ object ChatModel {
           chat = chats[i]
           val pItem = chat.chatItems.lastOrNull()
           if (pItem?.id == cItem.id) {
-            chats[i] = chat.copy(chatItems = arrayListOf(ChatItem.deletedItemDummy))
+            if (hiddenPreview(cItem) || hiddenPreview(pItem)) {
+              val fallback = lastVisiblePreviews[chat.id]?.takeIf { it.id != cItem.id }
+              chats[i] = chat.copy(chatItems = if (fallback != null) arrayListOf(fallback) else emptyList())
+            } else {
+              recordPreview(chat.id, ChatItem.deletedItemDummy)
+              chats[i] = chat.copy(chatItems = arrayListOf(ChatItem.deletedItemDummy))
+            }
           }
         }
       }
@@ -892,6 +946,7 @@ object ChatModel {
             val preview = chat.chatItems[0]
             if (isRemovedMemberItem(preview)) {
               if (fullDelete) {
+                recordPreview(groupInfo.id, ChatItem.deletedItemDummy)
                 chats.value[i] = chat.copy(chatItems = listOf(ChatItem.deletedItemDummy))
               } else {
                 val updatedItem = markedUpdatedItem(preview)
@@ -907,6 +962,7 @@ object ChatModel {
 
     fun clearChat(rhId: Long?, cInfo: ChatInfo) {
       syntheticUnreadKeys.remove(cInfo.id)
+      lastVisiblePreviews.remove(cInfo.id)
       // clear preview
       val i = getChatIndex(rhId, cInfo.id)
       if (i >= 0) {

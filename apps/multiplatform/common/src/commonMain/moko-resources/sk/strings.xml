@@ -1491,4 +1491,8 @@
   <string name="cabin_pending_accepted_toast">Offline contact bound</string>
   <string name="cabin_pending_declined_toast">Pairing declined</string>
   <string name="cabin_pending_handshake_hint">A Noise handshake completed with this neighbour. Accept to bind the contact, or decline to refuse pairing for a minute.</string>
+    <string name="commerce_gift_caption_sent">Voucher na odznak, ktorý ste odoslali</string>
+    <string name="commerce_credit_caption_sent">Darčeková karta výpočtových kreditov, ktorú ste odoslali</string>
+    <string name="commerce_packet_caption">Červená obálka s výpočtovými kreditmi odoslaná druhou osobou</string>
+    <string name="commerce_packet_caption_sent">Červená obálka s výpočtovými kreditmi, ktorú ste odoslali</string>
 </resources>

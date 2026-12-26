@@ -816,7 +816,7 @@ fun showPrepareContactAlert(
     information = ownerVerificationMessage(ownerVerification),
     confirmText = generalGetString(MR.strings.connect_plan_open_new_chat),
     onConfirm = {
-      AlertManager.privacySensitive.hideAlert()
+      AlertManager.privacySensitive.hidePinnedAlert()
       ModalManager.closeAllModalsEverywhere()
       withBGApi {
         val chat = chatModel.controller.apiPrepareContact(rhId, connectionLink, contactShortLinkData, planPopopxName?.nameDomain)
@@ -869,7 +869,7 @@ fun showPrepareGroupAlert(
     information = ownerVerificationMessage(ownerVerification),
     confirmText = generalGetString(if (isChannel) MR.strings.connect_plan_open_channel else MR.strings.connect_plan_open_group),
     onConfirm = {
-      AlertManager.privacySensitive.hideAlert()
+      AlertManager.privacySensitive.hidePinnedAlert()
       withBGApi {
         val directLink = groupShortLinkInfo?.direct ?: true
         val chat = chatModel.controller.apiPrepareGroup(rhId, connectionLink, directLink = directLink, groupShortLinkData, planPopopxName?.nameDomain)

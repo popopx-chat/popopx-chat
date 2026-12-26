@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -81,6 +83,30 @@ fun Modifier.liquidGlassBackdrop(backdrop: LiquidGlassBackdrop, enabled: Boolean
       drawLayer(backdrop.layer)
     }
 
+private fun liquidGlassHighlightBrush(rimShine: Float): Brush = Brush.verticalGradient(
+  0f to Color.White.copy(alpha = rimShine),
+  0.45f to Color.White.copy(alpha = rimShine * 0.26f),
+  1f to Color.White.copy(alpha = 0f),
+)
+
+private fun DrawScope.drawLiquidGlassRim(
+  spec: LiquidGlassSpec,
+  corner: CornerRadius,
+  shaderBrush: Brush?,
+  highlight: Brush,
+  shaderStroke: Stroke,
+  highlightStroke: Stroke,
+  hairlineStroke: Stroke,
+) {
+  if (shaderBrush != null) {
+    drawRoundRect(brush = shaderBrush, cornerRadius = corner, style = shaderStroke)
+  }
+  drawRoundRect(brush = highlight, cornerRadius = corner, style = highlightStroke)
+  if (spec.edge.alpha > 0f) {
+    drawRoundRect(color = spec.edge, cornerRadius = corner, style = hairlineStroke)
+  }
+}
+
 /** Specular edge: AGSL refraction/dispersion on API 33+, gradient highlight border below. */
 fun Modifier.liquidGlassRimOverlay(cornerRadius: Dp, spec: LiquidGlassSpec): Modifier = drawWithCache {
   val radiusPx = cornerRadius.toPx()
@@ -93,34 +119,13 @@ fun Modifier.liquidGlassRimOverlay(cornerRadius: Dp, spec: LiquidGlassSpec): Mod
     dispersion = spec.dispersion,
     dark = spec.dark,
   )
-  val highlight = Brush.verticalGradient(
-    0f to Color.White.copy(alpha = spec.rimShine),
-    0.45f to Color.White.copy(alpha = spec.rimShine * 0.26f),
-    1f to Color.White.copy(alpha = 0f),
-  )
-  val highlightStroke = 1.22.dp.toPx()
-  val hairlineStroke = 1.dp.toPx()
+  val highlight = liquidGlassHighlightBrush(spec.rimShine)
+  val shaderStroke = Stroke(width = 1.22.dp.toPx() * 1.4f)
+  val highlightStroke = Stroke(width = 1.22.dp.toPx())
+  val hairlineStroke = Stroke(width = 1.dp.toPx())
   onDrawWithContent {
     drawContent()
-    if (shaderBrush != null) {
-      drawRoundRect(
-        brush = shaderBrush,
-        cornerRadius = corner,
-        style = Stroke(width = highlightStroke * 1.4f),
-      )
-    }
-    drawRoundRect(
-      brush = highlight,
-      cornerRadius = corner,
-      style = Stroke(width = highlightStroke),
-    )
-    if (spec.edge.alpha > 0f) {
-      drawRoundRect(
-        color = spec.edge,
-        cornerRadius = corner,
-        style = Stroke(width = hairlineStroke),
-      )
-    }
+    drawLiquidGlassRim(spec, corner, shaderBrush, highlight, shaderStroke, highlightStroke, hairlineStroke)
   }
 }
 
@@ -162,18 +167,54 @@ fun LiquidGlassSurface(
       1f to Color.White.copy(alpha = 0f),
     )
   }
+  // Below API 31 (or without a shell backdrop) the whole pane is one cached draw pass: brushes,
+  // corner radius and stroke styles are built once per size/spec change instead of per frame, so
+  // scrolling never allocates paint objects in the draw phase.
+  val fallbackModifier = remember(spec, frostSheen, frostGlow, cornerRadius) {
+    Modifier.drawWithCache {
+      val radiusPx = cornerRadius.toPx()
+      val corner = CornerRadius(radiusPx, radiusPx)
+      val shaderBrush = liquidGlassEdgeBrush(
+        width = size.width,
+        height = size.height,
+        cornerRadius = radiusPx,
+        shine = spec.rimShine,
+        dispersion = spec.dispersion,
+        dark = spec.dark,
+      )
+      val highlight = liquidGlassHighlightBrush(spec.rimShine)
+      val shaderStroke = Stroke(width = 1.22.dp.toPx() * 1.4f)
+      val highlightStroke = Stroke(width = 1.22.dp.toPx())
+      val hairlineStroke = Stroke(width = 1.dp.toPx())
+      onDrawWithContent {
+        // Layered translucent frost: dense base, a cool top-lit sheen and a soft central glow. No
+        // layer snapshot and no blur pass, so rows and cards stay cheap while scrolling.
+        drawRect(spec.fallback)
+        drawRect(frostSheen)
+        drawRect(frostGlow)
+        drawRect(spec.fill)
+        drawLiquidGlassRim(spec, corner, shaderBrush, highlight, shaderStroke, highlightStroke, hairlineStroke)
+        drawContent()
+      }
+    }
+  }
+  val blurPx = with(LocalDensity.current) { spec.blur.toPx() }
+  val blurEffect = remember(blurPx) { BlurEffect(blurPx, blurPx) }
   Box(
     modifier
       .then(shadowModifier)
       .clip(shape)
-      .onGloballyPositioned { surfaceOrigin = it.positionInRoot() }
+      .then(
+        if (samplingBackdrop == null) fallbackModifier
+        else Modifier.onGloballyPositioned { surfaceOrigin = it.positionInRoot() }
+      )
   ) {
     if (samplingBackdrop != null) {
       Box(
         Modifier
           .matchParentSize()
           .graphicsLayer {
-            renderEffect = BlurEffect(spec.blur.toPx(), spec.blur.toPx())
+            renderEffect = blurEffect
             clip = true
           }
           .drawBehind {
@@ -184,21 +225,9 @@ fun LiquidGlassSurface(
             }
           }
       )
-    } else {
-      // Layered translucent frost: dense base, a cool top-lit sheen and a soft central glow. No
-      // layer snapshot and no blur pass, so rows and cards stay cheap while scrolling.
-      Box(
-        Modifier
-          .matchParentSize()
-          .drawBehind {
-            drawRect(spec.fallback)
-            drawRect(frostSheen)
-            drawRect(frostGlow)
-          }
-      )
+      Box(Modifier.matchParentSize().background(spec.fill))
+      Box(Modifier.matchParentSize().liquidGlassRimOverlay(cornerRadius, spec))
     }
-    Box(Modifier.matchParentSize().background(spec.fill))
-    Box(Modifier.matchParentSize().liquidGlassRimOverlay(cornerRadius, spec))
     Box(Modifier.padding(contentPadding), content = content)
   }
 }
