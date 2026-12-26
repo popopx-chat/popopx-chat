@@ -639,12 +639,7 @@ fun GroupMemberInfoLayout(
       SectionView(title = stringResource(MR.strings.conn_stats_section_title_servers)) {
         val subStatus = cStats.subStatus
         if (subStatus != null) {
-          SectionItemView({
-            AlertManager.shared.showAlertMsg(
-              generalGetString(MR.strings.network_status),
-              subStatus.statusExplanation
-            )
-          }) {
+          SectionItemView {
             SubStatusRow(subStatus)
           }
         }
@@ -663,9 +658,8 @@ fun GroupMemberInfoLayout(
       SectionDividerSpaced()
       SectionView(title = stringResource(MR.strings.conn_stats_section_title_servers)) {
         SectionItemView {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.network_status))
-            Icon(painterResource(MR.images.ic_info), stringResource(MR.strings.network_status), tint = MaterialTheme.colors.secondary)
           }
         }
         SwitchAddressButton(disabled = true, switchAddress = {})

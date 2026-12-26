@@ -126,14 +126,6 @@ fun CreateProfile(chatModel: ChatModel, close: () -> Unit) {
               stringResource(MR.strings.display_name),
               fontSize = 16.sp
             )
-            val name = displayName.value.trim()
-            val validName = mkValidName(name)
-            Spacer(Modifier.height(20.dp))
-            if (name != validName) {
-              IconButton({ showInvalidNameAlert(mkValidName(displayName.value), displayName) }, Modifier.size(48.dp)) {
-                Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
-              }
-            }
           }
           ProfileNameField(displayName, "", { it.trim() == mkValidName(it) }, focusRequester)
 
@@ -144,14 +136,6 @@ fun CreateProfile(chatModel: ChatModel, close: () -> Unit) {
               stringResource(MR.strings.short_descr),
               fontSize = 16.sp
             )
-            Spacer(Modifier.height(20.dp))
-            if (!bioFitsLimit(shortDescr.value)) {
-              IconButton(
-                onClick = { AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.bio_too_large)) },
-                Modifier.size(48.dp)) {
-                Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
-              }
-            }
           }
           ProfileNameField(shortDescr, "", isValid = { bioFitsLimit(it) })
         }
@@ -457,13 +441,7 @@ fun ProfileNameField(name: MutableState<String>, placeholder: String = "", isVal
           label = null,
           visualTransformation = VisualTransformation.None,
           leadingIcon = null,
-          trailingIcon = if (!valid && placeholder != "") {
-            {
-              IconButton({ showInvalidNameAlert(mkValidName(name.value), name) }, Modifier.size(48.dp)) {
-                Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
-              }
-            }
-          } else null,
+          trailingIcon = null,
           singleLine = true,
           enabled = true,
           isError = false,
@@ -486,22 +464,6 @@ fun ProfileNameField(name: MutableState<String>, placeholder: String = "", isVal
 private fun canCreateProfile(displayName: String): Boolean {
   val name = displayName.trim()
   return name.isNotEmpty() && mkValidName(name) == name
-}
-
-fun showInvalidNameAlert(name: String, displayName: MutableState<String>) {
-  if (name.isEmpty()) {
-    AlertManager.shared.showAlertMsg(
-      title = generalGetString(MR.strings.invalid_name),
-    )
-  } else {
-    AlertManager.shared.showAlertDialog(
-      title = generalGetString(MR.strings.invalid_name),
-      text = generalGetString(MR.strings.correct_name_to).format(name),
-      onConfirm = {
-        displayName.value = name
-      }
-    )
-  }
 }
 
 fun isValidDisplayName(name: String) : Boolean = mkValidName(name.trim()) == name

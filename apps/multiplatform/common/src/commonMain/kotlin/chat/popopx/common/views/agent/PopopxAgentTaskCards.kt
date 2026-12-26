@@ -483,7 +483,7 @@ private fun statusLine(task: PopopxAgentTask, sending: Boolean, sendFailed: Bool
     }
     task.status == PopopxAgentTask.Status.CANCELLED -> {
       text = PopopxAgentCopy.status(task.status)
-      icon = MR.images.ic_info
+      icon = MR.images.ic_do_not_disturb_on
       ink = MaterialTheme.colors.secondary
     }
     else -> return

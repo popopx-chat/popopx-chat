@@ -724,7 +724,7 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
     }
     val openNewChat = { option: NewChatOption, scanner: Boolean ->
       {
-        ModalManager.start.showModalCloseable(endButtons = { AddContactLearnMoreButton() }) { _ ->
+        ModalManager.start.showModalCloseable { _ ->
           NewChatView(
             chatModel.currentRemoteHost.value,
             option,

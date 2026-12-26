@@ -132,12 +132,6 @@ fun GroupProfileLayout(
                 stringResource(if (isChannel) MR.strings.channel_display_name_field else MR.strings.group_display_name_field),
                 fontSize = 16.sp
               )
-              if (!isValidNewProfileName(displayName.value, groupProfile)) {
-                Spacer(Modifier.size(DEFAULT_PADDING_HALF))
-                IconButton({ showInvalidNameAlert(mkValidName(displayName.value), displayName) }, Modifier.size(48.dp)) {
-                  Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
-                }
-              }
             }
             ProfileNameField(displayName, "", { isValidNewProfileName(it, groupProfile) }, focusRequester)
             if (groupProfile.fullName.trim().isNotEmpty() && groupProfile.fullName.trim() != groupProfile.displayName.trim()) {
@@ -157,15 +151,6 @@ fun GroupProfileLayout(
                 stringResource(MR.strings.group_short_descr_field),
                 fontSize = 16.sp,
               )
-              if (!bioFitsLimit(shortDescr.value)) {
-                Spacer(Modifier.size(DEFAULT_PADDING_HALF))
-                IconButton(
-                  onClick = { AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.group_descr_too_large)) },
-                  Modifier.size(48.dp)
-                ) {
-                  Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
-                }
-              }
             }
             ProfileNameField(shortDescr, "", isValid = { bioFitsLimit(it) })
 

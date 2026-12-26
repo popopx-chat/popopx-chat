@@ -20,7 +20,6 @@ import chat.popopx.common.platform.*
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.newchat.IncognitoOptionImage
-import chat.popopx.common.views.usersettings.IncognitoView
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -190,29 +189,6 @@ fun ComposeContextProfilePickerView(
         modifier = Modifier.align(Alignment.CenterVertically),
         fontWeight = if (incognitoDefault) FontWeight.Medium else FontWeight.Normal
       )
-      Spacer(Modifier.padding(6.dp))
-      Column(Modifier
-        .size(48.dp)
-        .clip(CircleShape)
-        .clickable(
-          onClick = {
-            if (ModalManager.end.isLastModalOpen(ModalViewId.CONTEXT_USER_PICKER_INCOGNITO)) {
-              ModalManager.end.closeModal()
-            } else {
-              ModalManager.end.showModal(id = ModalViewId.CONTEXT_USER_PICKER_INCOGNITO) { IncognitoView() }
-            }
-          }
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-      ) {
-        Icon(
-          painterResource(MR.images.ic_info),
-          stringResource(MR.strings.incognito),
-          tint = MaterialTheme.colors.primary
-        )
-      }
-
       Spacer(Modifier.weight(1f))
 
       if (incognitoDefault) {

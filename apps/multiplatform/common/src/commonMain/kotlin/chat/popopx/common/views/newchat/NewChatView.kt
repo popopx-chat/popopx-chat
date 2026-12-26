@@ -265,7 +265,6 @@ private fun ProfilePickerOption(
   disabled: Boolean,
   onSelected: () -> Unit,
   image: @Composable () -> Unit,
-  onInfo: (() -> Unit)? = null,
   badge: LocalBadge? = null
 ) {
   Row(
@@ -280,25 +279,6 @@ private fun ProfilePickerOption(
     image()
     TextIconSpaced(false)
     NameWithBadge(title, badge, Modifier.align(Alignment.CenterVertically))
-    if (onInfo != null) {
-      Spacer(Modifier.padding(6.dp))
-      Column(Modifier
-        .size(48.dp)
-        .clip(CircleShape)
-        .clickable(
-          enabled = !disabled,
-          onClick = { ModalManager.start.showModal { IncognitoView() } }
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-      ) {
-        Icon(
-          painterResource(MR.images.ic_info),
-          stringResource(MR.strings.incognito),
-          tint = MaterialTheme.colors.primary
-        )
-      }
-    }
     Spacer(Modifier.weight(1f))
     if (selected) {
       Icon(
@@ -435,7 +415,6 @@ fun ActiveProfilePicker(
       image = {
         IncognitoOptionImage()
       },
-      onInfo = { ModalManager.start.showModal { IncognitoView() } },
     )
   }
 
@@ -638,23 +617,6 @@ fun IncognitoOptionImage() {
     tint = Indigo,
   )
   Spacer(Modifier.width(2.dp))
-}
-
-@Composable
-fun AddContactLearnMoreButton() {
-  IconButton(
-    {
-      ModalManager.start.showModalCloseable { close ->
-        AddContactLearnMore(close)
-      }
-    }
-  ) {
-    Icon(
-      painterResource(MR.images.ic_info),
-      stringResource(MR.strings.learn_more),
-      tint = MaterialTheme.colors.primary
-    )
-  }
 }
 
 @Composable
@@ -962,24 +924,26 @@ private fun markdownConnectTarget(str: String): ConnectTarget? {
 @Composable
 fun IncognitoToggle(
   incognitoPref: SharedPreference<Boolean>,
-  incognito: MutableState<Boolean>,
-  onClickInfo: () -> Unit
+  incognito: MutableState<Boolean>
 ) {
   SettingsActionItemWithContent(
     icon = if (incognito.value) painterResource(MR.images.ic_theater_comedy_filled) else painterResource(MR.images.ic_theater_comedy),
     text = null,
-    click = onClickInfo,
+    click = null,
     iconColor = if (incognito.value) Indigo else MaterialTheme.colors.secondary,
     extraPadding = false
   ) {
-    SharedPreferenceToggleWithIcon(
-      stringResource(MR.strings.incognito),
-      painterResource(MR.images.ic_info),
-      stopped = false,
-      onClickInfo = onClickInfo,
-      preference = incognitoPref,
-      preferenceState = incognito
-    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+      Text(stringResource(MR.strings.incognito))
+      Spacer(Modifier.fillMaxWidth().weight(1f))
+      DefaultSwitch(
+        checked = incognito.value,
+        onCheckedChange = {
+          incognitoPref.set(it)
+          incognito.value = it
+        }
+      )
+    }
   }
 }
 

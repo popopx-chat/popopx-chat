@@ -11,7 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.views.helpers.*
@@ -95,60 +94,6 @@ fun SharedPreferenceToggle(
       onChange?.invoke(it)
     },
   )
-}
-
-@Composable
-fun SharedPreferenceToggleWithIcon(
-  text: String,
-  icon: Painter,
-  stopped: Boolean = false,
-  onClickInfo: () -> Unit,
-  preference: SharedPreference<Boolean>,
-  preferenceState: MutableState<Boolean>? = null
-) {
-  val prefState = preferenceState ?: remember { mutableStateOf(preference.get()) }
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Text(text, Modifier.padding(end = 4.dp), color = if (stopped) MaterialTheme.colors.secondary else Color.Unspecified)
-    Icon(
-      icon,
-      null,
-      Modifier.clickable(onClick = onClickInfo),
-      tint = MaterialTheme.colors.primary
-    )
-    Spacer(Modifier.fillMaxWidth().weight(1f))
-    DefaultSwitch(
-      checked = prefState.value,
-      onCheckedChange = {
-        preference.set(it)
-        prefState.value = it
-      },
-      enabled = !stopped
-    )
-  }
-}
-
-@Composable
-fun SharedPreferenceToggleWithIcon(
-  text: String,
-  icon: Painter,
-  onClickInfo: () -> Unit,
-  checked: Boolean,
-  onCheckedChange: (Boolean) -> Unit,
-) {
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Text(text, Modifier.padding(end = 4.dp))
-    Icon(
-      icon,
-      null,
-      Modifier.clickable(onClick = onClickInfo),
-      tint = MaterialTheme.colors.primary
-    )
-    Spacer(Modifier.fillMaxWidth().weight(1f))
-    DefaultSwitch(
-      checked = checked,
-      onCheckedChange = onCheckedChange,
-    )
-  }
 }
 
 @Composable

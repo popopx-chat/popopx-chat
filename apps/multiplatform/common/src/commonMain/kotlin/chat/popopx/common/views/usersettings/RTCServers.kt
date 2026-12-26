@@ -198,16 +198,11 @@ fun RTCServersLayout(
 
 @Composable
 private fun howToButton() {
-  Row(
-    verticalAlignment = Alignment.CenterVertically,
+  Text(
+    stringResource(MR.strings.how_to),
+    color = MaterialTheme.colors.primary,
     modifier = Modifier.clickable { showPopopxLocalInfoAlert(PopopxLocalInfoTopic.RTC_GUIDE) }
-  ) {
-    Text(stringResource(MR.strings.how_to), color = MaterialTheme.colors.primary)
-    Icon(
-      painterResource(MR.images.ic_info), stringResource(MR.strings.how_to), tint = MaterialTheme.colors.primary,
-      modifier = Modifier.padding(horizontal = 5.dp)
-    )
-  }
+  )
 }
 
 

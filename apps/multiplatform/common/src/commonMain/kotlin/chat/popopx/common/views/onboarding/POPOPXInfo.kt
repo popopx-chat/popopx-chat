@@ -90,7 +90,7 @@ private fun POPOPXInfoDesktop(chatModel: ChatModel) {
         Spacer(Modifier.fillMaxHeight().weight(1f))
         Column(Modifier.widthIn(max = 1000.dp).align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.CenterHorizontally) {
           OnboardingActionButton(user, onboardingStage)
-          TextButtonBelowOnboardingButton(stringResource(MR.strings.why_popopx_is_built), icon = painterResource(MR.images.ic_info), onClick = {
+          TextButtonBelowOnboardingButton(stringResource(MR.strings.why_popopx_is_built), onClick = {
             ModalManager.fullscreen.showModal(forceAnimated = true) { HowItWorks(user, onboardingStage) }
           })
         }
@@ -189,7 +189,7 @@ fun POPOPXInfoLayout(
       if (onboardingStage != null) {
         Column(Modifier.widthIn(max = if (appPlatform.isAndroid) 450.dp else 1000.dp), horizontalAlignment = Alignment.CenterHorizontally) {
           OnboardingActionButton(user, onboardingStage)
-          TextButtonBelowOnboardingButton(stringResource(MR.strings.why_popopx_is_built), icon = painterResource(MR.images.ic_info), onClick = {
+          TextButtonBelowOnboardingButton(stringResource(MR.strings.why_popopx_is_built), onClick = {
             ModalManager.fullscreen.showModal { HowItWorks(user, onboardingStage) }
           })
         }
@@ -255,17 +255,13 @@ fun OnboardingActionButton(
 }
 
 @Composable
-fun TextButtonBelowOnboardingButton(text: String, onClick: (() -> Unit)?, icon: Painter? = null) {
+fun TextButtonBelowOnboardingButton(text: String, onClick: (() -> Unit)?) {
   val state = getKeyboardState()
   val enabled = onClick != null
   val topPadding by animateDpAsState(if (appPlatform.isAndroid && state.value == KeyboardState.Opened) 0.dp else 7.5.dp)
   val bottomPadding by animateDpAsState(if (appPlatform.isAndroid && state.value == KeyboardState.Opened) 0.dp else 7.5.dp)
   if ((appPlatform.isAndroid && state.value == KeyboardState.Closed) || topPadding > 0.dp) {
     TextButton({ onClick?.invoke() }, Modifier.padding(top = topPadding, bottom = bottomPadding).clip(CircleShape), enabled = enabled) {
-      if (icon != null) {
-        Icon(icon, null, tint = MaterialTheme.colors.primary)
-        Spacer(Modifier.width(4.dp))
-      }
       Text(
         text,
         Modifier.padding(vertical = 5.dp),
@@ -290,12 +286,7 @@ fun OnboardingInformationButton(
       .clip(CircleShape)
       .clickable { onClick() }
   ) {
-    Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-      Icon(
-        painterResource(MR.images.ic_info),
-        null,
-        tint = MaterialTheme.colors.primary
-      )
+    Row(Modifier.padding(8.dp)) {
       // https://issuetracker.google.com/issues/206039942#comment32
       var textLayoutResult: TextLayoutResult? by remember { mutableStateOf(null) }
       Text(

@@ -626,14 +626,14 @@ private fun scheduleStatusLine(
     }
     return ScheduleStatus(
       PopopxScheduleCopy.peerDifferent(PopopxScheduleTime.rangeText(peer.start, peer.minutes)),
-      MR.images.ic_info,
+      MR.images.ic_schedule,
       PopopxBrand
     )
   }
   if (mine != null) {
     return ScheduleStatus(
       PopopxScheduleCopy.mineOnly() + note,
-      if (noteFailed) MR.images.ic_info else MR.images.ic_schedule,
+      if (noteFailed) MR.images.ic_warning else MR.images.ic_schedule,
       if (noteFailed) MaterialTheme.colors.secondary else PopopxBrand
     )
   }

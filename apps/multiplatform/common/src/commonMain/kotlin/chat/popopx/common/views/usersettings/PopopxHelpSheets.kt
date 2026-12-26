@@ -224,7 +224,6 @@ private fun PopopxHelpSupportSheet(close: () -> Unit) {
         PopopxSecondaryButton(
           stringResource(MR.strings.help_support_details_button),
           onClick = { showPopopxLocalInfoAlert(PopopxLocalInfoTopic.HELP_SUPPORT_SITE) },
-          icon = MR.images.ic_info
         )
       }
       PopopxGhostButton(stringResource(MR.strings.popopx_paywall_close), onClick = close)

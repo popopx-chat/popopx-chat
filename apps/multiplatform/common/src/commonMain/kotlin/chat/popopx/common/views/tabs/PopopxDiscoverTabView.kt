@@ -1136,7 +1136,6 @@ private fun PopopxDiscoverNote(text: String) {
     verticalAlignment = Alignment.Top,
     horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs)
   ) {
-    Icon(painterResource(MR.images.ic_info), null, Modifier.size(11.dp), tint = PopopxLabelHint)
     Text(text, style = PopopxTypeScale.caption, color = PopopxLabelHint, modifier = Modifier.weight(1f))
   }
 }
@@ -1757,7 +1756,6 @@ private fun PopopxNodeGuideSheet(close: () -> Unit) {
       PopopxSecondaryButton(
         text = stringResource(MR.strings.discover_guide_local_info),
         onClick = { showPopopxLocalInfoAlert(PopopxLocalInfoTopic.DISCOVER_GUIDE) },
-        icon = MR.images.ic_info,
       )
       Spacer(Modifier.height(PopopxSpace.xs))
       PopopxPrimaryButton(

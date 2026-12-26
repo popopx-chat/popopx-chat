@@ -664,12 +664,7 @@ fun ChatInfoLayout(
       SectionView(title = stringResource(MR.strings.conn_stats_section_title_servers)) {
         val chatSubStatus = chatModel.chatSubStatus.value
         if (chatSubStatus != null) {
-          SectionItemView({
-            AlertManager.shared.showAlertMsg(
-              generalGetString(MR.strings.network_status),
-              chatSubStatus.statusExplanation
-            )
-          }) {
+          SectionItemView {
             SubStatusRow(chatSubStatus)
           }
         }
@@ -1105,17 +1100,7 @@ fun SubStatusRow(subStatus: SubscriptionStatus) {
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically
   ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-      Text(stringResource(MR.strings.network_status))
-      Icon(
-        painterResource(MR.images.ic_info),
-        stringResource(MR.strings.network_status),
-        tint = MaterialTheme.colors.primary
-      )
-    }
+    Text(stringResource(MR.strings.network_status))
 
     Row(
       verticalAlignment = Alignment.CenterVertically,

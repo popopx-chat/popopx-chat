@@ -146,12 +146,6 @@ fun AddGroupLayout(
               stringResource(MR.strings.group_display_name_field),
               fontSize = 16.sp
             )
-            if (!isValidDisplayName(displayName.value.trim())) {
-              Spacer(Modifier.size(DEFAULT_PADDING_HALF))
-              IconButton({ showInvalidNameAlert(mkValidName(displayName.value.trim()), displayName) }, Modifier.size(48.dp)) {
-                Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
-              }
-            }
           }
           Box(Modifier.padding(horizontal = DEFAULT_PADDING)) {
             ProfileNameField(displayName, "", { isValidDisplayName(it.trim()) }, focusRequester)
@@ -175,7 +169,7 @@ fun AddGroupLayout(
             disabled = !canCreateProfile(displayName.value)
           )
 
-          IncognitoToggle(incognitoPref, incognito) { ModalManager.start.showModal { IncognitoView() } }
+          IncognitoToggle(incognitoPref, incognito)
 
           SectionTextFooter(
             buildAnnotatedString {

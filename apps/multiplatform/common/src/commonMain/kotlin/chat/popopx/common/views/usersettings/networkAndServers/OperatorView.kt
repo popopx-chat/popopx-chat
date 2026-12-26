@@ -205,9 +205,6 @@ fun OperatorViewLayout(
             })
           )
           Spacer(Modifier.fillMaxWidth().weight(1f))
-          Box(Modifier.padding(horizontal = 2.dp)) {
-            Icon(painterResource(MR.images.ic_info), null, Modifier.size(24.dp), tint = MaterialTheme.colors.primaryVariant)
-          }
         }
       }
       UseOperatorToggle(

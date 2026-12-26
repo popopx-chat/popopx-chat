@@ -582,7 +582,6 @@ fun PopopxBadgePaywallSheet(notice: Boolean = false, close: () -> Unit) {
               horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xs),
               verticalAlignment = Alignment.Top,
             ) {
-              Icon(painterResource(MR.images.ic_info), null, Modifier.size(PopopxSize.iconM), tint = PopopxMeshInk)
               Text(
                 stringResource(MR.strings.popopx_membership_trial_ended_notice),
                 style = PopopxTypeScale.subheadline,

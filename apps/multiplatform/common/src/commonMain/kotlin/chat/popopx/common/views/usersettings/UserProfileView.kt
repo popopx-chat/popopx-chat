@@ -190,12 +190,6 @@ fun UserProfileLayout(
                 stringResource(MR.strings.display_name__field),
                 fontSize = 16.sp
               )
-              if (!isValidNewProfileName(displayName.value, profile)) {
-                Spacer(Modifier.width(DEFAULT_PADDING_HALF))
-                IconButton({ showInvalidNameAlert(mkValidName(displayName.value), displayName) }, Modifier.size(48.dp)) {
-                  Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
-                }
-              }
             }
             ProfileNameField(displayName, "", { isValidNewProfileName(it, profile) }, focusRequester)
             if (showFullName(profile)) {
@@ -215,15 +209,6 @@ fun UserProfileLayout(
                 stringResource(MR.strings.short_descr__field),
                 fontSize = 16.sp,
               )
-              if (!bioFitsLimit(shortDescr.value)) {
-                Spacer(Modifier.size(DEFAULT_PADDING_HALF))
-                IconButton(
-                  onClick = { AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.bio_too_large)) },
-                  Modifier.size(48.dp)
-                ) {
-                  Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
-                }
-              }
             }
             ProfileNameField(shortDescr)
 

@@ -230,7 +230,6 @@ fun ReadMoreButton(url: String) {
           showPopopxLocalExternalUnavailableAlert()
         }
     )
-    Icon(painterResource(MR.images.ic_info), stringResource(MR.strings.whats_new_read_more), tint = MaterialTheme.colors.primary)
   }
 }
 

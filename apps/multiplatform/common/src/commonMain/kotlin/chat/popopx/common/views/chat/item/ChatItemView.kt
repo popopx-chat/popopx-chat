@@ -882,8 +882,7 @@ fun ItemInfoAction(
   showMenu: MutableState<Boolean>
 ) {
   ItemAction(
-    stringResource(MR.strings.info_menu),
-    painterResource(MR.images.ic_info),
+    text = stringResource(MR.strings.info_menu),
     onClick = {
       showItemDetails(cInfo, cItem)
       showMenu.value = false

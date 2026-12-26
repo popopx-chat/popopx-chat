@@ -180,7 +180,7 @@ fun HelpAndSupportView(
     ColumnWithScrollBar {
       AppBarTitle(stringResource(MR.strings.help_and_support))
       SectionView {
-        SettingsActionItem(painterResource(MR.images.ic_info), stringResource(MR.strings.about_popopx_chat), showModal { POPOPXInfo(it, onboarding = false) })
+        SettingsActionItem(null, stringResource(MR.strings.about_popopx_chat), showModal { POPOPXInfo(it, onboarding = false) })
         SettingsActionItemWithContent(painterResource(MR.images.ic_tag), stringResource(MR.strings.help_version_row), click = null) {
           Text("v" + appVersionInfo.first, color = MaterialTheme.colors.secondary)
         }
@@ -230,7 +230,7 @@ fun HelpAndSupportView(
     SectionView(stringResource(MR.strings.settings_section_title_help)) {
       SettingsActionItem(painterResource(MR.images.ic_help), stringResource(MR.strings.how_to_use_popopx_chat), showModal { HelpView(userDisplayName) }, disabled = stopped)
       SettingsActionItem(painterResource(MR.images.ic_add), stringResource(MR.strings.whats_new), showCustomModal { _, close -> WhatsNewView(viaSettings = true, close = close) }, disabled = stopped)
-      SettingsActionItem(painterResource(MR.images.ic_info), stringResource(MR.strings.about_popopx_chat), showModal { POPOPXInfo(it, onboarding = false) })
+      SettingsActionItem(null, stringResource(MR.strings.about_popopx_chat), showModal { POPOPXInfo(it, onboarding = false) })
     }
     SectionDividerSpaced()
 
@@ -449,10 +449,12 @@ fun AppVersionItem(showVersion: () -> Unit, versionInfo: Pair<String, Int?> = ap
 }
 
 @Composable
-fun SettingsActionItem(icon: Painter, text: String, click: (() -> Unit)? = null, textColor: Color = Color.Unspecified, iconColor: Color = MaterialTheme.colors.secondary, disabled: Boolean = false, extraPadding: Boolean = false) {
+fun SettingsActionItem(icon: Painter?, text: String, click: (() -> Unit)? = null, textColor: Color = Color.Unspecified, iconColor: Color = MaterialTheme.colors.secondary, disabled: Boolean = false, extraPadding: Boolean = false) {
   SectionItemView(click, disabled = disabled, extraPadding = extraPadding) {
-    Icon(icon, text, tint = if (disabled) MaterialTheme.colors.secondary else iconColor)
-    TextIconSpaced(extraPadding)
+    if (icon != null) {
+      Icon(icon, text, tint = if (disabled) MaterialTheme.colors.secondary else iconColor)
+      TextIconSpaced(extraPadding)
+    }
     Text(text, color = if (disabled) MaterialTheme.colors.secondary else textColor)
   }
 }

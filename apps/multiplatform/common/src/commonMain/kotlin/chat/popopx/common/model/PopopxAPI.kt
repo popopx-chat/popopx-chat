@@ -8789,14 +8789,6 @@ sealed class SubscriptionStatus {
       is Removed -> generalGetString(MR.strings.server_error)
       is NoSub -> generalGetString(MR.strings.server_no_sub)
     }
-
-  val statusExplanation: String get() =
-    when (this) {
-      is Active -> generalGetString(MR.strings.connected_to_server_to_receive_messages_from_contact)
-      is Pending -> generalGetString(MR.strings.trying_to_connect_to_server_to_receive_messages)
-      is Removed -> String.format(generalGetString(MR.strings.error_connecting_to_server_to_receive_messages), popopxSanitizeUserFacingText(subError))
-      is NoSub -> generalGetString(MR.strings.not_connected_to_server_to_receive_messages_no_sub)
-    }
 }
 
 interface PopopxAddress {

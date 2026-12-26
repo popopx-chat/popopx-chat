@@ -74,7 +74,7 @@ fun UserAddressLearnMore(showCreateAddressButton: Boolean = false) {
         val closeAll = { ModalManager.start.closeModals() }
         TextButton(
           onClick = {
-            ModalManager.start.showModalCloseable(endButtons = { AddContactLearnMoreButton() }) { _ ->
+            ModalManager.start.showModalCloseable { _ ->
               NewChatView(chatModel.currentRemoteHost.value, NewChatOption.INVITE, close = closeAll)
             }
           },

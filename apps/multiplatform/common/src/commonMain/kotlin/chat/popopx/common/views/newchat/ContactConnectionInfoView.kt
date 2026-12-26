@@ -97,12 +97,7 @@ private fun ContactConnectionInfoLayout(
         extraPadding = false
       ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-          Text(stringResource(MR.strings.incognito), Modifier.padding(end = 4.dp))
-          Icon(
-            painterResource(MR.images.ic_info),
-            null,
-            tint = MaterialTheme.colors.primary
-          )
+          Text(stringResource(MR.strings.incognito))
         }
       }
     }
@@ -175,7 +170,7 @@ fun ShareLinkButton(linkUri: String) {
 @Composable
 fun OneTimeLinkLearnMoreButton(onClick: () -> Unit) {
   SettingsActionItem(
-    painterResource(MR.images.ic_info),
+    null,
     stringResource(MR.strings.learn_more),
     onClick,
   )

@@ -65,7 +65,6 @@ fun ComposeContextMemberContactActionsView(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
         ) {
-          Icon(painterResource(MR.images.ic_info), contentDescription = null, tint = MaterialTheme.colors.secondary)
           Text(generalGetString(MR.strings.member_is_deleted_cant_accept_request), color = MaterialTheme.colors.secondary)
         }
       } else {

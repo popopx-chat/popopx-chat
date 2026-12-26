@@ -782,8 +782,6 @@ fun UsageConditionsView(
         horizontalArrangement = Arrangement.Center
       ) {
         Text(stringResource(MR.strings.operator_open_changes), color = MaterialTheme.colors.primary)
-        Spacer(Modifier.width(8.dp))
-        Icon(painterResource(MR.images.ic_info), contentDescription = null, tint = MaterialTheme.colors.primary)
       }
     }
   }

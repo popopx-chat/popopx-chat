@@ -697,20 +697,11 @@ fun PopopxLockView(
     if (performLA.value && laMode.value == LAMode.PASSCODE) {
       SectionDividerSpaced()
       SectionView(stringResource(MR.strings.self_destruct_passcode)) {
-        val openInfo = {
-          ModalManager.start.showModal {
-            SelfDestructInfoView()
-          }
-        }
-        SettingsActionItemWithContent(null, null, click = openInfo) {
-          SharedPreferenceToggleWithIcon(
-            stringResource(MR.strings.enable_self_destruct),
-            painterResource(MR.images.ic_info),
-            openInfo,
-            remember { selfDestructPref.state }.value
-          ) {
-            toggleSelfDestruct(selfDestructPref)
-          }
+        PreferenceToggle(
+          stringResource(MR.strings.enable_self_destruct),
+          checked = remember { selfDestructPref.state }.value
+        ) {
+          toggleSelfDestruct(selfDestructPref)
         }
 
         if (remember { selfDestructPref.state }.value) {
@@ -736,22 +727,6 @@ fun PopopxLockView(
           }
         }
       }
-    }
-    SectionBottomSpacer()
-  }
-}
-
-@Composable
-private fun SelfDestructInfoView() {
-  ColumnWithScrollBar(
-    Modifier.fillMaxWidth().padding(horizontal = DEFAULT_PADDING),
-  ) {
-    AppBarTitle(stringResource(MR.strings.self_destruct), withPadding = false)
-    ReadableText(stringResource(MR.strings.if_you_enter_self_destruct_code))
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      TextListItem("1.", stringResource(MR.strings.all_app_data_will_be_cleared))
-      TextListItem("2.", stringResource(MR.strings.app_passcode_replaced_with_self_destruct))
-      TextListItem("3.", stringResource(MR.strings.empty_chat_profile_is_created))
     }
     SectionBottomSpacer()
   }

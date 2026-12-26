@@ -308,12 +308,6 @@ private fun ProfileStepView(
             generalGetString(MR.strings.channel_display_name_field),
             fontSize = 16.sp
           )
-          if (!isValidDisplayName(displayName.value.trim())) {
-            Spacer(Modifier.size(DEFAULT_PADDING_HALF))
-            IconButton({ showInvalidNameAlert(mkValidName(displayName.value.trim()), displayName) }, Modifier.size(48.dp)) {
-              Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
-            }
-          }
         }
         Box(Modifier.padding(horizontal = DEFAULT_PADDING)) {
           ProfileNameField(displayName, "", { isValidDisplayName(it.trim()) }, focusRequester)

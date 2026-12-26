@@ -44,7 +44,6 @@ import chat.popopx.common.views.chatlist.acceptContactRequest
 import chat.popopx.common.views.chatlist.rejectContactRequest
 import chat.popopx.common.views.chatlist.unreadCountStr
 import chat.popopx.common.views.helpers.*
-import chat.popopx.common.views.newchat.AddContactLearnMoreButton
 import chat.popopx.common.views.newchat.AddGroupView
 import chat.popopx.common.views.newchat.ContactConnectionInfoView
 import chat.popopx.common.views.newchat.DeletedContactsView
@@ -1374,7 +1373,7 @@ private fun PopopxChannelsPage() {
       PopopxSecondaryButton(
         text = stringResource(MR.strings.contacts_join_channel),
         onClick = {
-          ModalManager.start.showModalCloseable(endButtons = { AddContactLearnMoreButton() }) { _ ->
+          ModalManager.start.showModalCloseable { _ ->
             NewChatView(
               chatModel.currentRemoteHost.value,
               NewChatOption.CONNECT,

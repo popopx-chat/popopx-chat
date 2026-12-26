@@ -130,10 +130,7 @@ private fun WhyBuiltButton(modalManager: ModalManager) {
   TextButton({
     modalManager.showModal { HowItWorks(user = chatModel.currentUser.value, onboardingStage = null, titleColor = primary) }
   }) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.primary)
-      Text(stringResource(MR.strings.badges_why_popopx_is_built), color = MaterialTheme.colors.primary, fontWeight = FontWeight.Medium)
-    }
+    Text(stringResource(MR.strings.badges_why_popopx_is_built), color = MaterialTheme.colors.primary, fontWeight = FontWeight.Medium)
   }
 }
 
@@ -142,10 +139,7 @@ private fun HowItWorksButton(modalManager: ModalManager) {
   TextButton({
     modalManager.showModal { BadgesHowItWorksView() }
   }) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.primary)
-      Text(stringResource(MR.strings.badges_how_it_works_button), color = MaterialTheme.colors.primary, fontWeight = FontWeight.Medium)
-    }
+    Text(stringResource(MR.strings.badges_how_it_works_button), color = MaterialTheme.colors.primary, fontWeight = FontWeight.Medium)
   }
 }
 

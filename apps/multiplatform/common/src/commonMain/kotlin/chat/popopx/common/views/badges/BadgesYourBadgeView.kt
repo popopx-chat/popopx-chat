@@ -118,7 +118,7 @@ fun BadgesYourBadgeView(badgeState: BadgeState, modalManager: ModalManager) {
     }
     SectionView {
       SettingsActionItem(
-        painterResource(MR.images.ic_info),
+        null,
         stringResource(MR.strings.badges_how_it_works_button),
         { modalManager.showModal { BadgesHowItWorksView() } },
       )

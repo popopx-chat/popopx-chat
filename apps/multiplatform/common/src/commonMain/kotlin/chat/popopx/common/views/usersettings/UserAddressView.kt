@@ -568,7 +568,7 @@ private fun CreateOneTimeLinkButton() {
     painterResource(MR.images.ic_add_link),
     stringResource(MR.strings.create_1_time_link),
     click = {
-      ModalManager.start.showModalCloseable(endButtons = { AddContactLearnMoreButton() }) { _ ->
+      ModalManager.start.showModalCloseable { _ ->
         NewChatView(chatModel.currentRemoteHost.value, NewChatOption.INVITE, close = closeAll)
       }
     },
@@ -580,7 +580,7 @@ private fun CreateOneTimeLinkButton() {
 @Composable
 private fun LearnMoreButton(onClick: () -> Unit) {
   SettingsActionItem(
-    painterResource(MR.images.ic_info),
+    null,
     stringResource(MR.strings.popopx_address_or_1_time_link),
     onClick,
   )

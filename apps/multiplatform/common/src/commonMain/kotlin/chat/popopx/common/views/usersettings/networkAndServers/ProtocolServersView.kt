@@ -387,11 +387,10 @@ fun ProtocolServerViewLink(
 @Composable
 private fun HowToButton() {
   SettingsActionItem(
-    painterResource(MR.images.ic_info),
+    null,
     stringResource(MR.strings.how_to_use_your_servers),
     { showPopopxLocalInfoAlert(PopopxLocalInfoTopic.SERVER_GUIDE) },
     textColor = MaterialTheme.colors.primary,
-    iconColor = MaterialTheme.colors.primary
   )
 }
 
