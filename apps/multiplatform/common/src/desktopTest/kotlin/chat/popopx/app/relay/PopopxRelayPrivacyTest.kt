@@ -205,9 +205,17 @@ class PopopxRelayPrivacyTest {
     val required = mapOf(
       "common/src/commonMain/kotlin/chat/popopx/common/views/chat/ChatInfoView.kt" to listOf(
         "popopx_e2e_encryption_row_label",
+        "conn_stats_section_title_servers",
+        "network_status",
+        "SubStatusRow(",
+        "SwitchAddressButton(",
       ),
       "common/src/commonMain/kotlin/chat/popopx/common/views/chat/group/GroupMemberInfoView.kt" to listOf(
         "popopx_e2e_encryption_row_label",
+        "conn_stats_section_title_servers",
+        "network_status",
+        "SubStatusRow(",
+        "SwitchAddressButton(",
         "popopxSanitizeUserFacingText(",
       ),
       "common/src/commonMain/kotlin/chat/popopx/common/views/chat/ChatItemInfoView.kt" to listOf(
@@ -280,13 +288,11 @@ class PopopxRelayPrivacyTest {
         "receiving_via",
         "sending_via",
         "PopopxServers",
-        "conn_stats_section_title_servers",
       ),
       "common/src/commonMain/kotlin/chat/popopx/common/views/chat/group/GroupMemberInfoView.kt" to listOf(
         "receiving_via",
         "sending_via",
         "PopopxServers",
-        "conn_stats_section_title_servers",
         "ShareRelayAddressButton",
         "info_row_relay_link",
         "info_row_relay_address",

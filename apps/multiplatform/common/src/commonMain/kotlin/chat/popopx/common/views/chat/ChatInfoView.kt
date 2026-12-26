@@ -660,6 +660,35 @@ fun ChatInfoLayout(
       SectionDividerSpaced()
     }
 
+    if (contact.ready && contact.active) {
+      SectionView(title = stringResource(MR.strings.conn_stats_section_title_servers)) {
+        val chatSubStatus = chatModel.chatSubStatus.value
+        if (chatSubStatus != null) {
+          SectionItemView({
+            AlertManager.shared.showAlertMsg(
+              generalGetString(MR.strings.network_status),
+              chatSubStatus.statusExplanation
+            )
+          }) {
+            SubStatusRow(chatSubStatus)
+          }
+        }
+        if (cStats != null) {
+          SwitchAddressButton(
+            disabled = cStats.rcvQueuesInfo.any { it.rcvSwitchStatus != null } || cStats.ratchetSyncSendProhibited,
+            switchAddress = switchContactAddress
+          )
+          if (cStats.rcvQueuesInfo.any { it.rcvSwitchStatus != null }) {
+            AbortSwitchAddressButton(
+              disabled = cStats.rcvQueuesInfo.any { it.rcvSwitchStatus != null && !it.canAbortSwitch } || cStats.ratchetSyncSendProhibited,
+              abortSwitchAddress = abortSwitchContactAddress
+            )
+          }
+        }
+      }
+      SectionDividerSpaced()
+    }
+
     SectionView {
       ClearChatButton(clearChat)
       DeleteContactButton(deleteContact)
