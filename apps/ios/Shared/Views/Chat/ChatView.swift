@@ -315,7 +315,8 @@ struct ChatView: View {
                         keyboardVisible: $keyboardVisible,
                         keyboardHiddenDate: $keyboardHiddenDate,
                         keyboardDismissToken: $keyboardDismissToken,
-                        selectedRange: $selectedRange
+                        selectedRange: $selectedRange,
+                        scrollToItemId: $scrollToItemId
                     )
                 } else {
                     SelectedItemsBottomToolbar(
@@ -2649,7 +2650,9 @@ struct ChatView: View {
         }
 
         func chatItemBody(_ ci: ChatItem, _ range: ClosedRange<Int>?, _ maxWidth: CGFloat, _ itemSeparation: ItemSeparation) -> some View {
-            let alignEnd = ci.chatDir.sent && !terminal
+            let bubbleContent = PopopxBubbleMount.body(of: ci, chat: chat)
+            let usesBubble = bubbleContent.map { !terminal || $0.isCommerce } ?? false
+            let alignEnd = ci.chatDir.sent && (!terminal || usesBubble)
             let alignment: Alignment = alignEnd ? .trailing : .leading
             let markedDeleted = ci.meta.itemDeleted != nil && (!revealed || ci.isDeletedContent)
             let live = composeState.liveMessage != nil
@@ -2669,7 +2672,7 @@ struct ChatView: View {
                         if alignEnd {
                             goToItemButton(true)
                         }
-                        if !terminal, let bubbleContent = PopopxBubbleMount.body(of: ci, chat: chat) {
+                        if usesBubble, let bubbleContent {
                             // The bubble draws its own background with `UnevenRoundedRectangle` (PopopxMessageBubble.swift:163-174),
                             // so this branch **does not wrap** `ChatItemClipped` and **does not erase** the accessibility label (it carries its own merged full sentence).
                             PopopxMessageBubble(

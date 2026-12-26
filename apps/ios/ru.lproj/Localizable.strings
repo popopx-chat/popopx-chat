@@ -10865,3 +10865,4 @@ alert title */
 "Preparing your photo…" = "Подготовка вашей фотографии…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "Создание зашифрованного профиля занимает больше времени, чем ожидалось. Повторите попытку.";
 "This step is taking longer than expected. Please try again." = "Этот шаг занимает больше времени, чем ожидалось. Повторите попытку.";
+"Scanning timed out. Please try again." = "Время сканирования истекло. Повторите попытку.";

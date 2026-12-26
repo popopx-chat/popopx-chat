@@ -5870,3 +5870,4 @@
 "Preparing your photo…" = "Preparando sua foto…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "Criar seu perfil criptografado está demorando mais que o esperado. Tente novamente.";
 "This step is taking longer than expected. Please try again." = "Esta etapa está demorando mais que o esperado. Tente novamente.";
+"Scanning timed out. Please try again." = "O tempo de escaneamento expirou. Tente novamente.";

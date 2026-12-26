@@ -31,6 +31,7 @@
 //  ⚠️ Xcode project integration: this file must be dragged into the POPOPX (iOS) target by hand. The red line forbids scripts modifying project.pbxproj.
 
 import SwiftUI
+import POPOPXChat
 
 // MARK: - Destination
 
@@ -94,11 +95,13 @@ private struct PopopxRedPacketIntent: Equatable {
 
 struct PopopxSendRedPacketSheet: View {
     let destination: PopopxPacketDestination
+    var onSent: ((ChatItem.ID, PopopxCommerceTarget) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
     @State private var credits = PopopxCreditsManager.shared
     @State private var router = PopopxSilentSignalingRouter.shared
+    @State private var submitInFlight = false
     @State private var amount = PopopxCommerceLimits.redPacketAmounts[0]
     @State private var recipients = 1
     @State private var note = ""
@@ -288,15 +291,18 @@ struct PopopxSendRedPacketSheet: View {
     private var footer: some View {
         VStack(spacing: PopopxMetrics.spaceXS) {
             if case let .undelivered(_, payload) = stage {
-                PopopxButton(Copy.retry, systemImage: "arrow.clockwise", isLoading: false) {
+                PopopxButton(Copy.retry, systemImage: "arrow.clockwise",
+                             isLoading: submitInFlight,
+                             loadingTitle: Copy.signingAndSending) {
                     await resend(payload)
                 }
+                .disabled(submitInFlight)
             } else if case .sent = stage {
                 PopopxButton(Copy.again, systemImage: "plus", role: .secondary) { reset() }
             } else {
                 PopopxButton(Copy.send(total), systemImage: "giftcard.fill",
-                             isLoading: stage == .busy,
-                             loadingTitle: NSLocalizedString("Signing and sending…", comment: "red packet in-flight")) {
+                             isLoading: submitInFlight || stage == .busy,
+                             loadingTitle: Copy.signingAndSending) {
                     requestSend()
                 }
                 .disabled(!canSend)
@@ -310,7 +316,7 @@ struct PopopxSendRedPacketSheet: View {
     private var recipientOptions: [Int] { destination.recipientOptions(for: amount) }
     private var total: Int { amount }
     private var canSend: Bool {
-        stage != .busy && credits.balance >= amount && recipientOptions.contains(recipients)
+        !submitInFlight && stage != .busy && credits.balance >= amount && recipientOptions.contains(recipients)
     }
 
     /// On/off state derives only from `confirmation.pending`, so the dialog and the recorded order cannot disagree.
@@ -328,9 +334,12 @@ struct PopopxSendRedPacketSheet: View {
     }
 
     private func send(_ intent: PopopxRedPacketIntent) async {
-        guard stage != .busy,
+        guard !submitInFlight,
+              stage != .busy,
               credits.balance >= intent.amount,
               destination.recipientOptions(for: intent.amount).contains(intent.recipients) else { return }
+        submitInFlight = true
+        defer { submitInFlight = false }
         stage = .busy
         let packet: PopopxPendingRedPacket
         do {
@@ -359,18 +368,25 @@ struct PopopxSendRedPacketSheet: View {
 
     /// Redelivering the same payload: no new debit and no change of packetId.
     private func resend(_ payload: PopopxRedPacketPayload) async {
-        guard case let .undelivered(packet, _) = stage else { return }
-        stage = .busy
+        guard !submitInFlight, case let .undelivered(packet, _) = stage else { return }
+        submitInFlight = true
+        defer { submitInFlight = false }
         await deliver(packet, payload)
     }
 
     private func deliver(_ packet: PopopxPendingRedPacket, _ payload: PopopxRedPacketPayload) async {
-        if await router.sendRedPacket(payload, to: destination.target) {
-            stage = .sent(packet)
-            PopopxHaptics.notice(.success)
-        } else {
+        guard let items = await router.sendRedPacketItems(payload, to: destination.target),
+              let item = items.last else {
             stage = .undelivered(packet, payload)
             PopopxHaptics.notice(.warning)
+            return
+        }
+        stage = .sent(packet)
+        PopopxHaptics.notice(.success)
+        if let onSent {
+            onSent(item.id, destination.target)
+        } else {
+            dismiss()
         }
     }
 
@@ -432,6 +448,7 @@ private extension PopopxSendRedPacketSheet {
         static let close = NSLocalizedString("Close", comment: "")
         static let again = NSLocalizedString("Send another", comment: "")
         static let retry = NSLocalizedString("Send again", comment: "")
+        static let signingAndSending = NSLocalizedString("Signing and sending…", comment: "red packet in-flight")
         static let confirmTitle = NSLocalizedString("Confirm sending this red packet", comment: "POPOPX red packet consent title")
         static let confirmAction = NSLocalizedString("Confirm", comment: "")
         static let cancelAction = NSLocalizedString("Cancel", comment: "")

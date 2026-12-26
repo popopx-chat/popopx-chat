@@ -343,6 +343,78 @@ struct PopopxScanLatch {
     }
 }
 
+/// Shared copy and alert payload for the live QR scanners. Keeping the timeout and the
+/// failure sentence in one place stops the four scanner hosts from drifting apart.
+enum PopopxScannerCopy {
+    static let processing = NSLocalizedString("Processing", comment: "QR scanner processing prompt")
+    static let invalidTitle = NSLocalizedString("Invalid QR code", comment: "QR scanner error title")
+    static let errorTitle = NSLocalizedString("Error", comment: "QR scanner error title")
+    static let timeoutMessage = NSLocalizedString("Scanning timed out. Please try again.", comment: "QR scanner timeout message")
+
+    static func failureMessage(_ detail: String) -> String {
+        String(format: NSLocalizedString("Error scanning code: %@", comment: "QR scanner failure message"), detail)
+    }
+}
+
+/// The overlay shown over the camera after the first accepted frame, while the host
+/// decodes and routes the payload.
+struct PopopxScannerProcessingOverlay: View {
+    var caption: String = PopopxScannerCopy.processing
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.35)
+            HStack(spacing: PopopxMetrics.spaceS) {
+                ProgressView()
+                Text(verbatim: caption)
+                    .font(PopopxType.secondary)
+            }
+            .padding(.horizontal, PopopxMetrics.spaceM)
+            .padding(.vertical, PopopxMetrics.spaceS)
+            .background(.ultraThinMaterial, in: Capsule())
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One scanner error presentation. `id` is fresh per event so the same timeout or
+/// failure can be shown again after the lock is released.
+struct PopopxScannerErrorAlert: Identifiable {
+    let title: String
+    let message: String?
+    let id = UUID()
+
+    static var timeout: PopopxScannerErrorAlert {
+        PopopxScannerErrorAlert(title: PopopxScannerCopy.errorTitle, message: PopopxScannerCopy.timeoutMessage)
+    }
+
+    static func invalid(_ message: String? = nil) -> PopopxScannerErrorAlert {
+        PopopxScannerErrorAlert(title: PopopxScannerCopy.invalidTitle, message: message)
+    }
+
+    static func failure(_ error: Error) -> PopopxScannerErrorAlert {
+        PopopxScannerErrorAlert(
+            title: PopopxScannerCopy.errorTitle,
+            message: PopopxScannerCopy.failureMessage(error.localizedDescription)
+        )
+    }
+}
+
+/// The 15-second ceiling for one scanner parse. The action is not cancelled when the
+/// deadline fires; callers compare their generation token so a late answer is ignored.
+enum PopopxScannerTimeout {
+    static let duration: Duration = .seconds(15)
+
+    @MainActor
+    static func schedule(_ action: @escaping @MainActor () -> Void) {
+        Task { @MainActor in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            action()
+        }
+    }
+}
+
 /// A custom-label button that runs one async action and cannot be double-fired.
 ///
 /// Two clocks run together: the action itself, and a 15 s fallback that releases the

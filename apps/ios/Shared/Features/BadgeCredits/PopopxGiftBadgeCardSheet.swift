@@ -47,6 +47,7 @@ struct PopopxGiftBadgeCardSheet: View {
     var period: PopopxNodeBadgePeriod = .monthly
     /// When coming in from a conversation the contact comes along: then there is one extra "send in the conversation" exit, everything else still goes through the system share sheet.
     var contactId: Int64? = nil
+    var onSent: ((ChatItem.ID, PopopxCommerceTarget) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
@@ -72,7 +73,10 @@ struct PopopxGiftBadgeCardSheet: View {
             footer
         }
         .sheet(item: $card) { minted in
-            PopopxGiftCardPresenter(card: minted, contactId: contactId)
+            PopopxGiftCardPresenter(card: minted, contactId: contactId, onSent: { itemId, target in
+                card = nil
+                onSent?(itemId, target)
+            })
         }
         .alert(PopopxGiftBadgeCardSheet.Copy.confirmTitle,
                isPresented: confirmPrompt,
@@ -429,6 +433,7 @@ struct PopopxMintedGiftCard: Identifiable, Hashable {
 struct PopopxGiftCardPresenter: View {
     let card: PopopxMintedGiftCard
     let contactId: Int64?
+    var onSent: ((ChatItem.ID, PopopxCommerceTarget) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var code: String?
@@ -615,12 +620,13 @@ struct PopopxGiftCardPresenter: View {
     }
 
     private func sendToContact(_ contactId: Int64) async {
+        guard !busySending else { return }
         busySending = true
         defer { busySending = false }
         // Each family signs its own value into its own payload: the credit one signs an amount, the badge one a period, and both makers
         // refuse a row that does not carry theirs. The unwrap is the lock, not a nicety — it is what keeps a compute-credit card from
         // ever being sent as a badge card, the same lock `mintCode`/`mintCreditCode` apply at the code side.
-        let delivered: Bool
+        let items: [ChatItem]?
         if isCreditCard {
             guard let creditsAmount = card.voucher.creditsAmount,
                   let payload = PopopxCreditGiftPayload.make(voucherId: card.voucher.voucherId,
@@ -630,7 +636,7 @@ struct PopopxGiftCardPresenter: View {
                 message = PopopxGiftCardPresenter.Copy.signFailed
                 return
             }
-            delivered = await PopopxSilentSignalingRouter.shared.sendCreditGiftCard(payload, contactId: contactId)
+            items = await PopopxSilentSignalingRouter.shared.sendCreditGiftCardItems(payload, contactId: contactId)
         } else {
             guard let period = card.voucher.period,
                   let payload = PopopxGiftCardPayload.make(voucherId: card.voucher.voucherId,
@@ -640,11 +646,16 @@ struct PopopxGiftCardPresenter: View {
                 message = PopopxGiftCardPresenter.Copy.signFailed
                 return
             }
-            delivered = await PopopxSilentSignalingRouter.shared.sendGiftCard(payload, contactId: contactId)
+            items = await PopopxSilentSignalingRouter.shared.sendGiftCardItems(payload, contactId: contactId)
         }
-        if delivered {
-            toast.show(PopopxGiftCardPresenter.Copy.sent, kind: .encrypted)
-            dismiss()
+        if let item = items?.last {
+            PopopxHaptics.notice(.success)
+            if let onSent {
+                onSent(item.id, .contact(contactId))
+            } else {
+                toast.show(PopopxGiftCardPresenter.Copy.sent, kind: .encrypted)
+                dismiss()
+            }
         } else {
             message = PopopxGiftCardPresenter.Copy.sendFailed
         }

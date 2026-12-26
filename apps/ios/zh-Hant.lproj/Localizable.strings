@@ -10893,3 +10893,4 @@ alert title */
 "Preparing your photo…" = "正在處理照片…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "建立加密個人檔案所需時間比預期更長，請再試一次。";
 "This step is taking longer than expected. Please try again." = "此步驟所需時間比預期更長，請再試一次。";
+"Scanning timed out. Please try again." = "掃描逾時，請重試。";

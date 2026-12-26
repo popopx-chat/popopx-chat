@@ -104,6 +104,8 @@ struct MigrateToDevice: View {
     // Prevent from hiding the view until migration is finished or app deleted
     @State private var backDisabled: Bool = false
     @State private var showQRCodeScanner: Bool = true
+    @State private var isProcessingScan = false
+    @State private var scannerRestartToken = 0
     @State private var pasteboardHasStrings = UIPasteboard.general.hasStrings
 
     @State private var importingArchiveFromFileProgressIndicator = false
@@ -146,8 +148,18 @@ struct MigrateToDevice: View {
             case nil, .pasteOrScanLink, .linkDownloading, .downloadProgress, .downloadFailed, .archiveImportFailed: false
             case .archiveImport, .passphrase, .migrationConfirmation, .migration, .onion: true
             }
+            if state != .pasteOrScanLink {
+                releaseScannerLock()
+            }
+        }
+        .onChange(of: alert?.id) { _, alertId in
+            if alertId == nil {
+                releaseScannerLock()
+                scannerRestartToken += 1
+            }
         }
         .onDisappear {
+            releaseScannerLock()
             Task {
                 if case .archiveImportFailed = migrationState {
                     // Original database is not exist, nothing is setup correctly for showing to a user yet. Return to clean state
@@ -216,18 +228,26 @@ struct MigrateToDevice: View {
         ZStack {
             List {
                 Section(header: Text("Scan QR code").foregroundColor(theme.colors.secondary)) {
-                    ScannerInView(showQRCodeScanner: $showQRCodeScanner) { resp in
+                    ScannerInView(
+                        showQRCodeScanner: $showQRCodeScanner,
+                        isProcessingScan: $isProcessingScan,
+                        scannerRestartToken: $scannerRestartToken,
+                        externalAlertPresented: Binding(
+                            get: { alert != nil || databaseAlert != nil },
+                            set: { _ in }
+                        )
+                    ) { resp in
                         switch resp {
                         case let .success(r):
                             let link = r.string
                             if strHasPopopxFileLink(link.trimmingCharacters(in: .whitespaces)) {
+                                releaseScannerLock()
                                 migrationState = .linkDownloading(link: link.trimmingCharacters(in: .whitespaces))
                             } else {
                                 alert = .error(title: "Invalid link", error: "The text you pasted is not a POPOPX link.")
                             }
-                        case let .failure(e):
-                            logger.error("processQRCode QR code error: \(e.localizedDescription)")
-                            alert = .error(title: "Invalid link", error: "The text you pasted is not a POPOPX link.")
+                        case .failure:
+                            break
                         }
                     }
                 }
@@ -241,6 +261,12 @@ struct MigrateToDevice: View {
             if importingArchiveFromFileProgressIndicator {
                 progressView()
             }
+        }
+    }
+
+    private func releaseScannerLock() {
+        if isProcessingScan {
+            isProcessingScan = false
         }
     }
 

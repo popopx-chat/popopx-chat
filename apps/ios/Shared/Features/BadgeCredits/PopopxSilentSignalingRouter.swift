@@ -605,7 +605,11 @@ final class PopopxSilentSignalingRouter {
     /// The message comes from the payload and from nowhere else: `note` is part of the signed bytes, so a second copy supplied by the
     /// caller is a sentence that can disagree with the signature — the red packet send above already reads it off the payload, same shape.
     func sendCreditGiftCard(_ payload: PopopxCreditGiftPayload, contactId: Int64) async -> Bool {
-        await send(text: PopopxCommerceCardText.messageText(creditGift: payload), to: .contact(contactId))
+        await sendCreditGiftCardItems(payload, contactId: contactId) != nil
+    }
+
+    func sendCreditGiftCardItems(_ payload: PopopxCreditGiftPayload, contactId: Int64) async -> [ChatItem]? {
+        await sendItems(text: PopopxCommerceCardText.messageText(creditGift: payload), to: .contact(contactId))
     }
 
     /// 16 random bytes. Swift's `SystemRandomNumberGenerator` on Apple platforms is seeded by
@@ -618,13 +622,21 @@ final class PopopxSilentSignalingRouter {
     /// Same rule as the credit twin above: the line the recipient reads is built from the message that was signed, never from a
     /// second copy handed in alongside it.
     func sendGiftCard(_ payload: PopopxGiftCardPayload, contactId: Int64) async -> Bool {
-        await send(text: PopopxCommerceCardText.messageText(gift: payload), to: .contact(contactId))
+        await sendGiftCardItems(payload, contactId: contactId) != nil
+    }
+
+    func sendGiftCardItems(_ payload: PopopxGiftCardPayload, contactId: Int64) async -> [ChatItem]? {
+        await sendItems(text: PopopxCommerceCardText.messageText(gift: payload), to: .contact(contactId))
     }
 
     /// Sends a red packet. `PopopxCreditsManager.sendRedPacket` has already deducted the credits, so this only gets it out the door.
     /// The only difference between 1:1 and group is "where to find this conversation", and every send parameter comes from `chatInfo`, so it is a single path.
     func sendRedPacket(_ payload: PopopxRedPacketPayload, to target: PopopxCommerceTarget) async -> Bool {
-        await send(text: PopopxCommerceCardText.messageText(packet: payload), to: target)
+        await sendRedPacketItems(payload, to: target) != nil
+    }
+
+    func sendRedPacketItems(_ payload: PopopxRedPacketPayload, to target: PopopxCommerceTarget) async -> [ChatItem]? {
+        await sendItems(text: PopopxCommerceCardText.messageText(packet: payload), to: target)
     }
 
     /// The receipt sent back to the sender after claiming a red packet. In a group it goes back to the group, in a 1:1 chat back to the chat — it follows that card,

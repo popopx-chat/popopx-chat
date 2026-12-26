@@ -638,6 +638,8 @@ private struct ConnectView: View {
     var initialScanText: String? = nil
     var onInitialScanConsumed: (() -> Void)? = nil
     @State var scannerPaused: Bool = false
+    @State private var isProcessingScan = false
+    @State private var scannerRestartToken = 0
     @State private var initialScanConsumed = false
     /// The desktop pairing page scanned into this page: presented in a sheet, and any code that
     /// belongs to a different flow is handed back through `desktopHandoffText` for re-routing.
@@ -656,7 +658,17 @@ private struct ConnectView: View {
             .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
 
             Section(header: Text("Or scan QR code").foregroundColor(theme.colors.secondary)) {
-                ScannerInView(showQRCodeScanner: $showQRCodeScanner, scannerPaused: $scannerPaused, processQRCode: processQRCode)
+                ScannerInView(
+                    showQRCodeScanner: $showQRCodeScanner,
+                    isProcessingScan: $isProcessingScan,
+                    scannerPaused: $scannerPaused,
+                    scannerRestartToken: $scannerRestartToken,
+                    externalAlertPresented: Binding(
+                        get: { alert != nil },
+                        set: { _ in }
+                    ),
+                    processQRCode: processQRCode
+                )
                 PopopxScanFromPhotoButton { text in handleScannedText(text) }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -674,7 +686,15 @@ private struct ConnectView: View {
             }
         }
         .onDisappear {
+            scannerPaused = false
+            releaseScannerLock()
             connectProgressManager.cancelConnectProgress()
+        }
+        .onChange(of: alert?.id) { _, alertId in
+            if alertId == nil {
+                releaseScannerLock()
+                scannerRestartToken += 1
+            }
         }
         // The authorize card lives on this page because ConnectView is already inside the NewChat
         // sheet: a nested sheet is the one presentation UIKit will grant while it is up.
@@ -683,7 +703,10 @@ private struct ConnectView: View {
             set: { deviceSync.pending = $0 }
         )) { pending in
             PopopxLinkDeviceCard(pending: pending)
-                .onDisappear { scannerPaused = false }
+                .onDisappear {
+                    scannerPaused = false
+                    releaseScannerLock()
+                }
         }
         // The PECS authorize sheet rides the same nested-sheet slot as the device-link card:
         // `ConnectView` sits inside the NewChat sheet, so a nested sheet is the one presentation
@@ -693,7 +716,10 @@ private struct ConnectView: View {
             set: { pecsInbox.pending = $0 }
         )) { pending in
             PopopxDeviceAuthorizeSheet(request: pending.request)
-                .onDisappear { scannerPaused = false }
+                .onDisappear {
+                    scannerPaused = false
+                    releaseScannerLock()
+                }
         }
         // A desktop pairing invitation scanned here opens the same pairing page the "+" menu
         // opens, already pointed at the address. Codes that belong to another flow are handed
@@ -758,18 +784,21 @@ private struct ConnectView: View {
         case let .desktopPairing(address):
             scannerPaused = true
             showQRCodeScanner = false
+            releaseScannerLock()
             scannedDesktopAddress = address
             showsDesktopPairing = true
         case .deviceLinkOffer:
             // A PECS-style race only: the offer's expiry is re-read with a fresh clock here.
             if PopopxDeviceSyncManager.shared.handleScanned(text: text) {
                 scannerPaused = true
+                releaseScannerLock()
             } else {
                 invalidCodeAlert()
             }
         case .pecsPairing:
             if PopopxPECSPairInbox.shared.handleScanned(text: text) {
                 scannerPaused = true
+                releaseScannerLock()
             } else {
                 invalidCodeAlert()
             }
@@ -788,6 +817,7 @@ private struct ConnectView: View {
                 }
                 if consumed {
                     scannerPaused = true
+                    releaseScannerLock()
                 } else {
                     invalidCodeAlert()
                 }
@@ -800,6 +830,7 @@ private struct ConnectView: View {
             if PopopxBusinessRouter.shared.handleScanned(text: link) {
                 scannerPaused = true
                 showQRCodeScanner = false
+                releaseScannerLock()
             } else {
                 invalidCodeAlert()
             }
@@ -814,9 +845,18 @@ private struct ConnectView: View {
 
     private func invalidCodeAlert() {
         alert = .newChatSomeAlert(alert: SomeAlert(
-            alert: mkAlert(title: "Invalid QR code", message: "The code you scanned is not a POPOPX link QR code."),
+            alert: mkAlert(
+                title: LocalizedStringKey(PopopxScannerCopy.invalidTitle),
+                message: LocalizedStringKey(NSLocalizedString("The code you scanned is not a POPOPX link QR code.", comment: "scanner invalid code message"))
+            ),
             id: "processQRCode: code is not a POPOPX link"
         ))
+    }
+
+    private func releaseScannerLock() {
+        if isProcessingScan {
+            isProcessingScan = false
+        }
     }
 
     private func processQRCode(_ resp: Result<ScanResult, ScanError>) {
@@ -826,7 +866,10 @@ private struct ConnectView: View {
         case let .failure(e):
             logger.error("processQRCode QR code error: \(e.localizedDescription)")
             alert = .newChatSomeAlert(alert: SomeAlert(
-                alert: mkAlert(title: "Invalid QR code", message: "Error scanning code: \(e.localizedDescription)"),
+                alert: mkAlert(
+                    title: LocalizedStringKey(PopopxScannerCopy.invalidTitle),
+                    message: LocalizedStringKey(PopopxScannerCopy.failureMessage(e.localizedDescription))
+                ),
                 id: "processQRCode: failure"
             ))
         }
@@ -858,6 +901,7 @@ private struct ConnectView: View {
         // Once a code is in hand the camera has done its job: dropping the scanner view releases
         // the capture session instead of decoding the same QR for the whole connect attempt.
         showQRCodeScanner = false
+        releaseScannerLock()
         planAndConnect(
             link,
             theme: theme,
@@ -872,22 +916,45 @@ private struct ConnectView: View {
 
 struct ScannerInView: View {
     @Binding var showQRCodeScanner: Bool
+    @Binding var isProcessingScan: Bool
     var scannerPaused: Binding<Bool>? = nil
+    var scannerRestartToken: Binding<Int>? = nil
+    var externalAlertPresented: Binding<Bool>? = nil
     let processQRCode: (_ resp: Result<ScanResult, ScanError>) -> Void
     @State private var cameraAuthorizationStatus: AVAuthorizationStatus?
+    @State private var scanLatch = PopopxScanLatch()
+    @State private var scanAttempt = 0
+    @State private var scanGeneration: UInt = 0
+    @State private var scannerAlert: PopopxScannerErrorAlert?
     var scanMode: ScanMode = .continuous
     var placeholderBackground = Color(uiColor: .secondarySystemGroupedBackground)
+
+    private var isScannerPaused: Bool {
+        (scannerPaused?.wrappedValue ?? false) || isProcessingScan || scannerAlert != nil
+            || (externalAlertPresented?.wrappedValue ?? false)
+    }
 
     var body: some View {
         Group {
             if showQRCodeScanner, case .authorized = cameraAuthorizationStatus {
-                CodeScannerView(codeTypes: [.qr], scanMode: scanMode, isPaused: scannerPaused?.wrappedValue ?? false, completion: processQRCode)
-                    .aspectRatio(1, contentMode: .fit)
-                    .cornerRadius(12)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                    .padding(.horizontal)
+                ZStack {
+                    CodeScannerView(
+                        codeTypes: [.qr],
+                        scanMode: scanMode,
+                        isPaused: isScannerPaused,
+                        completion: handleScan
+                    )
+                    if isProcessingScan {
+                        PopopxScannerProcessingOverlay()
+                    }
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .cornerRadius(12)
+                .id(scanAttempt)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .padding(.horizontal)
             } else {
                 Button {
                     switch cameraAuthorizationStatus {
@@ -937,6 +1004,88 @@ struct ScannerInView: View {
                 }
             }
         }
+        .alert(item: $scannerAlert) { alert in
+            Alert(
+                title: Text(verbatim: alert.title),
+                message: alert.message.map { Text(verbatim: $0) },
+                dismissButton: .default(Text(NSLocalizedString("Ok", comment: "alert button"))) {
+                    resetScannerLock()
+                }
+            )
+        }
+        .onChange(of: scannerAlert?.id) { _, newId in
+            if newId == nil {
+                resetScannerLock()
+            }
+        }
+        .onChange(of: isProcessingScan) { _, processing in
+            guard !processing else { return }
+            scanGeneration &+= 1
+            scannerAlert = nil
+            scanLatch = PopopxScanLatch()
+        }
+        .onChange(of: scannerRestartToken?.wrappedValue) { _, _ in
+            restartScanner()
+        }
+        .onChange(of: showQRCodeScanner) { _, show in
+            if !show {
+                scanGeneration &+= 1
+                if isProcessingScan {
+                    isProcessingScan = false
+                }
+                scanAttempt += 1
+            } else if isProcessingScan || scannerAlert != nil {
+                resetScannerLock()
+            }
+        }
+        .onDisappear {
+            scanGeneration &+= 1
+            scannerAlert = nil
+            scanLatch = PopopxScanLatch()
+            if isProcessingScan {
+                isProcessingScan = false
+            }
+        }
+    }
+
+    private func handleScan(_ resp: Result<ScanResult, ScanError>) {
+        switch resp {
+        case let .success(result):
+            guard !isScannerPaused, scanLatch.take() else { return }
+            scanGeneration &+= 1
+            let generation = scanGeneration
+            isProcessingScan = true
+            processQRCode(.success(result))
+            PopopxScannerTimeout.schedule {
+                guard isProcessingScan, scanGeneration == generation, scannerAlert == nil,
+                      externalAlertPresented?.wrappedValue != true else { return }
+                scanGeneration &+= 1
+                scannerAlert = .timeout
+            }
+        case let .failure(error):
+            guard !isProcessingScan, scannerAlert == nil,
+                  externalAlertPresented?.wrappedValue != true else { return }
+            scanGeneration &+= 1
+            isProcessingScan = true
+            logger.error("QR code scanner error: \(error.localizedDescription)")
+            scannerAlert = .failure(error)
+        }
+    }
+
+    private func resetScannerLock() {
+        guard isProcessingScan || scannerAlert != nil else { return }
+        scanGeneration &+= 1
+        scannerAlert = nil
+        scanLatch = PopopxScanLatch()
+        scanAttempt += 1
+        isProcessingScan = false
+    }
+
+    private func restartScanner() {
+        scanGeneration &+= 1
+        scannerAlert = nil
+        scanLatch = PopopxScanLatch()
+        scanAttempt += 1
     }
 
     func askCameraAuthorizationAsync() async {

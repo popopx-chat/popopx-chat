@@ -249,6 +249,11 @@ enum PopopxBubbleBody: Hashable {
     /// instead of the raw URL; the button hands the link to the same flows the add-friend screen uses.
     case inviteCard(PopopxInviteCard)
 
+    var isCommerce: Bool {
+        if case .commerce = self { return true }
+        return false
+    }
+
     /// The body sentence VoiceOver should say. `.event` is routed by `PopopxMessageBubble.body` to `eventLine`,
     /// and gets no bubble fill — the predicate is written only in that one routing place.
     var spokenText: String {
@@ -1190,17 +1195,15 @@ enum PopopxBubbleMount {
         }
     }
 
-    /// The only takeover on the group-chat side: the location card, plus the gift card and red packet bodies; everything else still goes back to the live app's `ChatItemView`.
+    /// The only takeover on the group-chat side: the location card, plus the gift card, red packet and channel threshold bodies; everything else still goes back to the live app's `ChatItemView`.
     ///
     /// Why the takeover is needed: the red packet body is `popopx://redpacket?id=...&n=...&sig=...`, and handing that to the live app means reading a
     /// signature verbatim to the user, while the person sending the packet already @-mentioned everyone in the group to open it. The same is true of
     /// `popopx://loc`: in a group it would degrade into one line of plain text with a link, exactly the failure mode described in `msgBody`.
     /// Why only these three: taking over the whole row would draw the avatar and the member name away with it (the ruling above);
     /// the member name branch is restored in `item` by `author: ci.memberDisplayName` from the same live-app source, the avatar cannot be restored.
-    /// The location card is the only tier here that also covers channels (`isChannel`): a channel in the underlying chat app is also a group, and opening a
-    /// voucher or a red packet would send a receipt back into this chat, which becomes a broadcast to all subscribers - per the prompt a red packet only does
-    /// targeted-single or split-across-group, there is no channel tier. **Opening a location card sends nothing at all**: its two actions are
-    /// `MKMapItem.openInMaps` and one write to the pasteboard (`PopopxLocationCardBubble`), so it never touches the receiving chat.
+    /// Channels (`isChannel`) also reach this detector: the location card sends nothing at all, the channel threshold card is handled by `item`,
+    /// and gift cards/red packets stay read-only in a channel (target nil) so opening one never broadcasts a receipt or deduction to every subscriber.
     private static func groupBody(_ ci: ChatItem, chat: Chat) -> PopopxBubbleBody? {
         let mc: MsgContent
         switch ci.content {
@@ -1217,7 +1220,7 @@ enum PopopxBubbleMount {
         if let card = PopopxEcoMarker.parseVisibleCard(in: mc.text) {
             return .serviceCard(card)
         }
-        guard chat.chatInfo.chatType == .group, !chat.chatInfo.isChannel else { return nil }
+        guard chat.chatInfo.chatType == .group else { return nil }
         return PopopxCommerceContent.detect(in: mc.text).map(PopopxBubbleBody.commerce)
     }
 
@@ -1377,11 +1380,23 @@ enum PopopxBubbleMount {
         // Which chat the gift card/red packet slot signals back into. `apiId` is the very same number the routed `apiSendMessages` call used
         // (`getContactChat`/`getGroupChat` look it up too, ChatModel.swift:551-568), so these two places cannot each tell their own story;
         // for the `.invalidJSON` tier `apiId` is a made-up 0, so only direct/group are accepted and the rest stay nil, leaving the card read-only.
+        let isChannel = chat.chatInfo.groupInfo?.isChannel == true
         let commerceContext: PopopxCommerceCardContext?
-        if case .commerce = content {
+        if case let .commerce(card) = content {
+            let resolved = PopopxCommerceTarget.commerceTarget(chatType: chat.chatInfo.chatType,
+                                                               chatId: chat.chatInfo.apiId)
+            let target: PopopxCommerceTarget?
+            if isChannel {
+                if case .channel = card {
+                    target = resolved
+                } else {
+                    target = nil
+                }
+            } else {
+                target = resolved
+            }
             commerceContext = PopopxCommerceCardContext(
-                target: PopopxCommerceTarget.commerceTarget(chatType: chat.chatInfo.chatType,
-                                                             chatId: chat.chatInfo.apiId),
+                target: target,
                 incoming: !ci.chatDir.sent,
                 // The chat key and name the gate card signs the local credential with: `ChatInfo.id` carried verbatim (same statement as `secureTarget`),
                 // so the credential lives and dies with "this channel on this device" and was never portable across devices (explained in the keychain slot).
@@ -1389,7 +1404,7 @@ enum PopopxBubbleMount {
                 chatTitle: chat.chatInfo.displayName,
                 // The gate card only recognises channels. Its test uses the same value as the channel info page slot (`GroupInfo.isChannel`),
                 // and a chat whose groupInfo cannot be reached is always false, so the card stays at "this one is not in a channel".
-                isChannel: chat.chatInfo.groupInfo?.isChannel == true
+                isChannel: isChannel
             )
         } else {
             commerceContext = nil

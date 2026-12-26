@@ -491,6 +491,7 @@ struct ComposeView: View {
     /// that only this view owns, so an outside view has no other way to resign it.
     @Binding var keyboardDismissToken: Int
     @Binding var selectedRange: NSRange
+    @Binding var scrollToItemId: ChatItem.ID?
 
     @State var linkUrl: String? = nil
     @State var hasPopopxLink: Bool = false
@@ -535,6 +536,8 @@ struct ComposeView: View {
     /// The compute-credit gift card cell. It shares `giftCardContactId` with the badge card: both snapshots are taken in the same press
     /// handler, both mean "the contact this draft is addressed to", and sheets cannot overlap, so one value cannot be read by two panels.
     @State private var showCreditsGiftSheet = false
+    @State private var pendingCommerceItemId: ChatItem.ID?
+    @State private var pendingCommerceTarget: PopopxCommerceTarget?
 
     /// The store behind the service account menu row. Held as state (the house precedent is `BotMenuBarView.swift:81`) so a
     /// `menu_config` frame re-renders this composer, and read through `menus` rather than `liveMenu(for:)`: that public reader
@@ -901,26 +904,32 @@ struct ComposeView: View {
             }
             .presentationDetents([.medium])
         }
-        .sheet(item: $packetDestination) { destination in
+        .sheet(item: $packetDestination, onDismiss: { finishCommerceSheetDismiss() }) { destination in
             // Deducting credits, posting the visible line and posting the machine line are all three completed inside the panel (`PopopxSendRedPacketSheet.send()`),
             // and the host here only supplies the destination.
             //
             // Item-based on purpose: with `isPresented` plus a separate `if let packetDestination` the first open
             // after entering a chat rendered a fully blank panel (three times on 2026-11-29) because the sheet content
             // was built before the destination state settled; `item:` builds the content from the destination itself.
-            PopopxSendRedPacketSheet(destination: destination)
+            PopopxSendRedPacketSheet(destination: destination, onSent: { itemId, target in
+                commerceSent(itemId: itemId, target: target)
+            })
                 .presentationDetents([.large])
         }
-        .sheet(isPresented: $showGiftCardSheet, onDismiss: { giftCardContactId = nil }) {
+        .sheet(isPresented: $showGiftCardSheet, onDismiss: { finishCommerceSheetDismiss() }) {
             // Minting the code, sending the card and sending the signalling also all happen inside the panel (it holds its own `PopopxSilentSignalingRouter`).
             // `contactId` is optional: the panel uses it to decide whether to draw the "Send to contact" button.
-            PopopxGiftBadgeCardSheet(contactId: giftCardContactId)
+            PopopxGiftBadgeCardSheet(contactId: giftCardContactId, onSent: { itemId, target in
+                commerceSent(itemId: itemId, target: target)
+            })
                 .presentationDetents([.large])
         }
-        .sheet(isPresented: $showCreditsGiftSheet, onDismiss: { giftCardContactId = nil }) {
+        .sheet(isPresented: $showCreditsGiftSheet, onDismiss: { finishCommerceSheetDismiss() }) {
             // The compute-credit twin of the sheet above, and it reuses the credits page rather than adding a picker: with a `contactId`
             // the page opens on its gift segment, and the card face it presents grows the "send in this conversation" button.
-            PopopxCreditsStoreView(contactId: giftCardContactId)
+            PopopxCreditsStoreView(contactId: giftCardContactId, onSent: { itemId, target in
+                commerceSent(itemId: itemId, target: target)
+            })
                 .presentationDetents([.large])
         }
         .onChange(of: chosenMedia) { _, selected in
@@ -1814,6 +1823,48 @@ struct ComposeView: View {
     /// The disable condition copies `attachmentButton()`: no opening when there is already an attachment or during edit / forward / live / report, and the same notice is given when this chat forbids files.
     /// Red packet and gift card are the last two branches: they do not share that gate - the cells themselves appear only in chats that have a destination (`popopxPlusActions`),
     /// so the `guard` in those two places is slack kept for "the chat changed between filtering the cells and the press": better not to send than to send a red packet into a chat with no destination.
+    private func commerceSent(itemId: ChatItem.ID, target: PopopxCommerceTarget) {
+        pendingCommerceItemId = itemId
+        pendingCommerceTarget = target
+        packetDestination = nil
+        showGiftCardSheet = false
+        showCreditsGiftSheet = false
+    }
+
+    private func finishCommerceSheetDismiss() {
+        giftCardContactId = nil
+        guard let itemId = pendingCommerceItemId, let target = pendingCommerceTarget else { return }
+        pendingCommerceItemId = nil
+        pendingCommerceTarget = nil
+        if commerceTarget(target, matches: chat.chatInfo) {
+            scrollToItemId = itemId
+        } else {
+            switch target {
+            case let .contact(contactId):
+                if let targetChat = chatModel.getContactChat(contactId) {
+                    im.loadOpenChatNoWait(targetChat.id, itemId)
+                } else {
+                    scrollToItemId = itemId
+                }
+            case let .group(groupId):
+                if let targetChat = chatModel.getGroupChat(groupId) {
+                    im.loadOpenChatNoWait(targetChat.id, itemId)
+                } else {
+                    scrollToItemId = itemId
+                }
+            }
+        }
+    }
+
+    private func commerceTarget(_ target: PopopxCommerceTarget, matches info: ChatInfo) -> Bool {
+        switch target {
+        case let .contact(contactId):
+            return info.contact?.contactId == contactId
+        case let .group(groupId):
+            return info.groupInfo?.groupId == groupId
+        }
+    }
+
     private func popopxPlusAction(_ action: PopopxPlusAction) {
         switch action {
         case .location:

@@ -187,7 +187,7 @@ struct PopopxAddFriendView: View {
                 // A scanned link carries the relay hostname; echo nothing into the field so the
                 // UI never shows smp*/xftp* hosts. The submit toast states the outcome instead.
                 linkText = ""
-                Task { @MainActor in await submit(scanned) }
+                return await submit(scanned, fromScanner: true)
             })
         }
         .sheet(isPresented: $showsFaceToFace) {
@@ -224,28 +224,34 @@ struct PopopxAddFriendView: View {
     // MARK: Routing
 
     /// The single add-friend entry: the input field, paste and Scan paths all converge here.
-    @MainActor private func submit(_ raw: String) async {
+    @discardableResult
+    @MainActor private func submit(_ raw: String, fromScanner: Bool = false) async -> Bool {
         let link = PopopxAddFriendLink.normalized(raw)
         // Asked before classification, not after: `classify` puts **every** `popopx://` string in the `.offline` bucket, because
         // `PopopxOfflineBridge.normalizedInviteLink` deliberately accepts the hand-typed `popopx://` form. An eco service/SSO link is
         // not an offline invite, and reaching `acceptOffline` with it would start a mesh pairing.
         if PopopxEcoDeepLinkHandler.handle(text: link) {
             linkText = ""
-            return
+            return true
         }
         switch PopopxAddFriendLink.classify(link) {
         case .offline:
-            await acceptOffline(link)
+            return await acceptOffline(link, fromScanner: fromScanner)
         case .online:
             planAndConnect(link, theme: AppTheme.shared, dismiss: false)
             toast.show(Copy.onlineHandoffToast, kind: .encrypted)
+            return true
         case .unknown:
-            PopopxHaptics.notice(.error)
-            toast.show(Copy.unrecognizedToast, kind: .danger)
+            if !fromScanner {
+                PopopxHaptics.notice(.error)
+                toast.show(Copy.unrecognizedToast, kind: .danger)
+            }
+            return false
         }
     }
 
-    @MainActor private func acceptOffline(_ link: String) async {
+    @discardableResult
+    @MainActor private func acceptOffline(_ link: String, fromScanner: Bool = false) async -> Bool {
         do {
             let acceptance = try await meshRuntime.bridge.acceptOfflineInviteLink(link)
             linkText = ""
@@ -258,6 +264,7 @@ struct PopopxAddFriendView: View {
                 // We take an invite to the other side's contact address: the connection is confirmed on their end.
                 toast.show(Copy.offlineInvitationToast, kind: .mesh)
             }
+            return true
         } catch let bridgeError {
             // `acceptOfflineInviteLink` is a typed throw (`throws(PopopxOfflineBridgeError)`),
             // so what we get here is that error itself, with no further downcast.
@@ -265,10 +272,14 @@ struct PopopxAddFriendView: View {
                 // What the gate rejects is never a link we minted, so it goes back to the online path instead of erroring in place.
                 planAndConnect(link, theme: AppTheme.shared, dismiss: false)
                 toast.show(Copy.onlineHandoffToast, kind: .encrypted)
+                return true
             } else {
                 logger.error("popopx add friend: offline accept failed: \(String(describing: bridgeError))")
-                PopopxHaptics.notice(.error)
-                toast.show(Copy.offlineFailedToast, kind: .danger)
+                if !fromScanner {
+                    PopopxHaptics.notice(.error)
+                    toast.show(Copy.offlineFailedToast, kind: .danger)
+                }
+                return false
             }
         }
     }
@@ -584,44 +595,61 @@ private struct PopopxFeatureRows: View {
 // MARK: - Scanner sheet
 
 private struct PopopxScannerSheet: View {
-    let onScan: (String) -> Void
+    let onScan: (String) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
 
     @State private var cameraStatus: AVAuthorizationStatus?
     /// Changing the id once rebuilds `CodeScannerView`: failures where the session has already ended (badInput etc.) can only be retried this way.
     @State private var scanAttempt = 0
-    @State private var failureNote: String?
+    /// Synchronous re-entry lock: the first accepted frame pauses the session and holds the
+    /// overlay until the host finishes decoding. Every frame arriving before the next render
+    /// is dropped by this flag, not only by the one-shot latch.
+    @State private var isProcessingScan = false
+    @State private var scanGeneration: UInt = 0
+    @State private var scannerAlert: PopopxScannerErrorAlert?
     /// Frames keep arriving until the sheet actually dismisses; only the first accepted scan may
     /// navigate. Failure paths leave the latch unspent because nothing was consumed.
     @State private var scanLatch = PopopxScanLatch()
 
     var body: some View {
         PopopxSheetContainer(Copy.scanRow, subtitle: Copy.scannerSubtitle) {
-            VStack(alignment: .leading, spacing: PopopxMetrics.spaceS) {
-                content
-                if let failureNote {
-                    Text(failureNote)
-                        .font(PopopxType.caption)
-                        .foregroundStyle(PopopxPalette.dangerInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            content
         } footer: {
             PopopxButton(Copy.close, role: .secondary) { dismiss() }
                 .padding(PopopxMetrics.spaceM)
         }
         .task { await ensureCameraAccess() }
+        .alert(item: $scannerAlert) { alert in
+            Alert(
+                title: Text(alert.title),
+                message: alert.message.map { Text($0) },
+                dismissButton: .default(Text(NSLocalizedString("Ok", comment: "alert button"))) {
+                    resetScannerLock()
+                }
+            )
+        }
+        .onChange(of: scannerAlert?.id) { _, newId in
+            if newId == nil { resetScannerLock() }
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch cameraStatus {
         case .authorized:
-            CodeScannerView(codeTypes: [.qr], scanMode: .oncePerCode, completion: handleScan)
-                .frame(maxWidth: .infinity)
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(.rect(cornerRadius: PopopxMetrics.radiusCard))
-                .id(scanAttempt)
+            ZStack {
+                CodeScannerView(codeTypes: [.qr], scanMode: .oncePerCode,
+                                isPaused: isProcessingScan, completion: handleScan)
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(1, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: PopopxMetrics.radiusCard))
+                    .id(scanAttempt)
+                if isProcessingScan {
+                    PopopxScannerProcessingOverlay()
+                        .aspectRatio(1, contentMode: .fit)
+                        .clipShape(.rect(cornerRadius: PopopxMetrics.radiusCard))
+                }
+            }
         case .notDetermined:
             // `.task` has already presented the system permission sheet, so this cell is the few frames behind that sheet.
             placeholder(systemImage: "camera", text: Copy.cameraStarting)
@@ -666,21 +694,44 @@ private struct PopopxScannerSheet: View {
     private func handleScan(_ result: Result<ScanResult, ScanError>) {
         switch result {
         case let .success(scan):
-            guard scanLatch.take() else { return }
-            failureNote = nil
-            onScan(scan.string)
-            dismiss()
+            guard !isProcessingScan, scanLatch.take() else { return }
+            isProcessingScan = true
+            scanGeneration &+= 1
+            let generation = scanGeneration
+            PopopxScannerTimeout.schedule {
+                guard isProcessingScan, scanGeneration == generation, scannerAlert == nil else { return }
+                scanGeneration &+= 1
+                scannerAlert = .timeout
+            }
+            Task { @MainActor in
+                let handled = await onScan(scan.string)
+                guard isProcessingScan, scanGeneration == generation else { return }
+                if handled {
+                    dismiss()
+                } else {
+                    scannerAlert = .invalid()
+                }
+            }
         case let .failure(error):
-            failureNote = String(format: Copy.scanFailedFormat, error.localizedDescription)
-            switch error {
-            case .permissionDenied:
+            guard !isProcessingScan else { return }
+            isProcessingScan = true
+            scanGeneration &+= 1
+            scannerAlert = .failure(error)
+            if case .permissionDenied = error {
                 // The user denied permission inside the camera session: handed back to the switch above, which says 'go to system settings'; retrying is pointless.
                 cameraStatus = AVCaptureDevice.authorizationStatus(for: .video)
-            default:
-                // badInput / badOutput / initError all mean the session itself never started; rebuilding it once is more useful than an error.
-                scanAttempt += 1
             }
         }
+    }
+
+    /// Re-arms only after the error/timeout prompt closes (or the sheet goes away), so the
+    /// camera cannot accept a second frame while the first failure is still on screen.
+    private func resetScannerLock() {
+        guard isProcessingScan || scannerAlert != nil else { return }
+        scanGeneration &+= 1
+        isProcessingScan = false
+        scanLatch = PopopxScanLatch()
+        scanAttempt += 1
     }
 }
 

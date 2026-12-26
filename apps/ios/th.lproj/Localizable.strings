@@ -7112,3 +7112,6 @@ server test failure */
 "Preparing your photo…" = "กำลังเตรียมรูปภาพของคุณ…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "การสร้างโปรไฟล์ที่เข้ารหัสของคุณใช้เวลานานกว่าที่คาดไว้ โปรดลองอีกครั้ง";
 "This step is taking longer than expected. Please try again." = "ขั้นตอนนี้ใช้เวลานานกว่าที่คาดไว้ โปรดลองอีกครั้ง";
+"Scanning timed out. Please try again." = "การสแกนหมดเวลา โปรดลองอีกครั้ง";
+"The code you scanned is not a POPOPX link QR code." = "รหัสที่คุณสแกนไม่ใช่รหัส QR ของลิงก์ POPOPX";
+"The text you pasted is not a POPOPX link." = "ข้อความที่คุณวางไม่ใช่ลิงก์ POPOPX";

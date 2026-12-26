@@ -432,3 +432,13 @@
 "Preparing your photo…" = "Preparing your photo…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "Creating your encrypted profile is taking longer than expected. Please try again.";
 "This step is taking longer than expected. Please try again." = "This step is taking longer than expected. Please try again.";
+"Processing" = "Processing";
+"Invalid QR code" = "Invalid QR code";
+"Error" = "Error";
+"Error scanning code: %@" = "Error scanning code: %@";
+"Ok" = "Ok";
+"Invalid link" = "Invalid link";
+"Incorrect security code!" = "Incorrect security code!";
+"The text you pasted is not a POPOPX link." = "The text you pasted is not a POPOPX link.";
+"The code you scanned is not a POPOPX link QR code." = "The code you scanned is not a POPOPX link QR code.";
+"Scanning timed out. Please try again." = "Scanning timed out. Please try again.";

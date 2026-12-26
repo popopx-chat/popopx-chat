@@ -7195,3 +7195,6 @@ server test failure */
 "Preparing your photo…" = "Valokuvasi valmistelu…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "Salatun profiilisi luominen kestää odotettua kauemmin. Yritä uudelleen.";
 "This step is taking longer than expected. Please try again." = "Tämä vaihe kestää odotettua kauemmin. Yritä uudelleen.";
+"Scanning timed out. Please try again." = "Skannauksen aikakatkaisu. Yritä uudelleen.";
+"The code you scanned is not a POPOPX link QR code." = "Skannaamasi koodi ei ole POPOPX-linkin QR-koodi.";
+"The text you pasted is not a POPOPX link." = "Liittämäsi teksti ei ole POPOPX-linkki.";

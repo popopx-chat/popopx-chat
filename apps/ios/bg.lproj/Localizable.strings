@@ -8208,3 +8208,4 @@ server test failure */
 "Preparing your photo…" = "Подготвяне на снимката ви…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "Създаването на криптирания ви профил отнема повече време от очакваното. Опитайте отново.";
 "This step is taking longer than expected. Please try again." = "Тази стъпка отнема повече време от очакваното. Опитайте отново.";
+"Scanning timed out. Please try again." = "Времето за сканиране изтече. Опитайте отново.";

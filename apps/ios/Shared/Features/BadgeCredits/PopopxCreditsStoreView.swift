@@ -72,6 +72,7 @@ struct PopopxCreditsStoreView: View {
     /// "send in this conversation" button. Nothing else here reads it — the balance, the ledger and the price tables belong to this device
     /// no matter who opened the page, and a chat must not be able to change what a top-up costs.
     var contactId: Int64? = nil
+    var onSent: ((ChatItem.ID, PopopxCommerceTarget) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
 
@@ -114,8 +115,9 @@ struct PopopxCreditsStoreView: View {
 
     /// The explicit init exists for one line of behaviour: coming in from a conversation, the segment the user lands on is the one they came for.
     /// `@State` stays the right storage for it — the page owns the choice afterwards, and tapping back to `Recharge` mid-gift is legitimate.
-    init(contactId: Int64? = nil) {
+    init(contactId: Int64? = nil, onSent: ((ChatItem.ID, PopopxCommerceTarget) -> Void)? = nil) {
         self.contactId = contactId
+        self.onSent = onSent
         _tab = State(initialValue: contactId == nil ? .recharge : .gift)
     }
 
@@ -130,7 +132,10 @@ struct PopopxCreditsStoreView: View {
         .sheet(item: $openCard) { minted in
             // The badge page's own card face, unchanged. `contactId` is nil whenever this page was opened from "Me", and the presenter
             // draws no "send in this conversation" button in that case — the copy / share exits stay, so nothing depends on the chat.
-            PopopxGiftCardPresenter(card: minted, contactId: contactId)
+            PopopxGiftCardPresenter(card: minted, contactId: contactId, onSent: { itemId, target in
+                openCard = nil
+                onSent?(itemId, target)
+            })
         }
         .alert(Copy.unlockTitle, isPresented: unlockPrompt) {
             if let cosmetic = pendingCosmetic {

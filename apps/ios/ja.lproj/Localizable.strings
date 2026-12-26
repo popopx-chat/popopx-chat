@@ -7462,3 +7462,6 @@ server test failure */
 "Preparing your photo…" = "写真を準備しています…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "暗号化されたプロフィールの作成に予想以上の時間がかかっています。もう一度お試しください。";
 "This step is taking longer than expected. Please try again." = "この手順には予想以上の時間がかかっています。もう一度お試しください。";
+"Scanning timed out. Please try again." = "スキャンがタイムアウトしました。もう一度お試しください。";
+"The code you scanned is not a POPOPX link QR code." = "スキャンしたコードは POPOPX リンクの QR コードではありません。";
+"The text you pasted is not a POPOPX link." = "貼り付けたテキストは POPOPX リンクではありません。";

@@ -9864,3 +9864,4 @@ server test failure */
 "Preparing your photo…" = "Je foto wordt voorbereid…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "Het maken van je versleutelde profiel duurt langer dan verwacht. Probeer het opnieuw.";
 "This step is taking longer than expected. Please try again." = "Deze stap duurt langer dan verwacht. Probeer het opnieuw.";
+"Scanning timed out. Please try again." = "Het scannen is verlopen. Probeer het opnieuw.";

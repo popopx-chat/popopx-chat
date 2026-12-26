@@ -32,6 +32,8 @@ struct ConnectDesktopView: View {
     @State private var alert: ConnectDesktopAlert?
     @State private var showConnectScreen = true
     @State private var showQRCodeScanner = true
+    @State private var isProcessingScan = false
+    @State private var scannerRestartToken = 0
     @State private var firstAppearance = true
     @State private var initialAddressConsumed = false
     @ObservedObject private var deviceSync = PopopxDeviceSyncManager.shared
@@ -126,6 +128,18 @@ struct ConnectDesktopView: View {
         .onChange(of: m.activeRemoteCtrl) { _, active in
             UIApplication.shared.isIdleTimerDisabled = active
         }
+        .onChange(of: alert?.id) { _, alertId in
+            if alertId == nil {
+                releaseScannerLock()
+                scannerRestartToken += 1
+            }
+        }
+        .onChange(of: m.remoteCtrlSession?.desktopEndpoint) { _, _ in
+            releaseScannerLock()
+        }
+        .onDisappear {
+            releaseScannerLock()
+        }
         .alert(item: $alert) { a in
             switch a {
             case let .unlinkDesktop(rc):
@@ -175,6 +189,7 @@ struct ConnectDesktopView: View {
             set: { deviceSync.pending = $0 }
         )) { pending in
             PopopxLinkDeviceCard(pending: pending)
+                .onDisappear { releaseScannerLock() }
         }
         // Closing this page never tears the remote-control session down: "use from desktop"
         // outlives the view (the footer's "keep the app open" is the contract), and the only
@@ -372,7 +387,17 @@ struct ConnectDesktopView: View {
 
     private func scanDesctopAddressView() -> some View {
         Section(header: Text("Scan QR code from desktop").foregroundColor(theme.colors.secondary)) {
-            ScannerInView(showQRCodeScanner: $showQRCodeScanner,  processQRCode: processDesktopQRCode, scanMode: .oncePerCode)
+            ScannerInView(
+                showQRCodeScanner: $showQRCodeScanner,
+                isProcessingScan: $isProcessingScan,
+                scannerRestartToken: $scannerRestartToken,
+                externalAlertPresented: Binding(
+                    get: { alert != nil },
+                    set: { _ in }
+                ),
+                processQRCode: processDesktopQRCode,
+                scanMode: .oncePerCode
+            )
         }
     }
 
@@ -469,8 +494,11 @@ struct ConnectDesktopView: View {
             // this page was not opened from another scanner it can run the link itself instead of
             // handing a service code to the desktop invitation parser, which would answer badly.
             if let onScannedNonDesktopPayload {
+                releaseScannerLock()
                 onScannedNonDesktopPayload(payload)
-            } else if !PopopxBusinessRouter.shared.handleScanned(text: link) {
+            } else if PopopxBusinessRouter.shared.handleScanned(text: link) {
+                releaseScannerLock()
+            } else {
                 connectDesktopAddress(text)
             }
         case .deviceLinkOffer:
@@ -478,12 +506,16 @@ struct ConnectDesktopView: View {
             // scanner when there is one; otherwise the authorize card is presented by this page's
             // own sheet slot. A malformed offer keeps the old path so the core can answer.
             if let onScannedNonDesktopPayload {
+                releaseScannerLock()
                 onScannedNonDesktopPayload(payload)
-            } else if !PopopxDeviceSyncManager.shared.handleScanned(text: text) {
+            } else if PopopxDeviceSyncManager.shared.handleScanned(text: text) {
+                releaseScannerLock()
+            } else {
                 connectDesktopAddress(text)
             }
         case .pecsPairing, .chatLink, .opaqueChatLink, .contactName:
             if let onScannedNonDesktopPayload {
+                releaseScannerLock()
                 onScannedNonDesktopPayload(payload)
             } else {
                 connectDesktopAddress(text)
@@ -492,12 +524,15 @@ struct ConnectDesktopView: View {
             // The one-shot health trigger never connects here: hand it to the hosting scanner
             // when there is one, otherwise run it under this page's own alert.
             if let onScannedNonDesktopPayload {
+                releaseScannerLock()
                 onScannedNonDesktopPayload(payload)
             } else if let url = URL(string: link) {
                 let consumed = PopopxHealthSyncLinkRouter.shared.handleURLOpen(url) { message in
                     alert = .healthSyncResult(message: message)
                 }
-                if !consumed {
+                if consumed {
+                    releaseScannerLock()
+                } else {
                     connectDesktopAddress(text)
                 }
             } else {
@@ -672,6 +707,12 @@ struct ConnectDesktopView: View {
 
     private func errorAlert(_ error: Error) {
         showErrorAlert(error, NSLocalizedString("Error", comment: ""))
+    }
+
+    private func releaseScannerLock() {
+        if isProcessingScan {
+            isProcessingScan = false
+        }
     }
 
     private enum Copy {

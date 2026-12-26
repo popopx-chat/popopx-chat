@@ -173,6 +173,8 @@ class OpenChatAlertViewController: UIViewController {
     private let onCancel: () -> Void
     private let onConfirm: (() -> Void)?
     private let onSecond: (() -> Void)?
+    private static weak var activeAlert: OpenChatAlertViewController?
+    private var isFinishing = false
 
     init(
         profileName: String,
@@ -209,6 +211,22 @@ class OpenChatAlertViewController: UIViewController {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    static func claimPresentation(_ controller: OpenChatAlertViewController) -> Bool {
+        if let active = activeAlert,
+           active.presentingViewController != nil || active.isBeingPresented || active.isBeingDismissed {
+            return false
+        }
+        activeAlert = controller
+        return true
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if OpenChatAlertViewController.activeAlert === self {
+            OpenChatAlertViewController.activeAlert = nil
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -425,22 +443,25 @@ class OpenChatAlertViewController: UIViewController {
         ] + buttonDividerConstraints)
     }
 
-    @objc private func cancelTapped() {
+    private func finish(_ action: (() -> Void)?) {
+        guard !isFinishing else { return }
+        isFinishing = true
+        view.isUserInteractionEnabled = false
         dismiss(animated: true) {
-            self.onCancel()
+            action?()
         }
+    }
+
+    @objc private func cancelTapped() {
+        finish(onCancel)
     }
 
     @objc private func confirmTapped() {
-        dismiss(animated: true) {
-            self.onConfirm?()
-        }
+        finish(onConfirm)
     }
 
     @objc private func secondTapped() {
-        dismiss(animated: true) {
-            self.onSecond?()
-        }
+        finish(onSecond)
     }
 }
 
@@ -466,7 +487,11 @@ func showOpenChatAlert<Content: View>(
     let hostedView = hostingController.view!
     hostedView.backgroundColor = .clear
 
-    if let topVC = getTopViewController() {
+    if let topVC = getTopViewController(),
+       !topVC.isBeingPresented,
+       !topVC.isBeingDismissed,
+       topVC.presentedViewController == nil,
+       !(topVC is OpenChatAlertViewController) {
         let alertVC = OpenChatAlertViewController(
             profileName: profileName,
             profileFullName: profileFullName,
@@ -482,6 +507,7 @@ func showOpenChatAlert<Content: View>(
             onConfirm: onConfirm,
             onSecond: onSecond
         )
+        guard OpenChatAlertViewController.claimPresentation(alertVC) else { return }
         topVC.present(alertVC, animated: true)
     }
 }

@@ -5872,3 +5872,4 @@
 "Preparing your photo…" = "جارٍ تجهيز صورتك…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "يستغرق إنشاء ملفك الشخصي المشفّر وقتاً أطول من المتوقع. يُرجى المحاولة مرة أخرى.";
 "This step is taking longer than expected. Please try again." = "تستغرق هذه الخطوة وقتاً أطول من المتوقع. يُرجى المحاولة مرة أخرى.";
+"Scanning timed out. Please try again." = "انتهت مهلة المسح. يُرجى المحاولة مرة أخرى.";

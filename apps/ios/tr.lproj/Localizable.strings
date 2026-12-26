@@ -10087,3 +10087,4 @@ alert title */
 "Preparing your photo…" = "Fotoğrafınız hazırlanıyor…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "Şifrelenmiş profilinizi oluşturmak beklenenden uzun sürüyor. Lütfen tekrar deneyin.";
 "This step is taking longer than expected. Please try again." = "Bu adım beklenenden uzun sürüyor. Lütfen tekrar deneyin.";
+"Scanning timed out. Please try again." = "Tarama zaman aşımına uğradı. Lütfen tekrar deneyin.";

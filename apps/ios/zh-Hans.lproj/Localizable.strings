@@ -11279,3 +11279,4 @@ alert title */
 "Preparing your photo…" = "正在处理照片…";
 "Creating your encrypted profile is taking longer than expected. Please try again." = "创建加密资料耗时较长，请重试。";
 "This step is taking longer than expected. Please try again." = "此步骤耗时较长，请重试。";
+"Scanning timed out. Please try again." = "扫描超时，请重试。";

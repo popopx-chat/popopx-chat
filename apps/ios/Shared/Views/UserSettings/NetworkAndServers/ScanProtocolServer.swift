@@ -17,6 +17,11 @@ struct ScanProtocolServer: View {
     @Binding var userServers: [UserOperatorServers]
     @Binding var serverErrors: [UserServersError]
     @Binding var serverWarnings: [UserServersWarning]
+    @State private var isProcessingScan = false
+    @State private var scanLatch = PopopxScanLatch()
+    @State private var scanAttempt = 0
+    @State private var scanGeneration: UInt = 0
+    @State private var alert: PopopxScannerErrorAlert?
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -24,25 +29,79 @@ struct ScanProtocolServer: View {
                 .font(.largeTitle)
                 .bold()
                 .padding(.vertical)
-            CodeScannerView(codeTypes: [.qr], scanMode: .oncePerCode, completion: processQRCode)
+            ZStack {
+                CodeScannerView(
+                    codeTypes: [.qr],
+                    scanMode: .oncePerCode,
+                    isPaused: isProcessingScan || alert != nil,
+                    completion: handleScan
+                )
+                .id(scanAttempt)
                 .aspectRatio(1, contentMode: .fit)
                 .cornerRadius(12)
-                .padding(.top)
+                if isProcessingScan {
+                    PopopxScannerProcessingOverlay()
+                }
+            }
+            .padding(.top)
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .alert(item: $alert) { scannerAlert in
+            Alert(
+                title: Text(verbatim: scannerAlert.title),
+                message: scannerAlert.message.map { Text(verbatim: $0) },
+                dismissButton: .default(Text(NSLocalizedString("Ok", comment: "alert button"))) {
+                    resetScannerLock()
+                }
+            )
+        }
+        .onChange(of: alert?.id) { _, newId in
+            if newId == nil {
+                resetScannerLock()
+            }
+        }
+        .onDisappear {
+            scanGeneration &+= 1
+            alert = nil
+            scanLatch = PopopxScanLatch()
+            if isProcessingScan {
+                isProcessingScan = false
+            }
+        }
     }
 
-    func processQRCode(_ resp: Result<ScanResult, ScanError>) {
+    private func handleScan(_ resp: Result<ScanResult, ScanError>) {
         switch resp {
-        case let .success(r):
+        case let .success(result):
+            guard !isProcessingScan, alert == nil, scanLatch.take() else { return }
+            scanGeneration &+= 1
+            let generation = scanGeneration
+            isProcessingScan = true
+            PopopxScannerTimeout.schedule {
+                guard isProcessingScan, scanGeneration == generation, alert == nil else { return }
+                scanGeneration &+= 1
+                alert = .timeout
+            }
             var server: UserServer = .empty
-            server.server = r.string
+            server.server = result.string
             addServer(server, $userServers, $serverErrors, $serverWarnings, dismiss)
-        case let .failure(e):
-            logger.error("ScanProtocolServer.processQRCode QR code error: \(e.localizedDescription)")
-            dismiss()
+        case let .failure(error):
+            guard !isProcessingScan, alert == nil else { return }
+            scanGeneration &+= 1
+            isProcessingScan = true
+            logger.error("ScanProtocolServer.processQRCode QR code error: \(error.localizedDescription)")
+            alert = .failure(error)
         }
+    }
+
+    private func resetScannerLock() {
+        guard isProcessingScan || alert != nil else { return }
+        scanGeneration &+= 1
+        alert = nil
+        scanLatch = PopopxScanLatch()
+        scanAttempt += 1
+        isProcessingScan = false
     }
 }
 
