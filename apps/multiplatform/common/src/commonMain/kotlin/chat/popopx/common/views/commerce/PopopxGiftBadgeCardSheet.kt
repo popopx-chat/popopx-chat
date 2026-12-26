@@ -66,6 +66,7 @@ import chat.popopx.common.commerce.PopopxVoucherState
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.shareText
 import chat.popopx.common.platform.showToast
+import chat.popopx.common.signal.PopopxSilentSendOutcome
 import chat.popopx.common.signal.PopopxSilentSignalingRouter
 import chat.popopx.common.ui.components.PopopxGhostButton
 import chat.popopx.common.ui.components.PopopxPrimaryButton
@@ -95,7 +96,10 @@ import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.newchat.qrCodeBitmap
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -311,6 +315,7 @@ fun PopopxGiftBadgeCardSheet(
   period: PopopxNodeBadgePeriod = PopopxNodeBadgePeriod.MONTHLY,
   contactId: Long? = null,
   startWithCredits: Boolean = false,
+  onSentItem: (Long?) -> Unit = {},
 ) {
   val credits = PopopxCreditsManager.shared
   val vault = PopopxP2PVoucherVault.shared
@@ -343,7 +348,17 @@ fun PopopxGiftBadgeCardSheet(
 
   fun presentCard(card: PopopxMintedGiftCard) {
     ModalManager.center.showCustomModal { closeCard ->
-      PopopxGiftCardPresenter(card = card, contactId = contactId, close = closeCard)
+      PopopxGiftCardPresenter(
+        card = card,
+        contactId = contactId,
+        close = closeCard,
+        onSent = { itemId ->
+          // The presenter closes its own modal first; close the giver sheet behind it too so the
+          // conversation is immediately visible again.
+          close()
+          onSentItem(itemId)
+        },
+      )
     }
   }
 
@@ -809,6 +824,7 @@ fun PopopxGiftCardPresenter(
   card: PopopxMintedGiftCard,
   contactId: Long?,
   close: () -> Unit,
+  onSent: (Long?) -> Unit = {},
 ) {
   val vault = PopopxP2PVoucherVault.shared
   val router = PopopxSilentSignalingRouter.shared
@@ -834,11 +850,10 @@ fun PopopxGiftCardPresenter(
     if (busySending) return
     busySending = true
     message = null
-    scope.launch {
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
       try {
         val voucher = card.voucher
-        val delivered: Boolean
-        if (isCreditCard) {
+        val outcome: PopopxSilentSendOutcome? = if (isCreditCard) {
           // Each family signs its own value into its own payload; the unwrap IS the lock (:608-635).
           val amount = voucher.creditsAmount
           val payload = amount?.let { PopopxCreditGiftPayload.make(voucher.voucherId, it, note, voucher.mintedAtMs) }
@@ -846,7 +861,10 @@ fun PopopxGiftCardPresenter(
             message = PopopxGiftCardCopy.signFailed()
             return@launch
           }
-          delivered = router.sendCreditGiftCard(creditGiftCardMessageText(payload), target)
+          // Dismissing the card mid-flight must not cancel a send that already passed its button.
+          withContext(NonCancellable) {
+            router.sendCreditGiftCardTracked(creditGiftCardMessageText(payload), target)
+          }
         } else {
           val period = voucher.period
           val payload = period?.let { PopopxGiftCardPayload.make(voucher.voucherId, it, note, voucher.mintedAtMs) }
@@ -854,11 +872,14 @@ fun PopopxGiftCardPresenter(
             message = PopopxGiftCardCopy.signFailed()
             return@launch
           }
-          delivered = router.sendGiftCard(giftCardMessageText(payload), target)
+          withContext(NonCancellable) {
+            router.sendGiftCardTracked(giftCardMessageText(payload), target)
+          }
         }
-        if (delivered) {
+        if (outcome != null) {
           showToast(PopopxGiftCardCopy.sent())
           close()
+          onSent(outcome.itemId)
         } else {
           message = PopopxGiftCardCopy.sendFailed()
         }

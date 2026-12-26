@@ -177,7 +177,7 @@ fun BadgesRedeemCodeView(modalManager: ModalManager, unwindToDepth: Int) {
     PasteButton(submitting.value, ::applyCodeInput)
 
     if (appPlatform.isAndroid) {
-      QRCodeScanner(padding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp)) { text ->
+      QRCodeScanner(padding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp), showFailureAlert = false) { text ->
         val formatted = formatBadgeCodeInput(text)
         when {
           submitting.value -> false

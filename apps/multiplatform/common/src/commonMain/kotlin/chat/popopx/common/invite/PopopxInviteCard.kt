@@ -3,6 +3,7 @@ package chat.popopx.common.invite
 import chat.popopx.common.crypto.sha256Hex
 import chat.popopx.common.mesh.PopopxMeshBridgeHeaderBuilder
 import chat.popopx.common.mesh.PopopxMeshFullInvitationLink
+import chat.popopx.common.views.commerce.popopxCommerceSummary
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -95,6 +96,7 @@ internal fun popopxLinkCardSecondLine(
   friendlyConnectHint: String,
 ): String {
   val raw = link.orEmpty()
+  popopxCommerceSummary(raw)?.let { return it }
   val info = popopxLinkCardInfo(raw, linkedDisplayName)
   return if (info.isConnectLink) info.displayName ?: friendlyConnectHint else raw
 }

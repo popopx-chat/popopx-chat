@@ -26,6 +26,7 @@ import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
 import chat.popopx.common.views.helpers.*
+import chat.popopx.common.views.commerce.popopxCommerceSummary
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.group.MemberProfileImage
 import chat.popopx.common.views.chat.item.*
@@ -53,10 +54,13 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
   @Composable
   fun TextBubble(text: String, formattedText: List<FormattedText>?, markdownBlocks: List<MarkdownBlock>?, sender: String?, showMenu: MutableState<Boolean>, mentions: Map<String, CIMention>? = null, userMemberId: String? = null, ) {
     if (text != "") {
+      val summary = remember(text) { popopxCommerceSummary(text) }
       MarkdownText(
-        text, if (text.isEmpty()) emptyList() else formattedText, markdownBlocks,
+        summary ?: text,
+        if (summary != null) null else if (text.isEmpty()) emptyList() else formattedText,
+        if (summary != null) null else markdownBlocks,
         sender = sender,
-        mentions = mentions,
+        mentions = if (summary == null) mentions else null,
         userMemberId = userMemberId,
         senderBold = true,
         toggleSecrets = true,

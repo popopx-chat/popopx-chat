@@ -12,6 +12,7 @@ import chat.popopx.common.signal.popopxHidesSilentChat
 import chat.popopx.common.views.call.RcvCallInvitation
 import chat.popopx.common.views.chatlist.acceptContactRequest
 import chat.popopx.common.views.chatlist.openChat
+import chat.popopx.common.views.commerce.popopxCommerceSummary
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.onboarding.OnboardingStage
 import chat.popopx.common.views.schedule.PopopxBookingCopy
@@ -175,6 +176,7 @@ abstract class NtfManager {
         return "${PopopxBookingCopy.spokenPrefix()} · ${PopopxBookingCopy.state(it.state)}"
       }
     }
+    popopxCommerceSummary(cItem.content.msgContent?.text)?.let { return it }
     return hideSecrets(cItem, isChannel)
   }
 

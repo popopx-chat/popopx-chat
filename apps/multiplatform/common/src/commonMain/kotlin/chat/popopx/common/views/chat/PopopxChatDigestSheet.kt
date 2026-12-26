@@ -22,6 +22,7 @@ import chat.popopx.common.model.MsgContent
 import chat.popopx.common.ui.theme.PopopxAlpha
 import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxTypeScale
+import chat.popopx.common.views.commerce.popopxCommerceSummary
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,9 @@ fun PopopxChatDigestSheet(chatsCtx: ChatModel.ChatsContext, close: () -> Unit) {
   val lines = items.mapNotNull { item ->
     if (item.isLiveDummy) return@mapNotNull null
     val content = item.content.msgContent
-    if (content is MsgContent.MCText) item.text.trim().takeIf { it.isNotEmpty() } else null
+    if (content is MsgContent.MCText) {
+      (popopxCommerceSummary(item.text) ?: item.text.trim()).takeIf { it.isNotEmpty() }
+    } else null
   }
   val localeTag = remember { Locale.getDefault().toLanguageTag() }
   var answer by remember { mutableStateOf<String?>(null) }

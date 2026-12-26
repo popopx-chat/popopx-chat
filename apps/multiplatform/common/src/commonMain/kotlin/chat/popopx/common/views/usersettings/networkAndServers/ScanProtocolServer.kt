@@ -21,7 +21,7 @@ fun ScanProtocolServerLayout(rhId: Long?, onNext: (UserServer) -> Unit) {
   val gate = remember { PopopxScanGate() }
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.smp_servers_scan_qr))
-    QRCodeScanner { text ->
+    QRCodeScanner(showFailureAlert = false) { text ->
       if (!gate.begin(text)) {
         false
       } else {

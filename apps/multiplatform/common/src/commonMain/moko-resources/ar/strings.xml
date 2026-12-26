@@ -4502,6 +4502,11 @@
   <string name="linked_devices_revoked">أُلغي الربط على هذا الهاتف</string>
   <string name="qr_gallery_pick">اختيار من المعرض</string>
   <string name="qr_gallery_not_found">لم يُعثر على رمز QR في هذه الصورة.</string>
+  <string name="qr_parsing">جارٍ تحليل رمز QR…</string>
+  <string name="qr_parse_failed_title">تعذّر قراءة رمز QR</string>
+  <string name="qr_parse_failed_text">تأكد من أن رمز QR صالح ثم حاول مرة أخرى.</string>
+  <string name="qr_parse_timeout_title">انتهت مهلة قراءة رمز QR</string>
+  <string name="qr_parse_timeout_text">استغرق ذلك وقتًا طويلًا. يُرجى المحاولة مرة أخرى.</string>
   <string name="gift_title">Send a badge</string>
   <string name="gift_subtitle_format">A %1$d-day voucher the recipient redeems with a code.</string>
   <string name="gift_source_title">How to get this voucher</string>

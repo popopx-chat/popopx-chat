@@ -34,6 +34,7 @@ import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.agent.PopopxAgentStatusPill
 import chat.popopx.common.views.agent.PopopxAgentTaskScan
+import chat.popopx.common.views.commerce.popopxCommerceSummary
 import chat.popopx.common.views.helpers.*
 import chat.popopx.common.views.schedule.PopopxBookingCopy
 import chat.popopx.common.views.schedule.PopopxScheduleCopy
@@ -272,6 +273,13 @@ fun ChatPreviewView(
     // predicates the row gate and the notification gate ask, so the three cannot disagree about which
     // conversation this is.
     if (ci != null && appPlatform.isAndroid) {
+      // Gift cards and red packets are cards in the conversation: the list shows their one-line
+      // description instead of the signed wire token, which also keeps voucher ids out of previews.
+      val commerce = ci.content.msgContent?.text?.let { popopxCommerceSummary(it) }
+      if (commerce != null) {
+        Text(commerce, color = previewColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        return
+      }
       val notice = (ci.content.msgContent as? MsgContent.MCText)?.text?.let { PopopxNodeUpdateWire.parseVisibleCard(it) }
       if (notice != null) {
         Text(String.format(generalGetString(MR.strings.node_update_chat_preview), notice.version), color = previewColor)
@@ -395,17 +403,19 @@ fun ChatPreviewView(
     val noMenu = remember { mutableStateOf(false) }
     LaunchedEffect(noMenu.value) { noMenu.value = false }
     when (mc) {
-      is MsgContent.MCLink -> SmallContentPreview {
-        val image = remember(mc.preview.image) { popopxChatListCachedImageBitmap(mc.preview.image) ?: base64ToBitmap(mc.preview.image) }
-        val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
-        IconButton(
-          { openBrowserAlert(mc.preview.uri, uriHandler) },
-          Modifier.desktopPointerHoverIconHand(),
-        ) {
-          Image(image, null, Modifier.desktopModifyBlurredState(blurred, noMenu).privacyBlur(fullSize = false, image, blurred, chatViewScrollState.collectAsState()), contentScale = ContentScale.Crop)
-        }
-        Box(Modifier.align(Alignment.TopEnd).size(15.sp.toDp()).background(Color.Black.copy(0.25f), CircleShape), contentAlignment = Alignment.Center) {
-          Icon(painterResource(MR.images.ic_arrow_outward), null, Modifier.size(13.sp.toDp()), tint = Color.White)
+      is MsgContent.MCLink -> if (popopxCommerceSummary(mc.text) == null) {
+        SmallContentPreview {
+          val image = remember(mc.preview.image) { popopxChatListCachedImageBitmap(mc.preview.image) ?: base64ToBitmap(mc.preview.image) }
+          val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
+          IconButton(
+            { openBrowserAlert(mc.preview.uri, uriHandler) },
+            Modifier.desktopPointerHoverIconHand(),
+          ) {
+            Image(image, null, Modifier.desktopModifyBlurredState(blurred, noMenu).privacyBlur(fullSize = false, image, blurred, chatViewScrollState.collectAsState()), contentScale = ContentScale.Crop)
+          }
+          Box(Modifier.align(Alignment.TopEnd).size(15.sp.toDp()).background(Color.Black.copy(0.25f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(MR.images.ic_arrow_outward), null, Modifier.size(13.sp.toDp()), tint = Color.White)
+          }
         }
       }
       is MsgContent.MCImage -> SmallContentPreview {

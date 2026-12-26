@@ -544,7 +544,11 @@ class PopopxSilentSignalingRouter(
    * channel threshold above. Non-live, null TTL: a gift card is a normal chat row.
    */
   suspend fun sendCreditGiftCard(cardText: String, contactId: Long): Boolean =
-    transport.send(
+    sendCreditGiftCardTracked(cardText, contactId) != null
+
+  /** [sendCreditGiftCard] with the local row id, so the sender's sheet can scroll back to it. */
+  suspend fun sendCreditGiftCardTracked(cardText: String, contactId: Long): PopopxSilentSendOutcome? =
+    transport.sendTracked(
       contactId,
       isGroup = false,
       cardText,
@@ -556,7 +560,11 @@ class PopopxSilentSignalingRouter(
    * card rendered inside the bubble; same rule as the credit twin above.
    */
   suspend fun sendGiftCard(cardText: String, contactId: Long): Boolean =
-    transport.send(
+    sendGiftCardTracked(cardText, contactId) != null
+
+  /** [sendGiftCard] with the local row id, so the sender's sheet can scroll back to it. */
+  suspend fun sendGiftCardTracked(cardText: String, contactId: Long): PopopxSilentSendOutcome? =
+    transport.sendTracked(
       contactId,
       isGroup = false,
       cardText,

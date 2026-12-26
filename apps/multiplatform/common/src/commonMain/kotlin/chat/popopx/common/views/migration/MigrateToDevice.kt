@@ -205,7 +205,7 @@ private fun MutableState<MigrationToState?>.PasteOrScanLinkView(close: () -> Uni
     Column {
       if (appPlatform.isAndroid) {
         SectionView(stringResource(MR.strings.scan_QR_code).replace('\n', ' ')) {
-          QRCodeScanner(showQRCodeScanner = remember { mutableStateOf(true) }) { text ->
+          QRCodeScanner(showQRCodeScanner = remember { mutableStateOf(true) }, showFailureAlert = false) { text ->
             checkUserLink(text)
           }
         }

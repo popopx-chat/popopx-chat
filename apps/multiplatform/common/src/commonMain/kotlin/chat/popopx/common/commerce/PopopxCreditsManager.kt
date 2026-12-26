@@ -387,6 +387,7 @@ class PopopxCreditsManager(
   @Synchronized
   fun hasRedeemed(voucherId: String): Boolean {
     loadIfNeeded()
+    revision.value // subscribes the calling composable to redeem/receipt writes
     return replay.hasRedeemed(voucherId)
   }
 

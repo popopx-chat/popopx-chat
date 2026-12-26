@@ -690,7 +690,7 @@ private fun ConnectView(rhId: Long?, showQRCodeScanner: MutableState<Boolean>, p
     Spacer(Modifier.height(10.dp))
 
     SectionView(stringResource(MR.strings.or_scan_qr_code), headerBottomPadding = 5.dp) {
-      QRCodeScanner(showQRCodeScanner) { text ->
+      QRCodeScanner(showQRCodeScanner, showFailureAlert = false) { text ->
         routePopopxText(rhId, text, showQRCodeScanner, pastedLink, close) {
           AlertManager.shared.showAlertMsg(
             title = generalGetString(MR.strings.invalid_qr_code),

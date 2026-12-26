@@ -35,6 +35,13 @@ enum class PopopxSilentDeleteMode(val wireName: String) {
 data class PopopxSignalInvite(val connFullLink: String, val connId: Long)
 
 /**
+ * A send the host accepted, with the local row id when the host returned one. Card sends use the
+ * id to scroll the conversation back to the message that just landed; null means success without a
+ * row id, which still closes the sheet.
+ */
+data class PopopxSilentSendOutcome(val itemId: Long? = null)
+
+/**
  * The four host operations silent signalling needs, and nothing else.
  *
  * `send` is the ONLY outbound path for a control frame (router:636-639: routing around it is how a
@@ -56,6 +63,19 @@ interface PopopxSilentTransport {
    * verbatim; [ttlSeconds] is null exactly as iOS passes it (router:676).
    */
   suspend fun send(chatId: Long, isGroup: Boolean, text: String, live: Boolean = false, ttlSeconds: Int? = null): Boolean
+
+  /**
+   * Same send as [send], carrying the local chat-item id when the host exposes it. The default
+   * keeps boolean-only test doubles and the no-op adapter source-compatible.
+   */
+  suspend fun sendTracked(
+    chatId: Long,
+    isGroup: Boolean,
+    text: String,
+    live: Boolean = false,
+    ttlSeconds: Int? = null,
+  ): PopopxSilentSendOutcome? =
+    if (send(chatId, isGroup, text, live, ttlSeconds)) PopopxSilentSendOutcome() else null
 
   /** Bound to `apiDeleteChatItems(rh, type, id, scope, itemIds, mode)`, always with [PopopxSilentDeleteMode.INTERNAL]. */
   suspend fun delete(chatId: Long, itemIds: List<Long>, mode: PopopxSilentDeleteMode): Boolean

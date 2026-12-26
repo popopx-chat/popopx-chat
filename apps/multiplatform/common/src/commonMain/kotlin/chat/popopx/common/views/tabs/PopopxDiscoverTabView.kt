@@ -1818,7 +1818,7 @@ private fun PopopxNodePairingSheet(close: () -> Unit) {
       if (scanning) {
         // The shared camera from the connect screen. Recognition hands the string to the same
         // `acceptPastedCode` verdict below — a scan grants no shortcut into the pairing state.
-        QRCodeScanner(scannerEnabled) { text ->
+        QRCodeScanner(scannerEnabled, showFailureAlert = false) { text ->
           code.value = TextFieldValue(text.trim())
           scanning = false
           true

@@ -61,6 +61,7 @@ import chat.popopx.common.model.ChatModel.filesToDelete
 import chat.popopx.common.platform.*
 import chat.popopx.common.schedule.PopopxScheduleWire
 import chat.popopx.common.secure.PopopxSecurePayload
+import chat.popopx.common.signal.PopopxSilentSendOutcome
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.agent.PopopxAgentReceiptJournal
 import chat.popopx.common.views.agent.PopopxAgentReceiptResponder
@@ -481,6 +482,7 @@ fun ComposeView(
   showChooseAttachment: () -> Unit,
   focusRequester: FocusRequester?,
   popopxMeshBinding: PopopxMeshChatBinding? = null,
+  onSentItem: (Long?) -> Unit = {},
 ) {
   val cancelledLinks = rememberSaveable { mutableSetOf<String>() }
   val chatScope = remember(chatsCtx) { chatsCtx.groupScopeInfo?.toChatScope() }
@@ -1521,6 +1523,19 @@ fun ComposeView(
     }
   }
 
+  // Red packet and gift-card wires are standalone messages: like a location they go through `send`
+  // directly, never `sendMessageAsync`, so the composer draft, mentions and link preview stay exactly
+  // as the user left them. The returned item id lets the sheet close and land on the new bubble.
+  suspend fun popopxSendStandaloneText(text: String): PopopxSilentSendOutcome? {
+    if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return null
+    return withContext(Dispatchers.Default) {
+      send(
+        chat, MsgContent.MCText(text),
+        quoted = null, file = null, live = false, ttl = null, mentions = emptyMap(), sign = false
+      )?.let { PopopxSilentSendOutcome(it.id) }
+    }
+  }
+
   // The `Red packet` entry: the sheet owns the debit, the signature and the delivery, and it
   // re-delivers its own text unchanged on retry. Like Schedule, no platform picker consumes this
   // option, so this effect is the only one that clears it. The wire line is an ordinary non-live
@@ -1534,7 +1549,8 @@ fun ComposeView(
       PopopxSendRedPacketSheet(
         close = close,
         destinationName = direct.contact.profile.displayName,
-        onSendText = { text -> sendMessageAsync(text, live = false, ttl = null) != null }
+        onSendText = { text -> popopxSendStandaloneText(text) },
+        onSentItem = onSentItem,
       )
     }
   }
@@ -1559,7 +1575,12 @@ fun ComposeView(
     val direct = chat.chatInfo as? ChatInfo.Direct ?: return@LaunchedEffect
     if (direct.contact.contactId <= 0) return@LaunchedEffect
     ModalManager.center.showCustomModal { close ->
-      PopopxGiftBadgeCardSheet(close = close, contactId = direct.contact.contactId, startWithCredits = creditsGift)
+      PopopxGiftBadgeCardSheet(
+        close = close,
+        contactId = direct.contact.contactId,
+        startWithCredits = creditsGift,
+        onSentItem = onSentItem,
+      )
     }
   }
 

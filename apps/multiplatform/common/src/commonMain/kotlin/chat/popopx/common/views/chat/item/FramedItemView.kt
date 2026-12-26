@@ -40,6 +40,7 @@ import chat.popopx.common.views.chat.*
 import chat.popopx.common.views.commerce.PopopxCommerceCard
 import chat.popopx.common.views.commerce.PopopxCommerceCardContext
 import chat.popopx.common.views.commerce.PopopxCommerceContent
+import chat.popopx.common.views.commerce.popopxCommerceSummary
 import chat.popopx.common.views.eco.PopopxEcoCardView
 import chat.popopx.common.views.eco.PopopxNodeResultCardView
 import chat.popopx.common.views.eco.PopopxNodeUpdateCardView
@@ -99,10 +100,11 @@ fun FramedItemView(
   @Composable
   fun ciQuotedMsgTextView(qi: CIQuote, lines: Int, showTimestamp: Boolean, stripLink: String? = null, prefix: AnnotatedString? = null) {
     val color = if (terminal) MaterialTheme.colors.onSurface.copy(alpha = 0.7f) else MaterialTheme.colors.onSurface
+    val summary = remember(qi.text) { popopxCommerceSummary(qi.text) }
     MarkdownText(
-      qi.text,
-      qi.formattedText,
-      qi.markdownBlocks,
+      summary ?: qi.text,
+      if (summary == null) qi.formattedText else null,
+      if (summary == null) qi.markdownBlocks else null,
       toggleSecrets = true,
       maxLines = lines,
       overflow = TextOverflow.Ellipsis,
@@ -477,8 +479,14 @@ fun FramedItemView(
                     ciFileView(ci, mc.text)
                   }
                 is MsgContent.MCLink -> {
-                  Box(Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID).then(if (terminal) cardModifier.padding(bottom = 8.dp) else Modifier)) {
-                    ChatItemLinkView(mc.preview, showMenu, linkedDisplayName = linkedDisplayName, onLongClick = { showMenu.value = true })
+                  val commerceLink = appPlatform.isAndroid &&
+                    (chatInfo is ChatInfo.Direct || chatInfo is ChatInfo.Group) &&
+                    (chatInfo as? ChatInfo.Group)?.groupInfo?.isChannel != true &&
+                    PopopxCommerceContent.detect(mc.text) != null
+                  if (!commerceLink) {
+                    Box(Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID).then(if (terminal) cardModifier.padding(bottom = 8.dp) else Modifier)) {
+                      ChatItemLinkView(mc.preview, showMenu, linkedDisplayName = linkedDisplayName, onLongClick = { showMenu.value = true })
+                    }
                   }
                   Box(if (terminal) Modifier else Modifier.widthIn(max = DEFAULT_MAX_IMAGE_WIDTH)) {
                     CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)

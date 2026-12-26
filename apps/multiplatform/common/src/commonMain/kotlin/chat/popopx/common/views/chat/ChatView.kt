@@ -361,7 +361,8 @@ fun ChatView(
                     rhId = remoteHostId.value, chatModel, chatsCtx, Chat(remoteHostId = chatRh, chatInfo = chatInfo, chatItems = emptyList()), composeState, showCommandsMenu, attachmentOption, popopxBurnSeconds, popopxSecureSeconds,
                     showChooseAttachment = { scope.launch { attachmentBottomSheetState.show() } },
                     focusRequester = focusRequester,
-                    popopxMeshBinding = popopxMeshBinding
+                    popopxMeshBinding = popopxMeshBinding,
+                    onSentItem = { itemId -> if (itemId != null) scrollToItemId.value = itemId },
                   )
                 }
               } else {

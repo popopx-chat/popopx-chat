@@ -10,5 +10,6 @@ import chat.popopx.common.ui.theme.DEFAULT_PADDING_HALF
 expect fun QRCodeScanner(
   showQRCodeScanner: MutableState<Boolean> = remember { mutableStateOf(true) },
   padding: PaddingValues = PaddingValues(horizontal = DEFAULT_PADDING * 2f, vertical = DEFAULT_PADDING_HALF),
+  showFailureAlert: Boolean = true,
   onBarcode: suspend (String) -> Boolean
 )

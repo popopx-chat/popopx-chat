@@ -21,6 +21,7 @@ import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.item.*
 import chat.popopx.common.model.*
 import chat.popopx.common.platform.getLoadedFilePath
+import chat.popopx.common.views.commerce.popopxCommerceSummary
 import chat.popopx.common.views.helpers.*
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
@@ -55,15 +56,18 @@ fun ContextItemView(
         inlineContentBuilder to inlineContent
       }
     } else null
+    val summary = remember(contextItem.id, contextItem.text) { popopxCommerceSummary(contextItem.text) }
     MarkdownText(
-      contextItem.text, contextItem.formattedText, contextItem.markdownBlocks,
+      summary ?: contextItem.text,
+      if (summary == null) contextItem.formattedText else null,
+      if (summary == null) contextItem.markdownBlocks else null,
       sender = null,
       toggleSecrets = false,
       maxLines = lines,
       inlineContent = inlineContent,
       linkMode = PopopxLinkMode.DESCRIPTION,
       modifier = Modifier.fillMaxWidth(),
-      mentions = contextItem.mentions,
+      mentions = if (summary == null) contextItem.mentions else null,
       userMemberId = when {
         chatInfo is ChatInfo.Group -> chatInfo.groupInfo.membership.memberId
         else -> null

@@ -384,7 +384,7 @@ private fun ScanDesktopAddressView(sessionAddress: MutableState<String>, onScann
   // the camera once a second — same gate as the security-code scanner.
   val gate = remember { PopopxScanGate() }
   SectionView(stringResource(MR.strings.scan_qr_code_from_desktop)) {
-    QRCodeScanner { text ->
+    QRCodeScanner(showFailureAlert = false) { text ->
       if (!gate.begin(text)) {
         false
       } else {

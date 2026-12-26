@@ -231,7 +231,7 @@ private fun PopopxCreditGiftCard(payload: PopopxCreditGiftPayload, context: Popo
 
   CommerceSurface {
     CommerceHeader(
-      MR.images.ic_id_card,
+      MR.images.ic_bolt_filled,
       stringResource(MR.strings.commerce_credit_title),
       if (payload.note.isEmpty()) stringResource(MR.strings.commerce_credit_caption) else stringResource(MR.strings.commerce_note_format, payload.note),
       PopopxMeshInk,
@@ -293,7 +293,7 @@ private fun PopopxRedPacketCard(payload: PopopxRedPacketPayload, context: Popopx
 
   CommerceSurface {
     CommerceHeader(
-      MR.images.ic_redeem,
+      MR.images.ic_bolt_filled,
       stringResource(MR.strings.commerce_packet_title),
       if (payload.note.isEmpty()) stringResource(MR.strings.commerce_credit_caption) else stringResource(MR.strings.commerce_note_format, payload.note),
       MaterialTheme.colors.error,

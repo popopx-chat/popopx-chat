@@ -53,8 +53,16 @@ class PopopxSilentHostTransport : PopopxSilentTransport {
     text: String,
     live: Boolean,
     ttlSeconds: Int?,
-  ): Boolean {
-    val chat = chatFor(chatId, isGroup) ?: return false
+  ): Boolean = sendTracked(chatId, isGroup, text, live, ttlSeconds) != null
+
+  override suspend fun sendTracked(
+    chatId: Long,
+    isGroup: Boolean,
+    text: String,
+    live: Boolean,
+    ttlSeconds: Int?,
+  ): PopopxSilentSendOutcome? {
+    val chat = chatFor(chatId, isGroup) ?: return null
     val cInfo = chat.chatInfo
     val rhId = chat.remoteHostId
     val items = ChatModel.controller.apiSendMessages(
@@ -70,9 +78,9 @@ class PopopxSilentHostTransport : PopopxSilentTransport {
       sign = false,
       composedMessages = listOf(ComposedMessage(null, null, MsgContent.MCText(text), mapOf()))
     )
-    if (items.isNullOrEmpty()) return false
+    if (items.isNullOrEmpty()) return null
     for (item in items) ChatModel.chatsContext.addChatItem(rhId, item.chatInfo, item.chatItem)
-    return true
+    return PopopxSilentSendOutcome(itemId = items.firstOrNull()?.chatItem?.id)
   }
 
   override suspend fun delete(chatId: Long, itemIds: List<Long>, mode: PopopxSilentDeleteMode): Boolean {

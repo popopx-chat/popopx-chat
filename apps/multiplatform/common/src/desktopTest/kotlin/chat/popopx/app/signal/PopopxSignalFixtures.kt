@@ -6,6 +6,7 @@ import chat.popopx.common.signal.PopopxSignalInvite
 import chat.popopx.common.signal.PopopxSignalKind
 import chat.popopx.common.signal.PopopxSignalPayloadGate
 import chat.popopx.common.signal.PopopxSilentDeleteMode
+import chat.popopx.common.signal.PopopxSilentSendOutcome
 import chat.popopx.common.signal.PopopxSilentTransport
 import chat.popopx.common.signal.PopopxSysMarker
 import com.russhwolf.settings.PropertiesSettings
@@ -30,6 +31,7 @@ internal class RecordingTransport(
   var deletesOk: Boolean = true,
   var invite: PopopxSignalInvite? = PopopxSignalInvite("popopx://invite/one-time-link", 88L),
   var connectionId: Long? = 88L,
+  var sentItemId: Long? = null,
 ) : PopopxSilentTransport {
   data class Sent(val chatId: Long, val isGroup: Boolean, val text: String, val live: Boolean, val ttlSeconds: Int?)
   data class Deleted(val chatId: Long, val itemIds: List<Long>, val mode: PopopxSilentDeleteMode)
@@ -46,6 +48,17 @@ internal class RecordingTransport(
   override suspend fun send(chatId: Long, isGroup: Boolean, text: String, live: Boolean, ttlSeconds: Int?): Boolean {
     sent += Sent(chatId, isGroup, text, live, ttlSeconds)
     return delivers
+  }
+
+  override suspend fun sendTracked(
+    chatId: Long,
+    isGroup: Boolean,
+    text: String,
+    live: Boolean,
+    ttlSeconds: Int?,
+  ): PopopxSilentSendOutcome? {
+    sent += Sent(chatId, isGroup, text, live, ttlSeconds)
+    return if (delivers) PopopxSilentSendOutcome(sentItemId) else null
   }
 
   override suspend fun delete(chatId: Long, itemIds: List<Long>, mode: PopopxSilentDeleteMode): Boolean {

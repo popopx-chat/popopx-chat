@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 actual fun QRCodeScanner(
   showQRCodeScanner: MutableState<Boolean>,
   padding: PaddingValues,
+  showFailureAlert: Boolean,
   onBarcode: suspend (String) -> Boolean
 ) {
   //LALAL

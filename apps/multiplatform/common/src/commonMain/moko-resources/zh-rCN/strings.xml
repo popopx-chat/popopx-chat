@@ -3469,7 +3469,7 @@
   <string name="commerce_credits_amount">%1$d 算力点</string>
   <string name="commerce_gift_caption">对方发来的一张徽章兑换券</string>
   <string name="commerce_note_format">留言：%1$s</string>
-  <string name="commerce_redeem">兑换</string>
+  <string name="commerce_redeem">立即领取</string>
   <string name="commerce_sending">正在等待对方…</string>
   <string name="commerce_redeemed_here">这张兑换券已在本机兑换过。</string>
   <string name="commerce_sent_by_you">这是你发出的那一份。</string>
@@ -3486,7 +3486,7 @@
   <string name="commerce_credit_redeemed_amount">%1$d 算力点已到账。</string>
   <string name="commerce_credit_group_unsupported">算力点礼品卡只能在单聊里兑换。</string>
   <string name="commerce_packet_title">算力点红包</string>
-  <string name="commerce_packet_open">拆开红包</string>
+  <string name="commerce_packet_open">拆红包</string>
   <string name="commerce_packet_split">平均分成 %1$d 份</string>
   <string name="commerce_packet_single">单一接收人</string>
   <string name="commerce_packet_claimed">已拆开 · 入账 %1$d 点</string>
@@ -4502,6 +4502,11 @@
   <string name="linked_devices_revoked">已在本机吊销关联</string>
   <string name="qr_gallery_pick">从相册选取二维码</string>
   <string name="qr_gallery_not_found">未在该图片中找到二维码。</string>
+  <string name="qr_parsing">正在解析二维码…</string>
+  <string name="qr_parse_failed_title">无法解析二维码</string>
+  <string name="qr_parse_failed_text">请确认扫描的是有效的二维码，然后重试。</string>
+  <string name="qr_parse_timeout_title">二维码解析超时</string>
+  <string name="qr_parse_timeout_text">处理时间过长，请重试。</string>
   <string name="gift_title">送出一枚徽章</string>
   <string name="gift_subtitle_format">%1$d 天兑换凭证，对方凭兑换码领取。</string>
   <string name="gift_source_title">如何获得这份凭证</string>

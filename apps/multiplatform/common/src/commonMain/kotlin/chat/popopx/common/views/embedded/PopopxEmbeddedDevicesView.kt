@@ -364,7 +364,7 @@ fun PopopxEmbeddedDevicesView(close: () -> Unit) {
         },
       )
     } else if (appPlatform.isAndroid) {
-      QRCodeScanner(scanner) { text ->
+      QRCodeScanner(scanner, showFailureAlert = false) { text ->
         if (!gate.begin(text)) return@QRCodeScanner false
         val offer = PopopxDevicePairOffer.parse(text)
         if (offer != null) {

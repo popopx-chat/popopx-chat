@@ -4970,6 +4970,11 @@
   <string name="linked_devices_revoked">Link revoked on this phone</string>
   <string name="qr_gallery_pick">Pick from gallery</string>
   <string name="qr_gallery_not_found">No QR code found in that image.</string>
+  <string name="qr_parsing">Parsing QR code…</string>
+  <string name="qr_parse_failed_title">Couldn't read QR code</string>
+  <string name="qr_parse_failed_text">Make sure the code is valid and try again.</string>
+  <string name="qr_parse_timeout_title">QR code timed out</string>
+  <string name="qr_parse_timeout_text">That took too long. Please try again.</string>
   <string name="gift_title">Send a badge</string>
   <string name="gift_subtitle_format">A %1$d-day voucher the recipient redeems with a code.</string>
   <string name="gift_source_title">How to get this voucher</string>

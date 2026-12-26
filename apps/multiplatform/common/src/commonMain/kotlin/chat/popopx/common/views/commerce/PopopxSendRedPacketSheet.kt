@@ -42,6 +42,7 @@ import chat.popopx.common.commerce.PopopxCreditsCopy
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.commerce.PopopxPendingRedPacket
 import chat.popopx.common.commerce.PopopxRedPacketPayload
+import chat.popopx.common.signal.PopopxSilentSendOutcome
 import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSection
 import chat.popopx.common.ui.components.PopopxSecondaryButton
@@ -65,7 +66,11 @@ import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.compose.painterResource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Ported from `PopopxSendRedPacketSheet.swift` (apps/ios/Shared/Features/BadgeCredits, all 470 lines
 // read). The structure is the iOS one: balance card, the four fixed tiers (there is deliberately no
@@ -143,7 +148,8 @@ private sealed interface PacketStage {
 fun ModalData.PopopxSendRedPacketSheet(
   close: () -> Unit,
   destinationName: String,
-  onSendText: suspend (String) -> Boolean,
+  onSendText: suspend (String) -> PopopxSilentSendOutcome?,
+  onSentItem: (Long?) -> Unit = {},
 ) {
   val credits = PopopxCreditsManager.shared
   val scope = rememberCoroutineScope()
@@ -166,13 +172,22 @@ fun ModalData.PopopxSendRedPacketSheet(
     // hand the same message to the transport twice.
     if (stage is PacketStage.Busy) return
     stage = PacketStage.Busy
-    scope.launch {
-      val delivered = try {
-        onSendText(text)
+    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+      val outcome = try {
+        // Points are already debited here: dismissing the sheet mid-flight must not cancel the delivery.
+        withContext(NonCancellable) { onSendText(text) }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
       } catch (error: Exception) {
-        false
+        null
       }
-      stage = if (delivered) PacketStage.Sent(packet) else PacketStage.Undelivered(packet, text)
+      if (outcome != null) {
+        stage = PacketStage.Sent(packet)
+        close()
+        onSentItem(outcome.itemId)
+      } else {
+        stage = PacketStage.Undelivered(packet, text)
+      }
     }
   }
 

@@ -95,17 +95,17 @@ private fun PopopxCabinGroupsView(close: () -> Unit) {
   }
 
   if (scanning) {
-    QRCodeScanner(showQRCodeScanner = remember { mutableStateOf(true) }) { raw ->
+    QRCodeScanner(showQRCodeScanner = remember { mutableStateOf(true) }, showFailureAlert = false) { raw ->
       val engine = fuse.engine()
       val ok = engine != null && runCatching { engine.importMeshGroupCredential(raw) }.getOrDefault(false)
       if (ok) {
         fuse.engine()?.let { runCatching { store.seed(it) } }
         showToast(generalGetString(MR.strings.cabin_groups_credential_imported))
+        scanning = false
       } else {
         showToast(generalGetString(MR.strings.cabin_groups_credential_invalid))
       }
-      scanning = false
-      true
+      ok
     }
   }
 
