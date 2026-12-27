@@ -32,6 +32,7 @@ import chat.popopx.common.cfgsec.PopopxServerConfigSignalHandler
 import chat.popopx.common.media.PopopxIncomingFileUnpacker
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
 import chat.popopx.common.mesh.PopopxBlePowerMode
+import chat.popopx.meshtastic.installMeshtasticAndroidContext
 import chat.popopx.common.memory.PopopxBackgroundMemoryManager
 import chat.popopx.common.memory.PopopxInactiveUiCacheRegistry
 import chat.popopx.common.views.helpers.WallpaperType
@@ -107,6 +108,7 @@ class PopopxApp: Application(), LifecycleEventObserver {
       }
     }
     context = this
+    installMeshtasticAndroidContext(this)
     initHaskell(packageName)
     initMultiplatform()
     reconfigureBroadcastReceivers()

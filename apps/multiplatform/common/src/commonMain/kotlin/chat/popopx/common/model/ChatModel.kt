@@ -590,7 +590,21 @@ object ChatModel {
 
     suspend fun updateContactConnection(rhId: Long?, contactConnection: PendingContactConnection) = updateChat(rhId, ChatInfo.ContactConnection(contactConnection))
 
-    suspend fun updateContact(rhId: Long?, contact: Contact) = updateChat(rhId, ChatInfo.Direct(contact), addMissing = contact.directOrUsed)
+    suspend fun updateContact(rhId: Long?, contact: Contact) {
+    val existing = getContactChat(contact.contactId)?.chatInfo as? ChatInfo.Direct
+    val merged = if (existing != null &&
+      (contact.meshtasticNodeId == null || contact.meshtasticNodeAlias == null || contact.meshtasticPublicKey == null)
+    ) {
+      contact.copy(
+        meshtasticNodeId = contact.meshtasticNodeId ?: existing.contact.meshtasticNodeId,
+        meshtasticNodeAlias = contact.meshtasticNodeAlias ?: existing.contact.meshtasticNodeAlias,
+        meshtasticPublicKey = contact.meshtasticPublicKey ?: existing.contact.meshtasticPublicKey,
+      )
+    } else {
+      contact
+    }
+    updateChat(rhId, ChatInfo.Direct(merged), addMissing = merged.directOrUsed)
+  }
 
     suspend fun updateContactConnectionStats(rhId: Long?, contact: Contact, connectionStats: ConnectionStats) {
       val updatedConn = contact.activeConn?.copy(connectionStats = connectionStats)
@@ -2090,6 +2104,9 @@ data class Contact(
   override val chatDeleted: Boolean,
   val uiThemes: ThemeModeOverrides? = null,
   val chatLayout: ChatLayoutMode? = null,
+  val meshtasticNodeId: String? = null,
+  val meshtasticNodeAlias: String? = null,
+  val meshtasticPublicKey: String? = null,
 ): SomeChat, NamedChat {
   override val chatType get() = ChatType.Direct
   override val id get() = "@$contactId"

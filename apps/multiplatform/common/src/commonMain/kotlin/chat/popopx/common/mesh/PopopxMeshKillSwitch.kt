@@ -1,5 +1,6 @@
 package chat.popopx.common.mesh
 
+import chat.popopx.common.meshtastic.PopopxMeshtasticRuntime
 import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.settings
 import com.russhwolf.settings.Settings
@@ -26,6 +27,7 @@ private fun defaultProductionMeshEngine(): PopopxMeshEngine = PopopxMeshEngine(
   ),
 ).also { engine ->
   PopopxReverseMeshRuntime.shared.attach(engine)
+  PopopxMeshtasticRuntime.shared.attachToEngine(engine)
 }
 
 /**

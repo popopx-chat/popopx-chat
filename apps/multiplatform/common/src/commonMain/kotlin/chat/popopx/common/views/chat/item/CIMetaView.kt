@@ -30,7 +30,10 @@ import chat.popopx.common.mesh.PopopxBridgeRelaySource
 import chat.popopx.common.mesh.PopopxDirectMeshBridgeAck
 import chat.popopx.common.mesh.PopopxMeshRelaySentLedger
 import chat.popopx.common.mesh.PopopxReverseMeshRuntime
+import chat.popopx.common.meshtastic.PopopxCrossTransportReceipts
 import chat.popopx.common.model.*
+import chat.popopx.meshtastic.CrossTransportReceiptStage
+import chat.popopx.meshtastic.CrossTransportReceiptTracker
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.platform.appPreferences
 import chat.popopx.common.ui.theme.isInDarkTheme
@@ -116,6 +119,8 @@ private fun CIMetaText(
   val reverseDeliveryId = meta.itemSharedMsgId?.takeIf { it.isNotBlank() } ?: meta.msgUuid
   val bridged = popopxIsBridged(meta, bridgedIds)
   val relayed = popopxIsRelayed(meta, relayedIds)
+  val crossReceipts = PopopxCrossTransportReceipts.tracker.state.collectAsState().value
+  val crossStage = popopxCrossReceiptStage(meta, crossReceipts)
   val displayStatus = popopxEffectiveStatus(meta, relayed)
   if (showEdited && meta.itemEdited) {
     StatusIconText(painterResource(MR.images.ic_edit), color)
@@ -205,6 +210,17 @@ private fun CIMetaText(
       style = timeStyle
     )
   }
+  if (crossStage != null) {
+    Spacer(Modifier.width(4.dp))
+    Text(
+      popopxCrossReceiptLabel(crossStage),
+      color = color,
+      fontSize = if (appPlatform.isAndroid) 11.sp else 12.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = timeStyle
+    )
+  }
 
   if (showTimestamp) {
     Spacer(Modifier.width(4.dp))
@@ -254,6 +270,7 @@ private fun reserveSpaceForMeta(
   val whiteSpace = "\u00A0"
   val bridged = popopxIsBridged(meta)
   val relayed = popopxIsRelayed(meta)
+  val crossStage = popopxCrossReceiptStage(meta)
   val displayStatus = popopxEffectiveStatus(meta, relayed)
   if (!showTimestamp) spaces(iconSpace)
   var space: String? = null
@@ -320,6 +337,11 @@ private fun reserveSpaceForMeta(
   if (relayed) {
     appendSpace()
     text(generalGetString(MR.strings.cabin_delivery_bridge_relayed))
+    space = whiteSpace
+  }
+  if (crossStage != null) {
+    appendSpace()
+    text(popopxCrossReceiptReserveLabel(crossStage))
     space = whiteSpace
   }
   if (showTimestamp) {
@@ -401,6 +423,37 @@ internal fun popopxEffectiveStatus(meta: CIMeta, relayed: Boolean): CIStatus {
     CIStatus.SndSent(SndCIStatusProgress.Complete)
   } else {
     status
+  }
+}
+
+internal fun popopxCrossReceiptStage(
+  meta: CIMeta,
+  receipts: Map<String, CrossTransportReceiptStage> = PopopxCrossTransportReceipts.tracker.snapshot(),
+): CrossTransportReceiptStage? =
+  popopxMessageKeys(meta)
+    .mapNotNull { key -> receipts[CrossTransportReceiptTracker.normalizeKey(key)] }
+    .maxByOrNull { it.progress }
+
+@Composable
+private fun popopxCrossReceiptLabel(stage: CrossTransportReceiptStage): String {
+  val ble = stringResource(MR.strings.popopx_meshtastic_cross_stage_ble_forwarded)
+  val lora = stringResource(MR.strings.popopx_meshtastic_cross_stage_lora_relayed)
+  val delivered = stringResource(MR.strings.popopx_meshtastic_cross_stage_public_delivered)
+  return when (stage) {
+    CrossTransportReceiptStage.BLE_FORWARDED -> ble
+    CrossTransportReceiptStage.LORA_RELAYED -> "$ble → $lora"
+    CrossTransportReceiptStage.PUBLIC_DELIVERED -> "$ble → $lora → $delivered"
+  }
+}
+
+private fun popopxCrossReceiptReserveLabel(stage: CrossTransportReceiptStage): String {
+  val ble = generalGetString(MR.strings.popopx_meshtastic_cross_stage_ble_forwarded)
+  val lora = generalGetString(MR.strings.popopx_meshtastic_cross_stage_lora_relayed)
+  val delivered = generalGetString(MR.strings.popopx_meshtastic_cross_stage_public_delivered)
+  return when (stage) {
+    CrossTransportReceiptStage.BLE_FORWARDED -> ble
+    CrossTransportReceiptStage.LORA_RELAYED -> "$ble → $lora"
+    CrossTransportReceiptStage.PUBLIC_DELIVERED -> "$ble → $lora → $delivered"
   }
 }
 

@@ -13,7 +13,9 @@ import chat.popopx.common.views.cabin.cabinPeerLabel
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /**
  * The nickname contract against the bytes iOS actually sends — `PopopxMeshEngine.announcePayload()`
@@ -58,9 +60,14 @@ class PopopxMeshIosAnnounceParityTest {
 
   /** Key order deliberately not sorted: iOS' encoder order varies between runs, so a reader keyed by
    * position — or one that required a specific first member — would pass a hand-built frame and fail here. */
-  private fun iosAnnounce(peer: PopopxMeshIdentity, nickname: String?): ByteArray {
+  private fun iosAnnounce(
+    peer: PopopxMeshIdentity,
+    nickname: String?,
+    capabilities: String? = null,
+  ): ByteArray {
     val members = buildList {
       add("\"pubkey\":\"${peer.meshPublicKeyHex}\"")
+      if (capabilities != null) add("\"capabilities\":\"$capabilities\"")
       if (nickname != null) add("\"nickname\":\"$nickname\"")
       // The signing key rides along on iOS when the group layer is mounted; it is optional here.
       add("\"signpub\":\"${peer.meshPublicKeyHex}\"")
@@ -121,6 +128,64 @@ class PopopxMeshIosAnnounceParityTest {
     } finally {
       engine.stop()
       engine.shutdown()
+    }
+  }
+
+  @Test
+  fun anIosShapedAnnounceCarriesTheBridgeCapabilityIntoTheRoster() = runBlocking {
+    val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("in")))
+    val (engine, events) = engineWith(transport)
+    val peer = PopopxMeshIdentity.generate()
+    try {
+      engine.start()
+      events.drain()
+      engine.receive(
+        incoming(
+          peer,
+          PopopxMeshMessageType.ANNOUNCE,
+          ttl = 1,
+          payload = iosAnnounce(peer, "Bridge B", capabilities = "LORA_BRIDGE_AVAILABLE,FUTURE"),
+        ),
+        "in",
+      )
+
+      val appeared = events.drain().filterIsInstance<PopopxMeshEvent.PeerAppeared>().single()
+      assertEquals(setOf("LORA_BRIDGE_AVAILABLE", "FUTURE"), appeared.peer.capabilities)
+      assertEquals(setOf("LORA_BRIDGE_AVAILABLE", "FUTURE"), engine.peers().single().capabilities)
+    } finally {
+      engine.stop()
+      engine.shutdown()
+    }
+  }
+
+  @Test
+  fun anOutgoingAnnounceAdvertisesSortedCapabilitiesAndOmitsThemWhenEmpty() = runBlocking {
+    val transport = FakeMeshTransport(linkList = mutableListOf(meshLink("out")))
+    val (engine, _) = engineWith(transport)
+    try {
+      engine.setAnnounceCapabilitiesProvider { setOf("ZETA", "LORA_BRIDGE_AVAILABLE") }
+      engine.start()
+      engine.maintain()
+      val announce = transport.packets().single { it.decodedType == PopopxMeshMessageType.ANNOUNCE }
+      val json = announce.payload.toString(Charsets.UTF_8)
+      assertTrue(json.contains("\"capabilities\":\"LORA_BRIDGE_AVAILABLE,ZETA\""), json)
+    } finally {
+      engine.stop()
+      engine.shutdown()
+    }
+
+    val plainTransport = FakeMeshTransport(linkList = mutableListOf(meshLink("out")))
+    val (plainEngine, _) = engineWith(plainTransport)
+    try {
+      plainEngine.setAnnounceCapabilitiesProvider { emptySet() }
+      plainEngine.start()
+      plainEngine.maintain()
+      val announce = plainTransport.packets().single { it.decodedType == PopopxMeshMessageType.ANNOUNCE }
+      val json = announce.payload.toString(Charsets.UTF_8)
+      assertFalse(json.contains("\"capabilities\""), json)
+    } finally {
+      plainEngine.stop()
+      plainEngine.shutdown()
     }
   }
 

@@ -577,6 +577,16 @@ fun PopopxNetworkAdvancedPage() {
           onClick = { ModalManager.start.showCustomModal { AdvancedNetworkSettingsView(showModal, it) } },
         )
         PopopxDivider()
+        PopopxPickerRow(
+          label = stringResource(MR.strings.popopx_meshtastic_settings_entry),
+          value = null,
+          icon = MR.images.ic_wifi_tethering,
+          tint = PopopxBrand,
+          solidIcon = true,
+          enabled = !stopped,
+          onClick = { showPopopxMeshtasticSettings() },
+        )
+        PopopxDivider()
         NetworkConnectionStatusRow(chatModel.networkInfo.value)
       }
     }

@@ -21,6 +21,8 @@ import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
 import chat.popopx.common.mesh.PopopxSyntheticInboxReconciler
 import chat.popopx.common.mesh.PopopxSyntheticInboxStore
 import chat.popopx.common.mesh.PopopxSyntheticInboxWireBindingResult
+import chat.popopx.common.meshtastic.PopopxMeshtasticRuntime
+import chat.popopx.common.meshtastic.PopopxMeshtasticWire
 import SectionItemView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
@@ -3733,8 +3735,11 @@ object ChatController {
             val isBridgeAck = controlText.startsWith(PopopxMeshBridgeAck.WIRE_PREFIX)
             val isBridgeWireBinding = controlText.startsWith(PopopxMeshWireBinding.WIRE_PREFIX)
             val isMeshIdentity = controlText.startsWith(PopopxMeshControlFrame.MESH_IDENTITY_PREFIX)
+            val isMeshtasticCarrier = controlText.startsWith(PopopxMeshtasticWire.BRIDGE_PREFIX)
+            val isMeshtasticCrossCarrier = controlText.startsWith(PopopxMeshtasticWire.CROSS_PREFIX)
             if (isReverseAck || isReverseRegistration || isReverseGrant || isReverseNack ||
-              isReverseCarrier || isBridgeAck || isBridgeWireBinding || isMeshIdentity
+              isReverseCarrier || isBridgeAck || isBridgeWireBinding || isMeshIdentity ||
+              isMeshtasticCarrier || isMeshtasticCrossCarrier
             ) {
               val directContact = (cInfo as? ChatInfo.Direct)?.contact
               val directContactId = directContact?.contactId ?: 0L
@@ -3808,6 +3813,16 @@ object ChatController {
                   true
                 }
                 isReverseAck -> runtime.handleInboundSmpAck(directContactId, controlText)
+                isMeshtasticCarrier || isMeshtasticCrossCarrier -> {
+                  val handled = PopopxMeshtasticRuntime.shared.handleInboundSmpCarrier(directContactId, controlText)
+                  Log.i(
+                    "POPOPX_MESH",
+                    "meshtastic_smp_carrier chat=${cInfo.apiId} contact=$directContactId " +
+                      "cross=${if (isMeshtasticCrossCarrier) 1 else 0} " +
+                      "handled=${if (handled) 1 else 0}",
+                  )
+                  handled
+                }
                 else -> runtime.handleInboundSmpCarrier(directContactId, controlText)
               }
               val kind = when {
@@ -3818,6 +3833,8 @@ object ChatController {
                 isMeshIdentity -> "mesh_identity"
                 isBridgeAck -> "bridge_ack"
                 isReverseAck -> "ack"
+                isMeshtasticCrossCarrier -> "meshtastic_cross_carrier"
+                isMeshtasticCarrier -> "meshtastic_carrier"
                 else -> "carrier"
               }
               Log.i(

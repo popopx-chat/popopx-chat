@@ -1,11 +1,18 @@
 package chat.popopx.common.views.helpers
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.unit.dp
+import chat.popopx.common.ui.theme.PopopxAlpha
+import chat.popopx.common.ui.theme.PopopxTypeScale
 import chat.popopx.common.views.chat.PopopxSecureRouteRefusal
+import chat.popopx.res.*
+import dev.icerock.moko.resources.compose.stringResource
 
 sealed class AttachmentOption {
   object CameraPhoto: AttachmentOption()
@@ -57,6 +64,7 @@ fun ChooseAttachmentView(
   secureSeconds: MutableState<Int?>? = null,
   secureRefusal: PopopxSecureRouteRefusal? = null,
   carriesImage: Boolean = false,
+  popopxMeshtastic: Boolean = false,
 ) {
   Box(
     modifier = Modifier
@@ -68,7 +76,27 @@ fun ChooseAttachmentView(
         if (!focusState.hasFocus) hide()
       }
   ) {
-    ChooseAttachmentButtons(attachmentOption, hide, burnSeconds, directChat, sendMsgEnabled, secureSeconds, secureRefusal, carriesImage)
+    Column(Modifier.fillMaxWidth()) {
+      if (popopxMeshtastic) {
+        Text(
+          stringResource(MR.strings.popopx_meshtastic_mode_short_text_only),
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+      }
+      ChooseAttachmentButtons(
+        attachmentOption = attachmentOption,
+        hide = hide,
+        burnSeconds = burnSeconds,
+        directChat = directChat,
+        sendMsgEnabled = sendMsgEnabled,
+        secureSeconds = secureSeconds,
+        secureRefusal = secureRefusal,
+        carriesImage = carriesImage,
+        popopxMeshtastic = popopxMeshtastic,
+      )
+    }
   }
 }
 
@@ -82,4 +110,5 @@ expect fun ChooseAttachmentButtons(
   secureSeconds: MutableState<Int?>?,
   secureRefusal: PopopxSecureRouteRefusal?,
   carriesImage: Boolean,
+  popopxMeshtastic: Boolean,
 )

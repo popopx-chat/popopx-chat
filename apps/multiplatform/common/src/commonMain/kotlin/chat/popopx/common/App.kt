@@ -29,6 +29,7 @@ import chat.popopx.common.mesh.PopopxMessageRouter
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
 import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.mesh.PopopxSharedMessageDeduplicator
+import chat.popopx.common.meshtastic.PopopxMeshtasticRuntime
 import chat.popopx.common.views.antitheft.PopopxAppLockOverlayHost
 import chat.popopx.common.views.embedded.PopopxDevicePairSheet
 import chat.popopx.common.views.health.PopopxHealthImportSheet
@@ -181,10 +182,12 @@ fun MainScreen() {
     PopopxDirectMeshIngress.shared.start()
     PopopxReverseMeshRuntime.shared.startTicker()
     runCatching { PopopxMeshKillSwitch.shared.restore() }
+    PopopxMeshtasticRuntime.shared.start()
     launch {
       snapshotFlow {
         PopopxDirectMeshChat.networkOnline(ChatModel.networkInfo.value)
       }.distinctUntilChanged().collectLatest { online ->
+        PopopxMeshtasticRuntime.shared.onNetworkSample(online)
         if (online) {
           try {
             withContext(Dispatchers.IO) {

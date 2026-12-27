@@ -54,6 +54,7 @@ import chat.popopx.common.mesh.PopopxOfflineMessaging
 import chat.popopx.common.mesh.PopopxOfflineQueue
 import chat.popopx.common.mesh.PopopxReverseMeshRuntime
 import chat.popopx.common.mesh.PopopxSendRoute
+import chat.popopx.common.meshtastic.PopopxMeshtasticRuntime
 import chat.popopx.common.platform.Log
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatModel.controller
@@ -86,6 +87,7 @@ import chat.popopx.common.views.newchat.RelayProgressIndicator
 import chat.popopx.common.views.newchat.RelayStatusIndicator
 import chat.popopx.common.views.newchat.noShownBadge
 import chat.popopx.common.views.newchat.relayDisplayName
+import chat.popopx.meshtastic.MeshtasticLimits
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import kotlinx.coroutines.*
@@ -542,7 +544,20 @@ fun ComposeView(
   val popopxActiveMeshBinding =
     popopxMeshBinding ?: rememberPopopxMeshChatBinding(chat.chatInfo, chatModel)
   val popopxMeshState = popopxActiveMeshBinding.stateFor(chat.chatInfo)
+  val popopxMeshtasticChat = rememberPopopxMeshtasticChatState(chat.chatInfo)
+  val popopxMeshtasticActive = popopxMeshtasticChat.active
+  val popopxCrossBridgeActive = popopxMeshtasticChat.crossBridgeActive
+  val popopxMeshtasticDraft = composeState.value.message.text
+  val popopxMeshtasticBytes = remember(popopxMeshtasticDraft) { popopxMeshtasticDraft.encodeToByteArray().size }
+  val popopxMeshtasticRadioSummary =
+    if (popopxMeshtasticActive) popopxMeshtasticRadioSummary(popopxMeshtasticChat.radio) else ""
   val emojiPickerShown = rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(popopxMeshtasticActive) {
+    if (popopxMeshtasticActive) {
+      popopxBurnSeconds.value = null
+      popopxSecureSeconds.value = null
+    }
+  }
 
   suspend fun fetchAndUpdateLinkPreview(url: String) {
     composeState.value = composeState.value.copy(preview = ComposePreview.CLinkPreview(null))
@@ -776,6 +791,16 @@ fun ComposeView(
       is MsgContent.MCText -> mc.text
       is MsgContent.MCLink -> mc.text
       else -> null
+    }
+    if (popopxMeshtasticActive && cInfo is ChatInfo.Direct) {
+      val textOnly = replyText != null && file == null && !live && ttl == null &&
+        quoted == null && mentions.isEmpty() && !sign
+      if (!textOnly) return null
+      if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) return null
+      if (popopxCrossBridgeActive) {
+        return PopopxMeshtasticRuntime.shared.sendCrossTransportText(chat, cInfo, replyText!!)
+      }
+      return PopopxMeshtasticRuntime.shared.sendDirectText(chat, cInfo, replyText!!)
     }
     // With a live reply beacon cached for a direct contact, a failed primary send must not abort the
     // reverse leg: the responder peer may be reachable only through the trusted bridge queue.
@@ -1501,6 +1526,7 @@ fun ComposeView(
   LaunchedEffect(attachmentOption.value) {
     if (attachmentOption.value != AttachmentOption.Schedule) return@LaunchedEffect
     attachmentOption.value = null
+    if (popopxMeshtasticActive) return@LaunchedEffect
     when {
       composeState.value.attachmentDisabled -> AlertManager.shared.showAlertMsg(
         title = generalGetString(MR.strings.schedule_send_blocked_title),
@@ -1547,6 +1573,7 @@ fun ComposeView(
   LaunchedEffect(attachmentOption.value) {
     if (attachmentOption.value != AttachmentOption.RedPacket) return@LaunchedEffect
     attachmentOption.value = null
+    if (popopxMeshtasticActive) return@LaunchedEffect
     val direct = chat.chatInfo as? ChatInfo.Direct ?: return@LaunchedEffect
     if (direct.contact.contactId <= 0) return@LaunchedEffect
     ModalManager.center.showCustomModal { close ->
@@ -1576,6 +1603,7 @@ fun ComposeView(
     }
     val creditsGift = attachmentOption.value == AttachmentOption.CreditsGiftCard
     attachmentOption.value = null
+    if (popopxMeshtasticActive) return@LaunchedEffect
     val direct = chat.chatInfo as? ChatInfo.Direct ?: return@LaunchedEffect
     if (direct.contact.contactId <= 0) return@LaunchedEffect
     ModalManager.center.showCustomModal { close ->
@@ -2111,13 +2139,13 @@ fun ComposeView(
           .getOrDefault(false)
     } == true
   val userCantSendReason = rememberUpdatedState(
-    if (popopxMeshState.meshBound || bridgeIncomingSendable) null
+    if (popopxMeshState.meshBound || bridgeIncomingSendable || popopxMeshtasticActive) null
     else chat.chatInfo.userCantSendReason((ownerRelayState?.noActiveRelays ?: subscriberRelayState?.noActiveRelays) == true)
   )
   val sendMsgEnabled = rememberUpdatedState(userCantSendReason.value == null)
   val popopxEffectiveSendMsgEnabled =
-    rememberUpdatedState(chat.chatInfo.sendMsgEnabled || popopxMeshState.meshBound || bridgeIncomingSendable)
-  val nextSendGrpInv = rememberUpdatedState(chat.nextSendGrpInv && !popopxMeshState.meshBound)
+    rememberUpdatedState(chat.chatInfo.sendMsgEnabled || popopxMeshState.meshBound || bridgeIncomingSendable || popopxMeshtasticActive)
+  val nextSendGrpInv = rememberUpdatedState(chat.nextSendGrpInv && !popopxMeshState.meshBound && !popopxMeshtasticActive)
   val emojiEnabled = sendMsgEnabled.value && composeState.value.preview !is ComposePreview.VoicePreview
   LaunchedEffect(emojiEnabled) {
     if (!emojiEnabled) emojiPickerShown.value = false
@@ -2132,7 +2160,7 @@ fun ComposeView(
 
   @Composable
   fun CommandsButton() {
-    val commandsEnabled = chat.chatInfo.sendMsgEnabled && chat.chatInfo.menuCommands.isNotEmpty()
+    val commandsEnabled = !popopxMeshtasticActive && chat.chatInfo.sendMsgEnabled && chat.chatInfo.menuCommands.isNotEmpty()
     IconButton(
       onClick = { showCommandsMenu.value = !showCommandsMenu.value },
       enabled = commandsEnabled
@@ -2163,7 +2191,8 @@ fun ComposeView(
       showChooseAttachment
     }
     val attachmentEnabled =
-      !composeState.value.attachmentDisabled
+      !popopxMeshtasticActive
+          && !composeState.value.attachmentDisabled
           && sendMsgEnabled.value
           && !isGroupAndProhibitedFiles
           && !nextSendGrpInv.value
@@ -2207,7 +2236,7 @@ fun ComposeView(
       && !chat.chatInfo.groupInfo.fullGroupPreferences.files.on(chat.chatInfo.groupInfo.membership)
 
   fun attachmentsEnabledHere(): Boolean =
-    !composeState.value.attachmentDisabled && sendMsgEnabled.value && !filesProhibitedHere() && !nextSendGrpInv.value
+    !popopxMeshtasticActive && !composeState.value.attachmentDisabled && sendMsgEnabled.value && !filesProhibitedHere() && !nextSendGrpInv.value
 
   fun chooseQuickGallery() {
     if (filesProhibitedHere()) {
@@ -2243,7 +2272,9 @@ fun ComposeView(
       CommandsButton()
     }
 
-    val burnAllowed = remember(cInfo) { cInfo.featureEnabled(ChatFeature.TimedMessages) }
+    val burnAllowed = remember(cInfo, popopxMeshtasticActive) {
+      cInfo.featureEnabled(ChatFeature.TimedMessages) && !popopxMeshtasticActive
+    }
     IconButton(
       onClick = {
         popopxBurnSeconds.value = if (popopxBurnSeconds.value == null) {
@@ -2329,7 +2360,9 @@ fun ComposeView(
     }
   }
 
-  val allowedVoiceByPrefs = remember(chat.chatInfo) { chat.chatInfo.featureEnabled(ChatFeature.Voice) }
+  val allowedVoiceByPrefs = remember(chat.chatInfo, popopxMeshtasticActive) {
+    chat.chatInfo.featureEnabled(ChatFeature.Voice) && !popopxMeshtasticActive
+  }
   LaunchedEffect(allowedVoiceByPrefs) {
     if (!allowedVoiceByPrefs && composeState.value.preview is ComposePreview.VoicePreview) {
       // Voice was disabled right when this user records it, just cancel it
@@ -2459,7 +2492,18 @@ fun ComposeView(
     transportCapsule: String? = null,
     onMessageFieldFocused: () -> Unit = {},
   ) {
-    val timedMessageAllowed = remember(chat.chatInfo) { chat.chatInfo.featureEnabled(ChatFeature.TimedMessages) }
+    val timedMessageAllowed = remember(chat.chatInfo, popopxMeshtasticActive) {
+      chat.chatInfo.featureEnabled(ChatFeature.TimedMessages) && !popopxMeshtasticActive
+    }
+    val popopxMeshtasticPreviewAllowed =
+      composeState.value.preview is ComposePreview.NoPreview || composeState.value.preview is ComposePreview.CLinkPreview
+    val popopxMeshtasticSendAllowed = popopxMeshtasticActive &&
+      (popopxCrossBridgeActive || popopxMeshtasticChat.connected) &&
+      popopxMeshtasticChat.binding != null &&
+      popopxMeshtasticPreviewAllowed &&
+      composeState.value.contextItem is ComposeContextItem.NoContextItem &&
+      composeState.value.liveMessage == null &&
+      composeState.value.mentions.isEmpty()
     val sendButtonColor =
       if (chat.chatInfo.incognito)
         if (isInDarkTheme()) Indigo else Indigo.copy(alpha = 0.7F)
@@ -2474,8 +2518,8 @@ fun ComposeView(
       userCantSendReason = userCantSendReason.value,
       sendButtonEnabled = sendMsgEnabled.value && !disableSendButton,
       sendToConnect = sendToConnect,
-      hideSendButton = !popopxMeshState.meshBound && chat.chatInfo.nextConnect && !nextSendGrpInv.value && composeState.value.whitespaceOnly,
-      nextConnect = if (popopxMeshState.meshBound) false else chat.chatInfo.nextConnect,
+      hideSendButton = !popopxMeshState.meshBound && !popopxMeshtasticActive && chat.chatInfo.nextConnect && !nextSendGrpInv.value && composeState.value.whitespaceOnly,
+      nextConnect = if (popopxMeshState.meshBound || popopxMeshtasticActive) false else chat.chatInfo.nextConnect,
       needToAllowVoiceToContact = needToAllowVoiceToContact,
       allowedVoiceByPrefs = allowedVoiceByPrefs,
       allowVoiceToContact = ::allowVoiceToContact,
@@ -2505,7 +2549,7 @@ fun ComposeView(
         sendMessage(null, sign = true)
         resetLinkPreview()
       },
-      sendLiveMessage = if (chat.chatInfo.chatType != ChatType.Local) ::sendLiveMessage else null,
+      sendLiveMessage = if (chat.chatInfo.chatType != ChatType.Local && !popopxMeshtasticActive) ::sendLiveMessage else null,
       updateLiveMessage = ::updateLiveMessage,
       cancelLiveMessage = {
         composeState.value = composeState.value.copy(liveMessage = null)
@@ -2521,6 +2565,12 @@ fun ComposeView(
       toolbarActions = toolbarActions,
       primaryOverride = primaryOverride,
       transportCapsule = transportCapsule,
+      popopxMeshtasticMode = popopxMeshtasticActive,
+      popopxMeshtasticCrossBridge = popopxMeshtasticActive && popopxCrossBridgeActive,
+      popopxMeshtasticBytes = if (popopxMeshtasticActive) popopxMeshtasticBytes else 0,
+      popopxMeshtasticByteLimit = popopxMeshtasticChat.byteLimit,
+      popopxMeshtasticSendAllowed = if (popopxMeshtasticActive) popopxMeshtasticSendAllowed else true,
+      popopxMeshtasticRadioSummary = popopxMeshtasticRadioSummary,
     )
   }
 
@@ -2808,6 +2858,7 @@ fun ComposeView(
         }
       } else if (
         !popopxMeshState.meshBound
+        && !popopxMeshtasticActive
         && chat.chatInfo is ChatInfo.Direct
         && chat.chatInfo.contact.nextConnectPrepared
         && chat.chatInfo.contact.preparedContact != null
@@ -2836,6 +2887,7 @@ fun ComposeView(
         }
       } else if (
         !popopxMeshState.meshBound
+        && !popopxMeshtasticActive
         && chat.chatInfo is ChatInfo.Direct
         && chat.chatInfo.contact.nextAcceptContactRequest
         && chat.chatInfo.contact.contactRequestId != null
@@ -2846,6 +2898,7 @@ fun ComposeView(
         )
       } else if (
         !popopxMeshState.meshBound
+        && !popopxMeshtasticActive
         && chat.chatInfo is ChatInfo.Direct
         && chat.chatInfo.contact.nextAcceptContactRequest
         && chat.chatInfo.contact.groupDirectInv != null

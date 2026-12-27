@@ -106,6 +106,7 @@ class PopopxMeshEngine(
     var handshake: PopopxNoiseXXHandshake? = null,
     /** When our msg1 went out, so a stalled initiator is retried instead of hanging forever. */
     var handshakeStartedAtMillis: Long? = null,
+    var capabilities: Set<String> = emptySet(),
   ) {
     /** Engine convention, and iOS': `rssi` is always null here even though the link table records it. */
     val peer: PopopxMeshPeer
@@ -117,6 +118,7 @@ class PopopxMeshEngine(
         lastSeenAtMillis = lastSeenAtMillis,
         rssi = null,
         isDirect = isDirect,
+        capabilities = capabilities,
       )
   }
 
@@ -129,9 +131,19 @@ class PopopxMeshEngine(
   @Volatile private var identityValue: PopopxMeshIdentity = loadOrMakeIdentity(secrets)
 
   @Volatile private var reverseBridgeListener: PopopxReverseMeshEngineListener? = null
+  @Volatile private var crossCarrierListener: PopopxCrossCarrierEngineListener? = null
+  @Volatile private var announceCapabilitiesProvider: (() -> Set<String>)? = null
 
   fun setReverseBridgeListener(listener: PopopxReverseMeshEngineListener?) {
     reverseBridgeListener = listener
+  }
+
+  fun setCrossCarrierListener(listener: PopopxCrossCarrierEngineListener?) {
+    crossCarrierListener = listener
+  }
+
+  fun setAnnounceCapabilitiesProvider(provider: (() -> Set<String>)?) {
+    announceCapabilitiesProvider = provider
   }
 
   /** Engine-local view of the identity: reads are confined to [dispatcher] like everything else. */
@@ -565,6 +577,19 @@ class PopopxMeshEngine(
   }
 
   suspend fun sendReverseBridgeAck(carrierText: String, toMeshPublicKeyHex: String) {
+    val id = UUID.randomUUID().toString().lowercase()
+    send(
+      PopopxMeshEnvelope.text(
+        id = id,
+        body = carrierText,
+        hopTTL = PopopxReverseMeshBridgeLimits.MESH_HOP_TTL,
+      ),
+      toMeshPublicKeyHex,
+      PopopxReverseMeshBridgeLimits.MESH_HOP_TTL,
+    )
+  }
+
+  suspend fun sendCrossCarrier(carrierText: String, toMeshPublicKeyHex: String) {
     val id = UUID.randomUUID().toString().lowercase()
     send(
       PopopxMeshEnvelope.text(
@@ -1624,6 +1649,27 @@ class PopopxMeshEngine(
       return true
     }
     val controlText = envelope.body.trim()
+    if (envelope.kind == PopopxMeshEnvelope.Kind.TEXT &&
+      PopopxCrossCarrierWire.isCarrier(controlText)
+    ) {
+      if (envelope.smpBridge != null) return true
+      val listener = crossCarrierListener
+      val delivered = if (listener == null) {
+        false
+      } else {
+        try {
+          listener.onCrossCarrier(meshHex, envelope.id, controlText, hopCount)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w("POPOPX_MESH", "cross_listener_failed reason=${e::class.simpleName}")
+          false
+        }
+      }
+      Log.i("POPOPX_MESH", "cross_carrier_recv sender=${meshHex.take(8)} delivered=$delivered")
+      if (delivered) acknowledge(envelope.id, meshHex)
+      return true
+    }
     if (envelope.kind == PopopxMeshEnvelope.Kind.CONTROL &&
       controlText.startsWith(PopopxReverseMeshBridgeWire.REGISTRATION_PREFIX)
     ) {
@@ -2157,6 +2203,7 @@ class PopopxMeshEngine(
       isDirect = false,
     ).also { peersByHex[meshHex] = it }
     record.nickname = fields[ANNOUNCE_NICKNAME_FIELD] ?: record.nickname
+    record.capabilities = parseAnnounceCapabilities(fields[ANNOUNCE_CAPABILITIES_FIELD])
     val signing = fields[ANNOUNCE_SIGNING_KEY_FIELD]?.takeIf { it.isMeshPublicKey() }
     groupCoordinator.recordPeer(meshHex, signing, record.nickname)
     if (bindingStore.noteSeen(meshHex, record.nickname, nowMillis())) pairingCoordinator.refreshBindings()
@@ -2180,12 +2227,25 @@ class PopopxMeshEngine(
     return out
   }
 
+  private fun parseAnnounceCapabilities(raw: String?): Set<String> {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return emptySet()
+    return text.split(',').map { it.trim() }.filter { it.isNotEmpty() && it.length <= 64 }.toSet()
+  }
+
   private fun announcePayload(): ByteArray {
     val fields = LinkedHashMap<String, String>()
     val chosen = nickname
     if (chosen != null && chosen.isNotEmpty()) fields[ANNOUNCE_NICKNAME_FIELD] = chosen
     fields[ANNOUNCE_PUBLIC_KEY_FIELD] = identityValue.meshPublicKeyHex
     fields[ANNOUNCE_SIGNING_KEY_FIELD] = groupCoordinator.localSigningPublicKeyHex
+    val capabilities = announceCapabilitiesProvider?.invoke()
+      ?.map { it.trim() }
+      ?.filter { it.isNotEmpty() && it.length <= 64 && !it.contains(',') }
+      ?.distinct()
+      ?.sorted()
+      .orEmpty()
+    if (capabilities.isNotEmpty()) fields[ANNOUNCE_CAPABILITIES_FIELD] = capabilities.joinToString(",")
     // Key order is sorted, deliberately not a copy of iOS': the announce goes through a plain JSONEncoder
     // there, so its order comes from a per-process seed and varies between runs (measured as
     // `announce.distinctOrderings` in the vector file). A reader cannot depend on it, and every reader here
@@ -2490,6 +2550,7 @@ class PopopxMeshEngine(
     const val ANNOUNCE_PUBLIC_KEY_FIELD: String = "pubkey"
     const val ANNOUNCE_NICKNAME_FIELD: String = "nickname"
     const val ANNOUNCE_SIGNING_KEY_FIELD: String = "signpub"
+    const val ANNOUNCE_CAPABILITIES_FIELD: String = "capabilities"
 
     /** Static identity fingerprint usable from a QR/share path that must not open the radio. */
     fun localMeshFingerprintHex(secrets: PopopxMeshSecretStoring = PopopxMeshSecretStore()): String {

@@ -92,6 +92,7 @@ actual fun ChooseAttachmentButtons(
   secureSeconds: MutableState<Int?>?,
   secureRefusal: PopopxSecureRouteRefusal?,
   carriesImage: Boolean,
+  popopxMeshtastic: Boolean,
 ) {
   // iOS `popopxPlusActions` (ComposeView.swift:1730-1743): the receipts of the red packet, both gift
   // cards and the schedule have exactly one destination, so their cells exist only in a direct chat
@@ -135,7 +136,9 @@ actual fun ChooseAttachmentButtons(
             Modifier.weight(1f),
             cell = cell,
             armed = armed,
+            enabled = !popopxMeshtastic,
             onClick = {
+              if (popopxMeshtastic) return@PlusCellView
               when (cell.option) {
                 // The top-secret cell does not close the panel: it is an arm switch, and once
                 // closed the panel would vanish with only the chips left unseen. The refusal gate
@@ -166,7 +169,7 @@ actual fun ChooseAttachmentButtons(
       }
     }
 
-    if (burn != null) {
+    if (burn != null && !popopxMeshtastic) {
       SafetyToggleRow(
         title = stringResource(MR.strings.burn_after_reading),
         note = stringResource(MR.strings.plus_panel_burn_note),
@@ -201,7 +204,7 @@ actual fun ChooseAttachmentButtons(
     // The top-secret tier. It sits adjacent to the tier above, so the two pieces of copy state the
     // difference: one governs how long the server keeps it, the other how long the screen keeps it,
     // and this one may travel over Bluetooth (what goes out is ciphertext).
-    if (secure != null) {
+    if (secure != null && !popopxMeshtastic) {
       SafetyToggleRow(
         title = stringResource(MR.strings.plus_panel_secure_burn),
         note = stringResource(if (carriesImage) MR.strings.plus_panel_secure_image_note else MR.strings.plus_panel_secure_note),
@@ -237,6 +240,7 @@ private fun PlusCellView(
   modifier: Modifier,
   cell: PlusCell,
   armed: Boolean,
+  enabled: Boolean = true,
   onClick: () -> Unit,
 ) {
   // Glisse Regular tone over the field fill keeps the light-gray chip affordance and adds the glass
@@ -252,6 +256,7 @@ private fun PlusCellView(
         interactionSource = pressSource,
         indication = LocalIndication.current,
         role = Role.Button,
+        enabled = enabled,
         onClick = onClick,
       )
       .padding(vertical = PopopxSpace.xxs),
@@ -282,13 +287,21 @@ private fun PlusCellView(
         painterResource(cell.icon),
         null,
         Modifier.size(22.dp),
-        tint = if (armed) PopopxOnBrand else MaterialTheme.colors.onBackground
+        tint = when {
+          !enabled -> PopopxLabelHint
+          armed -> PopopxOnBrand
+          else -> MaterialTheme.colors.onBackground
+        }
       )
     }
     Text(
       cell.title,
       style = PopopxTypeScale.caption,
-      color = if (armed) PopopxBrand else MaterialTheme.colors.secondary,
+      color = when {
+        !enabled -> PopopxLabelHint
+        armed -> PopopxBrand
+        else -> MaterialTheme.colors.secondary
+      },
       maxLines = 1,
       overflow = TextOverflow.Ellipsis
     )

@@ -361,6 +361,7 @@ fun ChatView(
                     val ecoFocusManager = LocalFocusManager.current
                     PopopxEcoMenuBar(ecoContactId, onHideKeyboard = { ecoFocusManager.clearFocus() })
                   }
+                  PopopxMeshtasticChatStrip(chatInfo)
                   ComposeView(
                     rhId = remoteHostId.value, chatModel, chatsCtx, Chat(remoteHostId = chatRh, chatInfo = chatInfo, chatItems = emptyList()), composeState, showCommandsMenu, attachmentOption, popopxBurnSeconds, popopxSecureSeconds,
                     showChooseAttachment = { scope.launch { attachmentBottomSheetState.show() } },
@@ -1065,6 +1066,7 @@ fun ChatLayout(
   popopxMeshBound: Boolean = false
 ) {
   val chatInfo = remember { derivedStateOf { chat.value?.chatInfo } }
+  val popopxMeshtasticChat = rememberPopopxMeshtasticChatState(chatInfo.value)
   val scope = rememberCoroutineScope()
   val attachmentDisabled = remember { derivedStateOf { composeState.value.attachmentDisabled } }
   val liquidBackdrop = rememberLiquidGlassBackdrop()
@@ -1103,6 +1105,7 @@ fun ChatLayout(
             preview is ComposePreview.MediaPreview && preview.content.isNotEmpty() &&
               preview.content.all { PopopxSecureRoute.isImage(it) }
           },
+          popopxMeshtastic = popopxMeshtasticChat.active,
         )
       },
       sheetState = attachmentBottomSheetState,

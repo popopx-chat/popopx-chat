@@ -43,6 +43,7 @@ class PopopxMeshPeer(
    */
   val rssi: Byte?,
   val isDirect: Boolean,
+  val capabilities: Set<String> = emptySet(),
 ) {
   override fun equals(other: Any?): Boolean =
     other is PopopxMeshPeer &&
@@ -53,7 +54,8 @@ class PopopxMeshPeer(
       other.hopCount == hopCount &&
       other.lastSeenAtMillis == lastSeenAtMillis &&
       other.rssi == rssi &&
-      other.isDirect == isDirect
+      other.isDirect == isDirect &&
+      other.capabilities == capabilities
 
   override fun hashCode(): Int {
     var result = peerID.hashCode()
@@ -63,12 +65,13 @@ class PopopxMeshPeer(
     result = 31 * result + lastSeenAtMillis.hashCode()
     result = 31 * result + (rssi?.toInt() ?: 0)
     result = 31 * result + isDirect.hashCode()
+    result = 31 * result + capabilities.hashCode()
     return result
   }
 
   override fun toString(): String =
     "PopopxMeshPeer(peerID=$peerID, mesh=${meshPublicKey?.meshHex()?.take(8)}, nickname=$nickname, " +
-      "hop=$hopCount, direct=$isDirect)"
+      "hop=$hopCount, direct=$isDirect, capabilities=$capabilities)"
 }
 
 /** What one inbound message carries. */

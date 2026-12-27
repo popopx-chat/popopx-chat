@@ -17,6 +17,7 @@ android/release
 common/build
 desktop/build
 external/nanohttpd/build
+meshtastic-transport/build
 release
 
 # Generated POPOPX assets

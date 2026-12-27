@@ -61,6 +61,7 @@ kotlin {
         api(compose.foundation)
         api(compose.material)
         api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
+        api(project(":meshtastic-transport"))
         api("org.jetbrains.kotlinx:kotlinx-datetime:0.5.0")
         api("com.russhwolf:multiplatform-settings:1.1.1")
         api("com.charleskorn.kaml:kaml:0.59.0")
@@ -226,12 +227,20 @@ afterEvaluate {
         val value = substringAfter("\">").substringBeforeLast("</string>")
 
         val formats = ArrayList<String>()
-        var substring = value.substringAfter("%")
-        while (true) {
+        var cursor = 0
+        while (cursor < value.length) {
+          val percent = value.indexOf('%', cursor)
+          if (percent < 0) break
+          if (percent + 1 < value.length && value[percent + 1] == '%') {
+            cursor = percent + 2
+            continue
+          }
+          val substring = value.substring(percent + 1)
           var foundFormat = false
           for (format in possibleFormat) {
             if (substring.startsWith(format)) {
               formats.add(format)
+              cursor = percent + 1 + format.length
               foundFormat = true
               break
             }
@@ -239,9 +248,6 @@ afterEvaluate {
           if (!foundFormat) {
             throw Exception("Unknown formatting in string. Add it to 'possibleFormat' in common/build.gradle.kts if needed: $this \nin $filepath")
           }
-          val was = substring
-          substring = substring.substringAfter("%")
-          if (was.length == substring.length) break
         }
         return if (formats.any { it.startsWith("1$") || it.startsWith("2$") || it.startsWith("3$") || it.startsWith("4$") }) {
           formats.sortedBy { it.substringBefore('$').toIntOrNull() ?: throw Exception("Formatting don't have positional arguments: $this \nin $filepath") }
