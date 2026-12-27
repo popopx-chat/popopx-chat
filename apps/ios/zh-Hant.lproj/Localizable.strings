@@ -10921,3 +10921,10 @@ alert title */
 "Official service" = "官方服務";
 "This official service is being connected. Please check back later." = "該官方服務正在接入中，請稍後關注";
 "Unable to connect right now. Please try again later." = "暫時無法連線，請稍後再試。";
+
+/* AI-generated mark removal */
+"AI Mark" = "AI標識";
+"Remove AI mark" = "移除AI生成標識";
+"Detecting AI-generated mark…" = "正在偵測AI生成標識…";
+"AI-generated mark removed" = "已移除AI生成標識";
+"No AI-generated mark detected" = "未偵測到AI生成標識";

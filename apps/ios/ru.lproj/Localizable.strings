@@ -10893,3 +10893,10 @@ alert title */
 "Official service" = "Официальный сервис";
 "This official service is being connected. Please check back later." = "Этот официальный сервис сейчас подключается. Пожалуйста, проверьте позже.";
 "Unable to connect right now. Please try again later." = "Сейчас не удаётся подключиться. Пожалуйста, повторите попытку позже.";
+
+/* AI-generated mark removal */
+"AI Mark" = "Метка ИИ";
+"Remove AI mark" = "Удалить метку ИИ";
+"Detecting AI-generated mark…" = "Обнаружение метки ИИ…";
+"AI-generated mark removed" = "Метка ИИ удалена";
+"No AI-generated mark detected" = "Метка ИИ не обнаружена";

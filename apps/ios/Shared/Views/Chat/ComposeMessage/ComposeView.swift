@@ -524,6 +524,9 @@ struct ComposeView: View {
     /// composer reads it twice: once to label the preview, and once at send time so that the bytes
     /// leaving the device are the same ones the label describes.
     @State private var popopxPreparedMedia: [URL: PopopxOutgoingAttachment] = [:]
+    /// Sanitized images the preview marked Full Image: saved byte-for-byte instead of through the
+    /// legacy 255 KB inline resize, so the original pixel dimensions reach XFTP intact.
+    @State private var popopxOriginalImageURLs: Set<URL> = []
     @State private var showLocationPicker = false
     /// The schedule negotiation form shown after pressing "Schedule" in the "+" panel. Direct
     /// chats only: a negotiation needs exactly one counterpart.
@@ -2624,17 +2627,20 @@ struct ComposeView: View {
         guard media.count == prepared.count else {
             popopxRemovePreviewTempURLs(tempURLs)
             popopxPendingPreviewTempURLs = []
+            popopxOriginalImageURLs = []
             return
         }
         let memberCount = popopxAttachmentMemberCount
         let settings = PopopxMediaCompressionSettings.shared
         var cache: [URL: PopopxOutgoingAttachment] = [:]
+        var originalImageURLs: Set<URL> = []
         for entry in prepared where entry.bypassCompression {
             guard let url = popopxAttachmentURL(entry.content) else { continue }
             let kind: PopopxAttachmentKind
             switch entry.content {
             case .imageFile:
                 kind = .image
+                originalImageURLs.insert(url)
             case .video:
                 kind = .video
             default:
@@ -2650,6 +2656,7 @@ struct ComposeView: View {
                 engineRan: true
             )
         }
+        popopxOriginalImageURLs = originalImageURLs
         popopxDropPreparedMedia(replacing: cache)
         popopxPreparedMedia = cache
         composeState = composeState.copy(preview: .mediaPreviews(mediaPreviews: media))
@@ -2666,6 +2673,7 @@ struct ComposeView: View {
 
     private func popopxRemovePreviewTempURLs(_ urls: [URL]) {
         for url in Set(urls) {
+            popopxOriginalImageURLs.remove(url)
             PopopxMediaEditStorage.remove(url)
             ChatModel.shared.filesToDelete.remove(url)
         }
@@ -3063,10 +3071,18 @@ struct ComposeView: View {
         }
 
         func imageCryptoFile(_ url: URL, _ image: UIImage) -> CryptoFile? {
-            let file = saveImageFile(url) ?? saveImage(image)
+            let file = (popopxOriginalImageURLs.contains(url) ? saveImageFileAsIs(url) : nil)
+                ?? saveImageFile(url)
+                ?? saveImage(image)
             removeFile(url)
             ChatModel.shared.filesToDelete.remove(url)
             return file
+        }
+
+        func saveImageFileAsIs(_ url: URL) -> CryptoFile? {
+            guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
+            let ext = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "png" : "jpg"
+            return saveFile(data, generateNewFileName("IMG", ext), encrypted: privacyEncryptLocalFilesGroupDefault.get())
         }
 
         func updateMessage(_ ei: ChatItem, live: Bool) async -> ChatItem? {
@@ -3415,6 +3431,7 @@ struct ComposeView: View {
         }
         chosenMedia = []
         popopxPreparedMedia = [:]
+        popopxOriginalImageURLs = []
         let previewTempURLs = popopxPendingPreviewTempURLs
         popopxPendingPreviewTempURLs = []
         popopxRemovePreviewTempURLs(previewTempURLs)

@@ -10972,3 +10972,10 @@ alert title */
 "Official service" = "Service officiel";
 "This official service is being connected. Please check back later." = "Ce service officiel est en cours de connexion. Veuillez revenir plus tard.";
 "Unable to connect right now. Please try again later." = "Impossible de se connecter pour le moment. Veuillez réessayer plus tard.";
+
+/* AI-generated mark removal */
+"AI Mark" = "Marque IA";
+"Remove AI mark" = "Supprimer la marque IA";
+"Detecting AI-generated mark…" = "Détection de la marque générée par IA…";
+"AI-generated mark removed" = "Marque générée par IA supprimée";
+"No AI-generated mark detected" = "Aucune marque générée par IA détectée";

@@ -8236,3 +8236,10 @@ server test failure */
 "Official service" = "Официална услуга";
 "This official service is being connected. Please check back later." = "Тази официална услуга се свързва в момента. Моля, проверете отново по-късно.";
 "Unable to connect right now. Please try again later." = "В момента не може да се осъществи връзка. Моля, опитайте отново по-късно.";
+
+/* AI-generated mark removal */
+"AI Mark" = "Маркер AI";
+"Remove AI mark" = "Премахване на маркера AI";
+"Detecting AI-generated mark…" = "Откриване на маркер AI…";
+"AI-generated mark removed" = "Маркерът AI е премахнат";
+"No AI-generated mark detected" = "Не е открит маркер AI";

@@ -7577,3 +7577,10 @@ server test failure */
 "Official service" = "Oficiální služba";
 "This official service is being connected. Please check back later." = "Tato oficiální služba se právě připojuje. Zkontrolujte to prosím později.";
 "Unable to connect right now. Please try again later." = "Nyní se nelze připojit. Zkuste to prosím později znovu.";
+
+/* AI-generated mark removal */
+"AI Mark" = "Značka AI";
+"Remove AI mark" = "Odstranit značku AI";
+"Detecting AI-generated mark…" = "Zjišťování značky AI…";
+"AI-generated mark removed" = "Značka AI odstraněna";
+"No AI-generated mark detected" = "Nebyla zjištěna žádná značka AI";

@@ -7492,3 +7492,10 @@ server test failure */
 "Official service" = "公式サービス";
 "This official service is being connected. Please check back later." = "この公式サービスは現在接続中です。しばらくしてからご確認ください。";
 "Unable to connect right now. Please try again later." = "現在接続できません。しばらくしてからもう一度お試しください。";
+
+/* AI-generated mark removal */
+"AI Mark" = "AIマーク";
+"Remove AI mark" = "AI生成マークを削除";
+"Detecting AI-generated mark…" = "AI生成マークを検出中…";
+"AI-generated mark removed" = "AI生成マークを削除しました";
+"No AI-generated mark detected" = "AI生成マークは検出されませんでした";

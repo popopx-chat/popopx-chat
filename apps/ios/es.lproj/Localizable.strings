@@ -10913,3 +10913,10 @@ alert title */
 "Official service" = "Servicio oficial";
 "This official service is being connected. Please check back later." = "Este servicio oficial se está conectando. Vuelve a consultarlo más tarde.";
 "Unable to connect right now. Please try again later." = "No se puede conectar en este momento. Inténtalo de nuevo más tarde.";
+
+/* AI-generated mark removal */
+"AI Mark" = "Marca de IA";
+"Remove AI mark" = "Quitar marca de IA";
+"Detecting AI-generated mark…" = "Detectando marca generada por IA…";
+"AI-generated mark removed" = "Marca generada por IA eliminada";
+"No AI-generated mark detected" = "No se detectó ninguna marca generada por IA";

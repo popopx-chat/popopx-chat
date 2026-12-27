@@ -7225,3 +7225,10 @@ server test failure */
 "Official service" = "Virallinen palvelu";
 "This official service is being connected. Please check back later." = "Tätä virallista palvelua yhdistetään parhaillaan. Tarkista tilanne myöhemmin.";
 "Unable to connect right now. Please try again later." = "Yhteyttä ei voi muodostaa juuri nyt. Yritä myöhemmin uudelleen.";
+
+/* AI-generated mark removal */
+"AI Mark" = "AI-merkintä";
+"Remove AI mark" = "Poista AI-merkintä";
+"Detecting AI-generated mark…" = "AI-merkintää tunnistetaan…";
+"AI-generated mark removed" = "AI-merkintä poistettu";
+"No AI-generated mark detected" = "AI-merkintää ei havaittu";

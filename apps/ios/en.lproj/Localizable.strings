@@ -481,3 +481,10 @@
 "The service did not respond. Please try again." = "The service did not respond. Please try again.";
 "Network error" = "Network error";
 "None of your servers are set to resolve POPOPX names. Configure servers, or use a connection link." = "None of your servers are set to resolve POPOPX names. Configure servers, or use a connection link.";
+
+/* AI-generated mark removal */
+"AI Mark" = "AI Mark";
+"Remove AI mark" = "Remove AI mark";
+"Detecting AI-generated mark…" = "Detecting AI-generated mark…";
+"AI-generated mark removed" = "AI-generated mark removed";
+"No AI-generated mark detected" = "No AI-generated mark detected";

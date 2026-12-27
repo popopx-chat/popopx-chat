@@ -5898,3 +5898,10 @@
 "Official service" = "Serviço oficial";
 "This official service is being connected. Please check back later." = "Este serviço oficial está sendo conectado. Volte a verificar mais tarde.";
 "Unable to connect right now. Please try again later." = "Não é possível conectar agora. Tente novamente mais tarde.";
+
+/* AI-generated mark removal */
+"AI Mark" = "Marca de IA";
+"Remove AI mark" = "Remover marca de IA";
+"Detecting AI-generated mark…" = "Detectando marca gerada por IA…";
+"AI-generated mark removed" = "Marca gerada por IA removida";
+"No AI-generated mark detected" = "Nenhuma marca gerada por IA detectada";

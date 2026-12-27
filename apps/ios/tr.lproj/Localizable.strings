@@ -10115,3 +10115,10 @@ alert title */
 "Official service" = "Resmi hizmet";
 "This official service is being connected. Please check back later." = "Bu resmi hizmet şu anda bağlanıyor. Lütfen daha sonra tekrar kontrol edin.";
 "Unable to connect right now. Please try again later." = "Şu anda bağlanılamıyor. Lütfen daha sonra tekrar deneyin.";
+
+/* AI-generated mark removal */
+"AI Mark" = "AI işareti";
+"Remove AI mark" = "AI işaretini kaldır";
+"Detecting AI-generated mark…" = "AI işareti algılanıyor…";
+"AI-generated mark removed" = "AI işareti kaldırıldı";
+"No AI-generated mark detected" = "AI işareti algılanmadı";

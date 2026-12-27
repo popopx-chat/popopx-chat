@@ -10177,3 +10177,10 @@ alert title */
 "Official service" = "Usługa oficjalna";
 "This official service is being connected. Please check back later." = "Ta usługa oficjalna jest właśnie podłączana. Sprawdź ponownie później.";
 "Unable to connect right now. Please try again later." = "Nie można teraz nawiązać połączenia. Spróbuj ponownie później.";
+
+/* AI-generated mark removal */
+"AI Mark" = "Znacznik AI";
+"Remove AI mark" = "Usuń znacznik AI";
+"Detecting AI-generated mark…" = "Wykrywanie znacznika AI…";
+"AI-generated mark removed" = "Znacznik AI usunięty";
+"No AI-generated mark detected" = "Nie wykryto znacznika AI";

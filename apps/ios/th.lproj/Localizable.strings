@@ -7142,3 +7142,10 @@ server test failure */
 "Official service" = "บริการอย่างเป็นทางการ";
 "This official service is being connected. Please check back later." = "บริการอย่างเป็นทางการนี้กำลังอยู่ระหว่างการเชื่อมต่อ โปรดกลับมาตรวจสอบในภายหลัง";
 "Unable to connect right now. Please try again later." = "ไม่สามารถเชื่อมต่อได้ในขณะนี้ โปรดลองอีกครั้งในภายหลัง";
+
+/* AI-generated mark removal */
+"AI Mark" = "เครื่องหมาย AI";
+"Remove AI mark" = "ลบเครื่องหมาย AI";
+"Detecting AI-generated mark…" = "กำลังตรวจหาเครื่องหมาย AI…";
+"AI-generated mark removed" = "ลบเครื่องหมาย AI แล้ว";
+"No AI-generated mark detected" = "ไม่พบเครื่องหมาย AI";

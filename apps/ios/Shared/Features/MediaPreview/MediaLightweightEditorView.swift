@@ -46,7 +46,7 @@ struct MediaLightweightEditorView: View {
 // MARK: - Image editor
 
 private enum PopopxImageEditTool: String, CaseIterable, Identifiable {
-    case brush, text, crop, mosaic
+    case brush, text, crop, mosaic, aiMark
 
     var id: String { rawValue }
 
@@ -56,6 +56,7 @@ private enum PopopxImageEditTool: String, CaseIterable, Identifiable {
         case .text: return "Text"
         case .crop: return "Crop"
         case .mosaic: return "Mosaic"
+        case .aiMark: return "AI Mark"
         }
     }
 
@@ -65,8 +66,16 @@ private enum PopopxImageEditTool: String, CaseIterable, Identifiable {
         case .text: return "textformat"
         case .crop: return "crop.rotate"
         case .mosaic: return "squareshape.split.3x3"
+        case .aiMark: return "wand.and.stars"
         }
     }
+}
+
+private enum PopopxAIMarkScanState: Equatable {
+    case idle
+    case detecting
+    case removed
+    case notFound
 }
 
 private struct PopopxImageLightweightEditor: View {
@@ -91,6 +100,8 @@ private struct PopopxImageLightweightEditor: View {
     @State private var draftText = ""
     @State private var draftTextColor: PopopxTextColor = .white
     @State private var draftTextBackground: PopopxTextBackground = .black
+    @State private var aiMarkStatus: PopopxAIMarkScanState = .idle
+    @State private var aiMarkScanTask: Task<Void, Never>?
 
     private var baseImage: UIImage {
         item.editedImage ?? item.originalImage ?? UIImage()
@@ -123,6 +134,10 @@ private struct PopopxImageLightweightEditor: View {
         }
         .onChange(of: tool) { _, _ in
             schedulePreviewRender(immediate: true)
+        }
+        .onDisappear {
+            aiMarkScanTask?.cancel()
+            aiMarkScanTask = nil
         }
         .sheet(isPresented: $showTextComposer) {
             PopopxTextComposerSheet(
@@ -300,6 +315,9 @@ private struct PopopxImageLightweightEditor: View {
             if candidate != .text {
                 selectedTextID = nil
             }
+            if candidate == .aiMark {
+                removeAIMark()
+            }
         } label: {
             VStack(spacing: 4) {
                 Image(systemName: candidate.symbol)
@@ -390,6 +408,25 @@ private struct PopopxImageLightweightEditor: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
+        case .aiMark:
+            HStack(spacing: 10) {
+                aiMarkStatusView
+                Spacer(minLength: 0)
+                Button(action: removeAIMark) {
+                    Label(NSLocalizedString("Remove AI mark", comment: "media editor"), systemImage: "wand.and.stars")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color.white.opacity(0.12), in: Capsule())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .buttonStyle(.plain)
+                .disabled(aiMarkStatus == .detecting)
+                .accessibilityIdentifier("popopx.mediaEditor.aiMarkRemove")
+            }
+            .padding(.horizontal, 16)
         case .crop:
             HStack(spacing: 8) {
                 ForEach(PopopxCropAspect.allCases) { aspect in
@@ -423,6 +460,45 @@ private struct PopopxImageLightweightEditor: View {
         }
     }
 
+    @ViewBuilder
+    private var aiMarkStatusView: some View {
+        switch aiMarkStatus {
+        case .idle:
+            Text(NSLocalizedString("AI Mark", comment: "media editor"))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.65))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .accessibilityIdentifier("popopx.mediaEditor.aiMarkStatus")
+        case .detecting:
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.white)
+                Text(NSLocalizedString("Detecting AI-generated mark…", comment: "media editor"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .accessibilityIdentifier("popopx.mediaEditor.aiMarkStatus")
+        case .removed:
+            Label(NSLocalizedString("AI-generated mark removed", comment: "media editor"), systemImage: "checkmark.circle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(PopopxPalette.success)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityIdentifier("popopx.mediaEditor.aiMarkStatus")
+        case .notFound:
+            Label(NSLocalizedString("No AI-generated mark detected", comment: "media editor"), systemImage: "info.circle")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.72))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityIdentifier("popopx.mediaEditor.aiMarkStatus")
+        }
+    }
+
     // MARK: Actions
 
     private func pushUndo() {
@@ -437,6 +513,32 @@ private struct PopopxImageLightweightEditor: View {
         editState = previous
         selectedTextID = nil
         textGestureBase = nil
+        aiMarkStatus = .idle
+    }
+
+    private func removeAIMark() {
+        guard aiMarkStatus != .detecting else { return }
+        aiMarkScanTask?.cancel()
+        let source = baseImage
+        aiMarkStatus = .detecting
+        aiMarkScanTask = Task(priority: .userInitiated) {
+            let detected = await PopopxAIMarkDetector.detectMarkRects(in: source)
+            guard !Task.isCancelled else { return }
+            let turns = editState.rotationQuarterTurns
+            let rects = detected.map {
+                PopopxImageEditorRenderer.rotatedCropRect($0, clockwiseQuarterTurns: turns)
+            }
+            if rects.isEmpty {
+                aiMarkStatus = .notFound
+                return
+            }
+            pushUndo()
+            for rect in rects where !editState.aiMarkRects.contains(rect) {
+                editState.aiMarkRects.append(rect)
+            }
+            aiMarkStatus = .removed
+            schedulePreviewRender(immediate: true)
+        }
     }
 
     private func applyCropAspect(_ aspect: PopopxCropAspect) {

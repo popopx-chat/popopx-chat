@@ -11307,3 +11307,10 @@ alert title */
 "Official service" = "官方服务";
 "This official service is being connected. Please check back later." = "该官方服务正在接入中，请稍后关注";
 "Unable to connect right now. Please try again later." = "暂时无法连接，请稍后重试。";
+
+/* AI-generated mark removal */
+"AI Mark" = "AI标识";
+"Remove AI mark" = "移除AI生成标识";
+"Detecting AI-generated mark…" = "正在检测AI生成标识…";
+"AI-generated mark removed" = "已移除AI生成标识";
+"No AI-generated mark detected" = "未检测到AI生成标识";

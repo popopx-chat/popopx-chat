@@ -9892,3 +9892,10 @@ server test failure */
 "Official service" = "Officiële service";
 "This official service is being connected. Please check back later." = "Deze officiële service wordt momenteel verbonden. Kom later terug.";
 "Unable to connect right now. Please try again later." = "Kan nu geen verbinding maken. Probeer het later opnieuw.";
+
+/* AI-generated mark removal */
+"AI Mark" = "AI-markering";
+"Remove AI mark" = "AI-markering verwijderen";
+"Detecting AI-generated mark…" = "AI-gegenereerde markering detecteren…";
+"AI-generated mark removed" = "AI-gegenereerde markering verwijderd";
+"No AI-generated mark detected" = "Geen AI-gegenereerde markering gedetecteerd";

@@ -5898,3 +5898,10 @@
 "Official service" = "공식 서비스";
 "This official service is being connected. Please check back later." = "이 공식 서비스는 현재 연결 중입니다. 잠시 후 다시 확인해 주세요.";
 "Unable to connect right now. Please try again later." = "지금은 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+
+/* AI-generated mark removal */
+"AI Mark" = "AI 표시";
+"Remove AI mark" = "AI 생성 표시 제거";
+"Detecting AI-generated mark…" = "AI 생성 표시 감지 중…";
+"AI-generated mark removed" = "AI 생성 표시를 제거했습니다";
+"No AI-generated mark detected" = "AI 생성 표시가 감지되지 않았습니다";

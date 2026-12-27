@@ -5900,3 +5900,10 @@
 "Official service" = "خدمة رسمية";
 "This official service is being connected. Please check back later." = "يجري توصيل هذه الخدمة الرسمية. يُرجى المتابعة لاحقًا.";
 "Unable to connect right now. Please try again later." = "تعذّر الاتصال الآن. يُرجى المحاولة مرة أخرى لاحقًا.";
+
+/* AI-generated mark removal */
+"AI Mark" = "علامة AI";
+"Remove AI mark" = "إزالة علامة AI";
+"Detecting AI-generated mark…" = "جارٍ اكتشاف علامة AI…";
+"AI-generated mark removed" = "تمت إزالة علامة AI";
+"No AI-generated mark detected" = "لم يتم اكتشاف علامة AI";

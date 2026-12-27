@@ -10124,3 +10124,10 @@ alert title */
 "Official service" = "Офіційна служба";
 "This official service is being connected. Please check back later." = "Ця офіційна служба зараз підключається. Будь ласка, перевірте пізніше.";
 "Unable to connect right now. Please try again later." = "Зараз не вдається підключитися. Будь ласка, спробуйте пізніше.";
+
+/* AI-generated mark removal */
+"AI Mark" = "Мітка ШІ";
+"Remove AI mark" = "Видалити мітку ШІ";
+"Detecting AI-generated mark…" = "Виявлення мітки ШІ…";
+"AI-generated mark removed" = "Мітку ШІ видалено";
+"No AI-generated mark detected" = "Мітку ШІ не виявлено";

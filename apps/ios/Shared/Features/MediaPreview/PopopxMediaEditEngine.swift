@@ -11,6 +11,7 @@ import Foundation
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
+import Vision
 
 // MARK: - Palette / options
 
@@ -165,6 +166,135 @@ struct PopopxImageEditState: Equatable {
     var strokes: [PopopxBrushStroke] = []
     var mosaics: [PopopxMosaicStroke] = []
     var texts: [PopopxTextAnnotation] = []
+    var aiMarkRects: [CGRect] = []
+}
+
+// MARK: - AI-generated mark detection
+
+enum PopopxAIMarkDetector {
+    static func normalizedText(_ text: String) -> String {
+        String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    static func isAIMarkText(_ text: String) -> Bool {
+        let compact = normalizedText(text)
+        guard !compact.isEmpty else { return false }
+        if compact.contains("aigc") { return true }
+        if compact.contains("ai生成") || compact.contains("al生成") || compact.contains("a1生成") { return true }
+        if compact.contains("人工智能生成") { return true }
+        if compact.contains("ai创作") || compact.contains("ai绘制") || compact.contains("ai合成") || compact.contains("ai绘图") { return true }
+        if compact.contains("aigenerated") || compact.contains("generatedbyai") || compact.contains("generatedwithai")
+            || compact.contains("createdbyai") || compact.contains("createdwithai") || compact.contains("madewithai") {
+            return true
+        }
+        if compact.contains("生成") && (compact.contains("ai") || compact.contains("人工") || compact.contains("智能")) {
+            return true
+        }
+        return compact.contains("generated") && (compact.hasSuffix("ai") || compact.hasPrefix("ai") || compact.contains("withai") || compact.contains("byai"))
+    }
+
+    static func expandedMarkRect(_ rect: CGRect) -> CGRect {
+        let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let standardized = rect.standardized.intersection(unit)
+        guard !standardized.isNull, standardized.width > 0, standardized.height > 0 else { return .zero }
+        let padX = max(0.024, standardized.width * 0.50)
+        let padY = max(0.020, standardized.height * 0.70)
+        return standardized.insetBy(dx: -padX, dy: -padY).intersection(unit)
+    }
+
+    static func mergedMarkRects(_ rects: [CGRect]) -> [CGRect] {
+        var merged: [CGRect] = []
+        for raw in rects {
+            var candidate = raw.standardized.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            guard !candidate.isNull, !candidate.isEmpty else { continue }
+            var didMerge = true
+            while didMerge {
+                didMerge = false
+                for index in merged.indices.reversed() {
+                    let other = merged[index]
+                    let padX = max(0.012, other.width * 0.5)
+                    let padY = max(0.012, other.height * 0.5)
+                    if other.insetBy(dx: -padX, dy: -padY).intersects(candidate) {
+                        candidate = candidate.union(other)
+                        merged.remove(at: index)
+                        didMerge = true
+                        break
+                    }
+                }
+            }
+            merged.append(candidate)
+        }
+        return merged
+    }
+
+    static func detectMarkRects(in source: UIImage) async -> [CGRect] {
+        let image = detectionImage(from: source)
+        guard let cgImage = image.cgImage else { return [] }
+        return await Task.detached(priority: .userInitiated) { () -> [CGRect] in
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false
+            request.automaticallyDetectsLanguage = true
+            request.recognitionLanguages = ["zh-Hans", "en-US"]
+            request.minimumTextHeight = 0.006
+            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                return []
+            }
+            var candidates: [(text: String, rect: CGRect)] = []
+            for observation in request.results ?? [] {
+                guard let candidate = observation.topCandidates(1).first, candidate.confidence >= 0.25 else { continue }
+                let box = observation.boundingBox
+                let topLeftRect = CGRect(
+                    x: box.minX,
+                    y: 1 - box.maxY,
+                    width: box.width,
+                    height: box.height
+                )
+                candidates.append((candidate.string, topLeftRect))
+            }
+            var matches: [CGRect] = []
+            for item in candidates where isAIMarkText(item.text) {
+                matches.append(expandedMarkRect(item.rect))
+            }
+            if candidates.count >= 2 {
+                for i in candidates.indices {
+                    for j in candidates.indices where j > i {
+                        let first = candidates[i]
+                        let second = candidates[j]
+                        let gapX = max(0, max(first.rect.minX, second.rect.minX) - min(first.rect.maxX, second.rect.maxX))
+                        let gapY = max(0, max(first.rect.minY, second.rect.minY) - min(first.rect.maxY, second.rect.maxY))
+                        let height = max(first.rect.height, second.rect.height)
+                        guard gapX <= max(0.04, height * 1.5), gapY <= max(0.025, height * 0.75) else { continue }
+                        if isAIMarkText(first.text + second.text) || isAIMarkText(second.text + first.text) {
+                            matches.append(expandedMarkRect(first.rect.union(second.rect)))
+                        }
+                    }
+                }
+            }
+            return mergedMarkRects(matches)
+        }.value
+    }
+
+    private static func detectionImage(from source: UIImage) -> UIImage {
+        let upright = PopopxImageEditorRenderer.uprightImage(source)
+        let size = upright.size
+        let maxDimension: CGFloat = 2048
+        let longest = max(size.width, size.height)
+        guard longest > maxDimension else { return upright }
+        let scale = maxDimension / longest
+        let target = CGSize(
+            width: max(1, (size.width * scale).rounded()),
+            height: max(1, (size.height * scale).rounded())
+        )
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: format).image { _ in
+            upright.draw(in: CGRect(origin: .zero, size: target))
+        }
+    }
 }
 
 // MARK: - Image renderer
@@ -243,6 +373,7 @@ enum PopopxImageEditorRenderer {
             copy.rotation = annotation.rotation + .pi / 2
             return copy
         }
+        next.aiMarkRects = state.aiMarkRects.map { rotatedCropRect($0, clockwiseQuarterTurns: 1) }
         return next
     }
 
@@ -258,7 +389,8 @@ enum PopopxImageEditorRenderer {
             base = downscaled(base, maxDimension: maxOutputDimension)
         }
         let rotated = rotatedImage(base, quarterTurns: state.rotationQuarterTurns)
-        let mosaicked = applyingMosaics(to: rotated, strokes: state.mosaics)
+        let cleaned = applyingAIMarkRemovals(to: rotated, rects: state.aiMarkRects)
+        let mosaicked = applyingMosaics(to: cleaned, strokes: state.mosaics)
         let fullSize = mosaicked.size
         let crop = applyCrop ? clampedCropRect(state.cropRect) : CGRect(x: 0, y: 0, width: 1, height: 1)
         let cropOriginX = crop.minX * fullSize.width
@@ -406,6 +538,240 @@ enum PopopxImageEditorRenderer {
                 cg.restoreGState()
             }
         }
+    }
+
+    private static func applyingAIMarkRemovals(to image: UIImage, rects: [CGRect]) -> UIImage {
+        guard !rects.isEmpty else { return image }
+        let bounds = CGRect(origin: .zero, size: image.size)
+        guard bounds.width >= 2, bounds.height >= 2 else { return image }
+        let sourceCG: CGImage
+        if let cg = image.cgImage,
+           cg.width == Int(bounds.width.rounded()),
+           cg.height == Int(bounds.height.rounded()) {
+            sourceCG = cg
+        } else if let rendered = UIGraphicsImageRenderer(size: image.size, format: rendererFormat()).image(actions: { _ in
+            image.draw(in: bounds)
+        }).cgImage {
+            sourceCG = rendered
+        } else {
+            return image
+        }
+        let renderer = UIGraphicsImageRenderer(size: image.size, format: rendererFormat())
+        return renderer.image { _ in
+            image.draw(in: bounds)
+            for rect in rects {
+                guard let target = aiMarkTargetRect(rect, bounds: bounds) else { continue }
+                guard let patch = aiMarkPatch(source: sourceCG, target: target, bounds: bounds) else { continue }
+                let feather = max(1, min(target.width, target.height) * 0.10)
+                (featheredPatch(patch, feather: feather) ?? patch).draw(in: target)
+            }
+        }
+    }
+
+    private struct RGBAPixels {
+        let width: Int
+        let height: Int
+        let bytes: [UInt8]
+    }
+
+    private static func rgbaPixels(of cg: CGImage, rect: CGRect) -> RGBAPixels? {
+        let integral = CGRect(
+            x: Int(rect.minX.rounded()),
+            y: Int(rect.minY.rounded()),
+            width: Int(rect.width.rounded()),
+            height: Int(rect.height.rounded())
+        )
+        guard integral.width > 0, integral.height > 0, let crop = cg.cropping(to: integral) else { return nil }
+        let w = crop.width
+        let h = crop.height
+        guard w > 0, h > 0 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        let ok = bytes.withUnsafeMutableBytes { raw -> Bool in
+            guard let context = CGContext(
+                data: raw.baseAddress,
+                width: w,
+                height: h,
+                bitsPerComponent: 8,
+                bytesPerRow: w * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return ok ? RGBAPixels(width: w, height: h, bytes: bytes) : nil
+    }
+
+    private static func aiMarkPatch(source cg: CGImage, target: CGRect, bounds: CGRect) -> UIImage? {
+        let candidates = [
+            target.offsetBy(dx: 0, dy: -target.height),
+            target.offsetBy(dx: -target.width, dy: 0),
+            target.offsetBy(dx: target.width, dy: 0),
+            target.offsetBy(dx: 0, dy: target.height),
+        ]
+        guard let targetPixels = rgbaPixels(of: cg, rect: target) else { return nil }
+        var best: (RGBAPixels, Double)?
+        for candidate in candidates where bounds.contains(candidate) {
+            guard let sourcePixels = rgbaPixels(of: cg, rect: candidate) else { continue }
+            let score = boundaryDifference(target: targetPixels, source: sourcePixels)
+            if best == nil || score < best!.1 {
+                best = (sourcePixels, score)
+            }
+        }
+        guard let sourcePixels = best?.0 else { return nil }
+        guard let corrected = colorCorrectedPixels(target: targetPixels, source: sourcePixels) else { return nil }
+        let data = Data(corrected)
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        guard let image = CGImage(
+            width: targetPixels.width,
+            height: targetPixels.height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: targetPixels.width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ) else { return nil }
+        return UIImage(cgImage: image)
+    }
+
+    private static func boundaryDifference(target: RGBAPixels, source: RGBAPixels) -> Double {
+        guard target.width == source.width, target.height == source.height else { return .greatestFiniteMagnitude }
+        let w = target.width
+        let h = target.height
+        var sum = 0.0
+        var count = 0
+        func add(_ x: Int, _ y: Int) {
+            let i = (y * w + x) * 4
+            for c in 0..<3 {
+                sum += abs(Double(target.bytes[i + c]) - Double(source.bytes[i + c]))
+            }
+            count += 3
+        }
+        for x in 0..<w {
+            add(x, 0)
+            if h > 1 { add(x, h - 1) }
+        }
+        if h > 2 {
+            for y in 1..<(h - 1) {
+                add(0, y)
+                if w > 1 { add(w - 1, y) }
+            }
+        }
+        return count > 0 ? sum / Double(count) : 0
+    }
+
+    private static func colorCorrectedPixels(target: RGBAPixels, source: RGBAPixels) -> [UInt8]? {
+        guard target.width == source.width, target.height == source.height else { return nil }
+        let w = target.width
+        let h = target.height
+        guard w > 0, h > 0 else { return nil }
+        func averageDelta(_ points: [(Int, Int)]) -> [Double] {
+            var sum = [0.0, 0.0, 0.0]
+            for (x, y) in points {
+                let i = (y * w + x) * 4
+                for c in 0..<3 {
+                    sum[c] += Double(target.bytes[i + c]) - Double(source.bytes[i + c])
+                }
+            }
+            let n = Double(max(points.count, 1))
+            return sum.map { $0 / n }
+        }
+        let top = averageDelta((0..<w).map { ($0, 0) })
+        let bottom = averageDelta((0..<w).map { ($0, h - 1) })
+        let left = averageDelta((0..<h).map { (0, $0) })
+        let right = averageDelta((0..<h).map { (w - 1, $0) })
+        let tl = (0..<3).map { (top[$0] + left[$0]) / 2 }
+        let tr = (0..<3).map { (top[$0] + right[$0]) / 2 }
+        let bl = (0..<3).map { (bottom[$0] + left[$0]) / 2 }
+        let br = (0..<3).map { (bottom[$0] + right[$0]) / 2 }
+        var out = source.bytes
+        for y in 0..<h {
+            let ty = h > 1 ? Double(y) / Double(h - 1) : 0.5
+            for x in 0..<w {
+                let tx = w > 1 ? Double(x) / Double(w - 1) : 0.5
+                let w00 = (1 - tx) * (1 - ty)
+                let w10 = tx * (1 - ty)
+                let w01 = (1 - tx) * ty
+                let w11 = tx * ty
+                let i = (y * w + x) * 4
+                for c in 0..<3 {
+                    let offset = w00 * tl[c] + w10 * tr[c] + w01 * bl[c] + w11 * br[c]
+                    let value = Double(source.bytes[i + c]) + offset
+                    out[i + c] = UInt8(min(255, max(0, value)).rounded())
+                }
+                out[i + 3] = source.bytes[i + 3]
+            }
+        }
+        return out
+    }
+
+    private static func aiMarkTargetRect(_ normalized: CGRect, bounds: CGRect) -> CGRect? {
+        let clipped = normalized.standardized.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard !clipped.isNull, clipped.width > 0.005, clipped.height > 0.005 else { return nil }
+        let raw = CGRect(
+            x: clipped.minX * bounds.width,
+            y: clipped.minY * bounds.height,
+            width: clipped.width * bounds.width,
+            height: clipped.height * bounds.height
+        )
+        let integral = CGRect(
+            x: floor(raw.minX),
+            y: floor(raw.minY),
+            width: ceil(raw.maxX) - floor(raw.minX),
+            height: ceil(raw.maxY) - floor(raw.minY)
+        ).intersection(bounds)
+        guard integral.width >= 2, integral.height >= 2 else { return nil }
+        return integral
+    }
+
+    private static func featheredPatch(_ patch: UIImage, feather: CGFloat) -> UIImage? {
+        guard let cg = patch.cgImage else { return patch }
+        let extent = CGRect(x: 0, y: 0, width: cg.width, height: cg.height)
+        let f = max(1, min(feather, min(extent.width, extent.height) / 2 - 1))
+        let maskImage = UIGraphicsImageRenderer(size: extent.size, format: rendererFormat()).image { ctx in
+            let cgCtx = ctx.cgContext
+            let colors = [
+                UIColor.white.withAlphaComponent(0).cgColor,
+                UIColor.white.withAlphaComponent(1).cgColor,
+            ] as CFArray
+            guard let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1])
+            else { return }
+            let w = extent.width
+            let h = extent.height
+            cgCtx.setFillColor(UIColor.white.cgColor)
+            cgCtx.fill(extent.insetBy(dx: f, dy: f))
+            cgCtx.saveGState()
+            cgCtx.clip(to: CGRect(x: 0, y: 0, width: w, height: f))
+            cgCtx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: f), options: [])
+            cgCtx.restoreGState()
+            cgCtx.saveGState()
+            cgCtx.clip(to: CGRect(x: 0, y: h - f, width: w, height: f))
+            cgCtx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: h - f), options: [])
+            cgCtx.restoreGState()
+            cgCtx.saveGState()
+            cgCtx.clip(to: CGRect(x: 0, y: 0, width: f, height: h))
+            cgCtx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 0), end: CGPoint(x: f, y: 0), options: [])
+            cgCtx.restoreGState()
+            cgCtx.saveGState()
+            cgCtx.clip(to: CGRect(x: w - f, y: 0, width: f, height: h))
+            cgCtx.drawLinearGradient(gradient, start: CGPoint(x: w, y: 0), end: CGPoint(x: w - f, y: 0), options: [])
+            cgCtx.restoreGState()
+        }
+        guard let maskCG = maskImage.cgImage else { return patch }
+        let patchCI = CIImage(cgImage: cg)
+        let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: extent)
+        guard let filter = CIFilter(name: "CIBlendWithMask") else { return patch }
+        filter.setValue(patchCI, forKey: kCIInputImageKey)
+        filter.setValue(clear, forKey: kCIInputBackgroundImageKey)
+        filter.setValue(CIImage(cgImage: maskCG), forKey: kCIInputMaskImageKey)
+        guard let output = filter.outputImage, let outCG = ciContext.createCGImage(output, from: extent) else {
+            return patch
+        }
+        return UIImage(cgImage: outCG)
     }
 
     private static func mosaicClipPath(for stroke: PopopxMosaicStroke, radius: CGFloat, fullSize: CGSize) -> CGPath {
