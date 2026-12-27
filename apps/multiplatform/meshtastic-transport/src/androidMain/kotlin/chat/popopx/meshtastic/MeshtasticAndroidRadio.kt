@@ -152,6 +152,15 @@ class MeshtasticAndroidRadio(context: Context) : MeshtasticRadio {
       error = outcome.error,
       nodes = resultNodes,
     )
+    updateStatus { status ->
+      if (status.state != MeshtasticRadioState.SCANNING) {
+        status
+      } else when {
+        outcome.permissionDenied -> status.copy(state = MeshtasticRadioState.PERMISSION_DENIED, error = "permission_denied")
+        outcome.bluetoothOff -> status.copy(state = MeshtasticRadioState.BLUETOOTH_OFF, error = "bluetooth_off")
+        else -> status.copy(state = MeshtasticRadioState.IDLE, error = null)
+      }
+    }
   }
 
   private fun finishDeferredScan() {
@@ -164,6 +173,13 @@ class MeshtasticAndroidRadio(context: Context) : MeshtasticRadio {
       error = "cabin_ble_busy",
       nodes = resultNodes,
     )
+    updateStatus { status ->
+      if (status.state == MeshtasticRadioState.SCANNING) {
+        status.copy(state = MeshtasticRadioState.IDLE, error = null)
+      } else {
+        status
+      }
+    }
   }
 
   private fun releaseScanOwnership() {

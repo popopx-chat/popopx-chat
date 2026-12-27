@@ -130,8 +130,8 @@ private fun PopopxMeshtasticSettingsView(close: () -> Unit) {
     .filter { it.contactId > 0L }
     .sortedBy { it.displayName.lowercase() }
 
-  AppBarTitle(stringResource(MR.strings.popopx_meshtastic_settings_title))
   ColumnWithScrollBar(Modifier.fillMaxSize()) {
+    AppBarTitle(stringResource(MR.strings.popopx_meshtastic_settings_title))
     Column(
       Modifier
         .padding(horizontal = 16.dp)
