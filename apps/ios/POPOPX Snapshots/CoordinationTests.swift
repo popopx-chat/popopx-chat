@@ -1169,3 +1169,279 @@ final class PopopxDualDeviceFixSourceTests: XCTestCase {
         XCTAssertFalse(newChat.contains("PopopxAsyncActionGate.defaultTimeout"), "the 15 s default must not cut a healthy mint")
     }
 }
+
+// MARK: - Official link guard and routing-alert redaction
+
+final class PopopxOfficialLinkAndErrorRedactionTests: XCTestCase {
+    private static let repoRoot = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+
+    private func source(_ relativePath: String) throws -> String {
+        let url = Self.repoRoot.appendingPathComponent(relativePath)
+        return PopopxHealthPrivacyTests.strippingComments(try String(contentsOf: url, encoding: .utf8))
+    }
+
+    private func assertGenericAlert(
+        _ alert: (title: String, message: String?)?,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        guard let alert else {
+            XCTFail("expected a generic connection-failure alert", file: file, line: line)
+            return
+        }
+        XCTAssertEqual(alert.title, popopxConnectionFailureTitle, file: file, line: line)
+        XCTAssertEqual(alert.message, popopxConnectionFailureMessage, file: file, line: line)
+        let text = ((alert.message ?? "") + " " + alert.title).lowercased()
+        XCTAssertFalse(text.contains(".invalid"), file: file, line: line)
+        XCTAssertFalse(text.contains("example"), file: file, line: line)
+    }
+
+    func testPlaceholderOfficialLinksAreNeverDialable() {
+        XCTAssertNil(PopopxOfficialLinks.dialableOfficialLink("https://smp2.example.invalid/g#GmC?c=key"))
+        XCTAssertNil(PopopxOfficialLinks.dialableOfficialLink("https://smp6.EXAMPLE.INVALID/a#abc?c=key"))
+        XCTAssertNil(PopopxOfficialLinks.dialableOfficialLink("https://smp2%2eexample.invalid/g#GmC"))
+        XCTAssertNil(PopopxOfficialLinks.dialableOfficialLink("https://$(OFFICIAL_HOST)/g#GmC"))
+        XCTAssertNil(PopopxOfficialLinks.dialableOfficialLink("http://relay.example.org/g#GmC"))
+        XCTAssertNil(PopopxOfficialLinks.dialableOfficialLink("   "))
+
+        let placeholders = PopopxOfficialLinks.subscriptionLinks(
+            channel: "https://smp2.example.invalid/g#GmC?c=key",
+            bot: "https://smp6.example.invalid/a#BLT?c=key"
+        )
+        XCTAssertTrue(placeholders.isEmpty)
+
+        if PopopxOfficialConfigLinks.officialConfigChannelURI.lowercased().contains(".invalid") {
+            XCTAssertNil(PopopxOfficialLinks.officialChannelURI)
+            XCTAssertNil(PopopxOfficialLinks.officialChannelURL)
+            XCTAssertTrue(PopopxOfficialLinks.subscriptionLinks().isEmpty)
+        }
+    }
+
+    func testValidOfficialLinksArePreservedVerbatimAndPartialConfigurationStillSeeds() {
+        let channel = "  https://relay.example.org/g#id?c=key&x=1  \n"
+        XCTAssertEqual(PopopxOfficialLinks.dialableOfficialLink(channel), "https://relay.example.org/g#id?c=key&x=1")
+
+        let links = PopopxOfficialLinks.subscriptionLinks(
+            channel: channel,
+            bot: "https://smp6.example.invalid/a#id"
+        )
+        XCTAssertEqual(links.channel, "https://relay.example.org/g#id?c=key&x=1")
+        XCTAssertNil(links.bot)
+        XCTAssertFalse(links.isEmpty)
+    }
+
+    func testTeamURLAcceptsOnlyNonPlaceholderCanonicalAndHTTPSLinks() {
+        let canonical = URL(string: "popopx:/contact#/?v=6-8&smp=smp%3A%2F%2Frelay.example.org%2Fabc%23%2F%3Fq%3Dc")!
+        XCTAssertTrue(PopopxOfficialLinks.isDialableTeamURL(canonical))
+        XCTAssertTrue(PopopxOfficialLinks.isDialableTeamURL(URL(string: "https://relay.example.org/contact")!))
+        XCTAssertFalse(PopopxOfficialLinks.isDialableTeamURL(nil))
+        XCTAssertFalse(PopopxOfficialLinks.isDialableTeamURL(URL(string: "popopx:/contact#/?smp=smp%3A%2F%2Fsmp1.example.invalid%2Fabc")!))
+        XCTAssertFalse(PopopxOfficialLinks.isDialableTeamURL(URL(string: "https://smp1.example.invalid/contact")!))
+        XCTAssertFalse(PopopxOfficialLinks.isDialableTeamURL(URL(string: "ftp://relay.example.org/contact")!))
+    }
+
+    func testRoutingErrorsShowOnlyTheGenericConnectionFailureMessage() {
+        let proxyTimeout = ChatError.errorAgent(agentError: .PROXY(
+            proxyServer: "smp1.example.invalid:5223",
+            relayServer: "smp2.example.invalid",
+            proxyErr: .protocolError(protocolErr: .PROXY(proxyErr: .BROKER(brokerErr: .TIMEOUT)))
+        ))
+        let smpTimeout = ChatError.errorAgent(agentError: .SMP(
+            serverAddress: "smp2.example.invalid",
+            smpErr: .PROXY(proxyErr: .BROKER(brokerErr: .NETWORK(networkError: .unknownCAError)))
+        ))
+        let noSession = ChatError.errorAgent(agentError: .PROXY(
+            proxyServer: "smp1.example.invalid",
+            relayServer: "smp2.example.invalid",
+            proxyErr: .protocolError(protocolErr: .PROXY(proxyErr: .NO_SESSION))
+        ))
+        let brokerTimeout = ChatError.errorAgent(agentError: .BROKER(
+            brokerAddress: "smp1.example.invalid",
+            brokerErr: .TIMEOUT
+        ))
+        let brokerBadCert = ChatError.errorAgent(agentError: .BROKER(
+            brokerAddress: "smp1.example.invalid",
+            brokerErr: .NETWORK(networkError: .unknownCAError)
+        ))
+
+        assertGenericAlert(getNetworkErrorAlert(proxyTimeout))
+        assertGenericAlert(getNetworkErrorAlert(smpTimeout))
+        assertGenericAlert(getNetworkErrorAlert(noSession))
+        assertGenericAlert(getNetworkErrorAlert(brokerTimeout))
+        assertGenericAlert(getNetworkErrorAlert(brokerBadCert))
+
+        assertGenericAlert(retryableNetworkErrorAlert(proxyTimeout))
+        assertGenericAlert(retryableNetworkErrorAlert(noSession))
+        assertGenericAlert(retryableNetworkErrorAlert(brokerTimeout))
+        XCTAssertNil(retryableNetworkErrorAlert(smpTimeout))
+        XCTAssertNil(retryableNetworkErrorAlert(brokerBadCert))
+    }
+
+    func testErrorMessageSanitizerHidesHostsIPsAndURLsButKeepsPlainText() {
+        let proxyError = ChatError.errorAgent(agentError: .PROXY(
+            proxyServer: "smp1.example.invalid:5223",
+            relayServer: "smp2.example.invalid",
+            proxyErr: .protocolError(protocolErr: .PROXY(proxyErr: .BROKER(brokerErr: .TIMEOUT)))
+        ))
+        let text = chatErrorString(proxyError)
+        XCTAssertFalse(text.lowercased().contains(".invalid"))
+        XCTAssertFalse(text.contains("smp1"))
+        XCTAssertFalse(text.contains("smp2"))
+
+        let json = chatErrorString(.invalidJSON(json: Data("{\"server\":\"smp2.example.invalid\"}".utf8)))
+        XCTAssertFalse(json.contains("example.invalid"))
+
+        XCTAssertEqual(popopxSanitizeUserErrorText("Connection failed: TIMEOUT"), "Connection failed: TIMEOUT")
+        XCTAssertEqual(popopxSanitizeUserErrorText("connect smp://abc@relay.example.org:5223/path failed"), "connect <server> failed")
+        XCTAssertEqual(popopxSanitizeUserErrorText("dial 192.0.2.10:5223 failed"), "dial <server> failed")
+        let ipv6 = popopxSanitizeUserErrorText("dial [2001:db8::1]:5223 failed")
+        XCTAssertFalse(ipv6.contains("2001:db8"))
+        XCTAssertTrue(ipv6.contains("<server>"))
+        XCTAssertEqual(popopxSanitizeUserErrorText("connect relay.unknown-tld:5223 failed"), "connect <server> failed")
+        let enumDump = "error(errorType: POPOPXChat.ChatErrorType.contact(contact: POPOPXChat.Contact(contactId: 1)))"
+        XCTAssertEqual(popopxSanitizeUserErrorText(enumDump), enumDump)
+        XCTAssertEqual(popopxSanitizeUserErrorText("cannot save photo.jpg"), "cannot save photo.jpg")
+    }
+
+    func testSndServerAndFileErrorsStripHostsFromServerDetails() {
+        let srv = SrvError.other(srvError: "connect to smp2.example.invalid failed").errorInfo
+        XCTAssertFalse(srv.lowercased().contains(".invalid"))
+        XCTAssertTrue(srv.contains("<server>"))
+
+        let relay = SndError.relay(srvError: .other(srvError: "connect to smp2.example.invalid failed"))
+        XCTAssertFalse(relay.errorInfo.lowercased().contains(".invalid"))
+
+        let proxy = SndError.proxy(
+            proxyServer: "smp1.example.invalid:5223",
+            srvError: .other(srvError: "cannot reach smp2.example.invalid")
+        )
+        XCTAssertFalse(proxy.errorInfo.lowercased().contains(".invalid"))
+        XCTAssertFalse(proxy.errorInfo.contains("smp1"))
+
+        let proxyRelay = SndError.proxyRelay(
+            proxyServer: "smp1.example.invalid",
+            srvError: .other(srvError: "smp2.example.invalid refused")
+        )
+        XCTAssertFalse(proxyRelay.errorInfo.lowercased().contains(".invalid"))
+        XCTAssertFalse(proxyRelay.errorInfo.contains("smp1"))
+
+        let other = SndError.other(sndError: "timeout talking to smp2.example.invalid")
+        XCTAssertFalse(other.errorInfo.lowercased().contains(".invalid"))
+
+        let fileError = FileError.other(fileError: "cannot download from smp2.example.invalid")
+        XCTAssertFalse(fileError.errorInfo.lowercased().contains(".invalid"))
+        XCTAssertTrue(fileError.errorInfo.contains("<server>"))
+    }
+
+    func testOfficialEntrypointsNeverDialPlaceholderAddresses() throws {
+        let discover = try source("apps/ios/Shared/Features/Discover/PopopxDiscoverView.swift")
+        XCTAssertTrue(discover.contains("PopopxOfficialLinks.officialChannelURL"))
+        XCTAssertTrue(discover.contains("PopopxOfficialLinks.teamURL"))
+        XCTAssertTrue(discover.contains("PopopxOfficialLinks.showUnavailableAlert()"))
+        XCTAssertFalse(discover.contains("URL(string: PopopxOfficialConfigLinks.officialConfigChannelURI)"))
+
+        let handler = try source("apps/ios/Shared/Features/ServerConfigSync/PopopxServerConfigSignalHandler.swift")
+        let seedStart = try XCTUnwrap(handler.range(of: "func seedOfficialSubscriptions()")?.lowerBound)
+        let joinStart = try XCTUnwrap(handler.range(of: "private func joinOfficial", range: seedStart..<handler.endIndex)?.lowerBound)
+        let seed = String(handler[seedStart..<joinStart])
+        XCTAssertTrue(seed.contains("let links = PopopxOfficialLinks.subscriptionLinks()"))
+        XCTAssertTrue(seed.contains("guard !links.isEmpty"))
+        XCTAssertTrue(seed.contains("if let channel = links.channel { await joinOfficial(channel) }"))
+        XCTAssertTrue(seed.contains("if let bot = links.bot { await joinOfficial(bot) }"))
+        XCTAssertFalse(seed.contains("joinOfficial(PopopxOfficialConfigLinks."))
+
+        let join = String(handler[joinStart...].prefix(1800))
+        XCTAssertTrue(join.contains("guard let dialable = PopopxOfficialLinks.dialableOfficialLink(uri)"))
+        XCTAssertTrue(join.contains("connLink: dialable"))
+        XCTAssertFalse(join.contains("connLink: uri"))
+
+        for path in [
+            "apps/ios/Shared/Views/UserSettings/SettingsView.swift",
+            "apps/ios/Shared/Features/Settings/PopopxSettingsViews.swift",
+            "apps/ios/Shared/Views/ChatList/ChatHelp.swift",
+            "apps/ios/Shared/Features/Chats/ChatsListView.swift",
+        ] {
+            let view = try source(path)
+            XCTAssertTrue(view.contains("PopopxOfficialLinks.teamURL"), path)
+            XCTAssertTrue(view.contains("PopopxOfficialLinks.showUnavailableAlert()"), path)
+            XCTAssertFalse(view.contains("appOpenUrl = popopxTeamURL"), path)
+            XCTAssertFalse(view.contains("onGuide: { ChatModel.shared.appOpenUrl = popopxTeamURL }"), path)
+        }
+
+        let chatInfo = try source("apps/ios/Shared/Features/ChatInfo/PopopxChatInfoView.swift")
+        XCTAssertTrue(chatInfo.contains("guard let link = PopopxOfficialLinks.teamURL?.absoluteString else { return nil }"))
+    }
+
+    func testUserFacingRoutingAlertsAreHostFreeAndKeepPrivateDiagnostics() throws {
+        let errorAlert = try source("apps/ios/POPOPXChat/ErrorAlert.swift")
+        let alertStart = try XCTUnwrap(errorAlert.range(of: "public func getNetworkErrorAlert")?.lowerBound)
+        let alertEnd = try XCTUnwrap(errorAlert.range(of: "public func serverHostname", range: alertStart..<errorAlert.endIndex)?.lowerBound)
+        let alertSection = String(errorAlert[alertStart..<alertEnd])
+        XCTAssertFalse(alertSection.contains("serverHostname("))
+        XCTAssertFalse(alertSection.contains("Forwarding server"))
+        XCTAssertFalse(alertSection.contains("Private routing error"))
+        XCTAssertTrue(alertSection.contains("popopxConnectionFailureTitle"))
+        XCTAssertTrue(alertSection.contains("popopxConnectionFailureMessage"))
+        XCTAssertTrue(alertSection.contains("privacy: .private"))
+        XCTAssertTrue(errorAlert.contains("errorAlertLogger.error(\"private routing error code=\\(String(describing: e), privacy: .private) destination=\\(serverAddress, privacy: .private)\")"))
+        XCTAssertTrue(errorAlert.contains("errorAlertLogger.error(\"destination server error code=\\(String(describing: proxyErr), privacy: .private)\")"))
+
+        let api = try source("apps/ios/Shared/Model/POPOPXAPI.swift")
+        let retryStart = try XCTUnwrap(api.range(of: "func retryableNetworkErrorAlert")?.lowerBound)
+        let retryEnd = try XCTUnwrap(api.range(of: "enum PopopxCreationFailover", range: retryStart..<api.endIndex)?.lowerBound)
+        let retry = String(api[retryStart..<retryEnd])
+        XCTAssertFalse(retry.contains("serverHostname"))
+        XCTAssertFalse(retry.contains("Forwarding server"))
+        XCTAssertFalse(retry.contains("Private routing error"))
+        XCTAssertTrue(retry.contains("popopxConnectionFailureMessage"))
+        XCTAssertTrue(api.contains("logger.error(\"chatApiSendCmdWithRetry retryable error code=\\(String(describing: e), privacy: .private)\")"))
+        XCTAssertTrue(api.contains("logger.error(\"connectionErrorAlert code=\\(String(describing: r.unexpected), privacy: .private)\")"))
+        XCTAssertTrue(api.contains("logger.error(\"apiConnectResponseAlert code=\\(String(describing: r.unexpected), privacy: .private)\")"))
+
+        let apiTypes = try source("apps/ios/POPOPXChat/API.swift")
+        XCTAssertTrue(apiTypes.contains("public func popopxSanitizeUserErrorText"))
+        XCTAssertTrue(apiTypes.contains("popopxSanitizeUserErrorText(String(describing: err))"))
+
+        let chatTypes = try source("apps/ios/POPOPXChat/ChatTypes.swift")
+        let sndStart = try XCTUnwrap(chatTypes.range(of: "public enum SndError")?.lowerBound)
+        let sndEnd = try XCTUnwrap(chatTypes.range(of: "public enum SrvError", range: sndStart..<chatTypes.endIndex)?.lowerBound)
+        let snd = String(chatTypes[sndStart..<sndEnd])
+        XCTAssertFalse(snd.contains("case let .proxy(proxyServer,"))
+        XCTAssertFalse(snd.contains("case let .proxyRelay(proxyServer,"))
+        XCTAssertFalse(snd.contains("Forwarding server"))
+        XCTAssertTrue(snd.contains("popopxSanitizeUserErrorText(sndError)"))
+        let srvStart = sndEnd
+        let srvEnd = try XCTUnwrap(chatTypes.range(of: "public enum MsgReceiptStatus", range: srvStart..<chatTypes.endIndex)?.lowerBound)
+        let srv = String(chatTypes[srvStart..<srvEnd])
+        XCTAssertTrue(srv.contains("case let .other(srvError): popopxSanitizeUserErrorText(srvError)"))
+    }
+
+    func testAllTwentyOneLocalesCarryTheNewPendingAndConnectionFailureStrings() throws {
+        let locales = [
+            "ar", "bg", "cs", "de", "en", "es", "fi", "fr", "hu", "it", "ja",
+            "ko", "nl", "pl", "pt-BR", "ru", "th", "tr", "uk", "zh-Hans", "zh-Hant",
+        ]
+        let required = [
+            "Official service",
+            "This official service is being connected. Please check back later.",
+            "Unable to connect right now. Please try again later.",
+            "Connection failed",
+        ]
+        for locale in locales {
+            let path = Self.repoRoot.appendingPathComponent("apps/ios/\(locale).lproj/Localizable.strings")
+            let text = try String(contentsOf: path, encoding: .utf8)
+            for key in required {
+                XCTAssertTrue(text.contains("\"\(key)\" ="), "\(locale) is missing \(key)")
+            }
+        }
+        let zh = try String(
+            contentsOf: Self.repoRoot.appendingPathComponent("apps/ios/zh-Hans.lproj/Localizable.strings"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(zh.contains("\"This official service is being connected. Please check back later.\" = \"该官方服务正在接入中，请稍后关注\";"))
+    }
+}

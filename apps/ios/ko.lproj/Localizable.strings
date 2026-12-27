@@ -5895,3 +5895,6 @@
 "Exporting…" = "내보내는 중…";
 "Unable to export video." = "동영상을 내보낼 수 없습니다.";
 "Unable to prepare media. Please try again." = "미디어를 준비할 수 없습니다. 다시 시도해 주세요.";
+"Official service" = "공식 서비스";
+"This official service is being connected. Please check back later." = "이 공식 서비스는 현재 연결 중입니다. 잠시 후 다시 확인해 주세요.";
+"Unable to connect right now. Please try again later." = "지금은 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.";

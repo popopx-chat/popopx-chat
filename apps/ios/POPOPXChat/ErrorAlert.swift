@@ -8,6 +8,12 @@
 //
 
 import SwiftUI
+import os
+
+private let errorAlertLogger = Logger(subsystem: "com.popopxchat.popopx", category: "error-alert")
+
+public let popopxConnectionFailureTitle = NSLocalizedString("Connection failed", comment: "alert title")
+public let popopxConnectionFailureMessage = NSLocalizedString("Unable to connect right now. Please try again later.", comment: "alert message")
 
 public struct ErrorAlert: Error {
     public let title: LocalizedStringKey
@@ -35,6 +41,7 @@ public struct ErrorAlert: Error {
     }
 
     public init(_ error: any Error) {
+        errorAlertLogger.error("ErrorAlert code=\(String(describing: error), privacy: .private)")
         self = if let chatError = error as? ChatError {
             if let a = getNetworkErrorAlert(chatError) {
                 ErrorAlert(title: "\(a.title)", message: a.message.map { "\($0)" })
@@ -42,7 +49,7 @@ public struct ErrorAlert: Error {
                 ErrorAlert("\(chatErrorString(chatError))")
             }
         } else {
-            ErrorAlert("\(error.localizedDescription)")
+            ErrorAlert("\(popopxSanitizeUserErrorText(error.localizedDescription))")
         }
     }
 }
@@ -82,105 +89,51 @@ extension View {
 
 public func getNetworkErrorAlert(_ e: ChatError) -> (title: String, message: String?)? {
     switch e {
-    case let .errorAgent(.BROKER(addr, .TIMEOUT)):
-        (
-            title: NSLocalizedString("Connection timeout", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Please check your network connection with %@ and try again.", comment: ""), serverHostname(addr))
-        )
-    case let .errorAgent(.BROKER(addr, .NETWORK(.unknownCAError))):
-        (
-            title: NSLocalizedString("Connection error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Fingerprint in server address does not match certificate: %@.", comment: ""), serverHostname(addr))
-        )
-    case let .errorAgent(.BROKER(addr, .NETWORK)):
-        (
-            title: NSLocalizedString("Connection error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Please check your network connection with %@ and try again.", comment: ""), serverHostname(addr))
-        )
-    case let .errorAgent(.BROKER(addr, .HOST)):
-        (
-            title: NSLocalizedString("Connection error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Server address is incompatible with network settings: %@.", comment: ""), serverHostname(addr))
-        )
-    case let .errorAgent(.BROKER(addr, .TRANSPORT(.version))):
-        (
-            title: NSLocalizedString("Connection error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Server version is incompatible with your app: %@.", comment: ""), serverHostname(addr))
-        )
+    case .errorAgent(.BROKER(_, .TIMEOUT)),
+         .errorAgent(.BROKER(_, .NETWORK)),
+         .errorAgent(.BROKER(_, .HOST)),
+         .errorAgent(.BROKER(_, .TRANSPORT(.version))):
+        return connectionFailureAlert(e)
     case let .errorAgent(.SMP(serverAddress, .PROXY(proxyErr))):
-        smpProxyErrorAlert(proxyErr, serverAddress)
+        errorAlertLogger.error("private routing error code=\(String(describing: e), privacy: .private) destination=\(serverAddress, privacy: .private)")
+        return smpProxyErrorAlert(proxyErr)
     case let .errorAgent(.PROXY(proxyServer, relayServer, .protocolError(.PROXY(proxyErr)))):
-        proxyDestinationErrorAlert(proxyErr, proxyServer, relayServer)
-    default: nil
+        errorAlertLogger.error("private routing error code=\(String(describing: e), privacy: .private) proxy=\(proxyServer, privacy: .private) destination=\(relayServer, privacy: .private)")
+        return proxyDestinationErrorAlert(proxyErr)
+    default:
+        return nil
     }
 }
 
-private func smpProxyErrorAlert(_ proxyErr: ProxyError, _ srvAddr: String) -> (title: String, message: String?)? {
+private func connectionFailureAlert(_ error: ChatError) -> (title: String, message: String)? {
+    errorAlertLogger.error("connection failure code=\(String(describing: error), privacy: .private)")
+    return (title: popopxConnectionFailureTitle, message: popopxConnectionFailureMessage)
+}
+
+private func smpProxyErrorAlert(_ proxyErr: ProxyError) -> (title: String, message: String?)? {
     switch proxyErr {
-    case .BROKER(brokerErr: .TIMEOUT):
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Error connecting to forwarding server %@. Please try later.", comment: ""), serverHostname(srvAddr))
-        )
-    case .BROKER(brokerErr: .NETWORK(.unknownCAError)):
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Fingerprint in forwarding server address does not match certificate: %@.", comment: ""), serverHostname(srvAddr))
-        )
-    case .BROKER(brokerErr: .NETWORK):
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Error connecting to forwarding server %@. Please try later.", comment: ""), serverHostname(srvAddr))
-        )
-    case .BROKER(brokerErr: .HOST):
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Forwarding server address is incompatible with network settings: %@.", comment: ""), serverHostname(srvAddr))
-        )
-    case .BROKER(brokerErr: .TRANSPORT(.version)):
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Forwarding server version is incompatible with network settings: %@.", comment: ""), serverHostname(srvAddr))
-        )
+    case .BROKER(brokerErr: .TIMEOUT),
+         .BROKER(brokerErr: .NETWORK),
+         .BROKER(brokerErr: .HOST),
+         .BROKER(brokerErr: .TRANSPORT(.version)):
+        errorAlertLogger.error("forwarding server error code=\(String(describing: proxyErr), privacy: .private)")
+        return (title: popopxConnectionFailureTitle, message: popopxConnectionFailureMessage)
     default:
-        nil
+        return nil
     }
 }
 
-private func proxyDestinationErrorAlert(_ proxyErr: ProxyError, _ proxyServer: String, _ relayServer: String) -> (title: String, message: String?)? {
+private func proxyDestinationErrorAlert(_ proxyErr: ProxyError) -> (title: String, message: String?)? {
     switch proxyErr {
-    case .BROKER(brokerErr: .TIMEOUT):
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Forwarding server %@ failed to connect to destination server %@. Please try later.", comment: ""), serverHostname(proxyServer), serverHostname(relayServer))
-        )
-    case .BROKER(brokerErr: .NETWORK(.unknownCAError)):
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Fingerprint in destination server address does not match certificate: %@.", comment: ""), serverHostname(relayServer))
-        )
-    case .BROKER(brokerErr: .NETWORK):
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Forwarding server %@ failed to connect to destination server %@. Please try later.", comment: ""), serverHostname(proxyServer), serverHostname(relayServer))
-        )
-    case .NO_SESSION:
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Forwarding server %@ failed to connect to destination server %@. Please try later.", comment: ""), serverHostname(proxyServer), serverHostname(relayServer))
-        )
-    case .BROKER(brokerErr: .HOST):
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Destination server address of %1$@ is incompatible with forwarding server %2$@ settings.", comment: ""), serverHostname(relayServer), serverHostname(proxyServer))
-        )
-    case .BROKER(brokerErr: .TRANSPORT(.version)):
-        (
-            title: NSLocalizedString("Private routing error", comment: ""),
-            message: String.localizedStringWithFormat(NSLocalizedString("Destination server version of %1$@ is incompatible with forwarding server %2$@.", comment: ""), serverHostname(relayServer), serverHostname(proxyServer))
-        )
+    case .BROKER(brokerErr: .TIMEOUT),
+         .BROKER(brokerErr: .NETWORK),
+         .BROKER(brokerErr: .HOST),
+         .BROKER(brokerErr: .TRANSPORT(.version)),
+         .NO_SESSION:
+        errorAlertLogger.error("destination server error code=\(String(describing: proxyErr), privacy: .private)")
+        return (title: popopxConnectionFailureTitle, message: popopxConnectionFailureMessage)
     default:
-        nil
+        return nil
     }
 }
 

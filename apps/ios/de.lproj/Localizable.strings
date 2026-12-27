@@ -10969,3 +10969,6 @@ alert title */
 "Exporting…" = "Wird exportiert…";
 "Unable to export video." = "Video kann nicht exportiert werden.";
 "Unable to prepare media. Please try again." = "Medien konnten nicht vorbereitet werden. Bitte versuche es erneut.";
+"Official service" = "Offizieller Dienst";
+"This official service is being connected. Please check back later." = "Dieser offizielle Dienst wird gerade verbunden. Bitte schauen Sie später wieder vorbei.";
+"Unable to connect right now. Please try again later." = "Derzeit kann keine Verbindung hergestellt werden. Bitte versuchen Sie es später erneut.";

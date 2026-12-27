@@ -28,11 +28,15 @@ struct ChatHelp: View {
                 // through popopxTeamURL, which is SimpleX Chat Ltd's contact - see the note above its
                 // definition in SettingsView.swift.
                 Button("connect to POPOPX Chat developers.") {
+                    guard let url = PopopxOfficialLinks.teamURL else {
+                        PopopxOfficialLinks.showUnavailableAlert()
+                        return
+                    }
                     dismissSettingsSheet()
                     DispatchQueue.main.async {
                         // popopxTeamURL targets this same app; route to the in-app connect flow
                         // (UIApplication.shared.open is dropped for self-owned URLs in the foreground)
-                        ChatModel.shared.appOpenUrl = popopxTeamURL
+                        ChatModel.shared.appOpenUrl = url
                     }
                 }
                 .padding(.top, 2)

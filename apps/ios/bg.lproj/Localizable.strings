@@ -8233,3 +8233,6 @@ server test failure */
 "Exporting…" = "Експортиране…";
 "Unable to export video." = "Видеото не можа да бъде експортирано.";
 "Unable to prepare media. Please try again." = "Медията не можа да бъде подготвена. Моля, опитайте отново.";
+"Official service" = "Официална услуга";
+"This official service is being connected. Please check back later." = "Тази официална услуга се свързва в момента. Моля, проверете отново по-късно.";
+"Unable to connect right now. Please try again later." = "В момента не може да се осъществи връзка. Моля, опитайте отново по-късно.";

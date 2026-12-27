@@ -11304,3 +11304,6 @@ alert title */
 "Exporting…" = "导出中…";
 "Unable to export video." = "无法导出视频。";
 "Unable to prepare media. Please try again." = "无法准备媒体，请重试。";
+"Official service" = "官方服务";
+"This official service is being connected. Please check back later." = "该官方服务正在接入中，请稍后关注";
+"Unable to connect right now. Please try again later." = "暂时无法连接，请稍后重试。";

@@ -7222,3 +7222,6 @@ server test failure */
 "Exporting…" = "Viedään…";
 "Unable to export video." = "Videon vienti epäonnistui.";
 "Unable to prepare media. Please try again." = "Median valmistelu epäonnistui. Yritä uudelleen.";
+"Official service" = "Virallinen palvelu";
+"This official service is being connected. Please check back later." = "Tätä virallista palvelua yhdistetään parhaillaan. Tarkista tilanne myöhemmin.";
+"Unable to connect right now. Please try again later." = "Yhteyttä ei voi muodostaa juuri nyt. Yritä myöhemmin uudelleen.";

@@ -472,3 +472,12 @@
 "Text" = "Text";
 "Mute" = "Mute";
 "OK" = "OK";
+"Official service" = "Official service";
+"This official service is being connected. Please check back later." = "This official service is being connected. Please check back later.";
+"Unable to connect right now. Please try again later." = "Unable to connect right now. Please try again later.";
+"Connection failed" = "Connection failed";
+"Connection timeout" = "Connection timeout";
+"Connection error" = "Connection error";
+"The service did not respond. Please try again." = "The service did not respond. Please try again.";
+"Network error" = "Network error";
+"None of your servers are set to resolve POPOPX names. Configure servers, or use a connection link." = "None of your servers are set to resolve POPOPX names. Configure servers, or use a connection link.";

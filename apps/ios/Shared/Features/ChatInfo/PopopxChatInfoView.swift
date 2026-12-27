@@ -1286,18 +1286,19 @@ enum PopopxReport {
     /// `popopx:/contact#/`, a prefix every address-added contact's link also starts with. A legacy
     /// short link keeps its `?c=` certificate parameter stripped so a re-encoded parameter still
     /// matches.
-    private static var supportLinkPrefix: String {
-        let link = popopxTeamURL.absoluteString
+    private static var supportLinkPrefix: String? {
+        guard let link = PopopxOfficialLinks.teamURL?.absoluteString else { return nil }
         if link.contains("/contact#/") { return link }
         return String(link.split(separator: "?").first ?? Substring(link))
     }
 
     static func supportContact() -> Contact? {
-        ChatModel.shared.chats
+        guard let prefix = supportLinkPrefix else { return nil }
+        return ChatModel.shared.chats
             .compactMap { chat -> Contact? in
                 guard case let .direct(contact) = chat.chatInfo,
                       let link = contact.profile.contactLink,
-                      link.hasPrefix(supportLinkPrefix)
+                      link.hasPrefix(prefix)
                 else { return nil }
                 return contact
             }

@@ -7489,3 +7489,6 @@ server test failure */
 "Exporting…" = "書き出し中…";
 "Unable to export video." = "動画を書き出せませんでした。";
 "Unable to prepare media. Please try again." = "メディアを準備できませんでした。もう一度お試しください。";
+"Official service" = "公式サービス";
+"This official service is being connected. Please check back later." = "この公式サービスは現在接続中です。しばらくしてからご確認ください。";
+"Unable to connect right now. Please try again later." = "現在接続できません。しばらくしてからもう一度お試しください。";

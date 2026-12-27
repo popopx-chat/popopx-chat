@@ -10980,3 +10980,6 @@ alert title */
 "Exporting…" = "Exportálás…";
 "Unable to export video." = "A videó exportálása nem sikerült.";
 "Unable to prepare media. Please try again." = "A média előkészítése nem sikerült. Kérjük, próbáld újra.";
+"Official service" = "Hivatalos szolgáltatás";
+"This official service is being connected. Please check back later." = "Ez a hivatalos szolgáltatás éppen csatlakozik. Kérjük, nézze meg később.";
+"Unable to connect right now. Please try again later." = "Jelenleg nem lehet csatlakozni. Kérjük, próbálja meg később újra.";

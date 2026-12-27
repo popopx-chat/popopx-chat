@@ -167,6 +167,7 @@ func chatApiSendCmdWithRetry<R: ChatAPIResult>(_ cmd: ChatCommand, bgTask: Bool 
     if interactiveRetry,
        inProgress == nil || inProgress?.boxedValue == true,
        case let .error(e) = r, let alert = retryableNetworkErrorAlert(e) {
+        logger.error("chatApiSendCmdWithRetry retryable error code=\(String(describing: e), privacy: .private)")
         return await withCheckedContinuation { cont in
             showRetryAlert(
                 alert,
@@ -207,56 +208,39 @@ func showRetryAlert(_ alert: (title: String, message: String), onCancel: @escapi
 }
 
 func retryableNetworkErrorAlert(_ e: ChatError) -> (title: String, message: String)? {
+    let alert = (title: popopxConnectionFailureTitle, message: popopxConnectionFailureMessage)
     switch e {
-    case let .errorAgent(.BROKER(addr, .TIMEOUT)): (
-        title: NSLocalizedString("Connection timeout", comment: "alert title"),
-        message: serverErrorAlertMessage(addr)
-    )
-    case .errorAgent(.BROKER(_, .NETWORK(.unknownCAError))): nil
-    case let .errorAgent(.BROKER(addr, .NETWORK)): (
-        title: NSLocalizedString("Connection error", comment: "alert title"),
-        message: serverErrorAlertMessage(addr)
-    )
-    case let .errorAgent(.SMP(serverAddress, .PROXY(.BROKER(.TIMEOUT)))): (
-        title: NSLocalizedString("Private routing timeout", comment: "alert title"),
-        message: proxyErrorAlertMessage(serverAddress)
-    )
-    case .errorAgent(.SMP(_, .PROXY(.BROKER(.NETWORK(.unknownCAError))))): nil
-    case let .errorAgent(.SMP(serverAddress, .PROXY(.BROKER(.NETWORK)))): (
-        title: NSLocalizedString("Private routing error", comment: "alert title"),
-        message: proxyErrorAlertMessage(serverAddress)
-    )
-    case let .errorAgent(.PROXY(proxyServer, destServer, .protocolError(.PROXY(.BROKER(.TIMEOUT))))): (
-        title: NSLocalizedString("Private routing timeout", comment: "alert title"),
-        message: proxyDestinationErrorAlertMessage(proxyServer: proxyServer, destServer: destServer)
-    )
-    case .errorAgent(.PROXY(_, _, .protocolError(.PROXY(.BROKER(.NETWORK(.unknownCAError)))))): nil
-    case let .errorAgent(.PROXY(proxyServer, destServer, .protocolError(.PROXY(.BROKER(.NETWORK))))): (
-        title: NSLocalizedString("Private routing error", comment: "alert title"),
-        message: proxyDestinationErrorAlertMessage(proxyServer: proxyServer, destServer: destServer)
-    )
-    case let .errorAgent(.PROXY(proxyServer, destServer, .protocolError(.PROXY(.NO_SESSION)))): (
-        title: NSLocalizedString("No private routing session", comment: "alert title"),
-        message: proxyDestinationErrorAlertMessage(proxyServer: proxyServer, destServer: destServer)
-    )
-    case .errorAgent(.AGENT(.A_SERVICE(.timeout))): (
-        title: NSLocalizedString("Connection timeout", comment: "alert title"),
-        message: NSLocalizedString("The service did not respond. Please try again.", comment: "alert message")
-    )
-    default: nil
+    case .errorAgent(.BROKER(_, let brokerErr)):
+        switch brokerErr {
+        case .TIMEOUT: return alert
+        case .NETWORK(let networkError):
+            if case .unknownCAError = networkError { return nil }
+            return alert
+        default: return nil
+        }
+    case .errorAgent(.SMP(_, .PROXY(.BROKER(let brokerErr)))):
+        switch brokerErr {
+        case .TIMEOUT: return alert
+        case .NETWORK(let networkError):
+            if case .unknownCAError = networkError { return nil }
+            return alert
+        default: return nil
+        }
+    case .errorAgent(.PROXY(_, _, .protocolError(.PROXY(.BROKER(let brokerErr))))):
+        switch brokerErr {
+        case .TIMEOUT: return alert
+        case .NETWORK(let networkError):
+            if case .unknownCAError = networkError { return nil }
+            return alert
+        default: return nil
+        }
+    case .errorAgent(.PROXY(_, _, .protocolError(.PROXY(.NO_SESSION)))):
+        return alert
+    case .errorAgent(.AGENT(.A_SERVICE(.timeout))):
+        return alert
+    default:
+        return nil
     }
-}
-
-func serverErrorAlertMessage(_ addr: String) -> String {
-    String.localizedStringWithFormat(NSLocalizedString("Please check your network connection with %@ and try again.", comment: "alert message"), serverHostname(addr))
-}
-
-func proxyErrorAlertMessage(_ addr: String) -> String {
-    String.localizedStringWithFormat(NSLocalizedString("Error connecting to forwarding server %@. Please try later.", comment: "alert message"), serverHostname(addr))
-}
-
-func proxyDestinationErrorAlertMessage(proxyServer: String, destServer: String) -> String {
-    String.localizedStringWithFormat(NSLocalizedString("Forwarding server %@ failed to connect to destination server %@. Please try later.", comment: "alert message"), serverHostname(proxyServer), serverHostname(destServer))
 }
 
 /// Address and 1-time link creation fail over between relays without a per-attempt dialog.
@@ -888,7 +872,7 @@ func apiReportMessage(groupId: Int64, chatItemId: Int64, reportReason: ReportRea
     let r: APIResult<ChatResponse1> = await chatApiSendCmd(.apiReportMessage(groupId: groupId, chatItemId: chatItemId, reportReason: reportReason, reportText: reportText))
     if case let .result(.newChatItems(_, aChatItems)) = r { return aChatItems.map { $0.chatItem } }
 
-    logger.error("apiReportMessage error: \(String(describing: r))")
+    logger.error("apiReportMessage error: \(String(describing: r), privacy: .private)")
     AlertManager.shared.showAlertMsg(
         title: "Error creating report",
         message: "Error: \(responseError(r.unexpected))"
@@ -897,7 +881,7 @@ func apiReportMessage(groupId: Int64, chatItemId: Int64, reportReason: ReportRea
 }
 
 private func sendMessageErrorAlert(_ r: ChatError) {
-    logger.error("send message error: \(String(describing: r))")
+    logger.error("send message error: \(String(describing: r), privacy: .private)")
     AlertManager.shared.showAlertMsg(
         title: "Error sending message",
         message: "Error: \(responseError(r))"
@@ -941,7 +925,7 @@ private extension PopopxQueueFlushFailure.Broker {
 }
 
 private func createChatItemsErrorAlert(_ r: ChatError) {
-    logger.error("apiCreateChatItems error: \(String(describing: r))")
+    logger.error("apiCreateChatItems error: \(String(describing: r), privacy: .private)")
     AlertManager.shared.showAlertMsg(
         title: "Error creating message",
         message: "Error: \(responseError(r))"
@@ -1648,6 +1632,7 @@ func apiConnect(incognito: Bool, connLink: CreatedConnLink) async -> (ConnReqTyp
 
 func apiConnectResponseAlert<R>(_ r: APIResult<R>) async {
     await MainActor.run {
+        logger.error("apiConnectResponseAlert code=\(String(describing: r.unexpected), privacy: .private)")
         switch r.unexpected {
         case .error(.invalidConnReq):
             showAlert(
@@ -1709,12 +1694,12 @@ func apiConnectResponseAlert<R>(_ r: APIResult<R>) async {
             if internalErr == "SEUniqueID" {
                 showAlert(
                     NSLocalizedString("Already connected?", comment: ""),
-                    message: String.localizedStringWithFormat(NSLocalizedString("It seems like you are already connected via this link. If it is not the case, there was an error (%@).", comment: ""), internalErr)
+                    message: String.localizedStringWithFormat(NSLocalizedString("It seems like you are already connected via this link. If it is not the case, there was an error (%@).", comment: ""), popopxSanitizeUserErrorText(internalErr))
                 )
             } else {
                 showAlert(connectionErrorAlert(r))
             }
-        case let .errorAgent(.SMP(serverAddress, .NAME(nameErr))):
+        case let .errorAgent(.SMP(_, .NAME(nameErr))):
             switch nameErr {
             case .NOT_FOUND:
                 showAlert(
@@ -1724,12 +1709,12 @@ func apiConnectResponseAlert<R>(_ r: APIResult<R>) async {
             case .NO_RESOLVER:
                 showAlert(
                     NSLocalizedString("POPOPX name error", comment: ""),
-                    message: String.localizedStringWithFormat(NSLocalizedString("Server %@ does not support name resolution. Configure servers, or use a connection link.", comment: ""), serverAddress)
+                    message: NSLocalizedString("None of your servers are set to resolve POPOPX names. Configure servers, or use a connection link.", comment: "")
                 )
             case let .RESOLVER(resolverErr):
                 showAlert(
                     NSLocalizedString("POPOPX name error", comment: ""),
-                    message: String.localizedStringWithFormat(NSLocalizedString("Resolver error: %@", comment: ""), resolverErr)
+                    message: String.localizedStringWithFormat(NSLocalizedString("Resolver error: %@", comment: ""), popopxSanitizeUserErrorText(resolverErr))
                 )
             }
         default: showAlert(connectionErrorAlert(r))
@@ -1753,7 +1738,7 @@ func connErrorText(_ e: ChatError) -> String {
         if getNetworkErrorAlert(e) != nil {
             NSLocalizedString("Network error", comment: "conn error description")
         } else {
-            String.localizedStringWithFormat(NSLocalizedString("Error: %@", comment: "conn error description"), responseError(e))
+            popopxConnectionFailureMessage
         }
     }
 }
@@ -1768,6 +1753,7 @@ func contactAlreadyExistsAlert(_ contact: Contact) async {
 }
 
 private func connectionErrorAlert<R>(_ r: APIResult<R>) -> (title: String, message: String?) {
+    logger.error("connectionErrorAlert code=\(String(describing: r.unexpected), privacy: .private)")
     if case .error(.unexpectedResult(type: "timeout")) = r {
         return (
             title: NSLocalizedString("Connection timeout", comment: "alert title"),
@@ -1780,9 +1766,10 @@ private func connectionErrorAlert<R>(_ r: APIResult<R>) -> (title: String, messa
             message: NSLocalizedString("The service did not respond. Please try again.", comment: "alert message")
         )
     }
-    return networkErrorAlert(r) ?? (
-        title: NSLocalizedString("Connection error", comment: ""),
-        message: String.localizedStringWithFormat(NSLocalizedString("Error: %@", comment: ""), responseError(r.unexpected))
+    if let alert = networkErrorAlert(r) { return alert }
+    return (
+        title: popopxConnectionFailureTitle,
+        message: popopxConnectionFailureMessage
     )
 }
 
@@ -1890,7 +1877,7 @@ func apiConnectContactViaAddress(incognito: Bool, contactId: Int64) async -> Con
     let r: APIResult<ChatResponse1>? = await chatApiSendCmdWithRetry(.apiConnectContactViaAddress(userId: userId, incognito: incognito, contactId: contactId), silentRetries: PopopxConnectFailover.maximumRetries)
     if case let .result(.sentInvitationToContact(_, contact, _)) = r { return contact }
     if let r {
-        logger.error("apiConnectContactViaAddress error: \(responseError(r.unexpected))")
+        logger.error("apiConnectContactViaAddress error: \(String(describing: r.unexpected), privacy: .private)")
         await MainActor.run { showAlert(connectionErrorAlert(r)) }
     }
     return nil

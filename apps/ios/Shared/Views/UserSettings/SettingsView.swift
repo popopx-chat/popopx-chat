@@ -495,11 +495,15 @@ struct SettingsView: View {
             Section(header: Text("Contact").foregroundColor(theme.colors.secondary)) {
                 settingsRow("number", color: theme.colors.secondary) {
                     Button("Send questions and ideas") {
+                        guard let url = PopopxOfficialLinks.teamURL else {
+                            PopopxOfficialLinks.showUnavailableAlert()
+                            return
+                        }
                         dismiss()
                         DispatchQueue.main.async {
                             // popopxTeamURL targets this same app; route to the in-app connect flow
                             // (UIApplication.shared.open is dropped for self-owned URLs in the foreground)
-                            ChatModel.shared.appOpenUrl = popopxTeamURL
+                            ChatModel.shared.appOpenUrl = url
                         }
                     }
                 }

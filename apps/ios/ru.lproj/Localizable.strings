@@ -10890,3 +10890,6 @@ alert title */
 "Exporting…" = "Экспорт…";
 "Unable to export video." = "Не удалось экспортировать видео.";
 "Unable to prepare media. Please try again." = "Не удалось подготовить медиафайлы. Попробуйте ещё раз.";
+"Official service" = "Официальный сервис";
+"This official service is being connected. Please check back later." = "Этот официальный сервис сейчас подключается. Пожалуйста, проверьте позже.";
+"Unable to connect right now. Please try again later." = "Сейчас не удаётся подключиться. Пожалуйста, повторите попытку позже.";

@@ -1180,3 +1180,84 @@ enum PopopxServerConfigField {
         return nil
     }
 }
+
+// MARK: - Official link availability
+
+/// Whether an official address is configured for a real deployment. The committed defaults are
+/// deliberately `*.invalid` placeholders; production values are injected at build time, so a clone
+/// without them must never dial the placeholder or surface its host in an alert.
+enum PopopxOfficialLinks {
+    struct SubscriptionLinks: Equatable, Sendable {
+        let channel: String?
+        let bot: String?
+
+        var isEmpty: Bool { channel == nil && bot == nil }
+    }
+
+    /// Returns the original wire literal when it can be dialled as a production official link.
+    static func dialableOfficialLink(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let decoded = trimmed.removingPercentEncoding ?? trimmed
+        guard !trimmed.isEmpty,
+              !trimmed.contains("$("),
+              !decoded.lowercased().contains(".invalid"),
+              let url = URL(string: trimmed),
+              url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              !host.isEmpty,
+              host != "invalid",
+              !host.hasSuffix(".invalid") else { return nil }
+        return trimmed
+    }
+
+    static func dialableOfficialURL(_ raw: String) -> URL? {
+        dialableOfficialLink(raw).flatMap { URL(string: $0) }
+    }
+
+    static func subscriptionLinks(
+        channel: String = PopopxOfficialConfigLinks.officialConfigChannelURI,
+        bot: String = PopopxOfficialConfigLinks.officialConfigBotURI
+    ) -> SubscriptionLinks {
+        SubscriptionLinks(
+            channel: dialableOfficialLink(channel),
+            bot: dialableOfficialLink(bot)
+        )
+    }
+
+    static var officialChannelURI: String? {
+        dialableOfficialLink(PopopxOfficialConfigLinks.officialConfigChannelURI)
+    }
+
+    static var officialBotURI: String? {
+        dialableOfficialLink(PopopxOfficialConfigLinks.officialConfigBotURI)
+    }
+
+    static var officialChannelURL: URL? {
+        officialChannelURI.flatMap { URL(string: $0) }
+    }
+
+    /// The support/guide link is a custom-scheme canonical contact address in production, while the
+    /// tracked fallback embeds `smp1.example.invalid`; only a non-placeholder link may be opened.
+    static func isDialableTeamURL(_ url: URL?) -> Bool {
+        guard let url else { return false }
+        let raw = url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty, !raw.contains("$(") else { return false }
+        let decoded = raw.removingPercentEncoding ?? raw
+        guard !decoded.lowercased().contains(".invalid") else { return false }
+        guard let scheme = url.scheme?.lowercased(), scheme == "popopx" || scheme == "https" else {
+            return false
+        }
+        return scheme != "https" || !(url.host?.isEmpty ?? true)
+    }
+
+    static var teamURL: URL? {
+        isDialableTeamURL(popopxTeamURL) ? popopxTeamURL : nil
+    }
+
+    static func showUnavailableAlert() {
+        showAlert(
+            NSLocalizedString("Official service", comment: "official service alert title"),
+            message: NSLocalizedString("This official service is being connected. Please check back later.", comment: "official service alert message")
+        )
+    }
+}

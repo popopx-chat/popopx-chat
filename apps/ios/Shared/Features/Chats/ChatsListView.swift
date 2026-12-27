@@ -497,7 +497,13 @@ struct ChatsListView: View {
             let showsIcebreaker = !searching && !hasConversationChats && !icebreakerDismissed && listFilter == nil
             if showsIcebreaker {
                 PopopxIcebreakerCard(
-                    onGuide: { ChatModel.shared.appOpenUrl = popopxTeamURL },
+                    onGuide: {
+                        if let url = PopopxOfficialLinks.teamURL {
+                            ChatModel.shared.appOpenUrl = url
+                        } else {
+                            PopopxOfficialLinks.showUnavailableAlert()
+                        }
+                    },
                     onTools: { showsPrivateTools = true },
                     onMyQR: { showsMyAddressQR = true },
                     onDismiss: { icebreakerDismissed = true }

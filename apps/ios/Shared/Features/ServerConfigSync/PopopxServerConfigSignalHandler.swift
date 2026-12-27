@@ -1045,13 +1045,20 @@ final class PopopxServerConfigSignalHandler {
     /// who later leaves either conversation must never be put back into it. What that costs is a
     /// subscription that failed at its only attempt: a device whose server was unreachable on its first
     /// launch stays unsubscribed until a frame arrives some other way. The trade is the one the feature
-    /// asks for, and the failure is logged rather than hidden so it is at least diagnosable.
+    /// asks for, and the failure is logged rather than hidden so it is at least diagnosable. When neither
+    /// address is configured for production (the tracked `*.invalid` placeholders), nothing is dialled
+    /// and the marker is left clear so a production-configured build can still join later.
     func seedOfficialSubscriptions() async {
         guard let userId = ChatModel.shared.currentUser?.userId else { return }
         guard !PopopxServerConfigStore.officialSubscriptionSeeded(userId: userId) else { return }
+        let links = PopopxOfficialLinks.subscriptionLinks()
+        guard !links.isEmpty else {
+            log.notice("server config: official subscriptions are not configured for production; skipping seeding")
+            return
+        }
         PopopxServerConfigStore.markOfficialSubscriptionSeeded(userId: userId)
-        await joinOfficial(PopopxOfficialConfigLinks.officialConfigChannelURI)
-        await joinOfficial(PopopxOfficialConfigLinks.officialConfigBotURI)
+        if let channel = links.channel { await joinOfficial(channel) }
+        if let bot = links.bot { await joinOfficial(bot) }
     }
 
     /// One address, planned and joined without a dialog, a sheet, or a change to the open chat.
@@ -1071,9 +1078,13 @@ final class PopopxServerConfigSignalHandler {
     /// because a half-made conversation in the chat list is worse than a missing one.
     private func joinOfficial(_ uri: String) async {
         guard let userId = ChatModel.shared.currentUser?.userId else { return }
+        guard let dialable = PopopxOfficialLinks.dialableOfficialLink(uri) else {
+            log.notice("server config: skipping an official address that is not configured for production")
+            return
+        }
         do {
             let planned: ChatResponse1 = try await chatSendCmd(
-                .apiConnectPlan(userId: userId, connLink: uri, resolveMode: .unknown, linkOwnerSig: nil)
+                .apiConnectPlan(userId: userId, connLink: dialable, resolveMode: .unknown, linkOwnerSig: nil)
             )
             guard case let .connectionPlan(_, connLink, _, _, plan) = planned else { throw planned.unexpected }
             switch plan {

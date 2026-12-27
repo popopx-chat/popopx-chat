@@ -5895,3 +5895,6 @@
 "Exporting…" = "Exportando…";
 "Unable to export video." = "Não foi possível exportar o vídeo.";
 "Unable to prepare media. Please try again." = "Não foi possível preparar a mídia. Tente novamente.";
+"Official service" = "Serviço oficial";
+"This official service is being connected. Please check back later." = "Este serviço oficial está sendo conectado. Volte a verificar mais tarde.";
+"Unable to connect right now. Please try again later." = "Não é possível conectar agora. Tente novamente mais tarde.";

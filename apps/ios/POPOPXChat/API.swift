@@ -385,16 +385,39 @@ public func responseError(_ err: Error) -> String {
     if let e = err as? ChatError {
         chatErrorString(e)
     } else {
-        String(describing: err)
+        popopxSanitizeUserErrorText(String(describing: err))
     }
 }
 
 public func chatErrorString(_ err: ChatError) -> String {
     switch err {
-    case let .invalidJSON(json): dataToString(json)
-    case let .unexpectedResult(type): "unexpected result: \(type)"
-    default: String(describing: err)
+    case let .invalidJSON(json): popopxSanitizeUserErrorText(dataToString(json))
+    case let .unexpectedResult(type): "unexpected result: \(popopxSanitizeUserErrorText(type))"
+    default: popopxSanitizeUserErrorText(String(describing: err))
     }
+}
+
+/// Keeps error codes and case names while hiding server URLs, host names and IP addresses from
+/// user-visible alert text. Raw values belong in the private diagnostic log, never in a dialog.
+public func popopxSanitizeUserErrorText(_ text: String) -> String {
+    var result = text
+    result = popopxRedactMatches(result, pattern: "(?i)\\b(?:https?|smp|xftp|ntf|relay|wss?|ftp)://[^\\s\"'<>]+")
+    result = popopxRedactMatches(result, pattern: "(?i)\\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?:\\d+")
+    // Domains without a port need a recognised TLD so Swift enum dumps such as
+    // `POPOPXChat.ChatErrorType.contact(...)` keep their diagnostic case names.
+    result = popopxRedactMatches(
+        result,
+        pattern: "(?i)\\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:[a-z]{2}|com|net|org|info|biz|app|dev|cloud|xyz|online|site|tech|store|shop|host|space|live|world|today|email|link|top|club|icu|vip|pro|name|work|wiki|blog|page|zone|network|systems|services|solutions|support|media|news|group|global|team|life|invalid|local|test|example|onion|arpa)\\b"
+    )
+    result = popopxRedactMatches(result, pattern: "\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b(?::\\d+)?")
+    result = popopxRedactMatches(result, pattern: "(?i)\\[[0-9a-f:]{2,}\\]")
+    return result
+}
+
+private func popopxRedactMatches(_ text: String, pattern: String) -> String {
+    guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+    let range = NSRange(text.startIndex..<text.endIndex, in: text)
+    return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "<server>")
 }
 
 public enum DBMigrationResult: Decodable, Equatable {

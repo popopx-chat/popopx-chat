@@ -277,11 +277,19 @@ struct PopopxDiscoverView: View {
 
             PopopxDiscoverOfficialShelf(
                 serviceReady: chatModel.chatRunning == true,
-                onGuide: { ChatModel.shared.appOpenUrl = popopxTeamURL },
+                onGuide: {
+                    if let url = PopopxOfficialLinks.teamURL {
+                        ChatModel.shared.appOpenUrl = url
+                    } else {
+                        PopopxOfficialLinks.showUnavailableAlert()
+                    }
+                },
                 onTools: { showsPrivateTools = true },
                 onChannel: {
-                    if let url = URL(string: PopopxOfficialConfigLinks.officialConfigChannelURI) {
+                    if let url = PopopxOfficialLinks.officialChannelURL {
                         ChatModel.shared.appOpenUrl = url
+                    } else {
+                        PopopxOfficialLinks.showUnavailableAlert()
                     }
                 }
             )
@@ -1059,10 +1067,11 @@ struct PopopxDiscoverAssistantEntry: View {
 
 // MARK: - Official shelf
 
-/// The three official entries pinned at the top of the plaza. They are not Mac-node services: each one
-/// is a real address the fork operates, so the shelf carries the "official · zero retention" badge and
-/// nothing on it is a placeholder. When the encrypted service is still starting, the shelf says so in
-/// one quiet line and leaves every entry tappable — the app's connect sheet opens once the core is up.
+/// The three official entries pinned at the top of the plaza. Production builds carry the real
+/// addresses; a build without them has `*.invalid` placeholders, and those rows answer with a
+/// pending state instead of dialling the placeholder. When the encrypted service is still starting,
+/// the shelf says so in one quiet line and leaves every entry tappable — the app's connect sheet
+/// opens once the core is up.
 struct PopopxDiscoverOfficialShelf: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1561,7 +1570,8 @@ extension PopopxNodeServiceId {
 }
 
 extension DiscoverCopy {
-    // The official shelf pinned above the money shelves. All three entries are real addresses.
+    // The official shelf pinned above the money shelves. Production builds inject the real
+    // addresses; the tracked fallback remains a guarded placeholder.
     static let officialShelfTitle = NSLocalizedString("Official picks", comment: "discover official shelf")
     static let officialBadge = NSLocalizedString("Official · Zero retention", comment: "discover official shelf badge")
     static let officialGuideTitle = NSLocalizedString("POPOPX Guide & Support", comment: "discover official shelf")

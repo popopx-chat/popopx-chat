@@ -7574,3 +7574,6 @@ server test failure */
 "Exporting…" = "Exportuji…";
 "Unable to export video." = "Video se nepodařilo exportovat.";
 "Unable to prepare media. Please try again." = "Média se nepodařilo připravit. Zkuste to prosím znovu.";
+"Official service" = "Oficiální služba";
+"This official service is being connected. Please check back later." = "Tato oficiální služba se právě připojuje. Zkontrolujte to prosím později.";
+"Unable to connect right now. Please try again later." = "Nyní se nelze připojit. Zkuste to prosím později znovu.";

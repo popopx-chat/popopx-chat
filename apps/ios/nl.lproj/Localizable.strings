@@ -9889,3 +9889,6 @@ server test failure */
 "Exporting…" = "Exporteren…";
 "Unable to export video." = "Kan video niet exporteren.";
 "Unable to prepare media. Please try again." = "Kan media niet voorbereiden. Probeer het opnieuw.";
+"Official service" = "Officiële service";
+"This official service is being connected. Please check back later." = "Deze officiële service wordt momenteel verbonden. Kom later terug.";
+"Unable to connect right now. Please try again later." = "Kan nu geen verbinding maken. Probeer het later opnieuw.";

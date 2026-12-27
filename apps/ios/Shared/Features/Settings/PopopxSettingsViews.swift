@@ -874,9 +874,13 @@ struct PopopxHelpView: View {
     /// (same convention as old SettingsView.swift:516-523; `popopxTeamURL` is at SettingsView.swift:23).
     /// It moved here along with the parked row above; this page is pushed onto the stack, so `dismiss()` now pops this page.
     private func askTeam() {
+        guard let url = PopopxOfficialLinks.teamURL else {
+            PopopxOfficialLinks.showUnavailableAlert()
+            return
+        }
         dismiss()
         DispatchQueue.main.async {
-            chatModel.appOpenUrl = popopxTeamURL
+            chatModel.appOpenUrl = url
         }
     }
 }

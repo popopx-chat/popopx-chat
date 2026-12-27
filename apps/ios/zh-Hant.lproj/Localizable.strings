@@ -10918,3 +10918,6 @@ alert title */
 "Exporting…" = "匯出中…";
 "Unable to export video." = "無法匯出影片。";
 "Unable to prepare media. Please try again." = "無法準備媒體，請再試一次。";
+"Official service" = "官方服務";
+"This official service is being connected. Please check back later." = "該官方服務正在接入中，請稍後關注";
+"Unable to connect right now. Please try again later." = "暫時無法連線，請稍後再試。";

@@ -4754,9 +4754,9 @@ public enum SndError: Decodable, Hashable {
         case .quota: NSLocalizedString("Capacity exceeded - recipient did not receive previously sent messages.", comment: "snd error text")
         case .expired: NSLocalizedString("Network issues - message expired after many attempts to send it.", comment: "snd error text")
         case let .relay(srvError): String.localizedStringWithFormat(NSLocalizedString("Destination server error: %@", comment: "snd error text"), srvError.errorInfo)
-        case let .proxy(proxyServer, srvError): String.localizedStringWithFormat(NSLocalizedString("Forwarding server: %@\nError: %@", comment: "snd error text"), proxyServer, srvError.errorInfo)
-        case let .proxyRelay(proxyServer, srvError): String.localizedStringWithFormat(NSLocalizedString("Forwarding server: %@\nDestination server error: %@", comment: "snd error text"), proxyServer, srvError.errorInfo)
-        case let .other(sndError): String.localizedStringWithFormat(NSLocalizedString("Error: %@", comment: "snd error text"), sndError)
+        case let .proxy(_, srvError): String.localizedStringWithFormat(NSLocalizedString("Error: %@", comment: "snd error text"), srvError.errorInfo)
+        case let .proxyRelay(_, srvError): String.localizedStringWithFormat(NSLocalizedString("Destination server error: %@", comment: "snd error text"), srvError.errorInfo)
+        case let .other(sndError): String.localizedStringWithFormat(NSLocalizedString("Error: %@", comment: "snd error text"), popopxSanitizeUserErrorText(sndError))
         }
     }
 }
@@ -4778,7 +4778,7 @@ public enum SrvError: Decodable, Hashable {
         switch self {
         case .host: NSLocalizedString("Server address is incompatible with network settings.", comment: "srv error text.")
         case .version: NSLocalizedString("Server version is incompatible with network settings.", comment: "srv error text")
-        case let .other(srvError): srvError
+        case let .other(srvError): popopxSanitizeUserErrorText(srvError)
         }
     }
 }
@@ -5503,7 +5503,7 @@ public enum FileError: Decodable, Equatable, Hashable {
         case let .blocked(_, info): String.localizedStringWithFormat(NSLocalizedString("File is blocked by server operator:\n%@.", comment: "file error text"), info.reason.text)
         case .noFile: NSLocalizedString("File not found - most likely file was deleted or cancelled.", comment: "file error text")
         case let .relay(srvError): String.localizedStringWithFormat(NSLocalizedString("File server error: %@", comment: "file error text"), srvError.errorInfo)
-        case let .other(fileError): String.localizedStringWithFormat(NSLocalizedString("Error: %@", comment: "file error text"), fileError)
+        case let .other(fileError): String.localizedStringWithFormat(NSLocalizedString("Error: %@", comment: "file error text"), popopxSanitizeUserErrorText(fileError))
         }
     }
 

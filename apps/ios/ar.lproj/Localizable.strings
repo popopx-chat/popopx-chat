@@ -5897,3 +5897,6 @@
 "Exporting…" = "جارٍ التصدير…";
 "Unable to export video." = "تعذّر تصدير الفيديو.";
 "Unable to prepare media. Please try again." = "تعذّر تجهيز الوسائط. يُرجى المحاولة مرة أخرى.";
+"Official service" = "خدمة رسمية";
+"This official service is being connected. Please check back later." = "يجري توصيل هذه الخدمة الرسمية. يُرجى المتابعة لاحقًا.";
+"Unable to connect right now. Please try again later." = "تعذّر الاتصال الآن. يُرجى المحاولة مرة أخرى لاحقًا.";
