@@ -369,14 +369,36 @@ enum PopopxMediaEngineCore {
     // MARK: Images
 
     static func imageResult(_ source: URL, _ preset: PopopxImageQualityPreset) throws -> URL {
+        try metadataFreeImageResult(
+            source,
+            maxDimension: preset.maxDimensionInPixels,
+            quality: preset.jpegQuality
+        )
+    }
+
+    /// Re-encodes the first frame through ImageIO without any metadata dictionary, so EXIF and GPS
+    /// are absent by construction. `maxDimension == nil` keeps the source pixel dimensions (原图).
+    static func metadataFreeImageResult(_ source: URL, maxDimension: Int?, quality: Double) throws -> URL {
         guard let sourceImage = openImageSource(source) else {
             throw PopopxMediaEngineError.unreadable(source)
+        }
+        let targetMax: Int
+        if let maxDimension {
+            targetMax = max(1, maxDimension)
+        } else {
+            let properties = CGImageSourceCopyPropertiesAtIndex(sourceImage, 0, nil) as? [CFString: Any]
+            let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+            let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+            guard width > 0, height > 0 else {
+                throw PopopxMediaEngineError.imageDecodeFailed
+            }
+            targetMax = max(width, height)
         }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: preset.maxDimensionInPixels,
+            kCGImageSourceThumbnailMaxPixelSize: targetMax,
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(sourceImage, 0, options as CFDictionary) else {
             throw PopopxMediaEngineError.imageDecodeFailed
@@ -390,13 +412,21 @@ enum PopopxMediaEngineCore {
         ) else {
             throw PopopxMediaEngineError.imageEncodeFailed
         }
-        // No metadata dictionary is passed to the destination, so the JPEG
-        // carries no EXIF, GPS, camera model or author entry.
-        let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: preset.jpegQuality]
+        // No metadata dictionary is passed to the destination, but ImageIO still
+        // synthesizes a minimal EXIF block (dimensions and color space). Strip the
+        // EXIF/IPTC/comment segments and PNG text/eXIf chunks afterwards so the
+        // encoded file carries no EXIF or GPS residue at all.
+        let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: quality]
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else {
             try? FileManager.default.removeItem(at: output)
             throw PopopxMediaEngineError.imageEncodeFailed
+        }
+        do {
+            try PopopxImageMetadataStripper.strip(at: output)
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            throw error
         }
         return output
     }
@@ -722,6 +752,101 @@ enum PopopxMediaEngineCore {
             try? FileManager.default.removeItem(at: destination)
             return .failure(PopopxMediaEngineCopy.unpackFailed())
         }
+    }
+}
+
+// MARK: - Metadata stripper
+
+/// Re-encoded files still get a synthesized EXIF block from ImageIO. This removes
+/// metadata segments/chunks from the finished bytes (fail closed on parse errors).
+enum PopopxImageMetadataStripper {
+    private static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    private static let droppedJPEGMarkers: Set<UInt8> = [0xE1, 0xED, 0xFE]
+    private static let droppedPNGChunks: Set<String> = ["eXIf", "tEXt", "zTXt", "iTXt", "tIME"]
+
+    static func strip(at url: URL) throws {
+        do {
+            let data = try Data(contentsOf: url)
+            let bytes = [UInt8](data)
+            let stripped: [UInt8]
+            if bytes.count >= 2, bytes[0] == 0xFF, bytes[1] == 0xD8 {
+                stripped = try stripJPEG(bytes)
+            } else if bytes.count >= 8, Array(bytes[0..<8]) == pngSignature {
+                stripped = try stripPNG(bytes)
+            } else {
+                return
+            }
+            try Data(stripped).write(to: url, options: .atomic)
+        } catch let error as PopopxMediaEngineError {
+            throw error
+        } catch {
+            throw PopopxMediaEngineError.imageEncodeFailed
+        }
+    }
+
+    private static func stripJPEG(_ bytes: [UInt8]) throws -> [UInt8] {
+        guard bytes.count >= 4 else { throw PopopxMediaEngineError.imageEncodeFailed }
+        var out: [UInt8] = [0xFF, 0xD8]
+        var index = 2
+        while index < bytes.count {
+            let markerStart = index
+            guard bytes[index] == 0xFF else { throw PopopxMediaEngineError.imageEncodeFailed }
+            while index < bytes.count, bytes[index] == 0xFF { index += 1 }
+            guard index < bytes.count else { throw PopopxMediaEngineError.imageEncodeFailed }
+            let marker = bytes[index]
+            index += 1
+            if marker == 0xD9 {
+                out.append(contentsOf: bytes[markerStart..<index])
+                return out
+            }
+            if marker == 0xD8 || marker == 0x01 || (0xD0...0xD7).contains(marker) {
+                out.append(contentsOf: bytes[markerStart..<index])
+                continue
+            }
+            guard index + 2 <= bytes.count else { throw PopopxMediaEngineError.imageEncodeFailed }
+            let length = Int(bytes[index]) << 8 | Int(bytes[index + 1])
+            guard length >= 2, index + length <= bytes.count else {
+                throw PopopxMediaEngineError.imageEncodeFailed
+            }
+            if marker == 0xDA {
+                out.append(contentsOf: bytes[markerStart...])
+                return out
+            }
+            let segmentEnd = index + length
+            if !droppedJPEGMarkers.contains(marker) {
+                out.append(contentsOf: bytes[markerStart..<segmentEnd])
+            }
+            index = segmentEnd
+        }
+        throw PopopxMediaEngineError.imageEncodeFailed
+    }
+
+    private static func stripPNG(_ bytes: [UInt8]) throws -> [UInt8] {
+        guard bytes.count >= 8, Array(bytes[0..<8]) == pngSignature else {
+            throw PopopxMediaEngineError.imageEncodeFailed
+        }
+        var out = Array(bytes[0..<8])
+        var index = 8
+        while index + 8 <= bytes.count {
+            let length = Int(bytes[index]) << 24
+                | Int(bytes[index + 1]) << 16
+                | Int(bytes[index + 2]) << 8
+                | Int(bytes[index + 3])
+            let chunkEnd = index + 8 + length + 4
+            guard length >= 0, chunkEnd <= bytes.count else {
+                throw PopopxMediaEngineError.imageEncodeFailed
+            }
+            let type = String(decoding: bytes[(index + 4)..<(index + 8)], as: UTF8.self)
+            if !droppedPNGChunks.contains(type) {
+                out.append(contentsOf: bytes[index..<chunkEnd])
+            }
+            index = chunkEnd
+            if type == "IEND" {
+                guard index == bytes.count else { throw PopopxMediaEngineError.imageEncodeFailed }
+                return out
+            }
+        }
+        throw PopopxMediaEngineError.imageEncodeFailed
     }
 }
 

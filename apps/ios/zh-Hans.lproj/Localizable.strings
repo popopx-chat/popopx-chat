@@ -11284,3 +11284,23 @@ alert title */
 "A Compute Credits gift card you sent" = "你发送了一张算力点礼品卡";
 "A Compute Credits red packet sent by the other person" = "对方发来的一个算力点红包";
 "A Compute Credits red packet you sent" = "你发送了一个算力点红包";
+
+/* Media pre-send preview and lightweight editor */
+"Live" = "实况";
+"Full Image" = "原图";
+"Undo" = "撤销";
+"Crop" = "裁剪";
+"Doodle" = "涂鸦";
+"Mosaic" = "马赛克";
+"Add Text" = "添加文字";
+"Gaussian" = "高斯";
+"Pixelate" = "像素块";
+"Free" = "自由";
+"1:1" = "1:1";
+"4:3" = "4:3";
+"16:9" = "16:9";
+"Rotate" = "旋转";
+"Trim" = "修剪";
+"Exporting…" = "导出中…";
+"Unable to export video." = "无法导出视频。";
+"Unable to prepare media. Please try again." = "无法准备媒体，请重试。";

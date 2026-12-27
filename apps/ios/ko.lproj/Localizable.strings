@@ -5875,3 +5875,23 @@
 "A Compute Credits gift card you sent" = "내가 보낸 컴퓨트 크레딧 기프트 카드";
 "A Compute Credits red packet sent by the other person" = "상대방이 보낸 컴퓨트 크레딧 빨간 봉투";
 "A Compute Credits red packet you sent" = "내가 보낸 컴퓨트 크레딧 빨간 봉투";
+
+/* Media pre-send preview and lightweight editor */
+"Live" = "라이브";
+"Full Image" = "원본 이미지";
+"Undo" = "되돌리기";
+"Crop" = "자르기";
+"Doodle" = "그리기";
+"Mosaic" = "모자이크";
+"Add Text" = "텍스트 추가";
+"Gaussian" = "가우시안";
+"Pixelate" = "픽셀화";
+"Free" = "자유";
+"1:1" = "1:1";
+"4:3" = "4:3";
+"16:9" = "16:9";
+"Rotate" = "회전";
+"Trim" = "다듬기";
+"Exporting…" = "내보내는 중…";
+"Unable to export video." = "동영상을 내보낼 수 없습니다.";
+"Unable to prepare media. Please try again." = "미디어를 준비할 수 없습니다. 다시 시도해 주세요.";

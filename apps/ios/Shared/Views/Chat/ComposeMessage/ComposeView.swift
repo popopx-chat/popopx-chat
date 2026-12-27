@@ -507,6 +507,11 @@ struct ComposeView: View {
     @State private var showMediaPicker = false
     @State private var showTakePhoto = false
     @State var chosenMedia: [UploadContent] = []
+    @State private var popopxPreviewSession: PopopxMediaPreviewSession?
+    @State private var popopxPendingLibraryMedia: [PopopxPickedMedia] = []
+    @State private var popopxPendingCameraImage: UIImage?
+    @State private var popopxCameraScratchMedia: [UploadContent] = []
+    @State private var popopxPendingPreviewTempURLs: [URL] = []
     @State private var showFileImporter = false
     /// The task whose signed stop was just delivered. The receipt message lands in the list right
     /// away, so without this window the stop key would be replaced before its checkmark could be
@@ -860,21 +865,36 @@ struct ComposeView: View {
                 showFileImporter = true
             }
         }
-        .fullScreenCover(isPresented: $showTakePhoto) {
+        .fullScreenCover(isPresented: $showTakePhoto, onDismiss: { popopxPresentPendingCameraPreview() }) {
             ZStack {
                 Color.black.edgesIgnoringSafeArea(.all)
-                CameraImageListPicker(images: $chosenMedia)
+                CameraImageListPicker(images: $popopxCameraScratchMedia, onCaptured: { image in
+                    popopxPendingCameraImage = image
+                })
             }
         }
-        .sheet(isPresented: $showMediaPicker) {
-            LibraryMediaListPicker(addMedia: addMediaContent, selectionLimit: 10, finishedPreprocessing: finishedPreprocessingMediaContent) { itemsSelected in
-                await MainActor.run {
-                    showMediaPicker = false
-                    if itemsSelected {
-                        composeState = composeState.copy(preview: .mediaPreviews(mediaPreviews: []))
+        .fullScreenCover(item: $popopxPreviewSession) { session in
+            MediaPreSendPreviewView(
+                items: session.items,
+                onCancel: { popopxPreviewSession = nil },
+                onSend: { prepared in
+                    popopxPreviewSession = nil
+                    Task { @MainActor in
+                        await popopxSendPreparedMedia(prepared)
                     }
                 }
-            }
+            )
+        }
+        .sheet(isPresented: $showMediaPicker, onDismiss: { popopxPresentPendingLibraryPreview() }) {
+            PopopxMediaLibraryPicker(
+                selectionLimit: 10,
+                onPicked: { picked in
+                    popopxPendingLibraryMedia = picked
+                    showMediaPicker = false
+                },
+                onCancel: { showMediaPicker = false }
+            )
+            .ignoresSafeArea()
         }
         .sheet(isPresented: $showLocationPicker) {
             // The picker only picks coordinates; whether to send and which channel to take belong here: it does not even know `chat`.
@@ -2565,6 +2585,92 @@ struct ComposeView: View {
         }
     }
 
+    private func popopxPresentPendingLibraryPreview() {
+        let picked = popopxPendingLibraryMedia
+        popopxPendingLibraryMedia = []
+        guard !picked.isEmpty else { return }
+        let items = picked.map { PopopxMediaPreviewItem(picked: $0) }
+        DispatchQueue.main.async {
+            popopxPreviewSession = PopopxMediaPreviewSession(items: items)
+        }
+    }
+
+    private func popopxPresentPendingCameraPreview() {
+        guard let image = popopxPendingCameraImage else { return }
+        popopxPendingCameraImage = nil
+        popopxCameraScratchMedia = []
+        let item = PopopxMediaPreviewItem(
+            picked: PopopxPickedMedia(content: .simpleImage(image: image), isLivePhoto: false)
+        )
+        DispatchQueue.main.async {
+            popopxPreviewSession = PopopxMediaPreviewSession(items: [item])
+        }
+    }
+
+    /// Sends the batch prepared in `MediaPreSendPreviewView`. The sanitized/edited files are already in
+    /// the temporary edit directory; bypass entries are cached as passthrough so the existing engine
+    /// does not recompress them (or undo 原图). Everything else still goes through the response pipeline.
+    @MainActor
+    private func popopxSendPreparedMedia(_ prepared: [PopopxPreparedSendMedia]) async {
+        guard !prepared.isEmpty else { return }
+        let tempURLs = Array(Set(prepared.flatMap(\.tempURLs)))
+        popopxPendingPreviewTempURLs = tempURLs
+        var media: [(String, UploadContent)] = []
+        for entry in prepared {
+            if let image = await entry.content.imagePreview() {
+                media.append((image, entry.content))
+            }
+        }
+        guard media.count == prepared.count else {
+            popopxRemovePreviewTempURLs(tempURLs)
+            popopxPendingPreviewTempURLs = []
+            return
+        }
+        let memberCount = popopxAttachmentMemberCount
+        let settings = PopopxMediaCompressionSettings.shared
+        var cache: [URL: PopopxOutgoingAttachment] = [:]
+        for entry in prepared where entry.bypassCompression {
+            guard let url = popopxAttachmentURL(entry.content) else { continue }
+            let kind: PopopxAttachmentKind
+            switch entry.content {
+            case .imageFile:
+                kind = .image
+            case .video:
+                kind = .video
+            default:
+                continue
+            }
+            let bytes = PopopxMediaEngineCore.fileSize(of: url)
+            let blocked = settings.appliesToGroup(memberCount: memberCount) && bytes > settings.sizeCeiling
+            cache[url] = PopopxOutgoingAttachment.passthrough(
+                url,
+                kind: kind,
+                bytes: bytes,
+                blocked: blocked,
+                engineRan: true
+            )
+        }
+        popopxDropPreparedMedia(replacing: cache)
+        popopxPreparedMedia = cache
+        composeState = composeState.copy(preview: .mediaPreviews(mediaPreviews: media))
+        _ = await sendMessageAsync(nil, live: false, ttl: nil)
+        var stillDrafting = false
+        if case let .mediaPreviews(remaining) = composeState.preview, !remaining.isEmpty {
+            stillDrafting = true
+        }
+        if !stillDrafting {
+            popopxRemovePreviewTempURLs(tempURLs)
+            popopxPendingPreviewTempURLs = []
+        }
+    }
+
+    private func popopxRemovePreviewTempURLs(_ urls: [URL]) {
+        for url in Set(urls) {
+            PopopxMediaEditStorage.remove(url)
+            ChatModel.shared.filesToDelete.remove(url)
+        }
+    }
+
     // Spec: spec/client/compose.md#sendLiveMessage
     private func sendLiveMessage() async {
         // Live messages are server traffic too: refused here as well so a blocked start does not
@@ -2647,6 +2753,11 @@ struct ComposeView: View {
         composeState = composeState.copy(
             preview: remaining.isEmpty ? .noPreview : .mediaPreviews(mediaPreviews: remaining)
         )
+        if remaining.isEmpty {
+            let pending = popopxPendingPreviewTempURLs
+            popopxPendingPreviewTempURLs = []
+            popopxRemovePreviewTempURLs(pending)
+        }
         PopopxHaptics.impact(.light)
     }
 
@@ -3304,6 +3415,9 @@ struct ComposeView: View {
         }
         chosenMedia = []
         popopxPreparedMedia = [:]
+        let previewTempURLs = popopxPendingPreviewTempURLs
+        popopxPendingPreviewTempURLs = []
+        popopxRemovePreviewTempURLs(previewTempURLs)
         audioRecorder = nil
         voiceMessageRecordingTime = nil
         startingRecording = false

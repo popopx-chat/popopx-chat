@@ -10972,3 +10972,23 @@ alert title */
 "A Compute Credits gift card you sent" = "Un buono regalo Compute Credits inviato da te";
 "A Compute Credits red packet sent by the other person" = "Una busta rossa di Compute Credits inviata dall'altra persona";
 "A Compute Credits red packet you sent" = "Una busta rossa di Compute Credits inviata da te";
+
+/* Media pre-send preview and lightweight editor */
+"Live" = "Live";
+"Full Image" = "Immagine originale";
+"Undo" = "Annulla";
+"Crop" = "Ritaglia";
+"Doodle" = "Disegna";
+"Mosaic" = "Mosaico";
+"Add Text" = "Aggiungi testo";
+"Gaussian" = "Gaussiano";
+"Pixelate" = "Pixelizza";
+"Free" = "Libero";
+"1:1" = "1:1";
+"4:3" = "4:3";
+"16:9" = "16:9";
+"Rotate" = "Ruota";
+"Trim" = "Taglia";
+"Exporting…" = "Esportazione…";
+"Unable to export video." = "Impossibile esportare il video.";
+"Unable to prepare media. Please try again." = "Impossibile preparare i contenuti multimediali. Riprova.";

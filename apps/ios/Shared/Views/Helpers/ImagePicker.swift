@@ -171,10 +171,11 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
 
 struct CameraImageListPicker: View {
     @Binding var images: [UploadContent]
+    var onCaptured: ((UIImage) -> Void)? = nil
     @State var image: UIImage?
 
     var body: some View {
-        CameraImagePicker(image: $image)
+        CameraImagePicker(image: $image, onCaptured: onCaptured)
             .onChange(of: image) { _, img in
                 if let img = img {
                     images = [UploadContent.simpleImage(image: img)]
@@ -188,6 +189,7 @@ struct CameraImageListPicker: View {
 struct CameraImagePicker: UIViewControllerRepresentable {
     @Environment(\.presentationMode) var presentationMode
     @Binding var image: UIImage?
+    var onCaptured: ((UIImage) -> Void)? = nil
 
     class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
         let parent: CameraImagePicker
@@ -200,6 +202,7 @@ struct CameraImagePicker: UIViewControllerRepresentable {
                                    didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
             if let uiImage = info[.originalImage] as? UIImage {
                 parent.image = uiImage
+                parent.onCaptured?(uiImage)
             }
             parent.presentationMode.wrappedValue.dismiss()
         }

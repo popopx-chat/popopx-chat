@@ -10870,3 +10870,23 @@ alert title */
 "A Compute Credits gift card you sent" = "Подарочная карта с вычислительными баллами, отправленная вами";
 "A Compute Credits red packet sent by the other person" = "Красный конверт с вычислительными баллами, отправленный другим человеком";
 "A Compute Credits red packet you sent" = "Красный конверт с вычислительными баллами, отправленный вами";
+
+/* Media pre-send preview and lightweight editor */
+"Live" = "Live";
+"Full Image" = "Оригинал";
+"Undo" = "Шаг назад";
+"Crop" = "Обрезать";
+"Doodle" = "Рисование";
+"Mosaic" = "Мозаика";
+"Add Text" = "Добавить текст";
+"Gaussian" = "Гауссово";
+"Pixelate" = "Пикселизация";
+"Free" = "Свободно";
+"1:1" = "1:1";
+"4:3" = "4:3";
+"16:9" = "16:9";
+"Rotate" = "Повернуть";
+"Trim" = "Подрезать";
+"Exporting…" = "Экспорт…";
+"Unable to export video." = "Не удалось экспортировать видео.";
+"Unable to prepare media. Please try again." = "Не удалось подготовить медиафайлы. Попробуйте ещё раз.";
