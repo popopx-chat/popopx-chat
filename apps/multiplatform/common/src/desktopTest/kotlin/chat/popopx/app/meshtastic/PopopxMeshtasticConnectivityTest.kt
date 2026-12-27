@@ -77,4 +77,48 @@ class PopopxMeshtasticConnectivityTest {
     assertTrue(local.bridgeActive)
     assertTrue(local.showInStatusCapsule)
   }
+
+  @Test
+  fun activeChannelAndRadioBusyTrackCapsuleVisibility() {
+    val cabin = popopxMeshtasticConnectivity(
+      router = TransportRouterState(activeChannel = TransportChannel.CABIN_BLE),
+      radio = MeshtasticRadioStatus(state = MeshtasticRadioState.IDLE),
+      cross = PopopxCrossTransportState(),
+    )
+    assertEquals(TransportChannel.CABIN_BLE, cabin.activeChannel)
+    assertFalse(cabin.meshtasticSelected)
+    assertFalse(cabin.radioBusy)
+    assertFalse(cabin.showInStatusCapsule)
+
+    val scanning = popopxMeshtasticConnectivity(
+      router = TransportRouterState(activeChannel = TransportChannel.CABIN_BLE),
+      radio = MeshtasticRadioStatus(state = MeshtasticRadioState.SCANNING),
+      cross = PopopxCrossTransportState(),
+    )
+    assertEquals(TransportChannel.CABIN_BLE, scanning.activeChannel)
+    assertFalse(scanning.meshtasticSelected)
+    assertTrue(scanning.radioBusy)
+    assertTrue(scanning.showInStatusCapsule)
+
+    val connecting = popopxMeshtasticConnectivity(
+      router = TransportRouterState(activeChannel = TransportChannel.CABIN_BLE),
+      radio = MeshtasticRadioStatus(state = MeshtasticRadioState.CONNECTING),
+      cross = PopopxCrossTransportState(),
+    )
+    assertTrue(connecting.radioBusy)
+    assertTrue(connecting.showInStatusCapsule)
+  }
+
+  @Test
+  fun connectedRadioWithoutSelectionStaysOffCapsuleUntilSelected() {
+    val connected = popopxMeshtasticConnectivity(
+      router = TransportRouterState(activeChannel = TransportChannel.INTERNET),
+      radio = MeshtasticRadioStatus(state = MeshtasticRadioState.CONNECTED),
+      cross = PopopxCrossTransportState(),
+    )
+    assertEquals(PopopxMeshtasticConnectivityState.RADIO_CONNECTED, connected.state)
+    assertTrue(connected.radioConnected)
+    assertFalse(connected.meshtasticSelected)
+    assertFalse(connected.showInStatusCapsule)
+  }
 }

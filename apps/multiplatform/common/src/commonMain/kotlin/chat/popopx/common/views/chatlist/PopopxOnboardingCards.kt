@@ -13,7 +13,6 @@ import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,7 +36,6 @@ import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxPrimaryButton
 import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.theme.*
-import chat.popopx.common.views.chat.PopopxMeshtasticChannelDialog
 import chat.popopx.common.views.chat.PopopxMeshtasticGuideDialog
 import chat.popopx.common.views.chat.rememberPopopxMeshtasticChatState
 import chat.popopx.common.views.helpers.AppBarTitle
@@ -48,6 +46,7 @@ import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.tabs.PopopxTab
 import chat.popopx.common.views.tabs.PopopxTabRouter
 import chat.popopx.common.views.usersettings.showPopopxMeshtasticSettings
+import chat.popopx.meshtastic.TransportChannel
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.StringResource
@@ -446,7 +445,6 @@ internal fun PopopxConnectivityExplainer(close: () -> Unit) {
   val status = rememberPopopxMessagesStatus()
   val chatState = rememberPopopxMeshtasticChatState(null)
   val runtime = PopopxMeshtasticRuntime.shared
-  var showChannelDialog by rememberSaveable { mutableStateOf(false) }
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.connectivity_explainer_title))
     Column(
@@ -455,11 +453,7 @@ internal fun PopopxConnectivityExplainer(close: () -> Unit) {
     ) {
       PopopxCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-          val look = if (status.meshtastic.showInStatusCapsule) {
-            popopxMeshtasticPill(status.meshtastic)
-          } else {
-            popopxNetworkPill(status.network, labelled = true)
-          }
+          val look = popopxChannelPill(status)
           Box(
             Modifier
               .size(38.dp)
@@ -483,7 +477,7 @@ internal fun PopopxConnectivityExplainer(close: () -> Unit) {
       PopopxCard {
         ExplainerMeshtasticRow(
           connectivity = status.meshtastic,
-          onClick = { showChannelDialog = true },
+          onClick = { runtime.selectChannel(TransportChannel.MESHTASTIC) },
         )
         if (status.meshtastic.bridgeActive) {
           PopopxMeshtasticBridgeBanner(
@@ -521,25 +515,6 @@ internal fun PopopxConnectivityExplainer(close: () -> Unit) {
       )
       SectionBottomSpacer()
     }
-  }
-  if (showChannelDialog) {
-    PopopxMeshtasticChannelDialog(
-      state = chatState,
-      onDismiss = { showChannelDialog = false },
-      onSelectAuto = {
-        showChannelDialog = false
-        runtime.resetChannelToAuto()
-      },
-      onSelectChannel = { channel ->
-        showChannelDialog = false
-        runtime.selectChannel(channel)
-      },
-      onOpenSettings = {
-        showChannelDialog = false
-        close()
-        showPopopxMeshtasticSettings()
-      },
-    )
   }
   if (chatState.router.meshtasticGuideRequired) {
     PopopxMeshtasticGuideDialog(
@@ -693,13 +668,8 @@ private fun ExplainerModeRow(icon: ImageResource, tint: androidx.compose.ui.grap
 @Composable
 fun PopopxChatConnectivityStrip(modifier: Modifier = Modifier) {
   val status = rememberPopopxMessagesStatus()
-  val meshtasticCapsule = status.meshtastic.showInStatusCapsule
-  if (!meshtasticCapsule && status.network is PopopxNetworkTier.Unknown) return
-  val network = if (meshtasticCapsule) {
-    popopxMeshtasticPill(status.meshtastic)
-  } else {
-    popopxNetworkPill(status.network, labelled = true)
-  }
+  if (!status.meshtastic.showInStatusCapsule && status.network is PopopxNetworkTier.Unknown) return
+  val network = popopxChannelPill(status)
   Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
     Row(
       Modifier

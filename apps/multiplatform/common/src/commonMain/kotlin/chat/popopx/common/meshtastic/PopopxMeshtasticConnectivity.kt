@@ -14,15 +14,23 @@ enum class PopopxMeshtasticConnectivityState {
 data class PopopxMeshtasticConnectivity(
   val state: PopopxMeshtasticConnectivityState = PopopxMeshtasticConnectivityState.RADIO_DISCONNECTED,
   val radioState: MeshtasticRadioState = MeshtasticRadioState.IDLE,
-  val meshtasticSelected: Boolean = false,
+  val activeChannel: TransportChannel = TransportChannel.INTERNET,
   val nearbyBridgeActive: Boolean = false,
   val localBridgeActive: Boolean = false,
 ) {
+  val meshtasticSelected: Boolean
+    get() = activeChannel == TransportChannel.MESHTASTIC
+
   val bridgeActive: Boolean
     get() = nearbyBridgeActive || localBridgeActive
 
+  val radioBusy: Boolean
+    get() = radioState == MeshtasticRadioState.SCANNING ||
+      radioState == MeshtasticRadioState.CONNECTING ||
+      radioState == MeshtasticRadioState.RECONNECTING
+
   val showInStatusCapsule: Boolean
-    get() = meshtasticSelected || bridgeActive
+    get() = meshtasticSelected || bridgeActive || radioBusy
 
   val radioConnected: Boolean
     get() = state == PopopxMeshtasticConnectivityState.RADIO_CONNECTED
@@ -44,7 +52,7 @@ fun popopxMeshtasticConnectivity(
   return PopopxMeshtasticConnectivity(
     state = state,
     radioState = radio.state,
-    meshtasticSelected = router.activeChannel == TransportChannel.MESHTASTIC,
+    activeChannel = router.activeChannel,
     nearbyBridgeActive = nearby,
     localBridgeActive = local,
   )

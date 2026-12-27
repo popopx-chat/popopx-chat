@@ -42,6 +42,7 @@ import chat.popopx.common.meshtastic.PopopxMeshtasticConnectivity
 import chat.popopx.common.meshtastic.PopopxMeshtasticConnectivityState
 import chat.popopx.common.meshtastic.PopopxMeshtasticRuntime
 import chat.popopx.common.meshtastic.popopxMeshtasticConnectivity
+import chat.popopx.meshtastic.TransportChannel
 import chat.popopx.common.model.User
 import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
@@ -65,7 +66,6 @@ import chat.popopx.common.ui.theme.PopopxSpace
 import chat.popopx.common.ui.theme.PopopxSuccessInk
 import chat.popopx.common.ui.theme.PopopxSurface
 import chat.popopx.common.ui.theme.PopopxTypeScale
-import chat.popopx.common.ui.theme.PopopxWarningInk
 import chat.popopx.common.ui.theme.liquidglass.LiquidGlassMaterial
 import chat.popopx.common.ui.theme.liquidglass.LiquidGlassTopBar
 import chat.popopx.common.ui.theme.popopxReducedMotion
@@ -439,11 +439,7 @@ internal fun PopopxHomeStatusRow(onBadgeClick: () -> Unit) {
       horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
     ) {
       Box(Modifier.weight(1f)) {
-        if (status.meshtastic.showInStatusCapsule) {
-          PopopxMeshtasticCapsule(status.meshtastic)
-        } else {
-          PopopxRelayCapsule(status.network)
-        }
+        PopopxChannelCapsule(status)
       }
       PopopxBluetoothCapsule(status.radio, fuseOn)
       PopopxDeviceNetworkCapsule(networkInfo)
@@ -583,34 +579,9 @@ private fun PopopxStatusCapsule(
   }
 }
 
-/**
- * `relay` (`PopopxTelemetryHeader.swift:748-758`): green = relay usable, amber = no reading yet, red =
- * the online channel is down or only the mesh answers. "Encrypted · Online" leads with what protects
- * the channel, because a bare "Online" does not say what is online.
- */
 @Composable
-private fun PopopxRelayCapsule(tier: PopopxNetworkTier) {
-  val online = stringResource(MR.strings.status_online_degraded, stringResource(MR.strings.chat_filter_online))
-  val look = when (tier) {
-    PopopxNetworkTier.Online -> StatusLook(MR.images.ic_secure_shield_lock, PopopxSuccessInk, online, false)
-    is PopopxNetworkTier.Degraded ->
-      StatusLook(MR.images.ic_secure_shield_lock, PopopxSuccessInk, stringResource(MR.strings.status_online_degraded, tier.reason), false)
-    PopopxNetworkTier.Unknown -> StatusLook(MR.images.ic_secure_shield_lock, PopopxWarningInk, stringResource(MR.strings.status_connecting), true)
-    is PopopxNetworkTier.MeshOnly -> StatusLook(MR.images.ic_wifi_tethering, PopopxDangerFill, stringResource(MR.strings.status_mesh_nodes, tier.nodes), true)
-    PopopxNetworkTier.Offline -> StatusLook(MR.images.ic_wifi_off, PopopxDangerFill, stringResource(MR.strings.status_offline), false)
-  }
-  PopopxStatusCapsule(
-    icon = look.icon,
-    tint = look.tint,
-    text = look.text,
-    spoken = stringResource(MR.strings.status_network_spoken, look.text),
-    pulsing = look.pulsing
-  )
-}
-
-@Composable
-private fun PopopxMeshtasticCapsule(connectivity: PopopxMeshtasticConnectivity) {
-  val look = popopxMeshtasticPill(connectivity)
+private fun PopopxChannelCapsule(status: PopopxMessagesStatus) {
+  val look = popopxChannelPill(status)
   PopopxStatusCapsule(
     icon = look.icon,
     tint = look.tint,
@@ -694,10 +665,32 @@ private fun PopopxCellularBars(tint: Color) {
   }
 }
 
-private data class StatusLook(val icon: ImageResource, val tint: Color, val text: String, val pulsing: Boolean)
-
 /** The legacy three-way look the connectivity explainer and the desktop strip still read. */
 internal data class PopopxNetworkPill(val icon: ImageResource, val tint: Color, val text: String, val breathing: Boolean)
+
+/** One channel-led capsule for home, the chat strip and the explainer's current-mode card. */
+@Composable
+internal fun popopxChannelPill(status: PopopxMessagesStatus): PopopxNetworkPill {
+  if (status.meshtastic.showInStatusCapsule) return popopxMeshtasticPill(status.meshtastic)
+  val channel = status.meshtastic.activeChannel
+  val cabin = stringResource(MR.strings.popopx_meshtastic_channel_cabin)
+  val internet = stringResource(MR.strings.popopx_meshtastic_channel_internet)
+  return when {
+    channel == TransportChannel.CABIN_BLE && status.network !is PopopxNetworkTier.Unknown ->
+      PopopxNetworkPill(
+        MR.images.ic_wifi_tethering,
+        PopopxMeshInk,
+        cabin,
+        status.network is PopopxNetworkTier.Offline || status.network is PopopxNetworkTier.MeshOnly,
+      )
+    channel == TransportChannel.INTERNET &&
+      (status.network is PopopxNetworkTier.Online || status.network is PopopxNetworkTier.Degraded) ->
+      PopopxNetworkPill(MR.images.ic_secure_shield_lock, PopopxSuccessInk, internet, false)
+    status.network is PopopxNetworkTier.MeshOnly ->
+      PopopxNetworkPill(MR.images.ic_wifi_tethering, PopopxMeshInk, cabin, true)
+    else -> popopxNetworkPill(status.network, labelled = true)
+  }
+}
 
 @Composable
 internal fun popopxNetworkPill(tier: PopopxNetworkTier, labelled: Boolean): PopopxNetworkPill = when (tier) {
@@ -714,17 +707,24 @@ internal fun popopxMeshtasticPill(connectivity: PopopxMeshtasticConnectivity): P
   val text = when {
     connectivity.bridgeActive ->
       "$label · ${stringResource(MR.strings.popopx_meshtastic_capsule_bridge)}"
+    connectivity.radioBusy ->
+      "$label · ${stringResource(MR.strings.popopx_meshtastic_connecting)}"
     connectivity.state == PopopxMeshtasticConnectivityState.RADIO_CONNECTED ->
       "$label · ${stringResource(MR.strings.popopx_meshtastic_connected)}"
     else ->
       "$label · ${stringResource(MR.strings.popopx_meshtastic_radio_disconnected)}"
   }
   val tint = when {
-    connectivity.bridgeActive -> PopopxBrand
+    connectivity.bridgeActive || connectivity.radioBusy -> PopopxBrand
     connectivity.state == PopopxMeshtasticConnectivityState.RADIO_CONNECTED -> PopopxSuccessInk
     else -> PopopxDangerFill
   }
-  return PopopxNetworkPill(MR.images.ic_radiowaves_up_forward_4_bar, tint, text, connectivity.bridgeActive)
+  return PopopxNetworkPill(
+    MR.images.ic_radiowaves_up_forward_4_bar,
+    tint,
+    text,
+    connectivity.bridgeActive || connectivity.radioBusy,
+  )
 }
 
 internal sealed interface PopopxNetworkTier {
