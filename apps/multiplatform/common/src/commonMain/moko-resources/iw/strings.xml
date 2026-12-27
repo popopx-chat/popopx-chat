@@ -2232,4 +2232,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">הועבר דרך Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">הועבר דרך LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">נמסר לאינטרנט</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">גישור דרך חבר Bluetooth בקרבת מקום</string>
+  <string name="popopx_meshtastic_capsule_bridge">גשר LoRa מחובר</string>
 </resources>

@@ -5672,4 +5672,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">تمت الإحالة عبر البلوتوث</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">تم التمرير عبر LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">تم التسليم إلى الإنترنت</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">الربط عبر زميل بلوتوث قريب</string>
+  <string name="popopx_meshtastic_capsule_bridge">جسر LoRa متصل</string>
 </resources>

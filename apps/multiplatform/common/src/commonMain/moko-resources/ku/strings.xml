@@ -1235,4 +1235,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Bi Bluetooth hate şandin</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Bi LoRa hate şandin</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Li înternetê hate radest kirin</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Bi hevalek Bluetooth ê nêzîk ve tê girêdan</string>
+  <string name="popopx_meshtastic_capsule_bridge">Pira LoRa hat girêdan</string>
 </resources>

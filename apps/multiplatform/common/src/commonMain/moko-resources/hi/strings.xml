@@ -445,4 +445,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">ब्लूटूथ द्वारा आगे भेजा गया</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">LoRa द्वारा रिले किया गया</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">इंटरनेट पर पहुँचाया गया</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">आस-पास के ब्लूटूथ साथी के माध्यम से ब्रिजिंग</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa ब्रिज कनेक्ट है</string>
 </resources>

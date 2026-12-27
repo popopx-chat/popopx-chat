@@ -2887,4 +2887,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Bluetooth で転送済み</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">LoRa で中継済み</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">インターネットに到達済み</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">近くの Bluetooth 仲間を経由してブリッジ中</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa ブリッジ接続済み</string>
 </resources>

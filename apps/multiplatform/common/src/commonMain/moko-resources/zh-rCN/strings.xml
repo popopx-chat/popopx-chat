@@ -5672,4 +5672,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">蓝牙已转发</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">LoRa 已中继</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">公网已送达</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">附近蓝牙队友桥接中</string>
+  <string name="popopx_meshtastic_capsule_bridge">已接入 LoRa 桥接网络</string>
 </resources>

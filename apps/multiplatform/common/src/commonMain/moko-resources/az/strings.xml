@@ -148,4 +148,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Bluetooth ilə ötürüldü</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">LoRa ilə ötürüldü</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">İnternetə çatdırıldı</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Yaxınlıqdakı Bluetooth komandası ilə körpüləmə</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa körpüsü qoşuldu</string>
 </resources>

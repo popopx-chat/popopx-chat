@@ -2820,4 +2820,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Reenviat per Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Rellevat per LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Lliurat a internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Pontatge mitjançant un company de Bluetooth proper</string>
+  <string name="popopx_meshtastic_capsule_bridge">Pont LoRa connectat</string>
 </resources>

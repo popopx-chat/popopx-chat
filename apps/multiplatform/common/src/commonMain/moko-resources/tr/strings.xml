@@ -3134,4 +3134,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Bluetooth ile iletildi</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">LoRa ile iletildi</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">İnternete ulaştı</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Yakındaki bir Bluetooth takım arkadaşı üzerinden köprüleme</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa köprüsü bağlı</string>
 </resources>

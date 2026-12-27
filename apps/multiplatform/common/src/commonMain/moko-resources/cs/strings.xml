@@ -2837,4 +2837,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Předáno přes Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Předáno přes LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Doručeno na internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Přemostění přes blízkého Bluetooth kolegu</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa most připojen</string>
 </resources>

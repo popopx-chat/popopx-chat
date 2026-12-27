@@ -1601,4 +1601,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Välitetty Bluetoothin kautta</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Välitetty LoRan kautta</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Toimitettu internetiin</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Sillitetään lähellä olevan Bluetooth-tiimikaverin kautta</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa-silta yhdistetty</string>
 </resources>

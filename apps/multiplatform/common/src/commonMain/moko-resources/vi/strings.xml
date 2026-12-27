@@ -2827,4 +2827,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Đã chuyển tiếp qua Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Đã chuyển tiếp qua LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Đã gửi tới internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Đang nối cầu qua đồng đội Bluetooth gần đó</string>
+  <string name="popopx_meshtastic_capsule_bridge">Cầu LoRa đã kết nối</string>
 </resources>

@@ -3020,4 +3020,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Diteruskan melalui Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Diteruskan melalui LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Terkirim ke internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Menjembatani melalui rekan Bluetooth di sekitar</string>
+  <string name="popopx_meshtastic_capsule_bridge">Jembatan LoRa terhubung</string>
 </resources>

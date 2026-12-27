@@ -3212,4 +3212,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Transféré par Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Relayé par LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Livré sur internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Pontage via un coéquipier Bluetooth proche</string>
+  <string name="popopx_meshtastic_capsule_bridge">Pont LoRa connecté</string>
 </resources>

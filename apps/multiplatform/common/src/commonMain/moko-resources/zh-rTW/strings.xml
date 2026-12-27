@@ -3703,4 +3703,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">藍牙已轉發</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">LoRa 已中繼</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">公網已送達</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">附近藍牙隊友橋接中</string>
+  <string name="popopx_meshtastic_capsule_bridge">已接入 LoRa 橋接網路</string>
 </resources>

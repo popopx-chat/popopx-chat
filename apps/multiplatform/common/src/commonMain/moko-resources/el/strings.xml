@@ -2579,4 +2579,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Προωθήθηκε μέσω Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Αναμεταδόθηκε μέσω LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Παραδόθηκε στο internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Γεφύρωση μέσω κοντινού συμπαίκτη Bluetooth</string>
+  <string name="popopx_meshtastic_capsule_bridge">Η γέφυρα LoRa συνδέθηκε</string>
 </resources>

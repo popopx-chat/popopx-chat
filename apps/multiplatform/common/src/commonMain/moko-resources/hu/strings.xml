@@ -3216,4 +3216,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Bluetoothon továbbítva</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">LoRa-n továbbítva</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Kézbesítve az internetre</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Áthidalás közeli Bluetooth-csapattárs révén</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa híd csatlakoztatva</string>
 </resources>

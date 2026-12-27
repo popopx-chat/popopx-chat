@@ -3246,4 +3246,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Передано через Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Передано через LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Доставлено в интернет</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Мост через ближайшего Bluetooth-товарища</string>
+  <string name="popopx_meshtastic_capsule_bridge">Мост LoRa подключён</string>
 </resources>

@@ -49,7 +49,7 @@ class PopopxMeshtasticLocaleStringsTest {
 
     val baseXml = File(dir, "base/strings.xml").readText()
     val base = meshtasticStrings(baseXml)
-    assertEquals(75, base.size, "base must define all 75 Meshtastic keys: ${base.keys}")
+    assertEquals(77, base.size, "base must define all 77 Meshtastic keys: ${base.keys}")
     assertTrue(base.keys.all { it.startsWith("popopx_meshtastic_") })
 
     for (locale in localeDirs) {
@@ -107,6 +107,8 @@ class PopopxMeshtasticLocaleStringsTest {
       "popopx_meshtastic_cross_stage_ble_forwarded" to "蓝牙已转发",
       "popopx_meshtastic_cross_stage_lora_relayed" to "LoRa 已中继",
       "popopx_meshtastic_cross_stage_public_delivered" to "公网已送达",
+      "popopx_meshtastic_status_nearby_bridge" to "附近蓝牙队友桥接中",
+      "popopx_meshtastic_capsule_bridge" to "已接入 LoRa 桥接网络",
     )
     for ((key, value) in expected) {
       assertEquals(value, zh[key], "zh-rCN mismatch for $key")

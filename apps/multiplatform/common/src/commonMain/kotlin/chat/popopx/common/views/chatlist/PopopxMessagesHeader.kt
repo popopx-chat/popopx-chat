@@ -38,6 +38,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxBluetoothState
 import chat.popopx.common.mesh.PopopxMeshKillSwitch
+import chat.popopx.common.meshtastic.PopopxMeshtasticConnectivity
+import chat.popopx.common.meshtastic.PopopxMeshtasticConnectivityState
+import chat.popopx.common.meshtastic.PopopxMeshtasticRuntime
+import chat.popopx.common.meshtastic.popopxMeshtasticConnectivity
 import chat.popopx.common.model.User
 import chat.popopx.common.model.UserNetworkInfo
 import chat.popopx.common.model.UserNetworkType
@@ -425,26 +429,42 @@ internal fun PopopxHomeStatusRow(onBadgeClick: () -> Unit) {
   val status = rememberPopopxMessagesStatus()
   val networkInfo = chatModel.networkInfo.value
   val fuseOn by remember { PopopxMeshKillSwitch.shared.isEnabled }.collectAsState()
-  Row(
-    Modifier
-      .fillMaxWidth()
-      .padding(horizontal = PopopxSpace.m)
-      .padding(vertical = PopopxSpace.xxs),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
-  ) {
-    PopopxRelayCapsule(status.network)
-    Spacer(Modifier.weight(1f).widthIn(min = PopopxSpace.xs))
-    PopopxBluetoothCapsule(status.radio, fuseOn)
-    PopopxDeviceNetworkCapsule(networkInfo)
-    // While the membership is over the dormant dashed ring is replaced by the explicit expired
-    // pill: the ring alone never said why sending was closed, and this one names the state on
-    // sight — "trial expired" or "subscription expired", whichever is this install's story.
-    val phase = rememberPopopxMembershipPhase()
-    if (popopxExpiredHomeBadgeVisible(phase)) {
-      PopopxMembershipExpiredCapsule(phase, onClick = { showPopopxBadgePaywall(notice = true) })
-    } else {
-      PopopxBadgeCapsule(onClick = onBadgeClick, animated = chatModel.chatId.value == null)
+  Column(Modifier.fillMaxWidth()) {
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .padding(horizontal = PopopxSpace.m)
+        .padding(vertical = PopopxSpace.xxs),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)
+    ) {
+      Box(Modifier.weight(1f)) {
+        if (status.meshtastic.showInStatusCapsule) {
+          PopopxMeshtasticCapsule(status.meshtastic)
+        } else {
+          PopopxRelayCapsule(status.network)
+        }
+      }
+      PopopxBluetoothCapsule(status.radio, fuseOn)
+      PopopxDeviceNetworkCapsule(networkInfo)
+      // While the membership is over the dormant dashed ring is replaced by the explicit expired
+      // pill: the ring alone never said why sending was closed, and this one names the state on
+      // sight — "trial expired" or "subscription expired", whichever is this install's story.
+      val phase = rememberPopopxMembershipPhase()
+      if (popopxExpiredHomeBadgeVisible(phase)) {
+        PopopxMembershipExpiredCapsule(phase, onClick = { showPopopxBadgePaywall(notice = true) })
+      } else {
+        PopopxBadgeCapsule(onClick = onBadgeClick, animated = chatModel.chatId.value == null)
+      }
+    }
+    if (status.meshtastic.bridgeActive) {
+      PopopxMeshtasticBridgeBanner(
+        connectivity = status.meshtastic,
+        modifier = Modifier
+          .padding(horizontal = PopopxSpace.m)
+          .padding(bottom = PopopxSpace.xxs),
+        onClick = { showPopopxConnectivityExplainer() },
+      )
     }
   }
 }
@@ -557,7 +577,7 @@ private fun PopopxStatusCapsule(
       )
       if (leading != null) leading() else Icon(painterResource(icon), null, Modifier.size(PopopxSize.iconM), tint = tint)
       if (text != null) {
-        Text(text, style = PopopxTypeScale.micro, color = tint, maxLines = 1)
+        Text(text, style = PopopxTypeScale.micro, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
   }
@@ -585,6 +605,18 @@ private fun PopopxRelayCapsule(tier: PopopxNetworkTier) {
     text = look.text,
     spoken = stringResource(MR.strings.status_network_spoken, look.text),
     pulsing = look.pulsing
+  )
+}
+
+@Composable
+private fun PopopxMeshtasticCapsule(connectivity: PopopxMeshtasticConnectivity) {
+  val look = popopxMeshtasticPill(connectivity)
+  PopopxStatusCapsule(
+    icon = look.icon,
+    tint = look.tint,
+    text = look.text,
+    spoken = look.text,
+    pulsing = look.breathing,
   )
 }
 
@@ -676,6 +708,25 @@ internal fun popopxNetworkPill(tier: PopopxNetworkTier, labelled: Boolean): Popo
   PopopxNetworkTier.Offline -> PopopxNetworkPill(MR.images.ic_wifi_off, MaterialTheme.colors.secondary, stringResource(MR.strings.status_offline), false)
 }
 
+@Composable
+internal fun popopxMeshtasticPill(connectivity: PopopxMeshtasticConnectivity): PopopxNetworkPill {
+  val label = stringResource(MR.strings.popopx_meshtastic_channel_meshtastic)
+  val text = when {
+    connectivity.bridgeActive ->
+      "$label · ${stringResource(MR.strings.popopx_meshtastic_capsule_bridge)}"
+    connectivity.state == PopopxMeshtasticConnectivityState.RADIO_CONNECTED ->
+      "$label · ${stringResource(MR.strings.popopx_meshtastic_connected)}"
+    else ->
+      "$label · ${stringResource(MR.strings.popopx_meshtastic_radio_disconnected)}"
+  }
+  val tint = when {
+    connectivity.bridgeActive -> PopopxBrand
+    connectivity.state == PopopxMeshtasticConnectivityState.RADIO_CONNECTED -> PopopxSuccessInk
+    else -> PopopxDangerFill
+  }
+  return PopopxNetworkPill(MR.images.ic_radiowaves_up_forward_4_bar, tint, text, connectivity.bridgeActive)
+}
+
 internal sealed interface PopopxNetworkTier {
   data object Unknown : PopopxNetworkTier
   data object Online : PopopxNetworkTier
@@ -684,7 +735,11 @@ internal sealed interface PopopxNetworkTier {
   data object Offline : PopopxNetworkTier
 }
 
-internal data class PopopxMessagesStatus(val network: PopopxNetworkTier, val radio: PopopxBluetoothState)
+internal data class PopopxMessagesStatus(
+  val network: PopopxNetworkTier,
+  val radio: PopopxBluetoothState,
+  val meshtastic: PopopxMeshtasticConnectivity = PopopxMeshtasticConnectivity(),
+)
 
 /**
  * `PopopxHeaderSignal.resolve` (:89-109) over the sources this port has. iOS reads an `NWPath` and a
@@ -697,6 +752,10 @@ internal fun rememberPopopxMessagesStatus(): PopopxMessagesStatus {
   val networkInfo = chatModel.networkInfo.value
   var radio by remember { mutableStateOf(PopopxBluetoothState.UNKNOWN) }
   var peers by remember { mutableStateOf(0) }
+  val runtime = PopopxMeshtasticRuntime.shared
+  val router by runtime.routerState.collectAsState()
+  val meshtasticRadio by runtime.radioStatus.collectAsState()
+  val cross by runtime.crossTransportState.collectAsState()
 
   LaunchedEffect(Unit) {
     while (true) {
@@ -708,7 +767,10 @@ internal fun rememberPopopxMessagesStatus(): PopopxMessagesStatus {
     }
   }
 
-  return PopopxMessagesStatus(popopxResolveTier(networkInfo, peers), radio)
+  val meshtastic = remember(router, meshtasticRadio, cross) {
+    popopxMeshtasticConnectivity(router, meshtasticRadio, cross)
+  }
+  return PopopxMessagesStatus(popopxResolveTier(networkInfo, peers), radio, meshtastic)
 }
 
 @Composable

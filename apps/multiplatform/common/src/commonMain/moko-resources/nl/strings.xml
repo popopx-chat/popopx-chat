@@ -2723,4 +2723,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Doorgestuurd via Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Doorgestuurd via LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Afgeleverd op internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Overbruggen via een nabije Bluetooth-teamgenoot</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa-brug verbonden</string>
 </resources>

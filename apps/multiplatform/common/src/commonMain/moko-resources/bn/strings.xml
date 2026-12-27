@@ -191,4 +191,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">ব্লুটুথে ফরওয়ার্ড হয়েছে</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">LoRa-তে রিলে হয়েছে</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">ইন্টারনেটে পৌঁছেছে</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">কাছের ব্লুটুথ সঙ্গীর মাধ্যমে ব্রিজ করা হচ্ছে</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa ব্রিজ সংযুক্ত</string>
 </resources>

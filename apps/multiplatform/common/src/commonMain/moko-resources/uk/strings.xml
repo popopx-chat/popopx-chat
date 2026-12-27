@@ -2968,4 +2968,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Передано через Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Передано через LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Доставлено в інтернет</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Мостування через найближчого Bluetooth-товариша</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa-міст підключено</string>
 </resources>

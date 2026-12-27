@@ -2780,4 +2780,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Pārsūtīts pa Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Pārsūtīts pa LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Piegādāts internetam</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Savienošana, izmantojot tuvumā esošu Bluetooth komandas biedru</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa tilts savienots</string>
 </resources>

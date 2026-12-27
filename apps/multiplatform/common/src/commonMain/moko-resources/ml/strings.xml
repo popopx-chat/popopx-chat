@@ -550,4 +550,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">ബ്ലൂടൂത്ത് വഴി കൈമാറി</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">LoRa വഴി റിലേ ചെയ്തു</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">ഇന്റർനെറ്റിലേക്ക് എത്തിച്ചു</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">അടുത്തുള്ള ബ്ലൂടൂത്ത് സഹപ്രവർത്തകൻ വഴി ബ്രിഡ്ജ് ചെയ്യുന്നു</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa ബ്രിഡ്ജ് കണക്റ്റുചെയ്തു</string>
 </resources>

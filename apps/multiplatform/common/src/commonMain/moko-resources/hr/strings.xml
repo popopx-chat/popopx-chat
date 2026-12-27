@@ -1589,4 +1589,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Proslijeđeno putem Bluetootha</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Proslijeđeno putem LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Dostavljeno na internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Premošćivanje preko obližnjeg Bluetooth kolege</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa most povezan</string>
 </resources>

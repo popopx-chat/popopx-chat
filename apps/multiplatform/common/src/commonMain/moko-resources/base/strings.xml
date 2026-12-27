@@ -6017,4 +6017,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Forwarded by Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Relayed by LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Delivered to the internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Bridging via nearby Bluetooth teammate</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa bridge connected</string>
 </resources>

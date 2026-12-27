@@ -1065,4 +1065,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Videresendt via Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Videresendt via LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Leveret til internettet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Broer via en nærliggende Bluetooth-kollega</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa-broen er tilsluttet</string>
 </resources>

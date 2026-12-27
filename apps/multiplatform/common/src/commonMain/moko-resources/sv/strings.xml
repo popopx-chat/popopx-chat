@@ -148,4 +148,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Vidarebefordrat via Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Vidarebefordrat via LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Levererat till internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Bryggar via en Bluetooth-kollega i närheten</string>
+  <string name="popopx_meshtastic_capsule_bridge">LoRa-bryggan är ansluten</string>
 </resources>

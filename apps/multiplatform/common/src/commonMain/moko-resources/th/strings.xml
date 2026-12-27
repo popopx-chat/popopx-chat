@@ -1434,4 +1434,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">ส่งต่อผ่าน Bluetooth แล้ว</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">ส่งต่อผ่าน LoRa แล้ว</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">ส่งถึงอินเทอร์เน็ตแล้ว</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">บริดจ์ผ่านเพื่อน Bluetooth ใกล้เคียง</string>
+  <string name="popopx_meshtastic_capsule_bridge">บริดจ์ LoRa เชื่อมต่อแล้ว</string>
 </resources>

@@ -2814,4 +2814,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">از طریق بلوتوث ارسال شد</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">از طریق LoRa منتقل شد</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">به اینترنت تحویل شد</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">پل‌زدن از طریق یک هم‌تیمی بلوتوثی نزدیک</string>
+  <string name="popopx_meshtastic_capsule_bridge">پل LoRa متصل است</string>
 </resources>

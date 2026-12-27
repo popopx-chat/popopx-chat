@@ -131,14 +131,21 @@ fun PopopxMeshtasticChatStrip(chatInfo: ChatInfo) {
   val state = rememberPopopxMeshtasticChatState(chatInfo)
   val runtime = PopopxMeshtasticRuntime.shared
   var showChannelDialog by rememberSaveable { mutableStateOf(false) }
+  val displayMeshtastic = state.router.activeChannel == TransportChannel.MESHTASTIC || state.cross.directOfflineBridgeActive
   val activeLabel = stringResource(
-    when (state.router.activeChannel) {
-      TransportChannel.INTERNET -> MR.strings.popopx_meshtastic_channel_internet
-      TransportChannel.CABIN_BLE -> MR.strings.popopx_meshtastic_channel_cabin
-      TransportChannel.MESHTASTIC -> MR.strings.popopx_meshtastic_channel_meshtastic
+    when {
+      displayMeshtastic -> MR.strings.popopx_meshtastic_channel_meshtastic
+      state.router.activeChannel == TransportChannel.INTERNET -> MR.strings.popopx_meshtastic_channel_internet
+      state.router.activeChannel == TransportChannel.CABIN_BLE -> MR.strings.popopx_meshtastic_channel_cabin
+      else -> MR.strings.popopx_meshtastic_channel_meshtastic
     }
   )
   val radioSummary = popopxMeshtasticRadioSummary(state.radio)
+  val bridgeHint = when {
+    state.cross.directOfflineBridgeActive -> stringResource(MR.strings.popopx_meshtastic_cross_bridge_hint)
+    state.cross.bleBridge.active -> stringResource(MR.strings.popopx_meshtastic_cross_bridge_active)
+    else -> null
+  }
 
   Column(Modifier.fillMaxWidth()) {
     Row(
@@ -152,7 +159,7 @@ fun PopopxMeshtasticChatStrip(chatInfo: ChatInfo) {
       ) {
         GlissePillBadge(
           text = "$activeLabel ▾",
-          tint = if (state.router.activeChannel == TransportChannel.MESHTASTIC) PopopxBrand else MaterialTheme.colors.onSurface,
+          tint = if (displayMeshtastic) PopopxBrand else MaterialTheme.colors.onSurface,
         )
       }
       Spacer(Modifier.width(8.dp))
@@ -172,13 +179,13 @@ fun PopopxMeshtasticChatStrip(chatInfo: ChatInfo) {
         )
       }
     }
-    if (state.crossBridgeActive) {
+    if (bridgeHint != null) {
       Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         GlissePillBadge(
-          text = stringResource(MR.strings.popopx_meshtastic_cross_bridge_hint),
+          text = bridgeHint,
           tint = PopopxBrand,
         )
       }

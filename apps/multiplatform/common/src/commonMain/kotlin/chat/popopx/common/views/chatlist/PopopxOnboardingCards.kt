@@ -13,6 +13,7 @@ import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +25,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.meshtastic.PopopxMeshtasticConnectivity
+import chat.popopx.common.meshtastic.PopopxMeshtasticConnectivityState
+import chat.popopx.common.meshtastic.PopopxMeshtasticRuntime
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.platform.ColumnWithScrollBar
@@ -31,7 +35,11 @@ import chat.popopx.common.platform.chatModel
 import chat.popopx.common.platform.showToast
 import chat.popopx.common.ui.components.PopopxCard
 import chat.popopx.common.ui.components.PopopxPrimaryButton
+import chat.popopx.common.ui.components.PopopxSecondaryButton
 import chat.popopx.common.ui.theme.*
+import chat.popopx.common.views.chat.PopopxMeshtasticChannelDialog
+import chat.popopx.common.views.chat.PopopxMeshtasticGuideDialog
+import chat.popopx.common.views.chat.rememberPopopxMeshtasticChatState
 import chat.popopx.common.views.helpers.AppBarTitle
 import chat.popopx.common.views.helpers.AutoMirroredIcon
 import chat.popopx.common.views.helpers.DefaultBasicTextField
@@ -39,6 +47,7 @@ import chat.popopx.common.views.helpers.ModalManager
 import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.common.views.tabs.PopopxTab
 import chat.popopx.common.views.tabs.PopopxTabRouter
+import chat.popopx.common.views.usersettings.showPopopxMeshtasticSettings
 import chat.popopx.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.StringResource
@@ -435,6 +444,9 @@ fun showPopopxConnectivityExplainer() {
 @Composable
 internal fun PopopxConnectivityExplainer(close: () -> Unit) {
   val status = rememberPopopxMessagesStatus()
+  val chatState = rememberPopopxMeshtasticChatState(null)
+  val runtime = PopopxMeshtasticRuntime.shared
+  var showChannelDialog by rememberSaveable { mutableStateOf(false) }
   ColumnWithScrollBar {
     AppBarTitle(stringResource(MR.strings.connectivity_explainer_title))
     Column(
@@ -443,7 +455,11 @@ internal fun PopopxConnectivityExplainer(close: () -> Unit) {
     ) {
       PopopxCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-          val look = popopxNetworkPill(status.network, labelled = true)
+          val look = if (status.meshtastic.showInStatusCapsule) {
+            popopxMeshtasticPill(status.meshtastic)
+          } else {
+            popopxNetworkPill(status.network, labelled = true)
+          }
           Box(
             Modifier
               .size(38.dp)
@@ -464,6 +480,29 @@ internal fun PopopxConnectivityExplainer(close: () -> Unit) {
         OnboardingDivider()
         ExplainerModeRow(MR.images.ic_wifi_off, MaterialTheme.colors.secondary, stringResource(MR.strings.connectivity_explainer_offline_title), stringResource(MR.strings.connectivity_explainer_offline_body))
       }
+      PopopxCard {
+        ExplainerMeshtasticRow(
+          connectivity = status.meshtastic,
+          onClick = { showChannelDialog = true },
+        )
+        if (status.meshtastic.bridgeActive) {
+          PopopxMeshtasticBridgeBanner(
+            connectivity = status.meshtastic,
+            modifier = Modifier.padding(top = PopopxSpace.xs),
+          )
+        }
+        Spacer(Modifier.height(PopopxSpace.xs))
+        OnboardingDivider()
+        Spacer(Modifier.height(PopopxSpace.xs))
+        PopopxSecondaryButton(
+          text = stringResource(MR.strings.popopx_meshtastic_settings_button),
+          onClick = {
+            close()
+            showPopopxMeshtasticSettings()
+          },
+          icon = MR.images.ic_settings,
+        )
+      }
       PopopxPrimaryButton(
         text = stringResource(MR.strings.connectivity_explainer_cabin),
         onClick = {
@@ -481,6 +520,143 @@ internal fun PopopxConnectivityExplainer(close: () -> Unit) {
         color = PopopxLabelHint,
       )
       SectionBottomSpacer()
+    }
+  }
+  if (showChannelDialog) {
+    PopopxMeshtasticChannelDialog(
+      state = chatState,
+      onDismiss = { showChannelDialog = false },
+      onSelectAuto = {
+        showChannelDialog = false
+        runtime.resetChannelToAuto()
+      },
+      onSelectChannel = { channel ->
+        showChannelDialog = false
+        runtime.selectChannel(channel)
+      },
+      onOpenSettings = {
+        showChannelDialog = false
+        close()
+        showPopopxMeshtasticSettings()
+      },
+    )
+  }
+  if (chatState.router.meshtasticGuideRequired) {
+    PopopxMeshtasticGuideDialog(
+      state = chatState,
+      onDismiss = { runtime.dismissMeshtasticGuide() },
+    )
+  }
+}
+
+@Composable
+private fun ExplainerMeshtasticRow(
+  connectivity: PopopxMeshtasticConnectivity,
+  onClick: () -> Unit,
+) {
+  val stateTint = when {
+    connectivity.bridgeActive -> PopopxBrand
+    connectivity.state == PopopxMeshtasticConnectivityState.RADIO_CONNECTED -> PopopxSuccessInk
+    else -> PopopxDangerFill
+  }
+  val stateText = when (connectivity.state) {
+    PopopxMeshtasticConnectivityState.NEARBY_BRIDGE ->
+      stringResource(MR.strings.popopx_meshtastic_status_nearby_bridge)
+    PopopxMeshtasticConnectivityState.RADIO_CONNECTED ->
+      stringResource(MR.strings.popopx_meshtastic_connected)
+    PopopxMeshtasticConnectivityState.RADIO_DISCONNECTED ->
+      stringResource(MR.strings.popopx_meshtastic_radio_disconnected)
+  }
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .clip(RoundedCornerShape(PopopxRadiusControl))
+      .clickable(onClick = onClick)
+      .padding(vertical = PopopxSpace.xxs),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Box(
+      Modifier
+        .size(28.dp)
+        .clip(RoundedCornerShape(PopopxRadiusChip))
+        .background(PopopxBrand.copy(alpha = 0.12f)),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(painterResource(MR.images.ic_radiowaves_up_forward_4_bar), null, Modifier.size(PopopxSize.iconM), tint = PopopxBrand)
+    }
+    Spacer(Modifier.width(PopopxSpace.s))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs)) {
+      Text(
+        stringResource(MR.strings.popopx_meshtastic_channel_meshtastic),
+        style = PopopxTypeScale.headline,
+        color = MaterialTheme.colors.onBackground,
+      )
+      Text(
+        stringResource(MR.strings.popopx_meshtastic_switch_meshtastic_desc),
+        style = PopopxTypeScale.caption,
+        color = MaterialTheme.colors.secondary,
+      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
+      ) {
+        Box(Modifier.size(PopopxSize.statusDot).background(stateTint, CircleShape))
+        Text(stateText, style = PopopxTypeScale.caption, color = stateTint)
+      }
+    }
+    Spacer(Modifier.width(PopopxSpace.xs))
+    AutoMirroredIcon(
+      painterResource(MR.images.ic_chevron_right),
+      null,
+      Modifier.size(PopopxSize.iconS),
+      tint = PopopxLabelHint,
+    )
+  }
+}
+
+@Composable
+internal fun PopopxMeshtasticBridgeBanner(
+  connectivity: PopopxMeshtasticConnectivity,
+  modifier: Modifier = Modifier,
+  onClick: (() -> Unit)? = null,
+) {
+  val text = if (connectivity.nearbyBridgeActive) {
+    stringResource(MR.strings.popopx_meshtastic_cross_bridge_hint)
+  } else {
+    stringResource(MR.strings.popopx_meshtastic_cross_bridge_active)
+  }
+  val shape = RoundedCornerShape(PopopxRadiusControl)
+  Row(
+    modifier
+      .fillMaxWidth()
+      .clip(shape)
+      .background(PopopxBrand.copy(alpha = 0.12f))
+      .border(PopopxSize.hairline, PopopxBrand.copy(alpha = 0.35f), shape)
+      .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+      .padding(horizontal = PopopxSpace.s, vertical = PopopxSpace.xs),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
+  ) {
+    Box(Modifier.size(PopopxSize.statusDot).background(PopopxBrand, CircleShape))
+    Icon(
+      painterResource(MR.images.ic_radiowaves_up_forward_4_bar),
+      null,
+      Modifier.size(PopopxSize.iconM),
+      tint = PopopxBrand,
+    )
+    Text(
+      text,
+      style = PopopxTypeScale.caption,
+      color = PopopxBrand,
+      modifier = Modifier.weight(1f),
+    )
+    if (onClick != null) {
+      AutoMirroredIcon(
+        painterResource(MR.images.ic_chevron_right),
+        null,
+        Modifier.size(PopopxSize.iconS),
+        tint = PopopxBrand,
+      )
     }
   }
 }
@@ -517,34 +693,50 @@ private fun ExplainerModeRow(icon: ImageResource, tint: androidx.compose.ui.grap
 @Composable
 fun PopopxChatConnectivityStrip(modifier: Modifier = Modifier) {
   val status = rememberPopopxMessagesStatus()
-  if (status.network is PopopxNetworkTier.Unknown) return
-  val network = popopxNetworkPill(status.network, labelled = true)
-  Row(
-    modifier
-      .fillMaxWidth()
-      .clickable { showPopopxConnectivityExplainer() }
-      .padding(vertical = PopopxSpace.xxs),
-    horizontalArrangement = Arrangement.Center,
-  ) {
-    val shape = RoundedCornerShape(PopopxSpace.l)
+  val meshtasticCapsule = status.meshtastic.showInStatusCapsule
+  if (!meshtasticCapsule && status.network is PopopxNetworkTier.Unknown) return
+  val network = if (meshtasticCapsule) {
+    popopxMeshtasticPill(status.meshtastic)
+  } else {
+    popopxNetworkPill(status.network, labelled = true)
+  }
+  Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
     Row(
       Modifier
-        .height(24.dp)
-        .clip(shape)
-        .background(PopopxSurface)
-        .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
-        .padding(horizontal = PopopxSpace.s),
-      horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
-      verticalAlignment = Alignment.CenterVertically,
+        .fillMaxWidth()
+        .clickable { showPopopxConnectivityExplainer() }
+        .padding(vertical = PopopxSpace.xxs),
+      horizontalArrangement = Arrangement.Center,
     ) {
-      Box(Modifier.size(PopopxSize.statusDot).background(network.tint, CircleShape))
-      Icon(painterResource(network.icon), null, Modifier.size(PopopxSize.iconM), tint = network.tint)
-      Text(
-        network.text,
-        style = PopopxTypeScale.micro,
-        color = network.tint,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+      val shape = RoundedCornerShape(PopopxSpace.l)
+      Row(
+        Modifier
+          .height(24.dp)
+          .clip(shape)
+          .background(PopopxSurface)
+          .border(PopopxSize.hairline, PopopxHairlineStrong, shape)
+          .padding(horizontal = PopopxSpace.s),
+        horizontalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box(Modifier.size(PopopxSize.statusDot).background(network.tint, CircleShape))
+        Icon(painterResource(network.icon), null, Modifier.size(PopopxSize.iconM), tint = network.tint)
+        Text(
+          network.text,
+          style = PopopxTypeScale.micro,
+          color = network.tint,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+    if (status.meshtastic.bridgeActive) {
+      PopopxMeshtasticBridgeBanner(
+        connectivity = status.meshtastic,
+        modifier = Modifier
+          .padding(horizontal = PopopxSpace.m)
+          .padding(bottom = PopopxSpace.xxs),
+        onClick = { showPopopxConnectivityExplainer() },
       )
     }
   }

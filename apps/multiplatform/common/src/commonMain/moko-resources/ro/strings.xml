@@ -2841,4 +2841,6 @@
   <string name="popopx_meshtastic_cross_stage_ble_forwarded">Redirecționat prin Bluetooth</string>
   <string name="popopx_meshtastic_cross_stage_lora_relayed">Redirecționat prin LoRa</string>
   <string name="popopx_meshtastic_cross_stage_public_delivered">Livrat pe internet</string>
+  <string name="popopx_meshtastic_status_nearby_bridge">Punte prin intermediul unui coleg Bluetooth din apropiere</string>
+  <string name="popopx_meshtastic_capsule_bridge">Puntea LoRa conectată</string>
 </resources>
