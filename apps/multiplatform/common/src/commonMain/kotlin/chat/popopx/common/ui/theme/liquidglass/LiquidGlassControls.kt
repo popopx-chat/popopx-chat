@@ -86,6 +86,7 @@ fun LiquidGlassButton(
   material: LiquidGlassMaterial = LiquidGlassMaterial.Frosted,
   tint: Color? = null,
   contentColor: Color = PopopxOnBrand,
+  darkOverride: Boolean? = null,
 ) {
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()
@@ -125,6 +126,7 @@ fun LiquidGlassButton(
       material = material,
       cornerRadius = 18.dp,
       tint = tint ?: PopopxBrand,
+      darkOverride = darkOverride,
       contentPadding = PaddingValues(horizontal = 18.dp),
     ) {
       Row(

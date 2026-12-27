@@ -108,7 +108,7 @@ fun popopxGroupMemberCount(chat: Chat): Int = when (val info = chat.chatInfo) {
 }
 
 /** Writes [source] into the app's files directory under the name the existing save path would have chosen. */
-private fun popopxSaveLocalFile(
+internal fun popopxSaveLocalFile(
   source: File,
   displayName: String,
   hiddenFileNamePrefix: String?,
@@ -126,6 +126,7 @@ private fun popopxSaveLocalFile(
   }
   val destination = File(getAppFilePath(destFileName))
   return if (chatController.appPrefs.privacyEncryptLocalFiles.get()) {
+    if (source.length() > maxBytes) throw FileTooLargeException(maxBytes)
     val args = encryptCryptoFile(source.absolutePath, destination.absolutePath)
     CryptoFile(destFileName, args)
   } else {
@@ -133,6 +134,12 @@ private fun popopxSaveLocalFile(
     CryptoFile.plain(destFileName)
   }
 }
+
+internal fun popopxSavePreparedMediaFile(
+  source: File,
+  hiddenFileNamePrefix: String?,
+  maxBytes: Long,
+): CryptoFile? = popopxSaveLocalFile(source, source.name, hiddenFileNamePrefix, maxBytes)
 
 /** The picked file, streamed into the engine's sandbox under its provider name. Null if it cannot be staged. */
 internal fun popopxCopyToSandbox(uri: URI, displayName: String, maxBytes: Long): File? {

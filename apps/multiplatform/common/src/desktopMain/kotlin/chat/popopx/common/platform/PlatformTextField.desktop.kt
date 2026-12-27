@@ -179,7 +179,7 @@ actual fun PlatformTextField(
                     chatModel.filesToDelete.add(tempFile)
 
                     tempFile.writeBytes(bytes)
-                    composeState.processPickedMedia(listOf(tempFile.toURI()), composeState.value.message.text)
+                    composeState.popopxOpenMediaPreview(listOf(tempFile.toURI()), composeState.value.message.text)
                   }
                 } catch (e: Exception) {
                   Log.e(TAG, "Pasting image exception: ${e.stackTraceToString()}")

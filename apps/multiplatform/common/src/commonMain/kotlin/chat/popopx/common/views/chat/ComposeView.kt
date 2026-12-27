@@ -40,6 +40,7 @@ import chat.popopx.common.profile.PopopxProfilePayload
 import chat.popopx.common.profile.PopopxProfileStore
 import chat.popopx.common.profile.mediaItem
 import chat.popopx.common.media.*
+import chat.popopx.common.media.edit.*
 import chat.popopx.common.invite.PopopxMeshFingerprint
 import chat.popopx.common.mesh.PopopxChatTransport
 import chat.popopx.common.mesh.PopopxBridgeIncomingChats
@@ -358,7 +359,7 @@ private fun MutableState<ComposeState>.attachFiles(uris: List<URI>, webmVideos: 
   val media = groups[true] ?: emptyList()
   val files = groups[false] ?: emptyList()
   if (media.isNotEmpty()) {
-    CoroutineScope(Dispatchers.IO).launch { processPickedMedia(media, null) }
+    popopxOpenMediaPreview(media, null)
   } else if (files.isNotEmpty()) {
     processPickedFile(uris.first(), null)
   }
@@ -408,70 +409,6 @@ fun MutableState<ComposeState>.processPickedFile(uri: URI?, text: String?) {
   }
 }
 
-suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text: String?) {
-  val maxFileSize = value.maxFileSize
-  val content = ArrayList<UploadContent>()
-  val imagesPreview = ArrayList<String>()
-  uris.forEach { uri ->
-    var preview: String? = null
-    val uploadContent: UploadContent? = when {
-      isImage(uri) -> {
-        // Image
-        val drawable = getDrawableFromUri(uri)
-        // Do not show alert in case it's already shown from the function above
-        fun bitmapPreview() = getBitmapFromUri(uri, withAlertOnException = !AlertManager.shared.hasAlertsShown())?.let { resizeImageToStrSize(it, maxDataSize = 14000) }
-        if (isAnimImage(uri, drawable)) {
-          // It's a gif or webp
-          val fileSize = getFileSize(uri)
-          if (fileSize != null && fileSize <= maxFileSize) {
-            preview = bitmapPreview()
-            UploadContent.AnimatedImage(uri)
-          } else {
-            showLargeFileAlert(fileSize ?: 0, value.sendIncognito, chatModel.currentUser.value?.profile)
-            null
-          }
-        } else {
-          preview = resizeImageFileToStrSize(uri, maxDataSize = 14000) ?: bitmapPreview()
-          UploadContent.SimpleImage(uri)
-        }
-      }
-      else -> {
-        // Video
-        val res = getBitmapFromVideo(uri, withAlertOnException = true)
-        preview = res.preview?.let { resizeImageToStrSize(it, maxDataSize = 14000) }
-        val durationMs = res.duration
-        UploadContent.Video(uri, durationMs?.div(1000)?.toInt() ?: 0)
-      }
-    }
-    // content and imagesPreview must stay index-aligned and equal-length: both consumers
-    // (ComposeImageView and sendMessageAsync) cross-index one list by the other's index.
-    // Only pair them when a preview exists; otherwise skip the media entirely.
-    if (preview != null && uploadContent != null) {
-      content.add(uploadContent)
-      imagesPreview.add(preview)
-    } else if (uploadContent is UploadContent.Video && !AlertManager.shared.hasAlertsShown()) {
-      // A corrupted/undecodable video can yield a null preview frame without throwing, so
-      // getBitmapFromVideo shows no alert. Skip it (other picked media still send) and tell
-      // the user instead of dropping it silently. hasAlertsShown guards against stacking the
-      // alert across multiple bad items and against duplicating the one already shown on the
-      // exception path. Image decode failures are already surfaced by getBitmapFromUri above.
-      showVideoDecodingException()
-    }
-  }
-  if (imagesPreview.isNotEmpty()) {
-    // Warm the engine once per accepted attachment so the preview bar can state what really happened to
-    // each one before the send button is pressed; the send itself takes these entries over.
-    PopopxOutgoingMediaCache.retainOnly(content.map { it.uri })
-    for (item in content) {
-      when (item) {
-        is UploadContent.SimpleImage, is UploadContent.Video ->
-          PopopxOutgoingMediaCache.prepare(item.uri, maxFileSize)
-        is UploadContent.AnimatedImage -> {}
-      }
-    }
-    value = value.copy(message = if (text != null) ComposeMessage(text) else value.message, preview = ComposePreview.MediaPreview(imagesPreview, content))
-  }
-}
 
 // Spec: spec/client/compose.md#ComposeView
 @Composable
@@ -1266,6 +1203,20 @@ fun ComposeView(
       return cs.copy(inProgress = false, preview = preview)
     }
 
+    fun showMediaTooLargeAlert(maxBytes: Long) {
+      AlertManager.shared.showAlertMsg(
+        title = generalGetString(MR.strings.large_file),
+        text = String.format(generalGetString(MR.strings.maximum_supported_file_size), formatBytes(maxBytes))
+      )
+    }
+
+    fun showMediaProcessingFailedAlert() {
+      AlertManager.shared.showAlertMsg(
+        title = generalGetString(MR.strings.error),
+        text = generalGetString(MR.strings.media_preview_processing_failed)
+      )
+    }
+
     fun updateMsgContent(msgContent: MsgContent): MsgContent {
       return when (msgContent) {
         is MsgContent.MCText -> checkLinkPreview(cs)
@@ -1364,6 +1315,8 @@ fun ComposeView(
     } else {
       val msgs: ArrayList<MsgContent> = ArrayList()
       val files: ArrayList<CryptoFile> = ArrayList()
+      val popopxMediaSourceUris: ArrayList<URI?> = ArrayList()
+      val popopxDeferredTemps = HashMap<String, File>()
       val remoteHost = chatModel.currentRemoteHost.value
       when (val preview = cs.preview) {
         ComposePreview.NoPreview -> msgs.add(MsgContent.MCText(msgText))
@@ -1377,24 +1330,114 @@ fun ComposeView(
           // The ceiling is a property of the conversation the bytes are going to, which for an inline reply is
           // `toChat` rather than the chat the composer is attached to.
           val members = popopxGroupMemberCount(toChat)
-          preview.content.forEachIndexed { index, it ->
-            val file = when (it) {
-              is UploadContent.SimpleImage ->
-                if (remoteHost == null) popopxOutgoingFile(it.uri, cs.maxFileSize, members, "IMG") { saveImage(it.uri) }
-                else desktopSaveImageInTmp(it.uri)
-              is UploadContent.AnimatedImage ->
+          preview.content.forEachIndexed { index, upload ->
+            val gated = upload.isFullImage || upload.isEdited
+            val file: CryptoFile? = when (upload) {
+              is UploadContent.SimpleImage -> {
+                if (gated) {
+                  val clean = withContext(Dispatchers.IO) {
+                    runCatching { popopxSanitizeImageFile(upload.uri) }.getOrNull()
+                  }
+                  if (clean == null) {
+                    showMediaProcessingFailedAlert()
+                    null
+                  } else if (remoteHost == null) {
+                    try {
+                      withContext(Dispatchers.IO) {
+                        popopxSavePreparedMediaFile(clean, "IMG", cs.maxFileSize)
+                      }
+                    } catch (e: FileTooLargeException) {
+                      showMediaTooLargeAlert(cs.maxFileSize)
+                      null
+                    } catch (e: Exception) {
+                      Log.e(TAG, "Unable to save sanitized image: ${e.stackTraceToString()}")
+                      showMediaProcessingFailedAlert()
+                      null
+                    } finally {
+                      clean.delete()
+                    }
+                  } else if (clean.length() > cs.maxFileSize) {
+                    clean.delete()
+                    showMediaTooLargeAlert(cs.maxFileSize)
+                    null
+                  } else {
+                    popopxDeferredTemps[clean.absolutePath] = clean
+                    CryptoFile.plain(clean.absolutePath)
+                  }
+                } else if (remoteHost == null) {
+                  popopxOutgoingFile(upload.uri, cs.maxFileSize, members, "IMG") { saveImage(upload.uri) }
+                } else {
+                  desktopSaveImageInTmp(upload.uri)
+                }
+              }
+              is UploadContent.AnimatedImage -> {
                 // Never re-encoded: an animated file is passed through whole by the engine, exactly as on iOS, so
                 // there is nothing for this branch to gain and a GIF would lose its frames.
-                if (remoteHost == null) saveAnimImage(it.uri)
-                else CryptoFile.desktopPlain(it.uri)
-              is UploadContent.Video ->
-                if (remoteHost == null) popopxOutgoingFile(it.uri, cs.maxFileSize, members, "video") { saveFileFromUri(it.uri, cs.maxFileSize, hiddenFileNamePrefix = "video") }
-                else CryptoFile.desktopPlain(it.uri)
+                if (remoteHost == null) {
+                  saveAnimImage(upload.uri, cs.maxFileSize)
+                } else {
+                  val clean = withContext(Dispatchers.IO) {
+                    runCatching { popopxSanitizeImageFile(upload.uri) }.getOrNull()
+                  }
+                  if (clean == null) {
+                    showMediaProcessingFailedAlert()
+                    null
+                  } else if (clean.length() > cs.maxFileSize) {
+                    clean.delete()
+                    showMediaTooLargeAlert(cs.maxFileSize)
+                    null
+                  } else {
+                    popopxDeferredTemps[clean.absolutePath] = clean
+                    CryptoFile.plain(clean.absolutePath)
+                  }
+                }
+              }
+              is UploadContent.Video -> {
+                val durationMs = upload.duration.toLong().coerceAtLeast(0L) * 1000L
+                if (gated) {
+                  val clean = withContext(Dispatchers.IO) {
+                    runCatching { popopxSanitizeVideoFile(upload.uri, durationMs) }.getOrNull()
+                  }
+                  if (clean == null) {
+                    showMediaProcessingFailedAlert()
+                    null
+                  } else if (remoteHost == null) {
+                    try {
+                      withContext(Dispatchers.IO) {
+                        popopxSavePreparedMediaFile(clean, "video", cs.maxFileSize)
+                      }
+                    } catch (e: FileTooLargeException) {
+                      showMediaTooLargeAlert(cs.maxFileSize)
+                      null
+                    } catch (e: Exception) {
+                      Log.e(TAG, "Unable to save sanitized video: ${e.stackTraceToString()}")
+                      showMediaProcessingFailedAlert()
+                      null
+                    } finally {
+                      clean.delete()
+                    }
+                  } else if (clean.length() > cs.maxFileSize) {
+                    clean.delete()
+                    showMediaTooLargeAlert(cs.maxFileSize)
+                    null
+                  } else {
+                    popopxDeferredTemps[clean.absolutePath] = clean
+                    CryptoFile.plain(clean.absolutePath)
+                  }
+                } else if (remoteHost == null) {
+                  popopxOutgoingFile(upload.uri, cs.maxFileSize, members, "video") {
+                    saveFileFromUri(upload.uri, cs.maxFileSize, hiddenFileNamePrefix = "video")
+                  }
+                } else {
+                  CryptoFile.desktopPlain(upload.uri)
+                }
+              }
             }
             if (file != null) {
               files.add(file)
-              if (it is UploadContent.Video) {
-                msgs.add(MsgContent.MCVideo(if (preview.content.lastIndex == index) msgText else "", preview.images[index], it.duration))
+              popopxMediaSourceUris.add(upload.uri)
+              if (upload is UploadContent.Video) {
+                msgs.add(MsgContent.MCVideo(if (preview.content.lastIndex == index) msgText else "", preview.images[index], upload.duration))
               } else {
                 msgs.add(MsgContent.MCImage(if (preview.content.lastIndex == index) msgText else "", preview.images[index]))
               }
@@ -1449,33 +1492,49 @@ fun ComposeView(
           }
         }
       }
+      if (msgs.isEmpty()) {
+        lastMessageFailedToSend = constructFailedMessage(cs)
+      }
       val quotedItemId: Long? = when (cs.contextItem) {
         is ComposeContextItem.QuotedItem -> cs.contextItem.chatItem.id
         else -> null
       }
       sent = null
-      msgs.forEachIndexed { index, content ->
-        if (index > 0) delay(100)
-        var file = files.getOrNull(index)
-        if (remoteHost != null && file != null) {
-          file = controller.storeRemoteFile(
-            rhId = remoteHost.remoteHostId,
-            storeEncrypted = if (content is MsgContent.MCVideo) false else null,
-            localPath = file.filePath
+      try {
+        msgs.forEachIndexed { index, content ->
+          if (index > 0) delay(100)
+          var file = files.getOrNull(index)
+          if (remoteHost != null && file != null) {
+            val localPath = file.filePath
+            file = controller.storeRemoteFile(
+              rhId = remoteHost.remoteHostId,
+              storeEncrypted = if (content is MsgContent.MCVideo) false else null,
+              localPath = localPath
+            )
+            popopxDeferredTemps.remove(localPath)?.delete()
+          }
+          val sendResult = send(toChat, content, if (index == 0) quotedItemId else null, file,
+            live = if (content !is MsgContent.MCVoice && index == msgs.lastIndex) live else false,
+            ttl = ttl,
+            mentions = cs.memberMentions,
+            sign = sign
           )
+          sent = if (sendResult != null) listOf(sendResult) else null
+          if (sendResult != null) {
+            val sourceUri = popopxMediaSourceUris.getOrNull(index)
+            if (sourceUri != null) {
+              popopxDeleteMediaEditTemp(sourceUri)
+              PopopxOutgoingMediaCache.discard(sourceUri)
+            }
+          }
+          if (sent == null && index == msgs.lastIndex && cs.liveMessage == null) {
+            constructFailedMessage(cs)
+            // it's the last message in the series so if it fails, restore it in ComposeView for editing
+            lastMessageFailedToSend = constructFailedMessage(cs)
+          }
         }
-        val sendResult = send(toChat, content, if (index == 0) quotedItemId else null, file,
-          live = if (content !is MsgContent.MCVoice && index == msgs.lastIndex) live else false,
-          ttl = ttl,
-          mentions = cs.memberMentions,
-          sign = sign
-        )
-        sent = if (sendResult != null) listOf(sendResult) else null
-        if (sent == null && index == msgs.lastIndex && cs.liveMessage == null) {
-          constructFailedMessage(cs)
-          // it's the last message in the series so if it fails, restore it in ComposeView for editing
-          lastMessageFailedToSend = constructFailedMessage(cs)
-        }
+      } finally {
+        popopxDeferredTemps.values.forEach { it.delete() }
       }
     }
     val wasForwarding = cs.forwarding
@@ -1744,7 +1803,7 @@ fun ComposeView(
     composeState,
     attachmentOption,
     composeState::processPickedFile,
-    { uris, text -> CoroutineScope(Dispatchers.IO).launch { composeState.processPickedMedia(uris, text) } },
+    { uris, text -> composeState.popopxOpenMediaPreview(uris, text) },
     sendMsgEnabled = chat.chatInfo.sendMsgEnabled,
     filesProhibited = chatsCtx.secondaryContextFilter == null && !chat.chatInfo.featureEnabled(ChatFeature.Files),
     filesProhibitedMessage = if (chat.chatInfo is ChatInfo.Group) generalGetString(MR.strings.only_owners_can_enable_files_and_media) else null,
@@ -1959,13 +2018,14 @@ fun ComposeView(
   fun removeImage(index: Int) {
     val preview = composeState.value.preview as? ComposePreview.MediaPreview ?: return
     if (index !in preview.images.indices || index !in preview.content.indices) return
-    val removed = preview.content[index]
+    val content = preview.content[index]
     val images = preview.images.toMutableList().also { it.removeAt(index) }
-    val content = preview.content.toMutableList().also { it.removeAt(index) }
+    val contentList = preview.content.toMutableList().also { it.removeAt(index) }
     // A dismissed thumbnail's pick-time preparation (staged copy + engine output) has no future.
-    PopopxOutgoingMediaCache.discard(removed.uri)
+    PopopxOutgoingMediaCache.discard(content.uri)
+    popopxDeleteMediaEditTemp(content.uri)
     composeState.value = composeState.value.copy(
-      preview = if (images.isEmpty()) ComposePreview.NoPreview else ComposePreview.MediaPreview(images, content)
+      preview = if (images.isEmpty()) ComposePreview.NoPreview else ComposePreview.MediaPreview(images, contentList)
     )
   }
 
@@ -2681,7 +2741,7 @@ fun ComposeView(
 
     when (val shared = chatModel.sharedContent.value) {
       is SharedContent.Text -> onMessageChange(ComposeMessage(shared.text))
-      is SharedContent.Media -> composeState.processPickedMedia(shared.uris, shared.text)
+      is SharedContent.Media -> composeState.popopxOpenMediaPreview(shared.uris, shared.text)
       is SharedContent.File -> composeState.processPickedFile(shared.uri, shared.text)
       is SharedContent.Forward -> composeState.value = composeState.value.copy(
         contextItem = ComposeContextItem.ForwardingItems(shared.chatItems, shared.fromChatInfo),
@@ -2735,6 +2795,40 @@ fun ComposeView(
   }
 
   val relayListExpanded = remember { mutableStateOf(false) }
+
+  popopxPendingMediaPreview.value?.let { (pendingItems, pendingText) ->
+    PopopxMediaPreviewDialog(
+      initialItems = pendingItems,
+      onCancel = { popopxPendingMediaPreview.value = null },
+      onSend = { chosen ->
+        popopxPendingMediaPreview.value = null
+        val previousPreview = composeState.value.preview
+        if (previousPreview is ComposePreview.MediaPreview && !composeState.value.inProgress) {
+          popopxDeleteMediaEditTemps(previousPreview.content.map { it.uri })
+        }
+        chosen.forEach { item ->
+          if (item.isEdited || item.fullImage) PopopxOutgoingMediaCache.discard(item.originalUri)
+        }
+        PopopxOutgoingMediaCache.retainOnly(
+          chosen.filterNot { it.isEdited || it.fullImage }.map { it.originalUri }
+        )
+        composeState.value = composeState.value.copy(
+          message = if (pendingText != null) ComposeMessage(pendingText) else composeState.value.message,
+          preview = ComposePreview.MediaPreview(
+            chosen.map { it.currentPreview },
+            chosen.map { it.currentUploadContent() },
+          ),
+        )
+        val cs = composeState.value
+        val smpTTL = popopxBurnSeconds.value.takeIf { !cs.editing && !cs.forwarding }
+        if (!popopxSecureComposerSend(cs, smpTTL)) {
+          sendMessage(smpTTL)
+          popopxBurnSeconds.value = null
+          resetLinkPreview()
+        }
+      },
+    )
+  }
 
   Column {
     val currentUser = chatModel.currentUser.value

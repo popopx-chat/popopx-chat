@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
+import chat.popopx.common.media.PopopxMetadataSanitizer
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.platform.*
@@ -226,9 +227,18 @@ private fun resizeImageFromUri(uri: URI): Pair<ByteArray, String>? {
   return resizeImageToDataSize(image, ext == "png", maxDataSize = MAX_IMAGE_SIZE).toByteArray() to ext
 }
 
-fun saveAnimImage(uri: URI): CryptoFile? {
+fun saveAnimImage(uri: URI, maxBytes: Long? = null): CryptoFile? {
   return try {
     val encrypted = chatController.appPrefs.privacyEncryptLocalFiles.get()
+    val bytes = uri.inputStream()?.use { it.readBytes() } ?: return null
+    val clean = PopopxMetadataSanitizer.sanitize(bytes)
+    if (maxBytes != null && clean.size.toLong() > maxBytes) {
+      AlertManager.shared.showAlertMsg(
+        generalGetString(MR.strings.large_file),
+        String.format(generalGetString(MR.strings.maximum_supported_file_size), formatBytes(maxBytes))
+      )
+      return null
+    }
     val filename = getFileName(uri)?.lowercase()
     var ext = when {
       // remove everything but extension
@@ -241,7 +251,7 @@ fun saveAnimImage(uri: URI): CryptoFile? {
     val destFile = File(getAppFilePath(destFileName))
     if (encrypted) {
       try {
-        val args = writeCryptoFile(destFile.absolutePath, uri.inputStream()?.readBytes() ?: return null)
+        val args = writeCryptoFile(destFile.absolutePath, clean)
         CryptoFile(destFileName, args)
       } catch (e: Exception) {
         Log.e(TAG, "Unable to read crypto file: " + e.stackTraceToString())
@@ -249,7 +259,7 @@ fun saveAnimImage(uri: URI): CryptoFile? {
         null
       }
     } else {
-      Files.copy(uri.inputStream(), destFile.toPath())
+      destFile.writeBytes(clean)
       CryptoFile.plain(destFileName)
     }
   } catch (e: Exception) {

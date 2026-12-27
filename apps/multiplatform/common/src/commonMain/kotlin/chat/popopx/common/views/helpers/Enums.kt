@@ -50,9 +50,9 @@ object UriSerializer : KSerializer<URI> {
 
 @Serializable
 sealed class UploadContent {
-  @Serializable data class SimpleImage(val uri: URI): UploadContent()
-  @Serializable data class AnimatedImage(val uri: URI): UploadContent()
-  @Serializable data class Video(val uri: URI, val duration: Int): UploadContent()
+  @Serializable data class SimpleImage(val uri: URI, val fullImage: Boolean = false, val edited: Boolean = false): UploadContent()
+  @Serializable data class AnimatedImage(val uri: URI, val fullImage: Boolean = false, val edited: Boolean = false): UploadContent()
+  @Serializable data class Video(val uri: URI, val duration: Int, val fullImage: Boolean = false, val edited: Boolean = false): UploadContent()
 }
 
 /** The picked attachment's content URI; every variant carries one. */
@@ -61,4 +61,18 @@ val UploadContent.uri: URI
     is UploadContent.SimpleImage -> uri
     is UploadContent.AnimatedImage -> uri
     is UploadContent.Video -> uri
+  }
+
+val UploadContent.isFullImage: Boolean
+  get() = when (this) {
+    is UploadContent.SimpleImage -> fullImage
+    is UploadContent.AnimatedImage -> fullImage
+    is UploadContent.Video -> fullImage
+  }
+
+val UploadContent.isEdited: Boolean
+  get() = when (this) {
+    is UploadContent.SimpleImage -> edited
+    is UploadContent.AnimatedImage -> edited
+    is UploadContent.Video -> edited
   }

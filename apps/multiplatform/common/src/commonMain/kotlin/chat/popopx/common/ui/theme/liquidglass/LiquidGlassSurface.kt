@@ -142,10 +142,11 @@ fun LiquidGlassSurface(
   cornerRadius: Dp = 24.dp,
   backdrop: LiquidGlassBackdrop? = null,
   tint: Color? = null,
+  darkOverride: Boolean? = null,
   contentPadding: PaddingValues = PaddingValues(0.dp),
   content: @Composable BoxScope.() -> Unit,
 ) {
-  val spec = material.spec(tint)
+  val spec = material.spec(tint, darkOverride)
   val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
   val samplingBackdrop = backdrop?.takeIf { it.origin.isSpecified && liquidGlassRealtimeSupported() }
   var surfaceOrigin by remember { mutableStateOf(Offset.Unspecified) }
@@ -240,6 +241,7 @@ fun LiquidGlassTopBar(
   cornerRadius: Dp = 24.dp,
   backdrop: LiquidGlassBackdrop? = null,
   tint: Color? = null,
+  darkOverride: Boolean? = null,
   contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
   horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(8.dp),
   content: @Composable RowScope.() -> Unit,
@@ -250,6 +252,7 @@ fun LiquidGlassTopBar(
     cornerRadius = cornerRadius,
     backdrop = backdrop,
     tint = tint,
+    darkOverride = darkOverride,
     contentPadding = contentPadding,
   ) {
     Row(

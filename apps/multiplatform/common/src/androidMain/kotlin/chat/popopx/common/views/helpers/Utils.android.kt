@@ -246,6 +246,7 @@ private fun calculateInSampleSize(options: BitmapFactory.Options, reqWidth: Int,
 }
 
 actual fun getFileName(uri: URI): String? {
+  if (uri.scheme == "file") return runCatching { File(uri).name }.getOrNull()
   return try {
     androidAppContext.contentResolver.query(uri.toUri(), null, null, null, null)?.use { cursor ->
       val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -260,6 +261,7 @@ actual fun getFileName(uri: URI): String? {
 }
 
 actual fun getAppFilePath(uri: URI): String? {
+  if (uri.scheme == "file") return runCatching { File(uri).absolutePath }.getOrNull()
   return androidAppContext.contentResolver.query(uri.toUri(), null, null, null, null)?.use { cursor ->
     val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
     cursor.moveToFirst()
@@ -268,6 +270,7 @@ actual fun getAppFilePath(uri: URI): String? {
 }
 
 actual fun getFileSize(uri: URI): Long? {
+  if (uri.scheme == "file") return runCatching { File(uri).length() }.getOrNull()
   return androidAppContext.contentResolver.query(uri.toUri(), null, null, null, null)?.use { cursor ->
     val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
     cursor.moveToFirst()

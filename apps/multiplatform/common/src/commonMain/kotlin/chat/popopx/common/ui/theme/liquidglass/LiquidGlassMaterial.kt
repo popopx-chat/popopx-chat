@@ -38,9 +38,14 @@ data class LiquidGlassSpec(
 }
 
 @Composable
-fun LiquidGlassMaterial.spec(tint: Color? = null): LiquidGlassSpec {
-  val dark = isInDarkTheme()
-  val surface = PopopxSurface
+fun LiquidGlassMaterial.spec(tint: Color? = null, darkOverride: Boolean? = null): LiquidGlassSpec {
+  val themeDark = isInDarkTheme()
+  val dark = darkOverride ?: themeDark
+  val surface = when {
+    dark == themeDark -> PopopxSurface
+    dark -> Color(0xFF1C1C1E)
+    else -> Color.White
+  }
   val brand = tint ?: PopopxBrand
   return remember(this, dark, surface, brand) {
     if (!dark) {
