@@ -1,0 +1,1216 @@
+package chat.popopx.app.hardware
+
+import chat.popopx.common.hardware.PopopxHardwareBleException
+import chat.popopx.common.hardware.PopopxHardwareBleHost
+import chat.popopx.common.hardware.PopopxHardwareBleLink
+import chat.popopx.common.hardware.PopopxHardwareFailureReason
+import chat.popopx.common.hardware.PopopxHardwareFriendRecord
+import chat.popopx.common.hardware.PopopxHardwareNearbyPeripheral
+import chat.popopx.common.hardware.PopopxHardwarePairResult
+import chat.popopx.common.hardware.PopopxHardwareProvisionMapping
+import chat.popopx.common.hardware.PopopxHardwareProvisionResult
+import chat.popopx.common.hardware.PopopxHardwareRuntime
+import chat.popopx.common.hardware.PopopxHardwareStore
+import chat.popopx.common.mesh.PopopxBridgeIncomingChats
+import chat.popopx.common.mesh.PopopxMeshSecretStoring
+import chat.popopx.common.mesh.PopopxOfflineMessaging
+import chat.popopx.common.mesh.PopopxOfflinePhase
+import chat.popopx.common.mesh.PopopxOfflineQueue
+import chat.popopx.common.mesh.PopopxSyntheticInboxMessage
+import chat.popopx.common.mesh.PopopxSyntheticInboxStore
+import chat.popopx.common.model.CIStatus
+import chat.popopx.common.model.Chat
+import chat.popopx.common.model.ChatInfo
+import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.Contact
+import chat.popopx.common.model.LocalProfile
+import chat.popopx.common.model.MsgReceiptStatus
+import chat.popopx.common.model.SndCIStatusProgress
+import chat.popopx.common.platform.chatModel
+import chat.popopx.meshtastic.hardware.PopopxHardwareBridgeCrypto
+import chat.popopx.meshtastic.hardware.PopopxHardwareBridgeJson
+import chat.popopx.meshtastic.hardware.PopopxHardwareBleFraming
+import chat.popopx.meshtastic.hardware.PopopxHardwareControl
+import chat.popopx.meshtastic.hardware.PopopxHardwareMeshLimits
+import chat.popopx.meshtastic.hardware.PopopxHardwareMeshPacket
+import chat.popopx.meshtastic.hardware.PopopxHardwareMeshType
+import chat.popopx.meshtastic.hardware.PopopxHardwarePairingFrames
+import chat.popopx.meshtastic.hardware.PopopxPairIdentity
+import chat.popopx.meshtastic.hardware.PopopxPairLimits
+import chat.popopx.meshtastic.hardware.PopopxPairProtocol
+import chat.popopx.meshtastic.hardware.PopopxPairProvision
+import chat.popopx.meshtastic.hardware.PopopxPairQr
+import chat.popopx.meshtastic.hardware.PopopxPairRandom
+import java.net.URLEncoder
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+
+private val NODE_ISSUED_MS: ULong = 1_700_000_000_000UL
+private val NODE_TTL_MS: ULong = 600_000UL
+private const val TEST_NOW_MS: Long = 1_700_000_050_000L
+private const val MTU: Int = 517
+
+private fun containsBytes(haystack: ByteArray, needle: ByteArray): Boolean {
+  if (needle.isEmpty()) return true
+  outer@ for (index in 0..haystack.size - needle.size) {
+    for (offset in needle.indices) {
+      if (haystack[index + offset] != needle[offset]) continue@outer
+    }
+    return true
+  }
+  return false
+}
+
+private fun flattenFrames(frames: List<ByteArray>): ByteArray {
+  var size = 0
+  for (frame in frames) size += frame.size
+  val out = ByteArray(size)
+  var offset = 0
+  for (frame in frames) {
+    frame.copyInto(out, offset)
+    offset += frame.size
+  }
+  return out
+}
+
+private class RuntimeSecrets : PopopxMeshSecretStoring {
+  private val items = LinkedHashMap<Pair<String, String>, ByteArray>()
+
+  override fun data(service: String, account: String): ByteArray? =
+    items[service to account]?.copyOf()
+
+  override fun set(data: ByteArray, service: String, account: String): Boolean {
+    items[service to account] = data.copyOf()
+    return true
+  }
+
+  override fun remove(service: String, account: String): Boolean {
+    items.remove(service to account)
+    return true
+  }
+
+  override fun removeAll(service: String): Boolean {
+    items.keys.removeAll { it.first == service }
+    return true
+  }
+
+  fun putRaw(service: String, account: String, payload: String) {
+    items[service to account] = payload.encodeToByteArray()
+  }
+}
+
+private class NodeProvisionRecord(
+  val provision: PopopxPairProvision,
+  val senderPublic: ByteArray,
+  val plaintext: ByteArray,
+  val blobSize: Int,
+  val wireFrames: List<ByteArray>,
+  val channelKind: Int,
+)
+
+private class NodeBridgeRecord(
+  val messageId: String,
+  val plaintext: String,
+  val senderPublic: ByteArray,
+  val ciphertextSize: Int,
+  val payload: ByteArray,
+  val wireFrames: List<ByteArray>,
+)
+
+private class FakeLink(
+  override val address: String,
+  private val node: FakeNode,
+  override val negotiatedMtu: Int? = MTU,
+) : PopopxHardwareBleLink {
+  private val channel = Channel<ByteArray>(Channel.UNLIMITED)
+  override val frames: Flow<ByteArray> = channel.receiveAsFlow()
+  val writes = CopyOnWriteArrayList<PopopxHardwareMeshPacket>()
+  val writeFrames = CopyOnWriteArrayList<List<ByteArray>>()
+
+  @Volatile var failWrites: Boolean = false
+  @Volatile var closed: Boolean = false
+  @Volatile var closeCount: Int = 0
+
+  override suspend fun writePacket(packet: PopopxHardwareMeshPacket) {
+    if (closed) throw PopopxHardwareBleException("link closed")
+    if (failWrites) throw PopopxHardwareBleException("write failed")
+    val frames = PopopxHardwareBleFraming.framesForWrite(packet, negotiatedMtu ?: MTU)
+      ?: throw PopopxHardwareBleException("frame too large")
+    writes.add(packet)
+    writeFrames.add(frames)
+    node.onPhonePacket(this, packet)
+  }
+
+  override fun close() {
+    if (!closed) {
+      closed = true
+      closeCount += 1
+    }
+    channel.close()
+  }
+
+  fun deliver(packet: PopopxHardwareMeshPacket) {
+    if (closed) return
+    channel.trySend(packet.encode(padded = false))
+  }
+}
+
+private class FakeHost(private val node: FakeNode) : PopopxHardwareBleHost {
+  val devices = CopyOnWriteArrayList<PopopxHardwareNearbyPeripheral>().apply {
+    add(PopopxHardwareNearbyPeripheral("AA:BB:CC:DD:EE:01", "POPOPX-RELAY", -40))
+  }
+  val scanCalls = AtomicInteger(0)
+  @Volatile var lastScanTimeoutMs: Long? = null
+  @Volatile var scanError: Throwable? = null
+  val connectCalls = CopyOnWriteArrayList<String>()
+  val connectErrors = ConcurrentHashMap<String, Throwable>()
+  @Volatile var connectError: Throwable? = null
+  @Volatile var connectDelayMs: Long = 0L
+  @Volatile var onLinkCreated: ((FakeLink) -> Unit)? = null
+  val links = CopyOnWriteArrayList<FakeLink>()
+  @Volatile var latestLink: FakeLink? = null
+
+  override suspend fun scan(timeoutMs: Long): List<PopopxHardwareNearbyPeripheral> {
+    scanCalls.incrementAndGet()
+    lastScanTimeoutMs = timeoutMs
+    scanError?.let { throw it }
+    return devices.toList()
+  }
+
+  override suspend fun connect(address: String): PopopxHardwareBleLink {
+    connectCalls.add(address)
+    if (connectDelayMs > 0L) delay(connectDelayMs)
+    connectErrors[address]?.let { throw it }
+    connectError?.let { throw it }
+    val link = FakeLink(address, node)
+    links.add(link)
+    latestLink = link
+    onLinkCreated?.invoke(link)
+    return link
+  }
+}
+
+private class FakeNode(
+  val nodeId: String = "node-esp32-01",
+  val caps: Int = PopopxPairLimits.CAP_ALL,
+  val code: Long = 123456L,
+  val issuedMs: ULong = NODE_ISSUED_MS,
+  val ttlMs: ULong = NODE_TTL_MS,
+  val nodeNowMs: ULong = NODE_ISSUED_MS + 120_000UL,
+) {
+  private val random = PopopxPairRandom(SecureRandom())
+  val identity: PopopxPairIdentity = PopopxPairProtocol.identityGenerate(nodeId, random)
+  val qr: PopopxPairQr = PopopxPairProtocol.qrCreate(identity, caps, code, issuedMs, ttlMs, random)
+  val uri: String = PopopxPairProtocol.qrUri(qr)
+  private val wrongSignerIdentity = PopopxPairProtocol.identityGenerate("node-wrong-signer", random)
+
+  @Volatile var rejectAckSignature: Boolean = false
+  @Volatile var silentPair: Boolean = false
+  @Volatile var provisionReply: String? = "PROVISION_OK"
+  @Volatile var corruptProvisionReplyBlob: Boolean = false
+  @Volatile var provisionReplySignerWrong: Boolean = false
+  @Volatile var silentProvision: Boolean = false
+  @Volatile var onProvisionReceived: (() -> Unit)? = null
+  @Volatile var autoBridgeAck: Boolean = false
+
+  val hellos = CopyOnWriteArrayList<chat.popopx.meshtastic.hardware.PopopxPairHello>()
+  val helloVerifyFailures = CopyOnWriteArrayList<String>()
+  val provisions = CopyOnWriteArrayList<NodeProvisionRecord>()
+  val bridges = CopyOnWriteArrayList<NodeBridgeRecord>()
+  val incomingAckIds = CopyOnWriteArrayList<String>()
+  val errors = CopyOnWriteArrayList<String>()
+
+  fun onPhonePacket(link: FakeLink, packet: PopopxHardwareMeshPacket) {
+    try {
+      handlePhonePacket(link, packet)
+    } catch (t: Throwable) {
+      errors.add("${t::class.simpleName}: ${t.message}")
+      throw t
+    }
+  }
+
+  private fun handlePhonePacket(link: FakeLink, packet: PopopxHardwareMeshPacket) {
+    when (packet.type) {
+      PopopxHardwareMeshType.PAIRING_REQUEST.wireValue -> handlePairingRequest(link, packet)
+      PopopxHardwareMeshType.MESH_BRIDGE.wireValue -> handleMeshBridge(link, packet)
+      PopopxHardwareMeshType.DELIVERY_ACK.wireValue,
+      PopopxHardwareMeshType.BRIDGED_ACK.wireValue,
+      -> {
+        val argument = PopopxHardwareControl.parse(packet.payload)?.argument ?: packet.payload
+        val id = PopopxHardwareBridgeCrypto.normalizeMessageId(argument)?.toString(Charsets.UTF_8) ?: return
+        incomingAckIds.add(id)
+      }
+      else -> Unit
+    }
+  }
+
+  private fun handlePairingRequest(link: FakeLink, packet: PopopxHardwareMeshPacket) {
+    val channel = PopopxHardwarePairingFrames.parseChannelPayload(packet.payload)
+    if (channel != null) {
+      if (channel.kind == 2) handleProvision(link, packet, channel.blob)
+      return
+    }
+    val hello = PopopxPairProtocol.helloParse(packet.payload)
+    try {
+      PopopxPairProtocol.helloVerify(hello, qr, nodeNowMs)
+    } catch (t: Throwable) {
+      helloVerifyFailures.add(t.message ?: t::class.simpleName.orEmpty())
+      return
+    }
+    hellos.add(hello)
+    if (silentPair) return
+    val ack = PopopxPairProtocol.ackBuild(identity, caps, qr.nonce, hello.phoneNonce, issuedMs + 5_000UL)
+    val payload = if (rejectAckSignature) {
+      ack.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0x01).toByte() }
+    } else {
+      ack
+    }
+    link.deliver(
+      PopopxHardwarePairingFrames.pairingAckPacket(
+        senderId = PopopxHardwarePairingFrames.NODE_SENDER_ID,
+        recipientId = packet.senderId,
+        payload = payload,
+        timestampSeconds = (issuedMs + 5_000UL).toLong() / 1000L,
+      )
+    )
+  }
+
+  private fun handleProvision(link: FakeLink, packet: PopopxHardwareMeshPacket, blob: ByteArray) {
+    val opened = PopopxPairProtocol.channelOpen(identity.x25519Private, 2, blob)
+    val decoded = PopopxPairProtocol.provisionDecode(opened.plaintext)
+    val frames = link.writeFrames.lastOrNull()?.map { it.copyOf() } ?: emptyList()
+    provisions.add(
+      NodeProvisionRecord(
+        provision = decoded,
+        senderPublic = opened.senderPublic.copyOf(),
+        plaintext = opened.plaintext.copyOf(),
+        blobSize = blob.size,
+        wireFrames = frames,
+        channelKind = 2,
+      )
+    )
+    onProvisionReceived?.invoke()
+    if (silentProvision || link.closed) return
+    val reply = provisionReply ?: return
+    val sealed = PopopxPairProtocol.channelSeal(
+      senderPrivate = if (provisionReplySignerWrong) wrongSignerIdentity.x25519Private else identity.x25519Private,
+      recipientPublic = opened.senderPublic,
+      kind = 2,
+      plaintext = reply.encodeToByteArray(),
+      random = random,
+    )
+    val replyBlob = if (corruptProvisionReplyBlob) {
+      sealed.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0x01).toByte() }
+    } else {
+      sealed
+    }
+    link.deliver(
+      PopopxHardwarePairingFrames.pairingAckPacket(
+        senderId = PopopxHardwarePairingFrames.NODE_SENDER_ID,
+        recipientId = packet.senderId,
+        payload = PopopxHardwarePairingFrames.channelPayload(2, replyBlob),
+        timestampSeconds = (issuedMs + 10_000UL).toLong() / 1000L,
+      )
+    )
+  }
+
+  private fun handleMeshBridge(link: FakeLink, packet: PopopxHardwareMeshPacket) {
+    val parsed = PopopxHardwareBridgeJson.parse(packet.payload) ?: return
+    val opened = PopopxHardwareBridgeCrypto.open(
+      identity.x25519Private,
+      parsed.ciphertext,
+      parsed.rawMessageId,
+    )
+    val id = PopopxHardwareBridgeCrypto.normalizeMessageId(parsed.rawMessageId)
+      ?.toString(Charsets.UTF_8) ?: return
+    val frames = link.writeFrames.lastOrNull()?.map { it.copyOf() } ?: emptyList()
+    bridges.add(
+      NodeBridgeRecord(
+        messageId = id,
+        plaintext = opened.plaintext.toString(Charsets.UTF_8),
+        senderPublic = opened.senderPublicKey.copyOf(),
+        ciphertextSize = parsed.ciphertext.size,
+        payload = packet.payload.copyOf(),
+        wireFrames = frames,
+      )
+    )
+    if (autoBridgeAck) sendBridgeAck(link, id)
+  }
+
+  fun sendBridgeText(
+    link: FakeLink,
+    recipientPublic: ByteArray,
+    messageId: String,
+    text: String,
+    senderPrivate: ByteArray = identity.x25519Private,
+    senderId: ByteArray = PopopxHardwarePairingFrames.NODE_SENDER_ID,
+  ): Int {
+    val sealed = PopopxHardwareBridgeCrypto.seal(
+      senderPrivate = senderPrivate,
+      recipientPublic = recipientPublic,
+      messageId = messageId.encodeToByteArray(),
+      plaintext = text.encodeToByteArray(),
+    )
+    val payload = PopopxHardwareBridgeJson.encode(messageId, sealed)
+    link.deliver(
+      PopopxHardwareMeshPacket(
+        type = PopopxHardwareMeshType.MESH_BRIDGE.wireValue,
+        ttl = PopopxHardwareMeshLimits.HOP_TTL_DEFAULT,
+        timestamp = nodeNowMs.toLong() / 1000L,
+        senderId = senderId.copyOf(),
+        recipientId = null,
+        payload = payload,
+      )
+    )
+    return sealed.size
+  }
+
+  fun sendBridgeAck(link: FakeLink, messageId: String, withPrefix: Boolean = true) {
+    val payload = if (withPrefix) "BRIDGED_ACK:$messageId" else messageId
+    link.deliver(
+      PopopxHardwareMeshPacket(
+        type = PopopxHardwareMeshType.BRIDGED_ACK.wireValue,
+        ttl = PopopxHardwareMeshLimits.HOP_TTL_DEFAULT,
+        timestamp = nodeNowMs.toLong() / 1000L,
+        senderId = PopopxHardwarePairingFrames.NODE_SENDER_ID,
+        recipientId = null,
+        payload = payload.encodeToByteArray(),
+      )
+    )
+  }
+}
+
+private class Fixture(
+  val node: FakeNode = FakeNode(),
+  val secrets: RuntimeSecrets = RuntimeSecrets(),
+  pairTimeoutMs: Long = 1_000L,
+  provisionTimeoutMs: Long = 1_000L,
+  connectTimeoutMs: Long = 300L,
+) {
+  val host = FakeHost(node)
+  val store = PopopxHardwareStore(secrets = secrets, random = PopopxPairRandom(SecureRandom()))
+  val queue = PopopxOfflineQueue.inMemory()
+  val syntheticStore = PopopxSyntheticInboxStore.inMemory()
+  val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  @Volatile var now: Long = TEST_NOW_MS
+  val registeredFriends = CopyOnWriteArrayList<PopopxHardwareFriendRecord>()
+  val delivered = CopyOnWriteArrayList<Pair<Long, ChatItem>>()
+
+  val runtime = PopopxHardwareRuntime(
+    store = store,
+    offlineQueue = queue,
+    syntheticStore = syntheticStore,
+    nowMs = { now },
+    random = PopopxPairRandom(SecureRandom()),
+    contactRegistrar = { friend ->
+      registeredFriends.add(friend)
+      val hex = friend.x25519PublicHex
+      PopopxBridgeIncomingChats.register(hex)
+      PopopxBridgeIncomingChats.contactIdFor(hex)
+    },
+    deliverInbound = { contactId, item ->
+      delivered.add(contactId to item)
+      true
+    },
+    scope = scope,
+    pairTimeoutMs = pairTimeoutMs,
+    provisionTimeoutMs = provisionTimeoutMs,
+    scanTimeoutMs = 50L,
+    connectTimeoutMs = connectTimeoutMs,
+  ).also {
+    it.attachHost(host)
+    it.start()
+  }
+
+  val identity: PopopxPairIdentity get() = assertNotNull(store.identity())
+
+  suspend fun pair(
+    uri: String = node.uri,
+    code: String = node.code.toString(),
+  ): PopopxHardwarePairResult = runtime.pair(uri, code)
+
+  suspend fun awaitUntil(
+    timeoutMs: Long = 3_000L,
+    message: String = "condition",
+    predicate: () -> Boolean,
+  ) {
+    try {
+      withTimeout(timeoutMs) {
+        while (!predicate()) delay(5L)
+      }
+    } catch (_: TimeoutCancellationException) {
+      throw AssertionError("Timed out waiting for $message")
+    }
+  }
+
+  suspend fun activeStatus(messageId: String): CIStatus? = withContext(Dispatchers.Main) {
+    chatModel.chatsContext.chatItems.value
+      .firstOrNull { it.id == PopopxOfflineQueue.localItemIdFor(messageId) }
+      ?.meta
+      ?.itemStatus
+  }
+
+  fun close() {
+    runtime.disconnect()
+    scope.cancel()
+  }
+}
+
+class PopopxHardwareRuntimeTest {
+  private fun runFixture(
+    node: FakeNode = FakeNode(),
+    secrets: RuntimeSecrets = RuntimeSecrets(),
+    pairTimeoutMs: Long = 1_000L,
+    provisionTimeoutMs: Long = 1_000L,
+    connectTimeoutMs: Long = 300L,
+    block: suspend Fixture.() -> Unit,
+  ) {
+    PopopxBridgeIncomingChats.reset()
+    val fixture = Fixture(node, secrets, pairTimeoutMs, provisionTimeoutMs, connectTimeoutMs)
+    try {
+      runBlocking { fixture.block() }
+    } finally {
+      fixture.close()
+      PopopxBridgeIncomingChats.reset()
+    }
+  }
+
+  private fun fillerFriend(index: Int): PopopxHardwareFriendRecord {
+    val random = PopopxPairRandom(SecureRandom())
+    val identity = PopopxPairProtocol.identityGenerate("fill-node-$index", random)
+    val qr = PopopxPairProtocol.qrCreate(identity, PopopxPairLimits.CAP_ALL, 111111L, NODE_ISSUED_MS, NODE_TTL_MS, random)
+    return PopopxHardwareFriendRecord.fromQr(
+      qr = qr,
+      pairedAtMs = TEST_NOW_MS,
+      peripheralAddress = "FF:EE:DD:CC:BB:${index.toString(16).padStart(2, '0').uppercase()}",
+    )
+  }
+
+  private fun sampleProvision(): PopopxPairProvision {
+    val recipientKey = ByteArray(32) { (it + 1).toByte() }
+    val endpoint = assertNotNull(PopopxHardwareProvisionMapping.parseEndpoint("smp://relay.example:5223/queue"))
+    return PopopxPairProvision(smp = PopopxHardwareProvisionMapping.smpConfig(endpoint, recipientKey))
+  }
+
+  @Test
+  fun validatesQrCodeHostAndStoreBeforeContactingBluetooth() = runFixture {
+    assertNull(runtime.validatePairingQr(node.uri))
+    assertEquals(PopopxHardwareFailureReason.INVALID_QR, runtime.validatePairingQr("not-a-pair-uri"))
+    val malformedResult = pair("popopx://pair?v=1&p=@@@", node.code.toString())
+    assertEquals(PopopxHardwareFailureReason.INVALID_QR, malformedResult.failure)
+    assertNull(malformedResult.friend)
+    assertNull(malformedResult.contactId)
+
+    val tamperedQr = node.qr.copy(
+      signature = node.qr.signature.copyOf().also { it[0] = (it[0].toInt() xor 0x01).toByte() },
+    )
+    val tamperedUri = PopopxPairProtocol.qrUri(tamperedQr)
+    assertEquals(PopopxHardwareFailureReason.INVALID_QR, runtime.validatePairingQr(tamperedUri))
+    assertEquals(PopopxHardwareFailureReason.INVALID_QR, pair(tamperedUri).failure)
+
+    val savedNow = now
+    now = TEST_NOW_MS + NODE_TTL_MS.toLong() + 1L
+    assertEquals(PopopxHardwareFailureReason.QR_EXPIRED, runtime.validatePairingQr(node.uri))
+    assertEquals(PopopxHardwareFailureReason.QR_EXPIRED, pair().failure)
+    now = TEST_NOW_MS - 100_000L
+    assertEquals(PopopxHardwareFailureReason.QR_EXPIRED, runtime.validatePairingQr(node.uri))
+    now = savedNow
+
+    for (badCode in listOf("12345", "abcdef", "654321", "1234567")) {
+      val result = pair(node.uri, badCode)
+      assertEquals(PopopxHardwareFailureReason.INVALID_CODE, result.failure, "code=$badCode")
+    }
+    assertEquals(0, host.scanCalls.get())
+    assertTrue(store.friends().isEmpty())
+
+    runtime.attachHost(null)
+    assertNull(runtime.validatePairingQr(node.uri))
+    val noHost = pair()
+    assertEquals(PopopxHardwareFailureReason.UNSUPPORTED, noHost.failure)
+    assertEquals(0, host.scanCalls.get())
+    assertEquals(0, host.connectCalls.size)
+    assertTrue(node.hellos.isEmpty())
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
+  fun mapsBluetoothScanConnectTimeoutAndCandidateOrdering() {
+    runFixture {
+      host.scanError = PopopxHardwareBleException("bluetooth off")
+      val scanFailed = pair()
+      assertEquals(PopopxHardwareFailureReason.BLUETOOTH_UNAVAILABLE, scanFailed.failure)
+      assertEquals(1, host.scanCalls.get())
+      assertEquals(50L, host.lastScanTimeoutMs)
+      assertTrue(store.friends().isEmpty())
+    }
+    runFixture {
+      host.devices.clear()
+      val empty = pair()
+      assertEquals(PopopxHardwareFailureReason.DEVICE_NOT_FOUND, empty.failure)
+      assertEquals(1, host.scanCalls.get())
+      assertTrue(host.connectCalls.isEmpty())
+      assertTrue(store.friends().isEmpty())
+    }
+    runFixture(connectTimeoutMs = 120L) {
+      val mappings = listOf(
+        "adapter unavailable" to PopopxHardwareFailureReason.BLUETOOTH_UNAVAILABLE,
+        "permission denied" to PopopxHardwareFailureReason.BLUETOOTH_UNAVAILABLE,
+        "connect timed out" to PopopxHardwareFailureReason.TIMEOUT,
+        "gatt error 133" to PopopxHardwareFailureReason.DISCONNECTED,
+      )
+      for ((message, expected) in mappings) {
+        host.connectError = PopopxHardwareBleException(message)
+        val result = pair()
+        assertEquals(expected, result.failure, "message=$message")
+        assertTrue(store.friends().isEmpty(), "message=$message")
+        assertTrue(runtime.connectedNodeIds.value.isEmpty(), "message=$message")
+        assertTrue(host.links.isEmpty(), "message=$message")
+      }
+      host.connectError = null
+      host.connectDelayMs = 500L
+      val timedOut = pair()
+      assertEquals(PopopxHardwareFailureReason.TIMEOUT, timedOut.failure)
+      assertTrue(store.friends().isEmpty())
+      assertTrue(host.links.isEmpty())
+    }
+    runFixture {
+      host.devices.clear()
+      host.devices.add(PopopxHardwareNearbyPeripheral("AA:BB:CC:DD:EE:01", "POPOPX-RELAY", -70))
+      host.devices.add(PopopxHardwareNearbyPeripheral("AA:BB:CC:DD:EE:02", "POPOPX-RELAY", -30))
+      host.connectErrors["AA:BB:CC:DD:EE:02"] = PopopxHardwareBleException("gatt error 133")
+      val result = pair()
+      assertTrue(result.isSuccess, "nodeErrors=${node.errors} result=$result")
+      assertEquals(
+        listOf("AA:BB:CC:DD:EE:02", "AA:BB:CC:DD:EE:01"),
+        host.connectCalls.toList(),
+      )
+      assertEquals("AA:BB:CC:DD:EE:01", result.friend?.peripheralAddress)
+      assertEquals("AA:BB:CC:DD:EE:01", host.latestLink?.address)
+      assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+    }
+  }
+
+  @Test
+  fun friendLimitAndCorruptStorageGateBeforeBluetooth() {
+    runFixture {
+      assertTrue(store.upsertFriend(PopopxHardwareFriendRecord.fromQr(node.qr, TEST_NOW_MS, null, "Old")))
+      for (index in 1..7) assertTrue(store.upsertFriend(fillerFriend(index)))
+      runtime.refreshFriends()
+      assertEquals(8, store.friends().size)
+      assertNull(runtime.validatePairingQr(node.uri))
+      val updated = pair()
+      assertTrue(updated.isSuccess, "nodeErrors=${node.errors} result=$updated")
+      assertEquals(8, store.friends().size)
+      val stored = assertNotNull(store.friend(node.nodeId))
+      assertEquals("AA:BB:CC:DD:EE:01", stored.peripheralAddress)
+      assertEquals(node.nodeId, stored.displayName)
+
+      val otherNode = FakeNode(nodeId = "node-esp32-02")
+      val scansBefore = host.scanCalls.get()
+      assertEquals(PopopxHardwareFailureReason.FRIEND_LIMIT, runtime.validatePairingQr(otherNode.uri))
+      val blocked = pair(otherNode.uri, otherNode.code.toString())
+      assertEquals(PopopxHardwareFailureReason.FRIEND_LIMIT, blocked.failure)
+      assertEquals(scansBefore, host.scanCalls.get())
+      assertTrue(host.connectCalls.size == 1)
+    }
+    val corruptSecrets = RuntimeSecrets().apply {
+      putRaw(PopopxHardwareStore.SERVICE, PopopxHardwareStore.ACCOUNT, "{")
+    }
+    runFixture(secrets = corruptSecrets) {
+      assertTrue(runtime.storeCorrupt.value)
+      assertEquals(PopopxHardwareFailureReason.STORAGE, runtime.validatePairingQr(node.uri))
+      val result = pair()
+      assertEquals(PopopxHardwareFailureReason.STORAGE, result.failure)
+      assertEquals(0, host.scanCalls.get())
+      assertTrue(store.friends().isEmpty())
+    }
+  }
+
+  @Test
+  fun handshakeRejectTimeoutAndWriteFailureCleanUpSessions() {
+    runFixture(pairTimeoutMs = 150L) {
+      node.rejectAckSignature = true
+      val rejected = pair()
+      assertEquals(PopopxHardwareFailureReason.HANDSHAKE_REJECTED, rejected.failure)
+      assertNull(rejected.friend)
+      assertNull(rejected.contactId)
+      assertTrue(store.friends().isEmpty())
+      assertTrue(runtime.friends.value.isEmpty())
+      assertTrue(runtime.connectedNodeIds.value.isEmpty())
+      assertTrue(registeredFriends.isEmpty())
+      assertEquals(1, node.hellos.size)
+      assertTrue(node.helloVerifyFailures.isEmpty())
+      val link = assertNotNull(host.latestLink)
+      assertTrue(link.closed)
+      assertTrue(link.closeCount >= 1)
+    }
+    runFixture(pairTimeoutMs = 120L) {
+      node.silentPair = true
+      val timedOut = pair()
+      assertEquals(PopopxHardwareFailureReason.TIMEOUT, timedOut.failure)
+      assertTrue(store.friends().isEmpty())
+      assertTrue(runtime.connectedNodeIds.value.isEmpty())
+      assertEquals(1, node.hellos.size)
+      val link = assertNotNull(host.latestLink)
+      assertTrue(link.closed)
+    }
+    runFixture {
+      host.onLinkCreated = { it.failWrites = true }
+      val failed = pair()
+      assertEquals(PopopxHardwareFailureReason.DISCONNECTED, failed.failure)
+      assertTrue(store.friends().isEmpty())
+      assertTrue(runtime.connectedNodeIds.value.isEmpty())
+      assertTrue(registeredFriends.isEmpty())
+      assertTrue(node.hellos.isEmpty())
+      val link = assertNotNull(host.latestLink)
+      assertTrue(link.closed)
+    }
+  }
+
+  @Test
+  fun pairPersistsFriendAndRestoresSyntheticContactRegistration() {
+    runFixture {
+      val result = pair()
+      assertTrue(result.isSuccess, "nodeErrors=${node.errors} result=$result")
+      val friend = assertNotNull(result.friend)
+      val contactId = assertNotNull(result.contactId)
+      assertTrue(friend.isValid())
+      assertEquals(node.nodeId, friend.nodeId)
+      assertEquals(node.nodeId, friend.displayName)
+      assertEquals(node.caps, friend.caps)
+      assertEquals(TEST_NOW_MS, friend.pairedAtMs)
+      assertEquals("AA:BB:CC:DD:EE:01", friend.peripheralAddress)
+      assertContentEquals(node.identity.x25519Public, friend.x25519PublicBytes)
+      assertContentEquals(node.identity.ed25519Public, friend.ed25519PublicBytes)
+      assertEquals(listOf("BLE", "SMP", "LoRa"), friend.capsList)
+      assertEquals(node.nodeId.take(12), friend.shortNodeId())
+      assertEquals(contactId, PopopxBridgeIncomingChats.contactIdFor(friend.x25519PublicHex))
+      assertEquals(1, registeredFriends.size)
+      assertEquals(friend, registeredFriends.single())
+      assertEquals(listOf(friend), runtime.friends.value)
+      assertFalse(runtime.storeCorrupt.value)
+      assertTrue(runtime.isConnected(node.nodeId))
+      assertEquals(setOf(node.nodeId), runtime.connectedNodeIds.value)
+      assertEquals(friend, runtime.friendForNode(node.nodeId))
+      assertEquals(friend, runtime.friendForContact(contactId))
+      assertTrue(runtime.isHardwareContact(contactId))
+      assertFalse(runtime.isHardwareContact(contactId + 1))
+      assertNull(runtime.friendForNode("node-unknown"))
+      assertEquals(1, node.hellos.size)
+      assertTrue(node.helloVerifyFailures.isEmpty())
+      val link = assertNotNull(host.latestLink)
+      assertFalse(link.closed)
+      assertEquals(1, host.connectCalls.size)
+      assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+
+      val reloaded = PopopxHardwareStore(secrets = secrets, random = PopopxPairRandom(SecureRandom()))
+      assertFalse(reloaded.isCorrupt())
+      assertEquals(friend, reloaded.friend(node.nodeId))
+      val reloadedIdentity = assertNotNull(reloaded.identity())
+      assertEquals(identity.id, reloadedIdentity.id)
+      assertContentEquals(identity.x25519Public, reloadedIdentity.x25519Public)
+
+      val secondScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+      try {
+        val restoredRegistrations = CopyOnWriteArrayList<PopopxHardwareFriendRecord>()
+        val secondRuntime = PopopxHardwareRuntime(
+          store = reloaded,
+          offlineQueue = PopopxOfflineQueue.inMemory(),
+          syntheticStore = PopopxSyntheticInboxStore.inMemory(),
+          scope = secondScope,
+          contactRegistrar = { stored ->
+            restoredRegistrations.add(stored)
+            PopopxBridgeIncomingChats.contactIdFor(stored.x25519PublicHex)
+          },
+        )
+        secondRuntime.start()
+        assertEquals(1, secondRuntime.restoreFriendContacts())
+        assertEquals(1, restoredRegistrations.size)
+        assertEquals(friend, restoredRegistrations.single())
+        assertEquals(friend, secondRuntime.friendForContact(contactId))
+        assertFalse(secondRuntime.isConnected(node.nodeId))
+        secondRuntime.disconnect()
+      } finally {
+        secondScope.cancel()
+      }
+
+      runtime.disconnect()
+      assertFalse(runtime.isConnected(node.nodeId))
+      assertTrue(runtime.connectedNodeIds.value.isEmpty())
+      assertTrue(link.closed)
+    }
+  }
+
+  @Test
+  fun provisionSealsPpv1ReconnectsAndNeverExposesPlaintextOnWire() = runFixture {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val firstLink = assertNotNull(host.latestLink)
+    runtime.disconnect()
+    assertTrue(firstLink.closed)
+    assertEquals(1, host.connectCalls.size)
+
+    val smpHost = "smp-secret-node.example"
+    val smpQueue = "queue-secret-42"
+    val xftpHost = "xftp-secret-node.example"
+    val xftpQueue = "box-secret-99"
+    val recipientKey = ByteArray(32) { (it + 7).toByte() }
+    val contactLink =
+      "popopx://contact?smp=${URLEncoder.encode("smp://$smpHost:5223/queues/$smpQueue", "UTF-8")}" +
+        "&xftp=${URLEncoder.encode("xftp://$xftpHost/storage/$xftpQueue", "UTF-8")}"
+    val provision = assertNotNull(PopopxHardwareProvisionMapping.provision(contactLink, recipientKey))
+    val result = runtime.provision(node.nodeId, provision)
+    assertEquals(PopopxHardwareProvisionResult.Success, result)
+    assertTrue(result.success)
+    assertNull(result.failure)
+    for (marker in listOf(smpHost, smpQueue, xftpHost, xftpQueue)) {
+      assertFalse(result.toString().contains(marker), "result leaked $marker")
+    }
+
+    assertEquals(2, host.connectCalls.size)
+    assertEquals("AA:BB:CC:DD:EE:01", host.connectCalls.last())
+    val secondLink = assertNotNull(host.latestLink)
+    assertTrue(firstLink !== secondLink)
+    assertFalse(secondLink.closed)
+    assertTrue(runtime.isConnected(node.nodeId))
+
+    assertEquals(1, node.provisions.size)
+    val record = node.provisions.single()
+    assertEquals(2, record.channelKind)
+    val decodedSmp = assertNotNull(record.provision.smp)
+    assertEquals(smpHost, decodedSmp.host)
+    assertEquals(5223, decodedSmp.port)
+    assertEquals("smp://$smpHost:5223/queues/$smpQueue", decodedSmp.relayAddress)
+    assertEquals(smpQueue, decodedSmp.queueId)
+    assertEquals(smpQueue, decodedSmp.recipientFp)
+    assertContentEquals(recipientKey, decodedSmp.recipientKey)
+    val decodedXftp = assertNotNull(record.provision.xftp)
+    assertEquals("xftp://$xftpHost/storage/$xftpQueue", decodedXftp.relayAddress)
+    assertEquals(xftpQueue, decodedXftp.queueId)
+    assertContentEquals(recipientKey, decodedXftp.recipientKey)
+    assertContentEquals(identity.x25519Public, record.senderPublic)
+    val encodedPpv1 = PopopxPairProtocol.provisionEncode(record.provision)
+    assertTrue(encodedPpv1.decodeToString().startsWith("PPV1"))
+    assertContentEquals(encodedPpv1, record.plaintext)
+    assertEquals(PopopxPairLimits.CHANNEL_OVERHEAD, record.blobSize - record.plaintext.size)
+
+    val wire = flattenFrames(record.wireFrames)
+    assertTrue(wire.isNotEmpty())
+    for (marker in listOf(smpHost, smpQueue, xftpHost, xftpQueue, "smp://", "xftp://")) {
+      assertFalse(containsBytes(wire, marker.encodeToByteArray()), "provision wire leaked $marker")
+    }
+    assertFalse(containsBytes(wire, recipientKey), "provision wire leaked recipient key")
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
+  fun provisionRejectsUnpairedInvalidStorageAndMissingConnection() {
+    runFixture {
+      val paired = pair()
+      assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+      val valid = sampleProvision()
+      assertEquals(
+        PopopxHardwareFailureReason.NOT_PAIRED,
+        runtime.provision("node-missing", valid).failure,
+      )
+      assertEquals(
+        PopopxHardwareFailureReason.PROVISION_INVALID,
+        runtime.provision(node.nodeId, PopopxPairProvision()).failure,
+      )
+      assertTrue(node.provisions.isEmpty())
+
+      runtime.disconnect()
+      runtime.attachHost(null)
+      assertEquals(
+        PopopxHardwareFailureReason.BLUETOOTH_UNAVAILABLE,
+        runtime.provision(node.nodeId, valid).failure,
+      )
+
+      val friend = assertNotNull(store.friend(node.nodeId))
+      assertTrue(store.upsertFriend(friend.copy(peripheralAddress = null)))
+      runtime.attachHost(host)
+      runtime.disconnect()
+      assertEquals(
+        PopopxHardwareFailureReason.DISCONNECTED,
+        runtime.provision(node.nodeId, valid).failure,
+      )
+      assertTrue(node.provisions.isEmpty())
+    }
+    val corruptSecrets = RuntimeSecrets().apply {
+      putRaw(PopopxHardwareStore.SERVICE, PopopxHardwareStore.ACCOUNT, "not-json")
+    }
+    runFixture(secrets = corruptSecrets) {
+      assertEquals(
+        PopopxHardwareFailureReason.STORAGE,
+        runtime.provision("node-any", sampleProvision()).failure,
+      )
+      assertEquals(0, host.scanCalls.get())
+      assertEquals(0, host.connectCalls.size)
+    }
+  }
+
+  @Test
+  fun provisionRejectsBadNodeRepliesWriteFailureAndMidFlightDisconnect() {
+    runFixture(provisionTimeoutMs = 150L) {
+      val paired = pair()
+      assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+      val valid = sampleProvision()
+
+      node.provisionReply = "PROVISION_DENIED"
+      assertEquals(
+        PopopxHardwareFailureReason.PROVISION_REJECTED,
+        runtime.provision(node.nodeId, valid).failure,
+      )
+
+      node.provisionReply = "PROVISION_OK"
+      node.corruptProvisionReplyBlob = true
+      assertEquals(
+        PopopxHardwareFailureReason.PROVISION_REJECTED,
+        runtime.provision(node.nodeId, valid).failure,
+      )
+      node.corruptProvisionReplyBlob = false
+
+      node.provisionReplySignerWrong = true
+      assertEquals(
+        PopopxHardwareFailureReason.PROVISION_REJECTED,
+        runtime.provision(node.nodeId, valid).failure,
+      )
+      node.provisionReplySignerWrong = false
+
+      node.silentProvision = true
+      assertEquals(
+        PopopxHardwareFailureReason.TIMEOUT,
+        runtime.provision(node.nodeId, valid).failure,
+      )
+      node.silentProvision = false
+
+      val link = assertNotNull(host.latestLink)
+      link.failWrites = true
+      val receivedBefore = node.provisions.size
+      assertEquals(
+        PopopxHardwareFailureReason.DISCONNECTED,
+        runtime.provision(node.nodeId, valid).failure,
+      )
+      assertEquals(receivedBefore, node.provisions.size)
+      link.failWrites = false
+
+      node.onProvisionReceived = { runtime.disconnect(node.nodeId) }
+      val interrupted = runtime.provision(node.nodeId, valid)
+      node.onProvisionReceived = null
+      assertEquals(PopopxHardwareFailureReason.DISCONNECTED, interrupted.failure)
+      assertFalse(runtime.isConnected(node.nodeId))
+      assertTrue(link.closed)
+      assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+    }
+  }
+
+  @Test
+  fun inboundBridgeDecryptsDeliversAcksAndDeduplicates() = runFixture {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val friend = assertNotNull(paired.friend)
+    val contactId = assertNotNull(paired.contactId)
+    val link = assertNotNull(host.latestLink)
+    val phonePublic = identity.x25519Public
+    val firstId = "0123456789abcdef0123456789abcdef"
+    val firstText = "hello from esp32"
+
+    val ciphertextSize = node.sendBridgeText(link, phonePublic, firstId, firstText)
+    assertEquals(firstText.encodeToByteArray().size + 61, ciphertextSize)
+    assertEquals(PopopxHardwareMeshLimits.BRIDGE_OVERHEAD, 61)
+    awaitUntil(message = "inbound delivery and ack") {
+      delivered.size == 1 && firstId in node.incomingAckIds
+    }
+    val (routedContact, item) = delivered.single()
+    assertEquals(contactId, routedContact)
+    assertEquals(firstText, item.meta.itemText)
+    val synthetic = assertNotNull(syntheticStore.message(firstId))
+    assertTrue(synthetic.isInbound)
+    assertEquals(firstText, synthetic.text)
+    assertEquals(contactId, synthetic.routedContactId)
+    assertEquals(friend.x25519PublicHex, synthetic.senderMeshPublicKeyHex)
+    assertEquals(PopopxSyntheticInboxMessage.SOURCE_BRIDGE, synthetic.source)
+    assertEquals(1, syntheticStore.messages().size)
+    assertTrue(
+      PopopxBridgeIncomingChats.items(contactId).any {
+        it.meta.msgUuid == firstId || it.meta.itemSharedMsgId == firstId
+      },
+    )
+    val ackPackets = link.writes.filter { it.type == PopopxHardwareMeshType.BRIDGED_ACK.wireValue }
+    assertEquals(1, ackPackets.size)
+    val ack = ackPackets.single()
+    assertEquals("BRIDGED_ACK:$firstId", ack.payload.toString(Charsets.UTF_8))
+    assertContentEquals(PopopxHardwarePairingFrames.NODE_SENDER_ID, ack.recipientId)
+    assertFalse(PopopxHardwarePairingFrames.isNodeSender(ack.senderId))
+
+    node.sendBridgeText(link, phonePublic, firstId, "duplicate should be ignored")
+    awaitUntil(message = "duplicate ack") {
+      node.incomingAckIds.count { it == firstId } >= 2
+    }
+    assertEquals(1, delivered.size)
+    assertEquals(1, syntheticStore.messages().count { it.messageId == firstId })
+    assertEquals(
+      1,
+      PopopxBridgeIncomingChats.items(contactId).count {
+        it.meta.msgUuid == firstId || it.meta.itemSharedMsgId == firstId
+      },
+    )
+
+    val foreignId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    val foreignIdentity = PopopxPairProtocol.identityGenerate("node-intruder", PopopxPairRandom(SecureRandom()))
+    val foreignSealed = PopopxHardwareBridgeCrypto.seal(
+      senderPrivate = foreignIdentity.x25519Private,
+      recipientPublic = phonePublic,
+      messageId = foreignId.encodeToByteArray(),
+      plaintext = "foreign sender".encodeToByteArray(),
+    )
+    link.deliver(
+      PopopxHardwareMeshPacket(
+        type = PopopxHardwareMeshType.MESH_BRIDGE.wireValue,
+        ttl = PopopxHardwareMeshLimits.HOP_TTL_DEFAULT,
+        timestamp = node.nodeNowMs.toLong() / 1000L,
+        senderId = PopopxHardwarePairingFrames.NODE_SENDER_ID.copyOf(),
+        payload = PopopxHardwareBridgeJson.encode(foreignId, foreignSealed),
+      )
+    )
+
+    val tamperedId = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    val tamperedSealed = PopopxHardwareBridgeCrypto.seal(
+      senderPrivate = node.identity.x25519Private,
+      recipientPublic = phonePublic,
+      messageId = tamperedId.encodeToByteArray(),
+      plaintext = "tampered ciphertext".encodeToByteArray(),
+    ).also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 0x01).toByte() }
+    link.deliver(
+      PopopxHardwareMeshPacket(
+        type = PopopxHardwareMeshType.MESH_BRIDGE.wireValue,
+        ttl = PopopxHardwareMeshLimits.HOP_TTL_DEFAULT,
+        timestamp = node.nodeNowMs.toLong() / 1000L,
+        senderId = PopopxHardwarePairingFrames.NODE_SENDER_ID.copyOf(),
+        payload = PopopxHardwareBridgeJson.encode(tamperedId, tamperedSealed),
+      )
+    )
+
+    val wrongSenderId = "cccccccccccccccccccccccccccccccc"
+    val wrongSenderSealed = PopopxHardwareBridgeCrypto.seal(
+      senderPrivate = node.identity.x25519Private,
+      recipientPublic = phonePublic,
+      messageId = wrongSenderId.encodeToByteArray(),
+      plaintext = "wrong packet sender".encodeToByteArray(),
+    )
+    link.deliver(
+      PopopxHardwareMeshPacket(
+        type = PopopxHardwareMeshType.MESH_BRIDGE.wireValue,
+        ttl = PopopxHardwareMeshLimits.HOP_TTL_DEFAULT,
+        timestamp = node.nodeNowMs.toLong() / 1000L,
+        senderId = "PHONE123".encodeToByteArray(),
+        payload = PopopxHardwareBridgeJson.encode(wrongSenderId, wrongSenderSealed),
+      )
+    )
+
+    val followUpId = "dddddddddddddddddddddddddddddddd"
+    node.sendBridgeText(link, phonePublic, followUpId, "follow up")
+    awaitUntil(message = "valid follow-up after ignored frames") {
+      delivered.size == 2 && followUpId in node.incomingAckIds
+    }
+    assertEquals(listOf(firstId, followUpId), delivered.map { it.second.meta.msgUuid })
+    for (ignoredId in listOf(foreignId, tamperedId, wrongSenderId)) {
+      assertNull(syntheticStore.message(ignoredId), "ignored=$ignoredId")
+      assertFalse(ignoredId in node.incomingAckIds, "ack sent for ignored=$ignoredId")
+    }
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
+  fun outboundBridgeEncryptsUpdatesQueueAndCompletesOnBridgedAck() = runFixture {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val friend = assertNotNull(paired.friend)
+    val contactId = assertNotNull(paired.contactId)
+    val link = assertNotNull(host.latestLink)
+    val previousChatId = chatModel.chatId.value
+    val previousChats = chatModel.chatsContext.chats.value.toList()
+    val previousItems = chatModel.chatsContext.chatItems.value.toList()
+    val contact = Contact.sampleData.copy(
+      contactId = contactId,
+      localDisplayName = friend.displayName,
+      profile = LocalProfile.sampleData.copy(
+        profileId = contactId,
+        displayName = friend.displayName,
+        fullName = friend.displayName,
+      ),
+    )
+    val chat = Chat(
+      remoteHostId = null,
+      chatInfo = ChatInfo.Direct(contact),
+      chatItems = emptyList(),
+    )
+    val cInfo = chat.chatInfo as ChatInfo.Direct
+    try {
+      withContext(Dispatchers.Main) {
+        chatModel.chatsContext.chats.value.clear()
+        chatModel.chatsContext.chats.value.add(chat)
+        chatModel.chatsContext.chatItems.value.clear()
+        chatModel.chatId.value = chat.chatInfo.id
+      }
+
+      val messageId = "00112233445566778899aabbccddeeff"
+      val text = "hello hardware friend"
+      val sentItem = assertNotNull(runtime.sendDirectText(chat, cInfo, text, messageId))
+      assertEquals(PopopxOfflineQueue.localItemIdFor(messageId), sentItem.id)
+      assertEquals(text, sentItem.meta.itemText)
+      val sentStatus = assertIs<CIStatus.SndSent>(sentItem.meta.itemStatus)
+      assertEquals(SndCIStatusProgress.Complete, sentStatus.sndProgress)
+
+      assertEquals(1, node.bridges.size)
+      val bridge = node.bridges.single()
+      assertEquals(messageId, bridge.messageId)
+      assertEquals(text, bridge.plaintext)
+      assertEquals(text.encodeToByteArray().size + PopopxHardwareMeshLimits.BRIDGE_OVERHEAD, bridge.ciphertextSize)
+      assertContentEquals(identity.x25519Public, bridge.senderPublic)
+      assertFalse(containsBytes(bridge.payload, text.encodeToByteArray()))
+      val bridgeWire = flattenFrames(bridge.wireFrames)
+      assertTrue(bridgeWire.isNotEmpty())
+      assertFalse(containsBytes(bridgeWire, text.encodeToByteArray()))
+
+      val sentEntry = assertNotNull(queue.entry(messageId))
+      assertEquals(PopopxOfflinePhase.SENT, sentEntry.phase)
+      assertTrue(sentEntry.bleDelivered)
+      assertFalse(sentEntry.pendingSmp)
+      assertEquals(contactId, sentEntry.contactId)
+      assertEquals(text, sentEntry.text)
+
+      val sentSynthetic = assertNotNull(syntheticStore.message(messageId))
+      assertTrue(sentSynthetic.isOutbound)
+      assertEquals(PopopxSyntheticInboxMessage.OUTBOUND_SENT, sentSynthetic.outboundStatus)
+      assertEquals(text, sentSynthetic.text)
+      assertEquals(contactId, sentSynthetic.routedContactId)
+      assertEquals(friend.x25519PublicHex, sentSynthetic.senderMeshPublicKeyHex)
+
+      val memoryItem = assertNotNull(
+        PopopxBridgeIncomingChats.items(contactId).firstOrNull { it.id == sentItem.id },
+      )
+      val memoryStatus = assertIs<CIStatus.SndSent>(memoryItem.meta.itemStatus)
+      assertEquals(SndCIStatusProgress.Complete, memoryStatus.sndProgress)
+      val active = assertIs<CIStatus.SndSent>(activeStatus(messageId))
+      assertEquals(SndCIStatusProgress.Complete, active.sndProgress)
+
+      node.sendBridgeAck(link, messageId)
+      awaitUntil(message = "bridged ack") {
+        queue.entry(messageId)?.phase == PopopxOfflinePhase.DELIVERED &&
+          syntheticStore.message(messageId)?.outboundStatus == PopopxSyntheticInboxMessage.OUTBOUND_DELIVERED
+      }
+      val deliveredEntry = assertNotNull(queue.entry(messageId))
+      assertEquals(PopopxOfflinePhase.DELIVERED, deliveredEntry.phase)
+      assertTrue(deliveredEntry.bleDelivered)
+      assertFalse(deliveredEntry.pendingSmp)
+      val deliveredSynthetic = assertNotNull(syntheticStore.message(messageId))
+      assertEquals(PopopxSyntheticInboxMessage.OUTBOUND_DELIVERED, deliveredSynthetic.outboundStatus)
+      val memoryDelivered = assertIs<CIStatus.SndRcvd>(
+        PopopxBridgeIncomingChats.items(contactId)
+          .firstOrNull { it.id == sentItem.id }
+          ?.meta
+          ?.itemStatus,
+      )
+      assertEquals(MsgReceiptStatus.Ok, memoryDelivered.msgRcptStatus)
+      assertEquals(SndCIStatusProgress.Complete, memoryDelivered.sndProgress)
+      val activeDelivered = assertIs<CIStatus.SndRcvd>(activeStatus(messageId))
+      assertEquals(MsgReceiptStatus.Ok, activeDelivered.msgRcptStatus)
+      assertEquals(SndCIStatusProgress.Complete, activeDelivered.sndProgress)
+      node.sendBridgeAck(link, messageId)
+      delay(50L)
+      assertEquals(PopopxOfflinePhase.DELIVERED, queue.entry(messageId)?.phase)
+      assertEquals(PopopxSyntheticInboxMessage.OUTBOUND_DELIVERED, syntheticStore.message(messageId)?.outboundStatus)
+
+      val bridgeCount = node.bridges.size
+      val emptyId = "11111111111111111111111111111111"
+      assertNull(runtime.sendDirectText(chat, cInfo, "", emptyId))
+      assertNull(queue.entry(emptyId))
+      assertEquals(bridgeCount, node.bridges.size)
+
+      val oversizedId = "22222222222222222222222222222222"
+      assertNull(
+        runtime.sendDirectText(
+          chat,
+          cInfo,
+          "x".repeat(PopopxHardwareMeshLimits.BRIDGE_MAX_PLAINTEXT + 1),
+          oversizedId,
+        ),
+      )
+      assertNull(queue.entry(oversizedId))
+      assertEquals(bridgeCount, node.bridges.size)
+
+      val maxId = "33333333333333333333333333333333"
+      val maxText = "z".repeat(PopopxHardwareMeshLimits.BRIDGE_MAX_PLAINTEXT)
+      val maxItem = assertNotNull(runtime.sendDirectText(chat, cInfo, maxText, maxId))
+      assertEquals(PopopxOfflineQueue.localItemIdFor(maxId), maxItem.id)
+      val maxBridge = node.bridges.last()
+      assertEquals(maxId, maxBridge.messageId)
+      assertEquals(maxText, maxBridge.plaintext)
+      assertEquals(PopopxHardwareMeshLimits.BRIDGE_MAX_CIPHERTEXT, maxBridge.ciphertextSize)
+      assertEquals(2048, maxBridge.ciphertextSize)
+      assertTrue(maxBridge.wireFrames.size > 1)
+      val limit = PopopxHardwareBleFraming.effectiveWriteFrameLimit(MTU)
+      assertTrue(maxBridge.wireFrames.all { it.size <= limit })
+      assertEquals(PopopxOfflinePhase.SENT, queue.entry(maxId)?.phase)
+
+      val failId = "ffffffffffffffffffffffffffffffff"
+      val bridgesBeforeFailure = node.bridges.size
+      link.failWrites = true
+      val queuedItem = assertNotNull(
+        runtime.sendDirectText(chat, cInfo, "queued while local write fails", failId),
+      )
+      assertEquals(PopopxOfflineQueue.localItemIdFor(failId), queuedItem.id)
+      assertIs<CIStatus.SndQueued>(queuedItem.meta.itemStatus)
+      val queuedEntry = assertNotNull(queue.entry(failId))
+      assertEquals(PopopxOfflinePhase.QUEUED, queuedEntry.phase)
+      assertFalse(queuedEntry.bleDelivered)
+      assertFalse(queuedEntry.pendingSmp)
+      assertEquals(contactId, queuedEntry.contactId)
+      assertNull(syntheticStore.message(failId))
+      assertEquals(bridgesBeforeFailure, node.bridges.size)
+      val memoryQueued = assertNotNull(
+        PopopxBridgeIncomingChats.items(contactId).firstOrNull { it.id == queuedItem.id },
+      )
+      assertIs<CIStatus.SndQueued>(memoryQueued.meta.itemStatus)
+      link.failWrites = false
+
+      runtime.disconnect()
+      runtime.attachHost(null)
+      val offlineId = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      assertNull(runtime.sendDirectText(chat, cInfo, "offline without host", offlineId))
+      assertNull(queue.entry(offlineId))
+      assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+    } finally {
+      withContext(Dispatchers.Main) {
+        chatModel.chatsContext.chats.value.clear()
+        chatModel.chatsContext.chats.value.addAll(previousChats)
+        chatModel.chatsContext.chatItems.value.clear()
+        chatModel.chatsContext.chatItems.value.addAll(previousItems)
+        chatModel.chatId.value = previousChatId
+      }
+    }
+  }
+}

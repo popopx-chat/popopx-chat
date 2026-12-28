@@ -792,6 +792,11 @@ private fun routePopopxText(
       }
       true
     }
+    is PopopxScannedPayload.HardwarePairing -> {
+      showQRCodeScanner.value = false
+      chat.popopx.common.hardware.PopopxHardwarePairRequests.pending = payload.text
+      true
+    }
     is PopopxScannedPayload.DeviceLink -> {
       showQRCodeScanner.value = false
       PopopxLinkDeviceRequests.pending = payload.offer

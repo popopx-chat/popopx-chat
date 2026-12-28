@@ -19,6 +19,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.embedded.PopopxDevicePairRequests
+import chat.popopx.common.hardware.PopopxHardwarePairRequests
+import chat.popopx.common.hardware.PopopxHardwareRuntime
+import chat.popopx.common.hardware.rememberPopopxHardwareBle
+import chat.popopx.common.views.hardware.PopopxHardwarePairingDialog
 import chat.popopx.common.health.PopopxHealthBriefRequests
 import chat.popopx.common.linking.PopopxLinkDeviceRequests
 import chat.popopx.common.linking.PopopxPhoneSync
@@ -145,6 +149,11 @@ fun AppScreen() {
 @Composable
 fun MainScreen() {
   val chatModel = ChatModel
+  val hardwareBleHost = rememberPopopxHardwareBle()
+  DisposableEffect(hardwareBleHost) {
+    PopopxHardwareRuntime.shared.attachHost(hardwareBleHost)
+    onDispose { PopopxHardwareRuntime.shared.attachHost(null) }
+  }
   var showChatDatabaseError by rememberSaveable {
     mutableStateOf(chatModel.chatDbStatus.value != DBMigrationResult.OK && chatModel.chatDbStatus.value != null)
   }
@@ -183,6 +192,10 @@ fun MainScreen() {
     PopopxReverseMeshRuntime.shared.startTicker()
     runCatching { PopopxMeshKillSwitch.shared.restore() }
     PopopxMeshtasticRuntime.shared.start()
+    PopopxHardwareRuntime.shared.start()
+    launch {
+      runCatching { PopopxHardwareRuntime.shared.restoreFriendContacts() }
+    }
     launch {
       snapshotFlow {
         PopopxDirectMeshChat.networkOnline(ChatModel.networkInfo.value)
@@ -370,6 +383,12 @@ fun MainScreen() {
       PopopxHealthImportSheet(
         brief = brief,
         onDismiss = { PopopxHealthBriefRequests.pending = null },
+      )
+    }
+    PopopxHardwarePairRequests.pending?.let { uri ->
+      PopopxHardwarePairingDialog(
+        uri = uri,
+        onDismiss = { PopopxHardwarePairRequests.pending = null },
       )
     }
     if (appPlatform.isAndroid) {

@@ -913,6 +913,7 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel): Compl
   // A `popopx://service/<id>?fp=…&channel=…` merchant join link opens the verification sheet and
   // must never reach the connection planner. `claims` (not `parse`) decides: a claimed-but-invalid
   // code is still this sheet's honest "invalid service code", not a chat-link misroute.
+  val hardwarePairing = PopopxScanRouter.isHardwarePairingLink(uri)
   val businessClaimed = PopopxBusinessLink.claims(uri)
   val businessLink = if (businessClaimed) PopopxBusinessLink.parse(uri) else null
   if (chatModel.currentUser.value == null) {
@@ -931,6 +932,8 @@ fun connectIfOpenedViaUri(rhId: Long?, uri: String, chatModel: ChatModel): Compl
         }
       )
     }
+  } else if (hardwarePairing) {
+    chat.popopx.common.hardware.PopopxHardwarePairRequests.pending = uri.trim()
   } else if (healthSync) {
     platform.androidPopopxRequestHealthSync()
   } else if (businessClaimed) {

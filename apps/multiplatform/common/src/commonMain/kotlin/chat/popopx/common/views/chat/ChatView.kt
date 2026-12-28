@@ -53,6 +53,8 @@ import chat.popopx.common.views.chat.group.*
 import chat.popopx.common.views.chat.item.*
 import chat.popopx.common.views.chatlist.*
 import chat.popopx.common.views.helpers.*
+import chat.popopx.common.views.hardware.PopopxHardwareChatStrip
+import chat.popopx.common.views.hardware.rememberPopopxHardwareChatState
 import chat.popopx.common.model.GroupInfo
 import chat.popopx.common.platform.*
 import chat.popopx.common.platform.AudioPlayer
@@ -362,6 +364,7 @@ fun ChatView(
                     PopopxEcoMenuBar(ecoContactId, onHideKeyboard = { ecoFocusManager.clearFocus() })
                   }
                   PopopxMeshtasticChatStrip(chatInfo)
+                  PopopxHardwareChatStrip(chatInfo)
                   ComposeView(
                     rhId = remoteHostId.value, chatModel, chatsCtx, Chat(remoteHostId = chatRh, chatInfo = chatInfo, chatItems = emptyList()), composeState, showCommandsMenu, attachmentOption, popopxBurnSeconds, popopxSecureSeconds,
                     showChooseAttachment = { scope.launch { attachmentBottomSheetState.show() } },
@@ -1067,6 +1070,7 @@ fun ChatLayout(
 ) {
   val chatInfo = remember { derivedStateOf { chat.value?.chatInfo } }
   val popopxMeshtasticChat = rememberPopopxMeshtasticChatState(chatInfo.value)
+  val popopxHardwareChat = rememberPopopxHardwareChatState(chatInfo.value)
   val scope = rememberCoroutineScope()
   val attachmentDisabled = remember { derivedStateOf { composeState.value.attachmentDisabled } }
   val liquidBackdrop = rememberLiquidGlassBackdrop()
@@ -1075,7 +1079,7 @@ fun ChatLayout(
     Modifier
       .fillMaxWidth()
       .desktopOnExternalDrag(
-        enabled = remember(attachmentDisabled.value, chatInfo.value?.sendMsgEnabled) { mutableStateOf(!attachmentDisabled.value && chatInfo.value?.sendMsgEnabled == true) }.value,
+        enabled = remember(attachmentDisabled.value, chatInfo.value?.sendMsgEnabled, popopxHardwareChat.active) { mutableStateOf(!attachmentDisabled.value && chatInfo.value?.sendMsgEnabled == true && !popopxHardwareChat.active) }.value,
         onFiles = { paths -> composeState.onFilesAttached(paths.map { it.toURI() }) },
         onImage = { file -> composeState.popopxOpenMediaPreview(listOf(file.toURI()), null) },
         onText = {
@@ -1105,7 +1109,7 @@ fun ChatLayout(
             preview is ComposePreview.MediaPreview && preview.content.isNotEmpty() &&
               preview.content.all { PopopxSecureRoute.isImage(it) }
           },
-          popopxMeshtastic = popopxMeshtasticChat.active,
+          popopxMeshtastic = popopxMeshtasticChat.active || popopxHardwareChat.active,
         )
       },
       sheetState = attachmentBottomSheetState,

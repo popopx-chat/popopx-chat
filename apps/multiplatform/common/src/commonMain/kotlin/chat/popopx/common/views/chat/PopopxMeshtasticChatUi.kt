@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.mesh.PopopxRadioReadiness
+import chat.popopx.common.hardware.PopopxHardwareRuntime
 import chat.popopx.common.meshtastic.PopopxCrossTransportState
 import chat.popopx.common.meshtastic.PopopxMeshtasticBinding
 import chat.popopx.common.meshtastic.PopopxMeshtasticRuntime
@@ -128,6 +129,12 @@ internal fun popopxMeshtasticNodeHex(nodeId: Long): String = nodeId.toString(16)
 @Composable
 fun PopopxMeshtasticChatStrip(chatInfo: ChatInfo) {
   if (chatInfo !is ChatInfo.Direct) return
+  val hardwareRuntime = PopopxHardwareRuntime.shared
+  val hardwareFriends by hardwareRuntime.friends.collectAsState()
+  val isHardwareFriend = remember(hardwareFriends, chatInfo.contact.contactId) {
+    hardwareRuntime.friendForContact(chatInfo.contact.contactId) != null
+  }
+  if (isHardwareFriend) return
   val state = rememberPopopxMeshtasticChatState(chatInfo)
   val runtime = PopopxMeshtasticRuntime.shared
   var showChannelDialog by rememberSaveable { mutableStateOf(false) }

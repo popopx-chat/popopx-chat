@@ -32,7 +32,9 @@ import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import chat.popopx.common.hardware.PopopxHardwareRuntime
 import chat.popopx.common.model.*
+import chat.popopx.common.views.hardware.PopopxHardwareProvisionDialog
 import chat.popopx.common.invite.popopxSharedLink
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel.controller
@@ -550,6 +552,12 @@ fun ChatInfoLayout(
   val cStats = connStats.value
   val scrollState = rememberScrollState()
   val scope = rememberCoroutineScope()
+  val hardwareRuntime = remember { PopopxHardwareRuntime.shared }
+  val hardwareFriends by hardwareRuntime.friends.collectAsState()
+  val hardwareFriend = remember(contact.contactId, hardwareFriends) {
+    hardwareRuntime.friendForContact(contact.contactId)
+  }
+  var showHardwareProvision by remember(contact.contactId) { mutableStateOf(false) }
   KeyChangeEffect(chat.id) {
     scope.launch { scrollState.scrollTo(0) }
   }
@@ -625,6 +633,22 @@ fun ChatInfoLayout(
     SectionTextFooter(stringResource(MR.strings.chat_ttl_options_footer))
     SectionDividerSpaced()
 
+    val hwFriend = hardwareFriend
+    if (hwFriend != null) {
+      SectionView(stringResource(MR.strings.popopx_hardware_details_section)) {
+        InfoRow(
+          stringResource(MR.strings.popopx_hardware_details_node_id),
+          hwFriend.nodeId,
+        )
+        SettingsActionItem(
+          painterResource(MR.images.ic_lock),
+          stringResource(MR.strings.popopx_hardware_provision_entry),
+          click = { showHardwareProvision = true },
+        )
+      }
+      SectionDividerSpaced()
+    }
+
     SectionView(stringResource(MR.strings.chat_summary_section_title)) {
       SettingsActionItem(
         painterResource(MR.images.ic_auto_awesome),
@@ -690,6 +714,13 @@ fun ChatInfoLayout(
     }
 
     SectionBottomSpacer()
+  }
+  val hwProvisionFriend = hardwareFriend
+  if (showHardwareProvision && hwProvisionFriend != null) {
+    PopopxHardwareProvisionDialog(
+      friend = hwProvisionFriend,
+      onDismiss = { showHardwareProvision = false },
+    )
   }
 }
 

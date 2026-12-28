@@ -27,6 +27,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
 import chat.popopx.common.model.*
 import chat.popopx.meshtastic.MeshtasticLimits
+import chat.popopx.meshtastic.hardware.PopopxHardwareMeshLimits
 import chat.popopx.common.ui.glass.GlissePillBadge
 import chat.popopx.common.ui.theme.*
 import chat.popopx.common.views.chat.item.ItemAction
@@ -85,21 +86,30 @@ fun SendMsgView(
   popopxMeshtasticByteLimit: Int = MeshtasticLimits.MAX_TEXT_UTF8_BYTES,
   popopxMeshtasticSendAllowed: Boolean = true,
   popopxMeshtasticRadioSummary: String? = null,
+  popopxHardwareMode: Boolean = false,
+  popopxHardwareBytes: Int = 0,
+  popopxHardwareByteLimit: Int = PopopxHardwareMeshLimits.BRIDGE_MAX_PLAINTEXT,
+  popopxHardwareSendAllowed: Boolean = true,
+  popopxHardwareStatus: String? = null,
   ) {
   val showCustomDisappearingMessageDialog = remember { mutableStateOf(false) }
   val padding = if (appPlatform.isAndroid) PaddingValues(vertical = 8.dp) else PaddingValues(top = 3.dp, bottom = 4.dp)
   val cs = composeState.value
-  val showVoiceButton = !popopxMeshtasticMode && !nextConnect && cs.message.text.isEmpty() && showVoiceRecordIcon && !composeState.value.editing &&
+  val popopxShortTextMode = popopxMeshtasticMode || popopxHardwareMode
+  val popopxShortTextBytes = if (popopxHardwareMode) popopxHardwareBytes else popopxMeshtasticBytes
+  val popopxShortTextLimit = if (popopxHardwareMode) popopxHardwareByteLimit else popopxMeshtasticByteLimit
+  val popopxShortTextSendAllowed = if (popopxHardwareMode) popopxHardwareSendAllowed else popopxMeshtasticSendAllowed
+  val showVoiceButton = !popopxShortTextMode && !nextConnect && cs.message.text.isEmpty() && showVoiceRecordIcon && !composeState.value.editing &&
       !composeState.value.forwarding && cs.liveMessage == null && (cs.preview is ComposePreview.NoPreview || recState.value is RecordingState.Started) && (cs.contextItem !is ComposeContextItem.ReportedItem)
   val showDeleteTextButton = rememberSaveable { mutableStateOf(false) }
   val sendMsgButtonDisabled = !sendMsgEnabled || !cs.sendEnabled() ||
     (!allowedVoiceByPrefs && cs.preview is ComposePreview.VoicePreview) ||
       cs.endLiveDisabled ||
       !sendButtonEnabled ||
-      (popopxMeshtasticMode && (
-        !popopxMeshtasticSendAllowed ||
-          popopxMeshtasticBytes <= 0 ||
-          popopxMeshtasticBytes > popopxMeshtasticByteLimit
+      (popopxShortTextMode && (
+        !popopxShortTextSendAllowed ||
+          popopxShortTextBytes <= 0 ||
+          popopxShortTextBytes > popopxShortTextLimit
         ))
   val clicksOnTextFieldDisabled = !sendMsgEnabled || cs.preview is ComposePreview.VoicePreview || cs.inProgress
 
@@ -296,33 +306,35 @@ fun SendMsgView(
 
   @Composable
   fun MeshtasticHintRow() {
-    if (!popopxMeshtasticMode) return
-    val over = popopxMeshtasticBytes > popopxMeshtasticByteLimit
+    if (!popopxShortTextMode) return
+    val over = popopxShortTextBytes > popopxShortTextLimit
     val counterColor = if (over) MaterialTheme.colors.error else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary)
+    val hint = when {
+      popopxHardwareMode -> stringResource(MR.strings.popopx_hardware_mode_short_text_only)
+      popopxMeshtasticCrossBridge -> stringResource(MR.strings.popopx_meshtastic_cross_bridge_hint)
+      else -> stringResource(MR.strings.popopx_meshtastic_mode_short_text_only)
+    }
+    val summary = if (popopxHardwareMode) popopxHardwareStatus else popopxMeshtasticRadioSummary
     Row(
       Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
-        if (popopxMeshtasticCrossBridge) {
-          stringResource(MR.strings.popopx_meshtastic_cross_bridge_hint)
-        } else {
-          stringResource(MR.strings.popopx_meshtastic_mode_short_text_only)
-        },
+        hint,
         style = PopopxTypeScale.caption,
         color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
       )
       Spacer(Modifier.weight(1f))
-      if (!popopxMeshtasticRadioSummary.isNullOrBlank()) {
+      if (!summary.isNullOrBlank()) {
         Text(
-          popopxMeshtasticRadioSummary,
+          summary,
           style = PopopxTypeScale.caption,
           color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
         )
         Spacer(Modifier.width(8.dp))
       }
       Text(
-        stringResource(MR.strings.popopx_meshtastic_byte_counter, popopxMeshtasticBytes, popopxMeshtasticByteLimit),
+        stringResource(MR.strings.popopx_meshtastic_byte_counter, popopxShortTextBytes, popopxShortTextLimit),
         style = PopopxTypeScale.metricSmall,
         color = counterColor,
       )
@@ -348,7 +360,7 @@ fun SendMsgView(
         primaryOverride?.invoke() ?: PrimaryRow()
       }
     }
-  } else if (popopxMeshtasticMode) {
+  } else if (popopxShortTextMode) {
     Column(Modifier.fillMaxWidth()) {
       Box(Modifier.padding(padding)) {
         TextFieldRow()

@@ -6,10 +6,11 @@ import chat.popopx.common.health.popopxHealthSyncFromLink
 import chat.popopx.common.invite.looksLikePopopxInviteLink
 import chat.popopx.common.linking.PopopxLinkOffer
 import chat.popopx.common.views.newchat.ConnectTarget
+import chat.popopx.meshtastic.hardware.PopopxPairLimits
 import chat.popopx.common.views.newchat.strConnectTarget
 
 /** The six routes a scanned or pasted code can take; the twin of `PopopxScannedPayload` in apps/ios. */
-enum class PopopxLinkKind { RemoteCtrl, DeviceSync, Connection, Business, Health, Invalid }
+enum class PopopxLinkKind { RemoteCtrl, DeviceSync, Connection, Business, Health, Hardware, Invalid }
 
 sealed class PopopxScannedPayload {
   abstract val kind: PopopxLinkKind
@@ -25,6 +26,11 @@ sealed class PopopxScannedPayload {
 
   data class PecsPairing(override val text: String, val offer: PopopxDevicePairOffer) : PopopxScannedPayload() {
     override val kind get() = PopopxLinkKind.DeviceSync
+  }
+
+  /** `popopx://pair?v=1&p=<base64url(PXQ1)>`: an ESP32 relay node pairing QR. */
+  data class HardwarePairing(override val text: String) : PopopxScannedPayload() {
+    override val kind get() = PopopxLinkKind.Hardware
   }
 
   data class ChatLink(override val text: String) : PopopxScannedPayload() {
@@ -68,6 +74,8 @@ object PopopxScanRouter {
     val text = raw.trim().trimStart('\uFEFF', '\u200B')
     if (text.isEmpty()) return PopopxScannedPayload.Invalid
     if (isDesktopPairingInvitation(text)) return PopopxScannedPayload.RemoteCtrl(text)
+    // `popopx://pair?v=1&p=` is the ESP32 PXQ1 pairing QR; legacy PECS pairing uses `d=`/`id=`/`pk=`.
+    if (isHardwarePairingLink(text)) return PopopxScannedPayload.HardwarePairing(text)
     // The on-demand health sync is its own sub-protocol: recognised before the plain-link
     // classifier so `popopx://health/sync` is a route, never a malformed chat link.
     if (popopxHealthSyncFromLink(text)) return PopopxScannedPayload.HealthSync(text)
@@ -91,6 +99,10 @@ object PopopxScanRouter {
    * The Mac desktop-pairing invitation shape (`xrcp:/<id>@<host>:<port>#/?v=…`), ported from
    * `PopopxScanRouter.swift`. Shape only — the core verifies the signature when it connects.
    */
+  /** Exact PXQ1 pairing-QR prefix; a claimed-but-malformed `p=` code stays a hardware route. */
+  fun isHardwarePairingLink(text: String): Boolean =
+    text.trim().trimStart('\uFEFF', '\u200B').startsWith(PopopxPairLimits.URI_PREFIX)
+
   fun isDesktopPairingInvitation(text: String): Boolean {
     if (!text.startsWith("xrcp:/")) return false
     val marker = text.indexOf("#/?")

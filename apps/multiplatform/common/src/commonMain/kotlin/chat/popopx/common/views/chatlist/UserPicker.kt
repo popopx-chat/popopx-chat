@@ -397,6 +397,7 @@ private fun GlobalSettingsSection(
               close()
               userPickerState.value = AnimatedViewState.HIDING
               when (payload) {
+                is PopopxScannedPayload.HardwarePairing -> chat.popopx.common.hardware.PopopxHardwarePairRequests.pending = payload.text
                 is PopopxScannedPayload.DeviceLink -> PopopxLinkDeviceRequests.pending = payload.offer
                 is PopopxScannedPayload.PecsPairing -> PopopxDevicePairRequests.pending = payload.offer
                 is PopopxScannedPayload.HealthSync -> platform.androidPopopxRequestHealthSync()
