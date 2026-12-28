@@ -14,10 +14,13 @@ import chat.popopx.common.hardware.PopopxHardwareProvisionMapping
 import chat.popopx.common.hardware.PopopxHardwareProvisionResult
 import chat.popopx.common.hardware.PopopxHardwareRuntime
 import chat.popopx.common.hardware.PopopxHardwareStore
+import chat.popopx.common.hardware.HARDWARE_MIN_INBOUND_TIMESTAMP_MS
+import chat.popopx.common.hardware.resolveHardwareInboundTimestamp
 import chat.popopx.common.views.hardware.PopopxHardwareProvisionEntryState
 import chat.popopx.common.views.hardware.popopxHardwareProvisionDialogConfigured
 import chat.popopx.common.views.hardware.popopxHardwareProvisionEntryState
 import chat.popopx.common.mesh.PopopxBridgeIncomingChats
+import chat.popopx.common.mesh.PopopxMeshEnvelope
 import chat.popopx.common.mesh.PopopxMeshSecretStoring
 import chat.popopx.common.mesh.PopopxOfflineMessaging
 import chat.popopx.common.mesh.PopopxOfflinePhase
@@ -68,6 +71,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.datetime.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -545,6 +549,17 @@ class PopopxHardwareRuntimeTest {
     val recipientKey = ByteArray(32) { (it + 1).toByte() }
     val endpoint = assertNotNull(PopopxHardwareProvisionMapping.parseEndpoint("smp://relay.example:5223/queue"))
     return PopopxPairProvision(smp = PopopxHardwareProvisionMapping.smpConfig(endpoint, recipientKey))
+  }
+
+  @Test
+  fun inboundTimestampResolverFallsBackToLocalReceiveTimeBelow2020() {
+    assertEquals(1_577_836_800_000L, HARDWARE_MIN_INBOUND_TIMESTAMP_MS)
+    val received = 1_700_000_000_000L
+    assertEquals(received, resolveHardwareInboundTimestamp(5_000L, received))
+    assertEquals(received, resolveHardwareInboundTimestamp(HARDWARE_MIN_INBOUND_TIMESTAMP_MS - 1L, received))
+    assertEquals(HARDWARE_MIN_INBOUND_TIMESTAMP_MS, resolveHardwareInboundTimestamp(HARDWARE_MIN_INBOUND_TIMESTAMP_MS, received))
+    assertEquals(1_700_000_000_123L, resolveHardwareInboundTimestamp(1_700_000_000_123L, 1_600_000_000_000L))
+    assertEquals(1L, resolveHardwareInboundTimestamp(0L, 0L))
   }
 
   @Test
@@ -1656,6 +1671,97 @@ class PopopxHardwareRuntimeTest {
       assertNull(syntheticStore.message(ignoredId), "ignored=$ignoredId")
       assertFalse(ignoredId in node.incomingAckIds, "ack sent for ignored=$ignoredId")
     }
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
+  fun inboundEnvelopeAndBridgeUseLocalTimeWhenBootClockBelow2020() = runFixture {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val friend = assertNotNull(paired.friend)
+    val contactId = assertNotNull(paired.contactId)
+    val link = assertNotNull(host.latestLink)
+    val phonePublic = identity.x25519Public
+    val oldId = "11111111111111111111111111111111"
+    val bridgeId = "22222222222222222222222222222222"
+    val syncedId = "33333333333333333333333333333333"
+    val syncedSentAt = TEST_NOW_MS - 30_000L
+
+    val oldEnvelope = PopopxMeshEnvelope(
+      id = oldId,
+      sentAt = 5_000L,
+      kind = PopopxMeshEnvelope.Kind.TEXT,
+      body = "plain offline clock",
+    )
+    link.deliver(
+      PopopxHardwareMeshPacket(
+        type = PopopxHardwareMeshType.MESSAGE.wireValue,
+        ttl = PopopxHardwareMeshLimits.HOP_TTL_DEFAULT,
+        timestamp = 5L,
+        senderId = PopopxHardwarePairingFrames.NODE_SENDER_ID.copyOf(),
+        recipientId = null,
+        payload = PopopxMeshEnvelope.encode(oldEnvelope),
+      )
+    )
+
+    val bridgeEnvelope = PopopxMeshEnvelope(
+      id = bridgeId,
+      sentAt = 123_456L,
+      kind = PopopxMeshEnvelope.Kind.TEXT,
+      body = "sealed offline clock",
+    )
+    val sealed = PopopxHardwareBridgeCrypto.seal(
+      senderPrivate = node.identity.x25519Private,
+      recipientPublic = phonePublic,
+      messageId = bridgeId.encodeToByteArray(),
+      plaintext = PopopxMeshEnvelope.encode(bridgeEnvelope),
+    )
+    link.deliver(
+      PopopxHardwareMeshPacket(
+        type = PopopxHardwareMeshType.MESH_BRIDGE.wireValue,
+        ttl = PopopxHardwareMeshLimits.HOP_TTL_DEFAULT,
+        timestamp = 123L,
+        senderId = PopopxHardwarePairingFrames.NODE_SENDER_ID.copyOf(),
+        recipientId = null,
+        payload = PopopxHardwareBridgeJson.encode(bridgeId, sealed),
+      )
+    )
+
+    val syncedEnvelope = PopopxMeshEnvelope(
+      id = syncedId,
+      sentAt = syncedSentAt,
+      kind = PopopxMeshEnvelope.Kind.TEXT,
+      body = "synced clock",
+    )
+    link.deliver(
+      PopopxHardwareMeshPacket(
+        type = PopopxHardwareMeshType.MESSAGE.wireValue,
+        ttl = PopopxHardwareMeshLimits.HOP_TTL_DEFAULT,
+        timestamp = syncedSentAt / 1000L,
+        senderId = PopopxHardwarePairingFrames.NODE_SENDER_ID.copyOf(),
+        recipientId = null,
+        payload = PopopxMeshEnvelope.encode(syncedEnvelope),
+      )
+    )
+
+    awaitUntil(message = "three inbound deliveries and acks") {
+      delivered.size == 3 && listOf(oldId, bridgeId, syncedId).all { it in node.incomingAckIds }
+    }
+    for (id in listOf(oldId, bridgeId)) {
+      val synthetic = assertNotNull(syntheticStore.message(id))
+      assertEquals(contactId, synthetic.routedContactId)
+      assertEquals(TEST_NOW_MS, synthetic.receivedAtMs)
+      assertEquals(PopopxSyntheticInboxStore.itemIdFor(id), synthetic.localItemId)
+      assertTrue(synthetic.localItemId < 0L)
+      assertEquals(friend.x25519PublicHex, synthetic.senderMeshPublicKeyHex)
+      val item = delivered.first { it.second.meta.msgUuid == id || it.second.meta.itemSharedMsgId == id }.second
+      assertEquals(Instant.fromEpochMilliseconds(TEST_NOW_MS), item.meta.itemTs)
+      assertEquals(synthetic.localItemId, item.meta.itemId)
+    }
+    val synced = assertNotNull(syntheticStore.message(syncedId))
+    assertEquals(syncedSentAt, synced.receivedAtMs)
+    val syncedItem = delivered.first { it.second.meta.msgUuid == syncedId }.second
+    assertEquals(Instant.fromEpochMilliseconds(syncedSentAt), syncedItem.meta.itemTs)
     assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
   }
 

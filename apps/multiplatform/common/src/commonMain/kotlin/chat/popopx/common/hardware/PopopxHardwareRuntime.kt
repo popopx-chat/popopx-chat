@@ -129,6 +129,12 @@ private suspend fun defaultHardwareContactRegistrar(friend: PopopxHardwareFriend
   return contactId
 }
 
+/** 2020-01-01 00:00:00 UTC. Firmware without SNTP reports uptime milliseconds as sentAt. */
+internal const val HARDWARE_MIN_INBOUND_TIMESTAMP_MS: Long = 1_577_836_800_000L
+
+internal fun resolveHardwareInboundTimestamp(sentAt: Long, receivedAtMs: Long): Long =
+  if (sentAt >= HARDWARE_MIN_INBOUND_TIMESTAMP_MS) sentAt else maxOf(receivedAtMs, 1L)
+
 /**
  * ESP32 hardware friend runtime: PXQ1/PXH1/PXA1 pairing over the relay GATT service, 61-byte
  * native bridge messages with `0x33 BRIDGED_ACK` receipts, and sealed PPV1 provisioning.
@@ -738,8 +744,10 @@ class PopopxHardwareRuntime(
     val id = PopopxSyntheticInboxStore.normalizeKey(envelope.id) ?: return
     val text = envelope.body
     if (text.isEmpty()) return
-    deliverFriendText(friend, id, text, nowMs())
-    if (isAckableBridgeId(id)) sendAck(session, id, nowMs())
+    val receivedAtMs = nowMs()
+    val timestampMs = resolveHardwareInboundTimestamp(envelope.sentAt, receivedAtMs)
+    deliverFriendText(friend, id, text, timestampMs)
+    if (isAckableBridgeId(id)) sendAck(session, id, receivedAtMs)
   }
 
   private suspend fun handleNodeBridge(session: HardwareSession, payload: ByteArray) {
@@ -765,15 +773,17 @@ class PopopxHardwareRuntime(
       else -> ""
     }
     if (text.isEmpty() || text.encodeToByteArray().size > ASSEMBLER_MAX_BYTES) return
-    deliverFriendText(friend, id, text, nowMs())
-    if (isAckableBridgeId(id)) sendAck(session, id, nowMs())
+    val receivedAtMs = nowMs()
+    val timestampMs = resolveHardwareInboundTimestamp(decodedEnvelope?.sentAt ?: 0L, receivedAtMs)
+    deliverFriendText(friend, id, text, timestampMs)
+    if (isAckableBridgeId(id)) sendAck(session, id, receivedAtMs)
   }
 
   private suspend fun deliverFriendText(
     friend: PopopxHardwareFriendRecord,
     normalizedMessageId: String,
     text: String,
-    now: Long,
+    timestampMs: Long,
   ): Boolean {
     val contactId = contactIdForFriend(friend)
     if (syntheticStore.containsMatching(normalizedMessageId)) return false
@@ -787,7 +797,7 @@ class PopopxHardwareRuntime(
       sharedMsgId = normalizedMessageId,
       text = text,
       routedContactId = contactId,
-      receivedAtMs = now,
+      receivedAtMs = timestampMs,
       senderMeshPublicKeyHex = friend.x25519PublicHex,
       source = PopopxSyntheticInboxMessage.SOURCE_BRIDGE,
       direction = PopopxSyntheticInboxMessage.DIRECTION_INBOUND,
