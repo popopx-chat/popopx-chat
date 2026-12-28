@@ -857,6 +857,7 @@ private final class HardwareHarness {
     init(
         nodeID: String = "node-1",
         nowMs: UInt64 = 5_000,
+        qrIssuedMs: UInt64 = 1_000,
         activeRelay: PopopxHardwareActiveRelayConfig = makeActiveRelayConfig(),
         randomBytes: ((Int) -> Data)? = nil,
         preexistingFriendCount: Int = 0,
@@ -880,7 +881,7 @@ private final class HardwareHarness {
             node: nodeIdentity,
             caps: [.ble, .smp, .lora],
             code: 123_456,
-            issuedMs: 1_000,
+            issuedMs: qrIssuedMs,
             ttlMs: 60_000,
             nonce: Data((0..<16).map { UInt8($0) })
         )
@@ -1184,7 +1185,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         let link = try XCTUnwrap(h.factory.lastLink)
 
         link.emitFrames(
-            try plainInboundFrames(phone: h.phone, id: messageIDOne, body: "from the node", sentAt: 6_000)
+            try plainInboundFrames(phone: h.phone, id: messageIDOne, body: "from the node", sentAt: 1_700_000_001_000)
         )
         let firstAcked = await waitUntil {
             let ids = await h.node.receivedAckIDs
@@ -1201,11 +1202,11 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         XCTAssertEqual(first.text, "from the node")
         XCTAssertEqual(first.messageId, messageIDOne)
         XCTAssertEqual(first.contactId, h.contactId)
-        XCTAssertEqual(first.timestampMs, 6_000)
+        XCTAssertEqual(first.timestampMs, 1_700_000_001_000)
         XCTAssertLessThan(first.localItemId, 0)
 
         link.emitFrames(
-            try plainInboundFrames(phone: h.phone, id: messageIDOne, body: "from the node", sentAt: 6_000)
+            try plainInboundFrames(phone: h.phone, id: messageIDOne, body: "from the node", sentAt: 1_700_000_001_000)
         )
         let ackedTwice = await waitUntil {
             let ids = await h.node.receivedAckIDs
@@ -1215,7 +1216,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         XCTAssertEqual(decodeLedger(h.store.ledger).count, 1)
 
         link.emitFrames(
-            try plainInboundFrames(phone: h.phone, id: messageIDTwo, body: "second", sentAt: 7_000)
+            try plainInboundFrames(phone: h.phone, id: messageIDTwo, body: "second", sentAt: 1_700_000_002_000)
         )
         let secondAcked = await waitUntil {
             let ids = await h.node.receivedAckIDs
@@ -1256,7 +1257,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
                 sender: imposter,
                 messageID: messageIDTwo,
                 body: "forged",
-                sentAt: 8_000
+                sentAt: 1_700_000_008_000
             )
         )
         link.emitFrames(
@@ -1265,7 +1266,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
                 sender: h.nodeIdentity,
                 messageID: messageIDOne,
                 body: "sealed hello",
-                sentAt: 9_000
+                sentAt: 1_700_000_009_000
             )
         )
         let acked = await waitUntil {
@@ -1280,10 +1281,87 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         XCTAssertEqual(entry.messageId, messageIDOne)
         XCTAssertEqual(entry.text, "sealed hello")
         XCTAssertTrue(entry.inbound)
-        XCTAssertEqual(entry.timestampMs, 9_000)
+        XCTAssertEqual(entry.timestampMs, 1_700_000_009_000)
 
         let ackIDs = await h.node.receivedAckIDs
         XCTAssertFalse(ackIDs.contains(messageIDTwo))
+    }
+
+    @MainActor
+    func testInboundOfflineTimestampFallsBackToLocalReceiveTime() async throws {
+        let receiveMs: UInt64 = 1_700_000_000_000
+        let chatID = "@\(PopopxHardwareContactID.contactId(forNodeID: "node-1"))"
+        let previousChatId = ChatModel.shared.chatId
+        ChatModel.shared.removeChat(chatID)
+        ChatModel.shared.chatId = nil
+        defer {
+            ChatModel.shared.removeChat(chatID)
+            ChatModel.shared.chatId = previousChatId
+        }
+
+        let h = try HardwareHarness(
+            nowMs: receiveMs,
+            qrIssuedMs: receiveMs - 1_000,
+            usesChatIntegration: true
+        )
+        _ = try await h.manager.pair(qr: h.qr, code: h.code)
+        let link = try XCTUnwrap(h.factory.lastLink)
+
+        link.emitFrames(
+            try plainInboundFrames(
+                phone: h.phone,
+                id: messageIDOne,
+                body: "offline uptime",
+                sentAt: 5_000
+            )
+        )
+        let firstAcked = await waitUntil {
+            let ids = await h.node.receivedAckIDs
+            return ids.contains(messageIDOne)
+        }
+        XCTAssertTrue(firstAcked)
+
+        link.emitFrames(
+            try sealedInboundFrames(
+                phone: h.phone,
+                sender: h.nodeIdentity,
+                messageID: messageIDTwo,
+                body: "sealed offline",
+                sentAt: 123_456
+            )
+        )
+        let secondAcked = await waitUntil {
+            let ids = await h.node.receivedAckIDs
+            return ids.contains(messageIDTwo)
+        }
+        XCTAssertTrue(secondAcked)
+
+        let entries = decodeLedger(h.store.ledger)
+        XCTAssertEqual(entries.count, 2)
+        let plain = try XCTUnwrap(entries.first(where: { $0.messageId == messageIDOne }))
+        let sealed = try XCTUnwrap(entries.first(where: { $0.messageId == messageIDTwo }))
+        XCTAssertEqual(plain.timestampMs, receiveMs)
+        XCTAssertEqual(sealed.timestampMs, receiveMs)
+        XCTAssertGreaterThan(plain.timestampMs, PopopxHardwareNodeProtocol.minimumInboundTimestampMs)
+
+        let expectedDate = Date(timeIntervalSince1970: Double(receiveMs) / 1_000)
+        let restoredItems = h.manager.ledgerItems(forContactId: h.contactId)
+        XCTAssertEqual(restoredItems.count, 2)
+        for item in restoredItems {
+            XCTAssertEqual(item.meta.itemTs, expectedDate)
+        }
+
+        h.manager.reattachChats()
+        let chat = try XCTUnwrap(ChatModel.shared.getContactChat(h.contactId))
+        let itemsByID = Dictionary(
+            uniqueKeysWithValues: chat.chatItems.compactMap { item in
+                item.meta.itemSharedMsgId.map { ($0, item) }
+            }
+        )
+        let plainItem = try XCTUnwrap(itemsByID[messageIDOne])
+        let sealedItem = try XCTUnwrap(itemsByID[messageIDTwo])
+        XCTAssertEqual(plainItem.meta.itemTs, expectedDate)
+        XCTAssertEqual(sealedItem.meta.itemTs, expectedDate)
     }
 
     // MARK: - One-tap sealed PPV1 provisioning and entry state
@@ -2111,7 +2189,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         try await h.manager.provisionOneTap(contactId: h.contactId)
         let link = try XCTUnwrap(h.factory.lastLink)
         link.emitFrames(
-            try plainInboundFrames(phone: h.phone, id: messageIDOne, body: "restore me", sentAt: 6_000)
+            try plainInboundFrames(phone: h.phone, id: messageIDOne, body: "restore me", sentAt: 1_700_000_001_000)
         )
         let acked = await waitUntil {
             let ids = await h.node.receivedAckIDs
@@ -2217,7 +2295,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         try await h.manager.provisionOneTap(contactId: h.contactId)
         let link = try XCTUnwrap(h.factory.lastLink)
         link.emitFrames(
-            try plainInboundFrames(phone: h.phone, id: messageIDOne, body: "restore me", sentAt: 6_000)
+            try plainInboundFrames(phone: h.phone, id: messageIDOne, body: "restore me", sentAt: 1_700_000_001_000)
         )
         let acked = await waitUntil {
             let ids = await h.node.receivedAckIDs
@@ -2276,7 +2354,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         try await h.manager.provisionOneTap(contactId: h.contactId)
         let link = try XCTUnwrap(h.factory.lastLink)
         link.emitFrames(
-            try plainInboundFrames(phone: h.phone, id: messageIDOne, body: "inbound", sentAt: 6_000)
+            try plainInboundFrames(phone: h.phone, id: messageIDOne, body: "inbound", sentAt: 1_700_000_001_000)
         )
         let acked = await waitUntil {
             let ids = await h.node.receivedAckIDs

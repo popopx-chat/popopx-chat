@@ -1362,7 +1362,10 @@ final class PopopxHardwareNodeManager: ObservableObject {
             return
         }
         let contactId = PopopxHardwareContactID.contactId(forNodeID: friend.nodeID)
-        let timestampMs = max(envelope.sentAt, 1)
+        let timestampMs = PopopxHardwareNodeProtocol.resolvedInboundTimestamp(
+            sentAt: envelope.sentAt,
+            receivedAtMs: nowProvider()
+        )
         let safeMs = min(timestampMs, UInt64(Int64.max / 2_000))
         let localItemId = -Int64(safeMs) * 1_000 - Int64.random(in: 0..<1_000)
         let entry = PopopxHardwareLedgerEntry(

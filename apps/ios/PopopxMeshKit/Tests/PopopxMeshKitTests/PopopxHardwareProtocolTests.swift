@@ -1243,6 +1243,41 @@ struct PopopxHardwareWireTests {
         }
     }
 
+    @Test func inboundTimestampFallsBackForUnsynchronizedFirmwareClock() {
+        let floor = PopopxHardwareNodeProtocol.minimumInboundTimestampMs
+        #expect(floor == 1_577_836_800_000)
+        #expect(
+            PopopxHardwareNodeProtocol.resolvedInboundTimestamp(
+                sentAt: 5_000,
+                receivedAtMs: 1_700_000_000_000
+            ) == 1_700_000_000_000
+        )
+        #expect(
+            PopopxHardwareNodeProtocol.resolvedInboundTimestamp(
+                sentAt: floor - 1,
+                receivedAtMs: 1_700_000_000_000
+            ) == 1_700_000_000_000
+        )
+        #expect(
+            PopopxHardwareNodeProtocol.resolvedInboundTimestamp(
+                sentAt: floor,
+                receivedAtMs: 1_700_000_000_000
+            ) == floor
+        )
+        #expect(
+            PopopxHardwareNodeProtocol.resolvedInboundTimestamp(
+                sentAt: 1_700_000_000_123,
+                receivedAtMs: 1_600_000_000_000
+            ) == 1_700_000_000_123
+        )
+        #expect(
+            PopopxHardwareNodeProtocol.resolvedInboundTimestamp(
+                sentAt: 0,
+                receivedAtMs: 0
+            ) == 1
+        )
+    }
+
     @Test func nativeMessageBuilderSealsAndFirmwareOpens() throws {
         let node = try makeNodeIdentity()
         let phone = try makePhoneIdentity()

@@ -25,6 +25,15 @@ public enum PopopxHardwareNodeProtocol {
     public static let firmwareMTU = 180
     public static let maxJSONBytes = 8448
     public static let minATTFrameBytes = 44
+    /// 2020-01-01 00:00:00 UTC. ESP32 nodes without SNTP report uptime milliseconds.
+    public static let minimumInboundTimestampMs: UInt64 = 1_577_836_800_000
+
+    public static func resolvedInboundTimestamp(
+        sentAt: UInt64,
+        receivedAtMs: UInt64
+    ) -> UInt64 {
+        sentAt >= minimumInboundTimestampMs ? sentAt : max(receivedAtMs, 1)
+    }
 
     public static func isHardwareName(_ name: String?) -> Bool {
         guard let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines),
