@@ -57,6 +57,17 @@ struct POPOPXApp: App {
         // Anti-debug only really performs `PT_DENY_ATTACH` in Release; under Debug this line only sets a flag
         // (`PopopxAntiDebug.swift:41`), otherwise Xcode cannot attach and the whole feature could not be verified during development.
         PopopxAntiDebug.enableProtection()
+        scheduleTemporaryMediaCleanup()
+    }
+
+    private func scheduleTemporaryMediaCleanup() {
+        let tempFilesDirectory = getTempFilesDirectory()
+        DispatchQueue.global(qos: .utility).async {
+            let removed = PopopxMediaEditStorage.purgeExpiredTemporaryMedia(tempFilesDirectory: tempFilesDirectory)
+            if !removed.isEmpty {
+                logger.debug("POPOPXApp: removed \(removed.count) expired temporary media files")
+            }
+        }
     }
 
     /// The two resident machines of the credits ecosystem: the badge state machine and the credits ledger.

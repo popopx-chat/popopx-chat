@@ -1121,12 +1121,33 @@ enum PopopxVideoEditorMath {
 
 enum PopopxMediaEditStorage {
     static let directoryName = "popopx_media_edit"
+    static let temporaryMediaMaxAge: TimeInterval = 24 * 60 * 60
+
+    private static let orphanMediaPrefixes = [
+        "image",
+        "rawvideo",
+        "video",
+        "picked_video",
+        "edited_video",
+        "privacy",
+        "privacy_video",
+        "edit",
+    ]
+
+    private static let orphanMediaExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tif", "tiff",
+        "mp4", "mov", "m4v", "3gp", "avi", "mkv", "webm",
+    ]
+
+    private static var defaultDirectoryURL: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("popopx", isDirectory: true)
+            .appendingPathComponent(directoryName, isDirectory: true)
+    }
 
     static func directory() -> URL {
         let manager = FileManager.default
-        let target = manager.temporaryDirectory
-            .appendingPathComponent("popopx", isDirectory: true)
-            .appendingPathComponent(directoryName, isDirectory: true)
+        let target = defaultDirectoryURL
         if !manager.fileExists(atPath: target.path) {
             try? manager.createDirectory(
                 at: target,
@@ -1145,6 +1166,74 @@ enum PopopxMediaEditStorage {
 
     static func remove(_ url: URL) {
         try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Best-effort sweep of expired edit-cache files and orphan media in temp_files.
+    /// Returns the URLs removed. Symlinks, directories, recent files and unrelated temp files are kept.
+    @discardableResult
+    static func purgeExpiredTemporaryMedia(
+        now: Date = Date(),
+        maxAge: TimeInterval = temporaryMediaMaxAge,
+        editDirectory: URL = defaultDirectoryURL,
+        tempFilesDirectory: URL,
+        fileManager: FileManager = .default
+    ) -> [URL] {
+        guard maxAge > 0 else { return [] }
+        let cutoff = now.addingTimeInterval(-maxAge)
+        var removed = purgeDirectory(
+            editDirectory,
+            cutoff: cutoff,
+            fileManager: fileManager,
+            matches: { _ in true }
+        )
+        removed += purgeDirectory(
+            tempFilesDirectory,
+            cutoff: cutoff,
+            fileManager: fileManager,
+            matches: isOrphanTemporaryMedia
+        )
+        return removed
+    }
+
+    private static func purgeDirectory(
+        _ directory: URL,
+        cutoff: Date,
+        fileManager: FileManager,
+        matches: (URL) -> Bool
+    ) -> [URL] {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        guard let urls = try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: Array(keys),
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+        var removed: [URL] = []
+        for url in urls where matches(url) {
+            guard let values = try? url.resourceValues(forKeys: keys),
+                  values.isSymbolicLink != true,
+                  values.isRegularFile == true,
+                  let modified = values.contentModificationDate,
+                  modified < cutoff else {
+                continue
+            }
+            do {
+                try fileManager.removeItem(at: url)
+                removed.append(url)
+            } catch {
+                continue
+            }
+        }
+        return removed
+    }
+
+    private static func isOrphanTemporaryMedia(_ url: URL) -> Bool {
+        guard orphanMediaExtensions.contains(url.pathExtension.lowercased()) else { return false }
+        let name = url.lastPathComponent
+        return orphanMediaPrefixes.contains { prefix in
+            name.hasPrefix(prefix + "-") || name.hasPrefix(prefix + "_")
+        }
     }
 }
 

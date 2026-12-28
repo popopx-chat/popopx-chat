@@ -615,6 +615,197 @@ final class PopopxMediaPreSendEditTests: XCTestCase {
         XCTAssertEqual(duration.seconds, sourceDuration.seconds, accuracy: 0.1)
     }
 
+    // MARK: - Temporary media cleanup
+
+    func testTemporaryMediaCleanupPurgesExpiredEditCacheAndKeepsRecentFiles() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let editDirectory = root.appendingPathComponent(PopopxMediaEditStorage.directoryName, isDirectory: true)
+        let tempFilesDirectory = root.appendingPathComponent("temp_files", isDirectory: true)
+        try FileManager.default.createDirectory(at: editDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: tempFilesDirectory, withIntermediateDirectories: true)
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let old = now.addingTimeInterval(-PopopxMediaEditStorage.temporaryMediaMaxAge - 1)
+        let recent = now.addingTimeInterval(-23 * 60 * 60)
+
+        let expiredPicked = try makeTempFile(
+            at: editDirectory.appendingPathComponent("picked_video-OLD.mov"),
+            modified: old
+        )
+        let expiredEdited = try makeTempFile(
+            at: editDirectory.appendingPathComponent("edited_video-OLD.mp4"),
+            modified: old
+        )
+        let expiredPrivacy = try makeTempFile(
+            at: editDirectory.appendingPathComponent("privacy-OLD.jpg"),
+            modified: old
+        )
+        let expiredOther = try makeTempFile(
+            at: editDirectory.appendingPathComponent("edit-cache.bin"),
+            modified: old
+        )
+        let freshPicked = try makeTempFile(
+            at: editDirectory.appendingPathComponent("picked_video-NEW.mov"),
+            modified: recent
+        )
+
+        let removed = PopopxMediaEditStorage.purgeExpiredTemporaryMedia(
+            now: now,
+            editDirectory: editDirectory,
+            tempFilesDirectory: tempFilesDirectory
+        )
+
+        XCTAssertEqual(
+            Set(removed.map(\.lastPathComponent)),
+            [
+                "picked_video-OLD.mov",
+                "edited_video-OLD.mp4",
+                "privacy-OLD.jpg",
+                "edit-cache.bin",
+            ]
+        )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: expiredPicked.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: expiredEdited.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: expiredPrivacy.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: expiredOther.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: freshPicked.path))
+    }
+
+    func testTemporaryMediaCleanupInTempFilesOnlyRemovesExpiredOrphanMedia() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let editDirectory = root.appendingPathComponent(PopopxMediaEditStorage.directoryName, isDirectory: true)
+        let tempFilesDirectory = root.appendingPathComponent("temp_files", isDirectory: true)
+        try FileManager.default.createDirectory(at: editDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: tempFilesDirectory, withIntermediateDirectories: true)
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let old = now.addingTimeInterval(-25 * 60 * 60)
+        let recent = now.addingTimeInterval(-60 * 60)
+
+        let expiredNames = [
+            "picked_video-OLD.mov",
+            "picked_video_OLD.mp4",
+            "edited_video-OLD.mp4",
+            "image_20261226_010203.jpeg",
+            "rawvideo_OLD.mov",
+            "video_OLD.mp4",
+            "privacy-OLD.png",
+            "privacy_video-OLD.mp4",
+            "edit-OLD.jpg",
+        ]
+        for name in expiredNames {
+            _ = try makeTempFile(at: tempFilesDirectory.appendingPathComponent(name), modified: old)
+        }
+
+        let keptNames = [
+            "image_NEW.jpeg",
+            "picked_video-NEW.mov",
+            "popopx.theme",
+            "IMG_0001.JPG",
+            "image_OLD.txt",
+            "report_OLD.pdf",
+            "video_OLD.part",
+        ]
+        for name in keptNames {
+            let modified = name.hasSuffix("NEW.jpeg") || name.hasSuffix("NEW.mov") ? recent : old
+            _ = try makeTempFile(at: tempFilesDirectory.appendingPathComponent(name), modified: modified)
+        }
+
+        let nestedDirectory = tempFilesDirectory.appendingPathComponent("picked_video-NESTED.mov", isDirectory: true)
+        try FileManager.default.createDirectory(at: nestedDirectory, withIntermediateDirectories: true)
+        let nestedFile = try makeTempFile(
+            at: nestedDirectory.appendingPathComponent("edited_video-OLD.mp4"),
+            modified: old
+        )
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: nestedDirectory.path)
+        let symlinkTarget = try makeTempFile(
+            at: root.appendingPathComponent("target.mp4"),
+            modified: old
+        )
+        let symlink = tempFilesDirectory.appendingPathComponent("edited_video-LINK.mp4")
+        try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: symlinkTarget)
+
+        let removed = PopopxMediaEditStorage.purgeExpiredTemporaryMedia(
+            now: now,
+            editDirectory: editDirectory,
+            tempFilesDirectory: tempFilesDirectory
+        )
+
+        XCTAssertEqual(Set(removed.map(\.lastPathComponent)), Set(expiredNames))
+        for name in expiredNames {
+            XCTAssertFalse(
+                FileManager.default.fileExists(atPath: tempFilesDirectory.appendingPathComponent(name).path),
+                "\(name) should have been removed"
+            )
+        }
+        for name in keptNames {
+            XCTAssertTrue(
+                FileManager.default.fileExists(atPath: tempFilesDirectory.appendingPathComponent(name).path),
+                "\(name) should have been kept"
+            )
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: nestedDirectory.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: nestedFile.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: symlink.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: symlinkTarget.path))
+    }
+
+    func testTemporaryMediaCleanupHonorsStrict24HourBoundaryAndMissingDirectories() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let editDirectory = root.appendingPathComponent(PopopxMediaEditStorage.directoryName, isDirectory: true)
+        let tempFilesDirectory = root.appendingPathComponent("temp_files", isDirectory: true)
+        try FileManager.default.createDirectory(at: editDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: tempFilesDirectory, withIntermediateDirectories: true)
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let within24Hours = now.addingTimeInterval(-PopopxMediaEditStorage.temporaryMediaMaxAge + 1)
+        let beyond24Hours = now.addingTimeInterval(-PopopxMediaEditStorage.temporaryMediaMaxAge - 1)
+
+        let keptEdit = try makeTempFile(
+            at: editDirectory.appendingPathComponent("picked_video-BOUNDARY.mov"),
+            modified: within24Hours
+        )
+        let expiredEdit = try makeTempFile(
+            at: editDirectory.appendingPathComponent("picked_video-EXPIRED.mov"),
+            modified: beyond24Hours
+        )
+        let keptTemp = try makeTempFile(
+            at: tempFilesDirectory.appendingPathComponent("image_BOUNDARY.jpeg"),
+            modified: within24Hours
+        )
+        let expiredTemp = try makeTempFile(
+            at: tempFilesDirectory.appendingPathComponent("image_EXPIRED.jpeg"),
+            modified: beyond24Hours
+        )
+
+        let removed = PopopxMediaEditStorage.purgeExpiredTemporaryMedia(
+            now: now,
+            editDirectory: editDirectory,
+            tempFilesDirectory: tempFilesDirectory
+        )
+
+        XCTAssertEqual(
+            Set(removed.map(\.lastPathComponent)),
+            ["picked_video-EXPIRED.mov", "image_EXPIRED.jpeg"]
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keptEdit.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: expiredEdit.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keptTemp.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: expiredTemp.path))
+
+        let missingDirectory = root.appendingPathComponent("missing", isDirectory: true)
+        XCTAssertTrue(
+            PopopxMediaEditStorage.purgeExpiredTemporaryMedia(
+                now: now,
+                editDirectory: missingDirectory,
+                tempFilesDirectory: missingDirectory
+            ).isEmpty
+        )
+    }
+
     // MARK: - Fixtures & assertions
 
     private struct RGBA {
@@ -645,6 +836,13 @@ final class PopopxMediaPreSendEditTests: XCTestCase {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("PopopxMediaPreSendEditTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @discardableResult
+    private func makeTempFile(at url: URL, modified: Date) throws -> URL {
+        try Data([0x50, 0x4F, 0x50]).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
         return url
     }
 
