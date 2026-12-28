@@ -405,12 +405,13 @@ class PopopxHardwareRuntime(
     } catch (_: Throwable) {
       return PopopxHardwarePairResult.error(PopopxHardwareFailureReason.BLUETOOTH_UNAVAILABLE)
     }
-    if (candidates.isEmpty()) {
+    val eligible = selectHardwareScanCandidates(candidates, qr.nodeId, existing?.peripheralAddress)
+    if (eligible.isEmpty()) {
       return PopopxHardwarePairResult.error(PopopxHardwareFailureReason.DEVICE_NOT_FOUND)
     }
     var connectedLink: PopopxHardwareBleLink? = null
     var lastConnectFailure: PopopxHardwareFailureReason? = null
-    for (candidate in candidates.sortedByDescending { it.rssi }) {
+    for (candidate in eligible) {
       try {
         val link = withTimeoutOrNull(connectTimeoutMs) { host.connect(candidate.address) }
         if (link != null) {
@@ -923,18 +924,42 @@ class PopopxHardwareRuntime(
     }
   }
 
-  private fun matchesFriendPeripheral(
-    friend: PopopxHardwareFriendRecord,
+  private fun isHardwareScanCandidate(
     candidate: PopopxHardwareNearbyPeripheral,
+    targetNodeId: String,
+    cachedAddress: String?,
   ): Boolean {
     val candidateNodeId = candidate.nodeId?.trim().orEmpty()
-    if (candidateNodeId.isNotEmpty()) return candidateNodeId == friend.nodeId
-    val hasUuid = candidate.serviceUuids.any { it.isNotBlank() }
-    val name = candidate.name?.trim().orEmpty()
-    if (!hasUuid && name.isEmpty()) return true
-    if (candidate.serviceUuids.any { it.trim().lowercase() == NORMALIZED_GATT_SERVICE_UUID }) return true
-    return name.equals(PopopxHardwareMeshLimits.GAP_NAME, ignoreCase = true) ||
-      name.equals(PopopxHardwareMeshLimits.ADVERTISED_NAME, ignoreCase = true)
+    if (candidateNodeId.isNotEmpty()) return candidateNodeId == targetNodeId
+    val hardwareName = isPopopxHardwareName(candidate.name)
+    val cachedMatch = cachedAddress != null &&
+      candidate.address.trim().equals(cachedAddress, ignoreCase = true)
+    if (!hardwareName && !cachedMatch) return false
+    val services = candidate.serviceUuids.map { it.trim() }.filter { it.isNotEmpty() }
+    return services.isEmpty() ||
+      services.any { it.equals(NORMALIZED_GATT_SERVICE_UUID, ignoreCase = true) }
+  }
+
+  private fun selectHardwareScanCandidates(
+    candidates: List<PopopxHardwareNearbyPeripheral>,
+    targetNodeId: String,
+    cachedAddress: String?,
+  ): List<PopopxHardwareNearbyPeripheral> {
+    val normalizedCached = cachedAddress?.trim()?.takeIf { it.isNotEmpty() }
+    return candidates
+      .filter { isHardwareScanCandidate(it, targetNodeId, normalizedCached) }
+      .sortedWith(
+        compareBy<PopopxHardwareNearbyPeripheral> {
+          when {
+            it.nodeId?.trim() == targetNodeId -> 0
+            normalizedCached != null &&
+              it.address.trim().equals(normalizedCached, ignoreCase = true) -> 1
+            else -> 2
+          }
+        }
+          .thenByDescending { it.rssi }
+          .thenBy { it.address.lowercase() }
+      )
   }
 
   private suspend fun reconnectLinkForFriend(
@@ -960,16 +985,7 @@ class PopopxHardwareRuntime(
     } catch (_: Throwable) {
       emptyList()
     }
-    val ordered = candidates
-      .filter { matchesFriendPeripheral(friend, it) }
-      .sortedWith(
-        compareBy<PopopxHardwareNearbyPeripheral> {
-          if (it.nodeId?.trim() == friend.nodeId) 0 else 1
-        }
-          .thenByDescending { it.rssi }
-          .thenByDescending { it.address.equals(storedAddress, ignoreCase = true) }
-          .thenBy { it.address.lowercase() }
-      )
+    val ordered = selectHardwareScanCandidates(candidates, friend.nodeId, storedAddress)
     if (ordered.isEmpty()) return null to PopopxHardwareFailureReason.DEVICE_NOT_FOUND
     for (candidate in ordered) {
       try {

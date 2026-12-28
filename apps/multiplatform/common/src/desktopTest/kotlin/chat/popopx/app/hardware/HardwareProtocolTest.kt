@@ -562,6 +562,7 @@ class HardwareProtocolTest {
 
     val provisionPayload = PopopxHardwarePairingFrames.channelPayload(2, ByteArray(61 + 2000) { (it and 0x7f).toByte() })
     val packet = PopopxHardwarePairingFrames.pairingRequest(phoneId, provisionPayload, 100L)
+    assertEquals(PopopxHardwareMeshLimits.HOP_TTL_MIN, packet.ttl)
     assertTrue(PopopxHardwareMeshPacket.decode(packet.encode())!!.senderId.contentEquals(phoneId))
     val frames = assertNotNull(PopopxHardwareBleFraming.framesForWrite(packet, 517))
     assertTrue(frames.size > 1)
@@ -571,6 +572,7 @@ class HardwareProtocolTest {
     for (frame in frames) {
       val packetDecoded = assertNotNull(PopopxHardwareMeshPacket.decode(frame))
       assertEquals(PopopxHardwareMeshType.FRAGMENT.wireValue, packetDecoded.type)
+      assertEquals(PopopxHardwareMeshLimits.HOP_TTL_MIN, packetDecoded.ttl)
       assertContentEquals(phoneId, packetDecoded.senderId)
       assertContentEquals(PopopxHardwarePairingFrames.NODE_SENDER_ID, packetDecoded.recipientId)
       val outcome = assembler.append(packetDecoded, 1000L)
@@ -581,6 +583,23 @@ class HardwareProtocolTest {
     assertContentEquals(provisionPayload, complete?.data)
     assertNull(PopopxHardwareBleFraming.framesForWrite(packet, 23))
     assertNull(PopopxHardwareBleFraming.framesForWrite(packet.copy(payload = ByteArray(0)), 23))
+  }
+
+  @Test
+  fun pairingHelloAndProvisionRequestsUseDirectSingleHopTtl() {
+    val phoneId = randomBytes(8, 22)
+    val helloRequest = PopopxHardwarePairingFrames.pairingRequest(phoneId, ByteArray(32) { 1 }, 100L)
+    val provisionRequest = PopopxHardwarePairingFrames.pairingRequest(
+      phoneId,
+      PopopxHardwarePairingFrames.channelPayload(2, ByteArray(61 + 32) { 2 }),
+      100L,
+    )
+    for ((label, packet) in listOf("PAIR_HELLO" to helloRequest, "PAIR_PROV" to provisionRequest)) {
+      assertEquals(PopopxHardwareMeshLimits.HOP_TTL_MIN, packet.ttl, "$label must be direct single-hop")
+      val decoded = assertNotNull(PopopxHardwareMeshPacket.decode(packet.encode()))
+      assertEquals(PopopxHardwareMeshLimits.HOP_TTL_MIN, decoded.ttl, "$label wire TTL")
+      assertEquals(1, packet.encode()[2].toInt() and 0xff, "$label TTL byte")
+    }
   }
 
   @Test

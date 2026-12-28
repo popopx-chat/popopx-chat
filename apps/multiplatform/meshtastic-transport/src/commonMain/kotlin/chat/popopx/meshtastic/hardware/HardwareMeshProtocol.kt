@@ -1143,7 +1143,8 @@ object PopopxHardwarePairingFrames {
     if (payload.isEmpty()) meshFail(PopopxHardwareMeshErrors.ARG, "pairing payload")
     return PopopxHardwareMeshPacket(
       type = PopopxHardwareMeshType.PAIRING_REQUEST.wireValue,
-      ttl = PopopxHardwareMeshLimits.HOP_TTL_DEFAULT,
+      // PAIR_HELLO/PAIR_PROV are direct link control frames; TTL 1 stops relay flooding.
+      ttl = PopopxHardwareMeshLimits.HOP_TTL_MIN,
       timestamp = timestampSeconds,
       senderId = senderId.copyOf(),
       recipientId = recipientId?.copyOf(),

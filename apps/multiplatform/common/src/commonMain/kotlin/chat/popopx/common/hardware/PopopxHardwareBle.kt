@@ -1,6 +1,7 @@
 package chat.popopx.common.hardware
 
 import androidx.compose.runtime.Composable
+import chat.popopx.meshtastic.hardware.PopopxHardwareMeshLimits
 import chat.popopx.meshtastic.hardware.PopopxHardwareMeshPacket
 import kotlinx.coroutines.flow.Flow
 
@@ -14,6 +15,12 @@ class PopopxHardwareNearbyPeripheral(
   val serviceUuids: List<String> = emptyList(),
   val nodeId: String? = null,
 )
+
+internal fun isPopopxHardwareName(name: String?): Boolean {
+  val trimmed = name?.trim().orEmpty()
+  return trimmed.equals(PopopxHardwareMeshLimits.GAP_NAME, ignoreCase = true) ||
+    trimmed.equals(PopopxHardwareMeshLimits.ADVERTISED_NAME, ignoreCase = true)
+}
 
 /**
  * One open GATT link to an ESP32 relay node (service D3A6F5A1…, duplex characteristic B7C1D4E2…).

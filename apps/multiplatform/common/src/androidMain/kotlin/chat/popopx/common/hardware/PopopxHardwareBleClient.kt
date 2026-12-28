@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -49,6 +50,8 @@ class PopopxHardwareBleClient(private val context: Context) {
     val CHARACTERISTIC_UUID: UUID = UUID.fromString(PopopxHardwareMeshLimits.GATT_CHARACTERISTIC_UUID)
     val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     const val REQUESTED_MTU = PopopxHardwareMeshLimits.BLE_MAX_ATT_MTU
+    private const val HARDWARE_NAME_SETTLE_MS = 300L
+    private val HARDWARE_SEEN = Any()
     private val connectionGeneration = AtomicInteger(0)
   }
 
@@ -62,6 +65,7 @@ class PopopxHardwareBleClient(private val context: Context) {
     val found = LinkedHashMap<String, PopopxHardwareNearbyPeripheral>()
     val lock = Any()
     val failure = CompletableDeferred<Int>()
+    val hardwareSeen = CompletableDeferred<Unit>()
     val callback = object : ScanCallback() {
       override fun onScanResult(callbackType: Int, result: ScanResult) = accept(result)
       override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(::accept)
@@ -81,18 +85,20 @@ class PopopxHardwareBleClient(private val context: Context) {
         } catch (_: SecurityException) {
           emptyList()
         }
+        var matchedHardwareName = false
         synchronized(lock) {
           val previous = found[device.address]
-          if (previous == null || result.rssi >= previous.rssi) {
-            found[device.address] = PopopxHardwareNearbyPeripheral(
-              address = device.address,
-              name = name ?: previous?.name,
-              rssi = result.rssi,
-              serviceUuids = serviceUuids.ifEmpty { previous?.serviceUuids.orEmpty() },
-              nodeId = previous?.nodeId,
-            )
-          }
+          val mergedName = name ?: previous?.name
+          found[device.address] = PopopxHardwareNearbyPeripheral(
+            address = device.address,
+            name = mergedName,
+            rssi = if (previous == null || result.rssi >= previous.rssi) result.rssi else previous.rssi,
+            serviceUuids = serviceUuids.ifEmpty { previous?.serviceUuids.orEmpty() },
+            nodeId = previous?.nodeId,
+          )
+          matchedHardwareName = isPopopxHardwareName(mergedName)
         }
+        if (matchedHardwareName) hardwareSeen.complete(Unit)
       }
     }
     val settings = ScanSettings.Builder()
@@ -109,8 +115,20 @@ class PopopxHardwareBleClient(private val context: Context) {
       throw PopopxHardwareBleException("scan permission denied")
     }
     try {
-      withTimeoutOrNull(timeoutMs) { failure.await() }?.let { code ->
-        throw PopopxHardwareBleException("scan failed ($code)")
+      val outcome = withTimeoutOrNull(timeoutMs) {
+        select<Any> {
+          failure.onAwait { it }
+          hardwareSeen.onAwait { HARDWARE_SEEN }
+        }
+      }
+      when (outcome) {
+        null -> Unit
+        HARDWARE_SEEN -> {
+          val lateFailure = withTimeoutOrNull(HARDWARE_NAME_SETTLE_MS) { failure.await() }
+          if (lateFailure != null) throw PopopxHardwareBleException("scan failed ($lateFailure)")
+        }
+        is Int -> throw PopopxHardwareBleException("scan failed ($outcome)")
+        else -> Unit
       }
     } finally {
       try {

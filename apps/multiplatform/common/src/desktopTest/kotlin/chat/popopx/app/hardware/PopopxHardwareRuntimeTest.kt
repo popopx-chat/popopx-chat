@@ -646,6 +646,94 @@ class PopopxHardwareRuntimeTest {
   }
 
   @Test
+  fun pairScanSkipsPhoneAdvertisersSharingServiceUuid() = runFixture {
+    val phoneAddress = "AA:BB:CC:DD:EE:41"
+    val unnamedPhoneAddress = "AA:BB:CC:DD:EE:42"
+    val boardAddress = "AA:BB:CC:DD:EE:43"
+    host.devices.clear()
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = phoneAddress,
+        name = "Elliot",
+        rssi = -10,
+        serviceUuids = listOf(PopopxHardwareMeshLimits.GATT_SERVICE_UUID),
+      )
+    )
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = unnamedPhoneAddress,
+        name = null,
+        rssi = -15,
+        serviceUuids = listOf(PopopxHardwareMeshLimits.GATT_SERVICE_UUID.lowercase()),
+      )
+    )
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = boardAddress,
+        name = PopopxHardwareMeshLimits.ADVERTISED_NAME,
+        rssi = -70,
+        serviceUuids = listOf(PopopxHardwareMeshLimits.GATT_SERVICE_UUID),
+      )
+    )
+    val result = pair()
+    assertTrue(result.isSuccess, "nodeErrors=${node.errors} result=$result")
+    assertEquals(listOf(boardAddress), host.connectCalls.toList())
+    assertFalse(phoneAddress in host.connectCalls)
+    assertFalse(unnamedPhoneAddress in host.connectCalls)
+    assertEquals(boardAddress, result.friend?.peripheralAddress)
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
+  fun pairScanFailsWithoutConnectingWhenOnlyPhoneAdvertisersShareServiceUuid() = runFixture {
+    val phoneAddress = "AA:BB:CC:DD:EE:44"
+    host.devices.clear()
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = phoneAddress,
+        name = "Elliot",
+        rssi = -10,
+        serviceUuids = listOf(PopopxHardwareMeshLimits.GATT_SERVICE_UUID),
+      )
+    )
+    val result = pair()
+    assertEquals(PopopxHardwareFailureReason.DEVICE_NOT_FOUND, result.failure)
+    assertTrue(host.connectCalls.isEmpty())
+    assertTrue(store.friends().isEmpty())
+  }
+
+  @Test
+  fun pairScanAcceptsCachedTargetAddressWhenHardwareNameIsAbsent() = runFixture {
+    val cachedAddress = "AA:BB:CC:DD:EE:51"
+    val phoneAddress = "AA:BB:CC:DD:EE:52"
+    assertTrue(store.upsertFriend(PopopxHardwareFriendRecord.fromQr(node.qr, TEST_NOW_MS, cachedAddress, "Old")))
+    runtime.refreshFriends()
+    host.devices.clear()
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = phoneAddress,
+        name = "Elliot",
+        rssi = -10,
+        serviceUuids = listOf(PopopxHardwareMeshLimits.GATT_SERVICE_UUID),
+      )
+    )
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = cachedAddress,
+        name = null,
+        rssi = -80,
+        serviceUuids = listOf(PopopxHardwareMeshLimits.GATT_SERVICE_UUID),
+      )
+    )
+    val result = pair()
+    assertTrue(result.isSuccess, "nodeErrors=${node.errors} result=$result")
+    assertEquals(listOf(cachedAddress), host.connectCalls.toList())
+    assertFalse(phoneAddress in host.connectCalls)
+    assertEquals(cachedAddress, result.friend?.peripheralAddress)
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
   fun friendLimitAndCorruptStorageGateBeforeBluetooth() {
     runFixture {
       assertTrue(store.upsertFriend(PopopxHardwareFriendRecord.fromQr(node.qr, TEST_NOW_MS, null, "Old")))
@@ -859,6 +947,47 @@ class PopopxHardwareRuntimeTest {
   }
 
   @Test
+  fun pairHelloAndProvisionFramesUseDirectSingleHopTtlWithoutRelayFlood() = runFixture {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val link = assertNotNull(host.latestLink)
+    val helloPacket = link.writes.single { it.type == PopopxHardwareMeshType.PAIRING_REQUEST.wireValue }
+    assertEquals(
+      PopopxHardwareMeshLimits.HOP_TTL_MIN,
+      helloPacket.ttl,
+      "PAIR_HELLO must be direct single-hop",
+    )
+    val helloWire = assertNotNull(link.writeFrames.lastOrNull()?.singleOrNull())
+    assertEquals(PopopxHardwareMeshLimits.HOP_TTL_MIN, assertNotNull(PopopxHardwareMeshPacket.decode(helloWire)).ttl)
+
+    val writesBeforeProvision = link.writes.size
+    val framesBeforeProvision = link.writeFrames.size
+    val result = runtime.provision(node.nodeId, sampleProvision())
+    assertEquals(PopopxHardwareProvisionResult.Success, result)
+    val provisionWrites = link.writes.drop(writesBeforeProvision)
+    assertEquals(1, provisionWrites.size)
+    val provisionPacket = provisionWrites.single()
+    assertEquals(PopopxHardwareMeshType.PAIRING_REQUEST.wireValue, provisionPacket.type)
+    assertEquals(2, PopopxHardwarePairingFrames.parseChannelPayload(provisionPacket.payload)?.kind)
+    assertEquals(
+      PopopxHardwareMeshLimits.HOP_TTL_MIN,
+      provisionPacket.ttl,
+      "PAIR_PROV must be direct single-hop",
+    )
+    val provisionFrameLists = link.writeFrames.drop(framesBeforeProvision)
+    assertEquals(1, provisionFrameLists.size)
+    val provisionWire = assertNotNull(PopopxHardwareMeshPacket.decode(provisionFrameLists.single().single()))
+    assertEquals(PopopxHardwareMeshType.PAIRING_REQUEST.wireValue, provisionWire.type)
+    assertEquals(
+      PopopxHardwareMeshLimits.HOP_TTL_MIN,
+      provisionWire.ttl,
+      "PAIR_PROV wire TTL must prevent mesh relay forwarding",
+    )
+    assertEquals(1, node.provisions.size, "relay must not deliver a duplicate PAIR_PROV to the node")
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
   fun reconnectScansAndPersistsRefreshedAddressWhenStoredPeripheralIsStale() = runFixture {
     val paired = pair()
     assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
@@ -894,7 +1023,8 @@ class PopopxHardwareRuntimeTest {
     runtime.refreshFriends()
     runtime.disconnect()
     val unrelated = "AA:BB:CC:DD:EE:10"
-    val serviceMatchBusy = "AA:BB:CC:DD:EE:11"
+    val phoneSharingUuid = "AA:BB:CC:DD:EE:11"
+    val unnamedPhoneSharingUuid = "AA:BB:CC:DD:EE:14"
     val gapNameMatch = "AA:BB:CC:DD:EE:12"
     val advertisedNameMatch = "AA:BB:CC:DD:EE:13"
     host.devices.clear()
@@ -908,7 +1038,15 @@ class PopopxHardwareRuntimeTest {
     )
     host.devices.add(
       PopopxHardwareNearbyPeripheral(
-        address = serviceMatchBusy,
+        address = phoneSharingUuid,
+        name = "Cabin Phone",
+        rssi = -20,
+        serviceUuids = listOf(PopopxHardwareMeshLimits.GATT_SERVICE_UUID),
+      )
+    )
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = unnamedPhoneSharingUuid,
         name = null,
         rssi = -50,
         serviceUuids = listOf(PopopxHardwareMeshLimits.GATT_SERVICE_UUID.lowercase()),
@@ -917,14 +1055,15 @@ class PopopxHardwareRuntimeTest {
     host.devices.add(PopopxHardwareNearbyPeripheral(gapNameMatch, PopopxHardwareMeshLimits.GAP_NAME, -60))
     host.devices.add(PopopxHardwareNearbyPeripheral(advertisedNameMatch, PopopxHardwareMeshLimits.ADVERTISED_NAME, -70))
     host.connectErrors[staleAddress] = PopopxHardwareBleException("connect timed out")
-    host.connectErrors[serviceMatchBusy] = PopopxHardwareBleException("connect timed out")
     host.connectCalls.clear()
     host.scanCalls.set(0)
 
     val result = runtime.provision(node.nodeId, sampleProvision())
     assertEquals(PopopxHardwareProvisionResult.Success, result)
-    assertEquals(listOf(staleAddress, serviceMatchBusy, gapNameMatch), host.connectCalls.toList())
+    assertEquals(listOf(staleAddress, gapNameMatch), host.connectCalls.toList())
     assertFalse(unrelated in host.connectCalls)
+    assertFalse(phoneSharingUuid in host.connectCalls)
+    assertFalse(unnamedPhoneSharingUuid in host.connectCalls)
     assertFalse(advertisedNameMatch in host.connectCalls)
     assertEquals(1, host.scanCalls.get())
     assertEquals(gapNameMatch, assertNotNull(store.friend(node.nodeId)).peripheralAddress)
