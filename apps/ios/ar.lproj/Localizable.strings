@@ -5907,3 +5907,56 @@
 "Detecting AI-generated mark…" = "جارٍ اكتشاف علامة AI…";
 "AI-generated mark removed" = "تمت إزالة علامة AI";
 "No AI-generated mark detected" = "لم يتم اكتشاف علامة AI";
+
+/* Hardware node */
+"Another hardware node operation is in progress." = "هناك عملية أخرى لعقدة الأجهزة قيد التنفيذ.";
+"Bluetooth access is not allowed." = "الوصول إلى Bluetooth غير مسموح به.";
+"Cloud relay (SMP / XFTP)" = "الترحيل السحابي (SMP / XFTP)";
+"Confirm pairing" = "تأكيد الاقتران";
+"Could not reach the hardware node in time." = "تعذر الوصول إلى عقدة الأجهزة في الوقت المناسب.";
+"Enter the 6-digit code shown on the node to finish pairing." = "أدخل الرمز المكون من 6 أرقام الظاهر على العقدة لإكمال الاقتران.";
+"Enter the 6-digit pairing code from the node." = "أدخل رمز الاقتران المكون من 6 أرقام من العقدة.";
+"Hardware node" = "عقدة الأجهزة";
+"Hardware node %@" = "عقدة الأجهزة %@";
+"Hardware node details" = "تفاصيل عقدة الأجهزة";
+"Hardware node friend" = "صديق عقدة الأجهزة";
+"Hardware node pairing" = "اقتران عقدة الأجهزة";
+"Message not sent" = "لم يتم إرسال الرسالة";
+"No relay address is available in your profile. Add a server or address first." = "لا يوجد عنوان ترحيل متاح في ملفك الشخصي. أضف خادمًا أو عنوانًا أولاً.";
+"Node ID" = "معرّف العقدة";
+"Not configured" = "غير مكوّن";
+"Not connected" = "غير متصل";
+"Pairing…" = "جارٍ الاقتران…";
+"Relay settings are sealed to the node and never shown again." = "يتم تشفير إعدادات الترحيل إلى العقدة ولا تظهر مرة أخرى.";
+"The code is shown on the node's screen or serial console. It is never shared." = "يظهر الرمز على شاشة العقدة أو وحدة التحكم التسلسلية. لا تتم مشاركته أبدًا.";
+"The hardware node data could not be saved." = "تعذر حفظ بيانات عقدة الأجهزة.";
+"The hardware node did not respond in time." = "لم تستجب عقدة الأجهزة في الوقت المناسب.";
+"The hardware node is no longer connected." = "لم تعد عقدة الأجهزة متصلة.";
+"The hardware node rejected the pairing." = "رفضت عقدة الأجهزة الاقتران.";
+"The hardware node rejected the relay configuration." = "رفضت عقدة الأجهزة إعداد الترحيل.";
+"The hardware node was not found nearby." = "لم يتم العثور على عقدة الأجهزة القريبة.";
+"The mesh identity is not ready yet. Open the app again and retry." = "هوية الشبكة ليست جاهزة بعد. أعد فتح التطبيق وحاول مرة أخرى.";
+"The message could not be written to the hardware node." = "تعذرت كتابة الرسالة إلى عقدة الأجهزة.";
+"The message is too long for the hardware node." = "الرسالة طويلة جدًا لعقدة الأجهزة.";
+"The node details come from the verified QR code." = "تفاصيل العقدة تأتي من رمز QR الذي تم التحقق منه.";
+"The pairing code does not match this QR code. Check the 6 digits on the node." = "رمز الاقتران لا يتطابق مع رمز QR هذا. تحقق من الأرقام الستة على العقدة.";
+"The secure channel could not be established." = "تعذر إنشاء القناة الآمنة.";
+"The selected relay configuration is not valid." = "إعداد الترحيل المحدد غير صالح.";
+"This hardware node is not paired." = "عقدة الأجهزة هذه غير مقترنة.";
+"This hardware pairing code has expired. Generate a new code on the node." = "انتهت صلاحية رمز اقتران الأجهزة هذا. أنشئ رمزًا جديدًا على العقدة.";
+"This hardware pairing code is not valid." = "رمز اقتران الأجهزة هذا غير صالح.";
+"This iPhone does not support Bluetooth." = "هذا iPhone لا يدعم Bluetooth.";
+"This removes the hardware friend and its chat from this phone. The node's own pairing data is unchanged." = "يؤدي هذا إلى إزالة صديق الأجهزة ودردشته من هذا الهاتف. تبقى بيانات اقتران العقدة نفسها دون تغيير.";
+"Unpair hardware node" = "إلغاء اقتران عقدة الأجهزة";
+"Unpair hardware node?" = "هل تريد إلغاء اقتران عقدة الأجهزة؟";
+"Unpair this hardware node?" = "هل تريد إلغاء اقتران عقدة الأجهزة هذه؟";
+"You can pair up to 8 hardware nodes." = "يمكنك اقتران ما يصل إلى 8 عقد أجهزة.";
+
+/* Hardware node one-tap setup */
+"One-tap ESP32 cloud relay setup" = "إعداد مرحّل ESP32 السحابي بلمسة واحدة";
+"Configure cloud relay for %@" = "تكوين مرحّل السحابة لـ %@";
+"When you tap the button, this device generates encrypted relay settings for this node from the active POPOPX relay configuration and writes them directly to the ESP32 secure vault over Bluetooth. No server address or key is ever shown." = "عند الضغط على الزر، ينشئ هذا الجهاز إعدادات مرحّل مشفّرة لهذه العقدة من التكوين النشط ويكتبها مباشرةً في الخزنة الآمنة لـ ESP32 عبر Bluetooth. لا تظهر عناوين الخوادم أو المفاتيح أبدًا.";
+"Configure ESP32 cloud relay" = "إعداد مرحّل ESP32 السحابي";
+"Encrypting configuration…" = "جارٍ تشفير الإعدادات…";
+"✓ Encrypted setup complete · Tap to resync" = "✓ اكتمل الإعداد المشفّر · اضغط لإعادة المزامنة";
+"Configuration failed. Please try again." = "فشل الإعداد. يُرجى المحاولة مرة أخرى.";

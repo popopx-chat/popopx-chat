@@ -37,6 +37,7 @@ struct ConnectDesktopView: View {
     @State private var firstAppearance = true
     @State private var initialAddressConsumed = false
     @ObservedObject private var deviceSync = PopopxDeviceSyncManager.shared
+    @ObservedObject private var hardwareInbox = PopopxHardwarePairInbox.shared
 
     private var useMulticast: Bool {
         connectRemoteViaMulticast && !remoteCtrls.isEmpty
@@ -189,6 +190,13 @@ struct ConnectDesktopView: View {
             set: { deviceSync.pending = $0 }
         )) { pending in
             PopopxLinkDeviceCard(pending: pending)
+                .onDisappear { releaseScannerLock() }
+        }
+        .sheet(item: Binding(
+            get: { onScannedNonDesktopPayload == nil && hardwareInbox.pending?.attach == .scanner ? hardwareInbox.pending : nil },
+            set: { hardwareInbox.pending = $0 }
+        )) { pending in
+            PopopxHardwarePairSheet(qr: pending.qr)
                 .onDisappear { releaseScannerLock() }
         }
         // Closing this page never tears the remote-control session down: "use from desktop"
@@ -512,6 +520,14 @@ struct ConnectDesktopView: View {
                 releaseScannerLock()
             } else {
                 connectDesktopAddress(text)
+            }
+        case .hardwareNodePairing:
+            if let onScannedNonDesktopPayload {
+                releaseScannerLock()
+                onScannedNonDesktopPayload(payload)
+            } else {
+                _ = PopopxHardwarePairInbox.shared.handleScanned(text: text)
+                releaseScannerLock()
             }
         case .pecsPairing, .chatLink, .opaqueChatLink, .contactName:
             if let onScannedNonDesktopPayload {

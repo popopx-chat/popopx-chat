@@ -2783,6 +2783,48 @@ public extension Contact {
             chatDeleted: false
         )
     }
+
+    /// Local-only contact behind a paired ESP32 hardware node's chat. Never persisted in the core
+    /// database: the hardware node manager owns the friend archive, ledger and BLE transport, while
+    /// the synthetic `.ready` connection lets the chat list, composer and read paths treat the chat
+    /// like any other direct friend.
+    static func popopxHardwareNode(contactId: Int64, displayName: String) -> Contact {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmed.isEmpty ? String(contactId) : String(trimmed.prefix(60))
+        let now = Date()
+        return Contact(
+            contactId: contactId,
+            localDisplayName: name,
+            profile: LocalProfile(
+                profileId: contactId,
+                displayName: name,
+                fullName: name,
+                localAlias: ""
+            ),
+            activeConn: Connection(
+                connId: contactId,
+                agentConnId: "hardware-node-\(contactId)",
+                peerChatVRange: VersionRange(1, 1),
+                connStatus: .ready,
+                connLevel: 0,
+                viaGroupLink: false,
+                pqSupport: false,
+                pqEncryption: false,
+                authErrCounter: 0,
+                quotaErrCounter: 0
+            ),
+            contactUsed: true,
+            contactStatus: .active,
+            chatSettings: ChatSettings.defaults,
+            userPreferences: Preferences.sampleData,
+            mergedPreferences: ContactUserPreferences.sampleData,
+            createdAt: now,
+            updatedAt: now,
+            contactGrpInvSent: false,
+            chatTags: [],
+            chatDeleted: false
+        )
+    }
 }
 
 public struct PreparedContact: Decodable, Hashable {

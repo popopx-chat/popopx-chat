@@ -5905,3 +5905,56 @@
 "Detecting AI-generated mark…" = "Detectando marca gerada por IA…";
 "AI-generated mark removed" = "Marca gerada por IA removida";
 "No AI-generated mark detected" = "Nenhuma marca gerada por IA detectada";
+
+/* Hardware node */
+"Another hardware node operation is in progress." = "Outra operação de nó de hardware está em andamento.";
+"Bluetooth access is not allowed." = "O acesso ao Bluetooth não é permitido.";
+"Cloud relay (SMP / XFTP)" = "Retransmissão na nuvem (SMP / XFTP)";
+"Confirm pairing" = "Confirmar pareamento";
+"Could not reach the hardware node in time." = "Não foi possível alcançar o nó de hardware a tempo.";
+"Enter the 6-digit code shown on the node to finish pairing." = "Digite o código de 6 dígitos exibido no nó para concluir o pareamento.";
+"Enter the 6-digit pairing code from the node." = "Digite o código de pareamento de 6 dígitos do nó.";
+"Hardware node" = "Nó de hardware";
+"Hardware node %@" = "Nó de hardware %@";
+"Hardware node details" = "Detalhes do nó de hardware";
+"Hardware node friend" = "Amigo de nó de hardware";
+"Hardware node pairing" = "Pareamento do nó de hardware";
+"Message not sent" = "Mensagem não enviada";
+"No relay address is available in your profile. Add a server or address first." = "Nenhum endereço de retransmissão está disponível no seu perfil. Adicione um servidor ou endereço primeiro.";
+"Node ID" = "ID do nó";
+"Not configured" = "Não configurado";
+"Not connected" = "Não conectado";
+"Pairing…" = "Pareando…";
+"Relay settings are sealed to the node and never shown again." = "As configurações de retransmissão são criptografadas para o nó e nunca mais são exibidas.";
+"The code is shown on the node's screen or serial console. It is never shared." = "O código é exibido na tela ou no console serial do nó. Ele nunca é compartilhado.";
+"The hardware node data could not be saved." = "Os dados do nó de hardware não puderam ser salvos.";
+"The hardware node did not respond in time." = "O nó de hardware não respondeu a tempo.";
+"The hardware node is no longer connected." = "O nó de hardware não está mais conectado.";
+"The hardware node rejected the pairing." = "O nó de hardware rejeitou o pareamento.";
+"The hardware node rejected the relay configuration." = "O nó de hardware rejeitou a configuração de retransmissão.";
+"The hardware node was not found nearby." = "O nó de hardware não foi encontrado por perto.";
+"The mesh identity is not ready yet. Open the app again and retry." = "A identidade mesh ainda não está pronta. Abra o aplicativo novamente e tente de novo.";
+"The message could not be written to the hardware node." = "Não foi possível gravar a mensagem no nó de hardware.";
+"The message is too long for the hardware node." = "A mensagem é longa demais para o nó de hardware.";
+"The node details come from the verified QR code." = "Os detalhes do nó vêm do código QR verificado.";
+"The pairing code does not match this QR code. Check the 6 digits on the node." = "O código de pareamento não corresponde a este código QR. Verifique os 6 dígitos no nó.";
+"The secure channel could not be established." = "Não foi possível estabelecer o canal seguro.";
+"The selected relay configuration is not valid." = "A configuração de retransmissão selecionada não é válida.";
+"This hardware node is not paired." = "Este nó de hardware não está pareado.";
+"This hardware pairing code has expired. Generate a new code on the node." = "Este código de pareamento de hardware expirou. Gere um novo código no nó.";
+"This hardware pairing code is not valid." = "Este código de pareamento de hardware não é válido.";
+"This iPhone does not support Bluetooth." = "Este iPhone não é compatível com Bluetooth.";
+"This removes the hardware friend and its chat from this phone. The node's own pairing data is unchanged." = "Isso remove o amigo de hardware e a conversa dele deste telefone. Os dados de pareamento do nó não são alterados.";
+"Unpair hardware node" = "Desparear nó de hardware";
+"Unpair hardware node?" = "Desparear nó de hardware?";
+"Unpair this hardware node?" = "Desparear este nó de hardware?";
+"You can pair up to 8 hardware nodes." = "Você pode parear até 8 nós de hardware.";
+
+/* Hardware node one-tap setup */
+"One-tap ESP32 cloud relay setup" = "Configurar o relay na nuvem do ESP32 com um toque";
+"Configure cloud relay for %@" = "Configurar relay na nuvem para %@";
+"When you tap the button, this device generates encrypted relay settings for this node from the active POPOPX relay configuration and writes them directly to the ESP32 secure vault over Bluetooth. No server address or key is ever shown." = "Ao tocar no botão, este dispositivo gera configurações de relay criptografadas para este nó a partir da configuração ativa e as grava diretamente no cofre seguro do ESP32 via Bluetooth. Nenhum endereço de servidor ou chave é exibido.";
+"Configure ESP32 cloud relay" = "Configurar o relay na nuvem do ESP32";
+"Encrypting configuration…" = "Criptografando a configuração…";
+"✓ Encrypted setup complete · Tap to resync" = "✓ Configuração criptografada concluída · Toque para sincronizar novamente";
+"Configuration failed. Please try again." = "Falha na configuração. Tente novamente.";

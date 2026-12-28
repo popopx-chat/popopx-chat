@@ -26,6 +26,8 @@ struct POPOPXApp: App {
     /// The same root-only mount for a `popopx://device-pair` URL: the scanner path presents its
     /// authorize sheet from `ConnectView` instead, so the two never fight over one presentation.
     @ObservedObject private var pecsInbox = PopopxPECSPairInbox.shared
+    /// Root-only mount for a `popopx://pair?v=1&p=…` hardware node code opened as a URL.
+    @ObservedObject private var hardwareInbox = PopopxHardwarePairInbox.shared
 
     @Environment(\.scenePhase) var scenePhase
     @State private var enteredBackgroundAuthenticated: TimeInterval? = nil
@@ -225,8 +227,15 @@ struct POPOPXApp: App {
                 )) { pending in
                     PopopxDeviceAuthorizeSheet(request: pending.request)
                 }
+                .sheet(item: Binding(
+                    get: { hardwareInbox.pending?.attach == .url ? hardwareInbox.pending : nil },
+                    set: { hardwareInbox.pending = $0 }
+                )) { pending in
+                    PopopxHardwarePairSheet(qr: pending.qr)
+                }
                 .task {
                     await PopopxMeshRuntime.shared.bootstrap()
+                    PopopxHardwareNodeManager.shared.reattach()
                     // The touch heartbeat: supplies real interaction timestamps for "how long without movement before locking". The window handle is stored by SceneDelegate
                     // in willConnectTo (AppDelegate.swift:145), and `.task` comes after the first frame,
                     // so by then it must be ready; failing to mount only means the idle timer stops being refreshed, it never locks the wrong person.

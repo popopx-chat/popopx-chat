@@ -656,6 +656,7 @@ private struct ConnectView: View {
     @State private var pasteboardHasStrings = UIPasteboard.general.hasStrings
     @ObservedObject private var deviceSync = PopopxDeviceSyncManager.shared
     @ObservedObject private var pecsInbox = PopopxPECSPairInbox.shared
+    @ObservedObject private var hardwareInbox = PopopxHardwarePairInbox.shared
 
     var body: some View {
         List {
@@ -726,6 +727,16 @@ private struct ConnectView: View {
             set: { pecsInbox.pending = $0 }
         )) { pending in
             PopopxDeviceAuthorizeSheet(request: pending.request)
+                .onDisappear {
+                    scannerPaused = false
+                    releaseScannerLock()
+                }
+        }
+        .sheet(item: Binding(
+            get: { hardwareInbox.pending?.attach == .scanner ? hardwareInbox.pending : nil },
+            set: { hardwareInbox.pending = $0 }
+        )) { pending in
+            PopopxHardwarePairSheet(qr: pending.qr)
                 .onDisappear {
                     scannerPaused = false
                     releaseScannerLock()
@@ -807,6 +818,13 @@ private struct ConnectView: View {
             }
         case .pecsPairing:
             if PopopxPECSPairInbox.shared.handleScanned(text: text) {
+                scannerPaused = true
+                releaseScannerLock()
+            } else {
+                invalidCodeAlert()
+            }
+        case .hardwareNodePairing:
+            if PopopxHardwarePairInbox.shared.handleScanned(text: text) {
                 scannerPaused = true
                 releaseScannerLock()
             } else {

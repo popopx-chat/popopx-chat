@@ -614,6 +614,9 @@ struct ContentView: View {
         // here for the same reason the device-link offer is — an unmatched `popopx://` host would
         // otherwise fall into "URL is invalid".
         if PopopxPECSPairInbox.shared.handleURLOpen(url) { return }
+        // An ESP32 hardware node pairing code (`PXQ1`) is its own PXH1/PXA1 handshake: the root view
+        // presents the pairing sheet, so an unmatched `popopx://` host never falls to "URL is invalid".
+        if PopopxHardwarePairInbox.shared.handleURLOpen(url) { return }
         // A health brief link is a local import, not a chat connection: parsed and sealed here so
         // an unmatched host never falls into "URL is invalid"; a malformed one deliberately does.
         if PopopxHealthBriefLinkRouter.shared.handleURLOpen(url) { return }

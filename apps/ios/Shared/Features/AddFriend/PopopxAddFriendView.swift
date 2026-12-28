@@ -32,6 +32,8 @@ private enum PopopxAddFriendLink: Hashable {
     case offline
     /// Old schemes the core recognises, handed back to `planAndConnect`'s online path.
     case online
+    /// An ESP32 hardware node pairing code (`PXQ1`); opens the hardware pairing sheet.
+    case hardwarePair
     /// Everything else: do not add.
     case unknown
 
@@ -52,6 +54,7 @@ private enum PopopxAddFriendLink: Hashable {
         // `https://popopx.chat/` path, so a sealed `/i/v1/` link would otherwise be rewritten into a
         // `popopx:/` link and sent into the offline path, which then rejects it as an invalid link.
         if PopopxOpaqueInviteCodec.looksLikeOpaqueLink(link) { return .online }
+        if link.hasPrefix("popopx://pair?v=1&p=") { return .hardwarePair }
         if PopopxOfflineBridge.normalizedInviteLink(link) != nil { return .offline }
         if onlinePrefixes.contains(where: { link.hasPrefix($0) }) { return .online }
         return .unknown
@@ -71,6 +74,7 @@ private enum PopopxAddFriendScanFollowUp {
     case invalidCode
     case alert(PopopxScannerErrorAlert)
     case connect(PopopxScannerConnectOutcome, originalLink: String)
+    case hardwarePairing(String)
 }
 
 // MARK: - Page
@@ -97,6 +101,7 @@ struct PopopxAddFriendView: View {
     @State private var mintingInvite = false
     @State private var qrInvite: PopopxMintedInvite?
     @State private var path: [PopopxAddFriendRoute] = []
+    @ObservedObject private var hardwareInbox = PopopxHardwarePairInbox.shared
 
     @MainActor init() {
         _meshRuntime = ObservedObject(wrappedValue: PopopxMeshRuntime.shared)
@@ -218,6 +223,12 @@ struct PopopxAddFriendView: View {
                 PopopxQRCardSheet(uri: invite.uri, identityName: identityName)
             }
         }
+        .sheet(item: Binding(
+            get: { hardwareInbox.pending?.attach == .addFriend ? hardwareInbox.pending : nil },
+            set: { hardwareInbox.pending = $0 }
+        )) { pending in
+            PopopxHardwarePairSheet(qr: pending.qr)
+        }
         .onAppear { refreshClipboard() }
         // The user most likely copies in another app and then switches back, so only the clipboard at the moment of returning to the foreground counts.
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
@@ -254,6 +265,16 @@ struct PopopxAddFriendView: View {
             planAndConnect(link, theme: AppTheme.shared, dismiss: false)
             toast.show(Copy.onlineHandoffToast, kind: .encrypted)
             return true
+        case .hardwarePair:
+            if PopopxHardwarePairInbox.shared.handleAddFriend(text: link) {
+                linkText = ""
+                return true
+            }
+            if !fromScanner {
+                PopopxHaptics.notice(.error)
+                toast.show(Copy.hardwarePairInvalidToast, kind: .danger)
+            }
+            return false
         case .unknown:
             if !fromScanner {
                 PopopxHaptics.notice(.error)
@@ -329,6 +350,8 @@ struct PopopxAddFriendView: View {
             }
         case .online:
             return .connect(await resolvePopopxScannerConnect(link), originalLink: link)
+        case .hardwarePair:
+            return .hardwarePairing(link)
         case .unknown:
             PopopxHaptics.notice(.error)
             return .invalidCode
@@ -346,6 +369,13 @@ struct PopopxAddFriendView: View {
             showAlert(alert.title, message: alert.message)
         case let .connect(outcome, link):
             handlePopopxScannerConnectOutcome(outcome, originalLink: link, theme: AppTheme.shared, dismiss: false)
+        case let .hardwarePairing(link):
+            if !PopopxHardwarePairInbox.shared.handleAddFriend(text: link) {
+                showAlert(
+                    PopopxScannerCopy.invalidTitle,
+                    message: NSLocalizedString("This hardware pairing code is not valid.", comment: "Hardware node: error")
+                )
+            }
         }
     }
 
@@ -358,12 +388,15 @@ struct PopopxAddFriendView: View {
             return
         }
         let link = PopopxAddFriendLink.normalized(raw)
-        guard PopopxAddFriendLink.classify(link).canAdd else {
+        let classification = PopopxAddFriendLink.classify(link)
+        guard classification.canAdd else {
             PopopxHaptics.notice(.warning)
             toast.show(Copy.clipboardEmptyToast, kind: .danger)
             return
         }
-        linkText = link
+        if classification != .hardwarePair {
+            linkText = link
+        }
         await submit(link)
     }
 
@@ -481,6 +514,9 @@ private struct PopopxLinkSearchBlock: View {
         case .online:
             Label(Copy.onlineVerdict, systemImage: "cloud.fill")
                 .foregroundStyle(PopopxPalette.labelSecondary)
+        case .hardwarePair:
+            Label(Copy.hardwarePairVerdict, systemImage: "cpu")
+                .foregroundStyle(PopopxPalette.brand)
         case .unknown:
             Text(Copy.linkHint)
                 .foregroundStyle(PopopxPalette.labelHint)
@@ -899,6 +935,8 @@ private enum Copy {
     static let add = NSLocalizedString("Add", comment: "")
     static let addableVerdict = NSLocalizedString("Addable", comment: "")
     static let onlineVerdict = NSLocalizedString("Online invitation", comment: "")
+    static let hardwarePairVerdict = NSLocalizedString("Hardware node pairing", comment: "")
+    static let hardwarePairInvalidToast = NSLocalizedString("This hardware pairing code is not valid.", comment: "Hardware node: error")
 
     static let quickActionsTitle = NSLocalizedString("Quick ways to add", comment: "")
     static let pasteAction = NSLocalizedString("Paste to add", comment: "")

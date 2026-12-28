@@ -185,7 +185,11 @@ struct ChatPreviewView: View {
                 : !contact.sndReady
                 ? theme.colors.secondary
                 : nil
-            NameWithBadge((contact.verified == true ? verifiedIcon + t : t).foregroundColor(color), chat.chatInfo.nameBadge, .title3)
+            let title = contact.verified == true ? verifiedIcon + t : t
+            let hardwareBadge = PopopxHardwareContactDirectory.contains(contact.contactId)
+                ? textSpace + hardwareFriendBadge
+                : Text(verbatim: "")
+            NameWithBadge((title + hardwareBadge).foregroundColor(color), chat.chatInfo.nameBadge, .title3)
                 .lineLimit(1)
                 .frame(alignment: .topLeading)
         case let .group(groupInfo, _):
@@ -212,6 +216,12 @@ struct ChatPreviewView: View {
             .foregroundColor(theme.colors.secondary)
             .baselineOffset(1)
             .kerning(-2)
+    }
+
+    private var hardwareFriendBadge: Text {
+        (Text(Image(systemName: "cpu")) + textSpace
+            + Text(NSLocalizedString("Hardware node friend", comment: "Hardware node: contact badge")))
+            .foregroundColor(theme.colors.secondary)
     }
 
     private func chatPreviewLayout(_ text: Text?, draft: Bool = false, hasFilePreview: Bool = false, hasSecrets: Bool) -> some View {

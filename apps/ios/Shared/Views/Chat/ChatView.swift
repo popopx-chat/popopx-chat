@@ -637,14 +637,18 @@ struct ChatView: View {
                 ChatInfoToolbar(chat: chat)
             }
             .appSheet(isPresented: $showChatInfoSheet, onDismiss: { theme = buildTheme() }) {
-                PopopxChatInfoView(
-                    chat: chat,
-                    contact: contact,
-                    localAlias: chat.chatInfo.localAlias,
-                    featuresAllowed: contactUserPrefsToFeaturesAllowed(contact.mergedPreferences),
-                    currentFeaturesAllowed: contactUserPrefsToFeaturesAllowed(contact.mergedPreferences),
-                    onSearch: { focusSearch() }
-                )
+                if PopopxHardwareContactDirectory.contains(contact.contactId) {
+                    PopopxHardwareNodeInfoView(contact: contact)
+                } else {
+                    PopopxChatInfoView(
+                        chat: chat,
+                        contact: contact,
+                        localAlias: chat.chatInfo.localAlias,
+                        featuresAllowed: contactUserPrefsToFeaturesAllowed(contact.mergedPreferences),
+                        currentFeaturesAllowed: contactUserPrefsToFeaturesAllowed(contact.mergedPreferences),
+                        onSearch: { focusSearch() }
+                    )
+                }
             }
         } else if case let .group(groupInfo, _) = cInfo {
             Button {
@@ -1001,8 +1005,9 @@ struct ChatView: View {
         // This check prevents the call to apiContactInfo after the app is suspended, and the database is closed.
         if case .active = scenePhase {
             if case let .direct(contact) = cInfo {
-                if PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contact.contactId) {
-                    // A standalone bridge-incoming chat has no SMP connection to poll.
+                if PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contact.contactId)
+                    || PopopxHardwareContactDirectory.contains(contact.contactId) {
+                    // A standalone bridge-incoming or hardware-node chat has no SMP connection to poll.
                     Task {
                         await MainActor.run {
                             chatModel.chatAgentConnId = nil
@@ -1069,7 +1074,9 @@ struct ChatView: View {
     }
 
     private func updateAvailableContent() {
-        if case let .direct(contact) = chat.chatInfo, PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contact.contactId) {
+        if case let .direct(contact) = chat.chatInfo,
+           PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contact.contactId)
+            || PopopxHardwareContactDirectory.contains(contact.contactId) {
             availableContent = ContentFilter.allCases
             return
         }

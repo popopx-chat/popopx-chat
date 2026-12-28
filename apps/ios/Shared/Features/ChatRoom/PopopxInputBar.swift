@@ -100,6 +100,8 @@ struct PopopxComposerContext: Hashable {
     /// `ChatInfo.direct(contact:)` with the contact `active` (`POPOPXChat/ChatTypes.swift:1995`) —
     /// only this kind of conversation has a queue on the server that can be written to.
     var isDirectContact = false
+    /// A paired ESP32 hardware-node contact: its chat talks over BLE, never through the mesh router.
+    var isHardwareContact = false
     /// The draft carries an attachment (image / file / voice / multimedia).
     var hasAttachments = false
     /// The draft's attachment is only photos (`PopopxSecureRoute.isImage`). The top-secret note under the switch then
@@ -396,6 +398,9 @@ enum PopopxComposerRouting {
         eligibility: PopopxMeshEligibility,
         ttlSeconds: Int?
     ) -> PopopxHostSendReason? {
+        if context.isHardwareContact {
+            return .notDirectContact
+        }
         if let ttlSeconds {
             return .timedMessage(seconds: ttlSeconds)
         }

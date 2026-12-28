@@ -22,6 +22,8 @@ enum PopopxScannedPayload: Equatable {
     case deviceLinkOffer(String)
     /// A PECS hardware pairing code (`popopx://pair…`).
     case pecsPairing(String)
+    /// An ESP32 hardware node pairing code (`PXQ1`, `popopx://pair?v=1&p=…`).
+    case hardwareNodePairing(String)
     /// A sealed `/i/v1/` invite; the connect plan opens the envelope.
     case opaqueChatLink(String)
     /// A plain POPOPX connection link.
@@ -41,6 +43,7 @@ enum PopopxScannedPayload: Equatable {
     var text: String {
         switch self {
         case let .desktopPairing(t), let .deviceLinkOffer(t), let .pecsPairing(t),
+             let .hardwareNodePairing(t),
              let .healthSync(t), let .businessService(t), let .opaqueChatLink(t), let .chatLink(t), let .contactName(t):
             return t
         case .unknown:
@@ -66,6 +69,7 @@ enum PopopxScanRouter {
         // the business flow, which answers "invalid service code" instead of a generic parse failure.
         if PopopxServiceLink.claims(text) { return .businessService(text) }
         if PopopxLinkOffer.parse(from: text) != nil { return .deviceLinkOffer(text) }
+        if (try? PopopxHardwarePairQR(uri: text)) != nil { return .hardwareNodePairing(text) }
         if (try? PopopxPECSOffer.parse(uri: text, nowSeconds: nowSeconds)) != nil
             || PopopxPECSPairRequest(legacyText: text) != nil {
             return .pecsPairing(text)

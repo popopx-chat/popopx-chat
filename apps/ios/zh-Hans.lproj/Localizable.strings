@@ -11314,3 +11314,56 @@ alert title */
 "Detecting AI-generated mark…" = "正在检测AI生成标识…";
 "AI-generated mark removed" = "已移除AI生成标识";
 "No AI-generated mark detected" = "未检测到AI生成标识";
+
+/* Hardware node */
+"Another hardware node operation is in progress." = "另一个硬件节点操作正在进行中。";
+"Bluetooth access is not allowed." = "未允许访问蓝牙。";
+"Cloud relay (SMP / XFTP)" = "云端中继 (SMP / XFTP)";
+"Confirm pairing" = "确认配对";
+"Could not reach the hardware node in time." = "无法及时连接到硬件节点。";
+"Enter the 6-digit code shown on the node to finish pairing." = "输入节点上显示的 6 位验证码以完成配对。";
+"Enter the 6-digit pairing code from the node." = "输入节点上的 6 位配对码。";
+"Hardware node" = "硬件节点";
+"Hardware node %@" = "硬件节点 %@";
+"Hardware node details" = "硬件节点详情";
+"Hardware node friend" = "硬件节点好友";
+"Hardware node pairing" = "硬件节点配对";
+"Message not sent" = "消息未发送";
+"No relay address is available in your profile. Add a server or address first." = "您的配置中没有可用的中继地址。请先添加服务器或地址。";
+"Node ID" = "节点 ID";
+"Not configured" = "未配置";
+"Not connected" = "未连接";
+"Pairing…" = "正在配对…";
+"Relay settings are sealed to the node and never shown again." = "中继设置会加密发送到节点，之后不再显示。";
+"The code is shown on the node's screen or serial console. It is never shared." = "验证码显示在节点的屏幕或串口控制台上，永远不会被共享。";
+"The hardware node data could not be saved." = "无法保存硬件节点数据。";
+"The hardware node did not respond in time." = "硬件节点未及时响应。";
+"The hardware node is no longer connected." = "硬件节点已断开连接。";
+"The hardware node rejected the pairing." = "硬件节点拒绝了配对。";
+"The hardware node rejected the relay configuration." = "硬件节点拒绝了中继配置。";
+"The hardware node was not found nearby." = "附近未找到硬件节点。";
+"The mesh identity is not ready yet. Open the app again and retry." = "网格身份尚未就绪。请重新打开应用后重试。";
+"The message could not be written to the hardware node." = "无法将消息写入硬件节点。";
+"The message is too long for the hardware node." = "消息对于硬件节点来说过长。";
+"The node details come from the verified QR code." = "节点详情来自已验证的二维码。";
+"The pairing code does not match this QR code. Check the 6 digits on the node." = "配对码与此二维码不匹配。请检查节点上的 6 位数字。";
+"The secure channel could not be established." = "无法建立安全通道。";
+"The selected relay configuration is not valid." = "所选的中继配置无效。";
+"This hardware node is not paired." = "此硬件节点尚未配对。";
+"This hardware pairing code has expired. Generate a new code on the node." = "此硬件配对码已过期。请在节点上生成新码。";
+"This hardware pairing code is not valid." = "此硬件配对码无效。";
+"This iPhone does not support Bluetooth." = "此 iPhone 不支持蓝牙。";
+"This removes the hardware friend and its chat from this phone. The node's own pairing data is unchanged." = "这会从此手机移除该硬件好友及其聊天记录。节点自身的配对数据不受影响。";
+"Unpair hardware node" = "解绑硬件节点";
+"Unpair hardware node?" = "解绑硬件节点？";
+"Unpair this hardware node?" = "解绑此硬件节点？";
+"You can pair up to 8 hardware nodes." = "最多可配对 8 个硬件节点。";
+
+/* Hardware node one-tap setup */
+"One-tap ESP32 cloud relay setup" = "一键配置 ESP32 云端中继";
+"Configure cloud relay for %@" = "为 %@ 配置云端中继";
+"When you tap the button, this device generates encrypted relay settings for this node from the active POPOPX relay configuration and writes them directly to the ESP32 secure vault over Bluetooth. No server address or key is ever shown." = "点击下方按钮后，客户端会自动从当前活跃的中继配置中生成该节点的加密参数，并通过蓝牙写入 ESP32 安全保险库。全程不显示任何服务器地址或密钥。";
+"Configure ESP32 cloud relay" = "一键配置 ESP32 云端中继";
+"Encrypting configuration…" = "正在加密配置…";
+"✓ Encrypted setup complete · Tap to resync" = "✓ 已完成加密配置 · 点击重新同步";
+"Configuration failed. Please try again." = "配置失败，请重试。";

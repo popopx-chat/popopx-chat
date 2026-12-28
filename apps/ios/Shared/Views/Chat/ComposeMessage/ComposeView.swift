@@ -1554,6 +1554,7 @@ struct ComposeView: View {
         var ctx = PopopxComposerContext.outsideDirectContact
         if case let .direct(contact) = chat.chatInfo, contact.active {
             ctx = .directContact(contact.contactId)
+            ctx.isHardwareContact = PopopxHardwareContactDirectory.contains(contact.contactId)
         }
         switch composeState.preview {
         case let .mediaPreviews(media):
@@ -1699,7 +1700,32 @@ struct ComposeView: View {
     /// - `.routeViaMesh`: handed to module 5, which decides public network / Bluetooth / fallback queue; the draft is cleared by the input bar itself.
     /// - `.hostShouldSend`: goes through the old chain `sendMessage(ttl:)` as is, with the draft cleared at the end of `sendMessageAsync`;
     ///   view-once is a one-shot send option (the old menu re-picks it on every press), so the tier goes back to nil after sending.
+    /// The paired hardware-node contact behind the open chat, if this is a hardware friend.
+    private var popopxHardwareChatContactId: Int64? {
+        guard let contactId = chat.chatInfo.contact?.contactId,
+              PopopxHardwareContactDirectory.contains(contactId)
+        else { return nil }
+        return contactId
+    }
+
     private func popopxComposerSend(_ send: PopopxComposerSend) {
+        if popopxHardwareChatContactId != nil {
+            // Hardware-node chats carry plain text sealed to the node over BLE: no preview, quote or tier.
+            guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
+            guard !composeState.inProgress else { return }
+            composeState.inProgress = true
+            let text = send.text
+            Task {
+                defer { composeState.inProgress = false }
+                if await popopxSendPlainViaSMP(text, ttl: nil) {
+                    await MainActor.run {
+                        clearState()
+                        resetLinkPreview()
+                    }
+                }
+            }
+            return
+        }
         if let secureTTL = send.secureTTLSeconds {
             // The top-secret branch does not go through the switch below: `send.dispatch` is **a conclusion computed from the plaintext**,
             // while what actually has to go out is the ciphertext line, and the decision table must receive the bytes that will finally be on the wire.
@@ -1758,6 +1784,7 @@ struct ComposeView: View {
     /// The bar owns the gesture, the flow owns the recorder. A second press while the permission
     /// sheet is up must not open a second recorder (`startingRecording` / `starting`).
     private func popopxVoiceHoldStart() {
+        if popopxHardwareChatContactId != nil { return }
         guard !startingRecording else { return }
         if voiceFlow.isRecording { return }
         Task { await startVoiceMessageRecording() }
@@ -1813,7 +1840,8 @@ struct ComposeView: View {
     /// The cells the "+" panel can really use in the current chat. The criterion has a single source: `popopxPacketDestination`.
     /// The reason for filtering rather than drawing them and blocking afterwards - see the comment on `PopopxInputBar.plusActions`.
     private var popopxPlusActions: [PopopxPlusAction] {
-        PopopxPlusAction.allCases.filter { action in
+        if popopxHardwareChatContactId != nil { return [] }
+        return PopopxPlusAction.allCases.filter { action in
             switch action {
             case .redPacket: popopxPacketDestination != nil && chat.chatInfo.sendMsgEnabled
             // The gift card's redemption receipt has only one destination, `PopopxCommerceTarget.contact` (the router has no group branch),
@@ -1889,6 +1917,7 @@ struct ComposeView: View {
     }
 
     private func popopxPlusAction(_ action: PopopxPlusAction) {
+        if popopxHardwareChatContactId != nil { return }
         switch action {
         case .location:
             // Location is not one chain with album / camera / file: on the wire it is just one plain text line, so the group's "disable files and media"

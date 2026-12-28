@@ -26,6 +26,10 @@ func apiLoadMessages(
         await popopxLoadBridgeIncomingChat(syntheticId: syntheticId, im: im)
         return
     }
+    if let hardwareId = popopxHardwareContactId(fromChatId: chatId) {
+        await popopxLoadHardwareNodeChat(contactId: hardwareId, im: im)
+        return
+    }
     let chat: Chat
     let navInfo: NavigationInfo
     do {

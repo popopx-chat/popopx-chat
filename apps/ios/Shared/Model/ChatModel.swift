@@ -703,6 +703,8 @@ final class ChatModel: ObservableObject {
         // The same rebuild drops the standalone bridge-incoming chats: the core store has no rows for
         // them, so they are re-added from the synthetic ledger right after the list is replaced.
         popopxReattachBridgeIncomingChats()
+        // Paired hardware-node chats live in the same synthetic ledger and are dropped by the same rebuild.
+        popopxReattachHardwareChats()
         // And it drops the preview rows the synthetic ledgers own (offline replies and unsettled
         // optimistic sends), leaving the row on the last core item until the chat is opened.
         popopxApplySyntheticListPreviews()

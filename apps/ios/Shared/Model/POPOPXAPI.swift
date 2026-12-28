@@ -781,6 +781,11 @@ private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand, silen
        let text = composedMessages.first?.msgContent.text {
         return await popopxBridgeIncomingSendText(contactId: contactId, text: text)
     }
+    if toChatType == .direct,
+       case let .apiSendMessages(type: _, id: contactId, scope: _, sendAsGroup: _, live: _, ttl: _, sign: _, composedMessages: composedMessages) = cmd,
+       PopopxHardwareContactDirectory.contains(contactId) {
+        return await popopxHardwareSendText(contactId: contactId, text: composedMessages.first?.msgContent.text ?? "")
+    }
     let chatModel = ChatModel.shared
     let r: APIResult<ChatResponse1>
     if toChatType == .direct {
@@ -1911,6 +1916,10 @@ func apiDeleteContact(id: Int64, chatDeleteMode: ChatDeleteMode = .full(notify: 
 }
 
 func deleteChat(_ chat: Chat, chatDeleteMode: ChatDeleteMode = .full(notify: true)) async {
+    if case let .direct(contact) = chat.chatInfo, PopopxHardwareContactDirectory.contains(contact.contactId) {
+        await MainActor.run { PopopxHardwareNodeManager.shared.unpair(contactId: contact.contactId) }
+        return
+    }
     do {
         let cInfo = chat.chatInfo
         try await apiDeleteChat(type: cInfo.chatType, id: cInfo.apiId, chatDeleteMode: chatDeleteMode)
@@ -1925,6 +1934,10 @@ func deleteChat(_ chat: Chat, chatDeleteMode: ChatDeleteMode = .full(notify: tru
 }
 
 func deleteContactChat(_ chat: Chat, chatDeleteMode: ChatDeleteMode = .full(notify: true)) async -> Alert? {
+    if case let .direct(contact) = chat.chatInfo, PopopxHardwareContactDirectory.contains(contact.contactId) {
+        await MainActor.run { PopopxHardwareNodeManager.shared.unpair(contactId: contact.contactId) }
+        return nil
+    }
     do {
         let cInfo = chat.chatInfo
         let ct = try await apiDeleteContact(id: cInfo.apiId, chatDeleteMode: chatDeleteMode)
@@ -1964,6 +1977,13 @@ func apiClearChat(type: ChatType, id: Int64) async throws -> ChatInfo {
 }
 
 func clearChat(_ chat: Chat) async {
+    if case let .direct(contact) = chat.chatInfo, PopopxHardwareContactDirectory.contains(contact.contactId) {
+        await MainActor.run {
+            PopopxHardwareNodeManager.shared.clearHistory(contactId: contact.contactId)
+            ChatModel.shared.clearChat(chat.chatInfo)
+        }
+        return
+    }
     do {
         let cInfo = chat.chatInfo
         let updatedChatInfo = try await apiClearChat(type: cInfo.chatType, id: cInfo.apiId)
@@ -2850,6 +2870,18 @@ extension Notification.Name {
 }
 
 func markChatRead(_ im: ItemsModel, _ chat: Chat) async {
+    if case let .direct(contact) = chat.chatInfo, PopopxHardwareContactDirectory.contains(contact.contactId) {
+        await MainActor.run {
+            if chat.chatStats.unreadCount > 0 {
+                withAnimation { ChatModel.shared.markAllChatItemsRead(im, chat.chatInfo) }
+            }
+            if chat.chatStats.unreadChat {
+                ChatModel.shared.markChatUnread(chat.chatInfo, unreadChat: false)
+            }
+            PopopxHardwareNodeManager.shared.markRead(contactId: contact.contactId)
+        }
+        return
+    }
     do {
         if chat.chatStats.unreadCount > 0 {
             let cInfo = chat.chatInfo
@@ -2878,6 +2910,12 @@ func markChatRead(_ im: ItemsModel, _ chat: Chat) async {
 }
 
 func markChatUnread(_ chat: Chat, unreadChat: Bool = true) async {
+    if case let .direct(contact) = chat.chatInfo, PopopxHardwareContactDirectory.contains(contact.contactId) {
+        await MainActor.run {
+            withAnimation { ChatModel.shared.markChatUnread(chat.chatInfo, unreadChat: unreadChat) }
+        }
+        return
+    }
     do {
         let cInfo = chat.chatInfo
         try await apiChatUnread(type: cInfo.chatType, id: cInfo.apiId, unreadChat: unreadChat)
@@ -2908,6 +2946,14 @@ func apiMarkChatItemsRead(_ im: ItemsModel, _ cInfo: ChatInfo, _ itemIds: [ChatI
         // A standalone bridge-incoming chat has no core rows, so read state lives in the model only.
         await MainActor.run {
             ChatModel.shared.markChatItemsRead(im, cInfo, itemIds, mentionsRead)
+        }
+        return
+    }
+    if case let .direct(contact) = cInfo, PopopxHardwareContactDirectory.contains(contact.contactId) {
+        // Hardware-node chats are local-only: the ledger row and the model row are all there is.
+        await MainActor.run {
+            ChatModel.shared.markChatItemsRead(im, cInfo, itemIds, mentionsRead)
+            PopopxHardwareNodeManager.shared.markRead(contactId: contact.contactId, itemIds: itemIds)
         }
         return
     }
@@ -7444,6 +7490,7 @@ private func popopxRebindStaleBridgeSender(senderMeshPublicKeyHex rawHex: String
             let excluded = PopopxMeshRelayContactsStore().isRelayContact(contactId)
                 || PopopxBlindRelayHiddenRoutes.shared.hides(contactId: contactId)
                 || PopopxMeshBridgeIncomingChats.shared.isBridgeIncoming(contactId)
+                || PopopxHardwareContactDirectory.contains(contactId)
             let isActiveFriend = contact.active && contact.ready && !contact.chatDeleted && !excluded
             var linkFingerprints: [String] = []
             for link in [contact.contactLink, contact.profile.contactLink].compactMap({ $0 }) {

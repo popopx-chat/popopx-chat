@@ -1147,6 +1147,26 @@ func deleteContactDialog(
     showActionSheet: @escaping (SomeActionSheet) -> Void,
     showSheetContent: @escaping (SomeSheet<AnyView>) -> Void
 ) {
+    if PopopxHardwareContactDirectory.contains(contact.contactId) {
+        let contactId = contact.contactId
+        showAlert(SomeAlert(
+            alert: Alert(
+                title: Text(NSLocalizedString("Unpair hardware node?", comment: "Hardware node: alert title")),
+                message: Text(verbatim: NSLocalizedString("This removes the hardware friend and its chat from this phone. The node's own pairing data is unchanged.", comment: "Hardware node: unpair confirmation")),
+                primaryButton: .destructive(Text(NSLocalizedString("Unpair hardware node", comment: "Hardware node: action"))) {
+                    Task { @MainActor in
+                        PopopxHardwareNodeManager.shared.unpair(contactId: contactId)
+                        if dismissToChatList {
+                            ChatModel.shared.chatId = nil
+                        }
+                    }
+                },
+                secondaryButton: .cancel()
+            ),
+            id: "deleteContactDialog, hardware"
+        ))
+        return
+    }
     if contact.sndReady && contact.active && !contact.chatDeleted {
         deleteContactOrConversationDialog(chat, contact, dismissToChatList, showAlert, showActionSheet, showSheetContent)
     } else if contact.sndReady && contact.active && contact.chatDeleted {
