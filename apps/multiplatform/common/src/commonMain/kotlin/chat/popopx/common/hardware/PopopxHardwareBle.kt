@@ -11,6 +11,8 @@ class PopopxHardwareNearbyPeripheral(
   val address: String,
   val name: String?,
   val rssi: Int,
+  val serviceUuids: List<String> = emptyList(),
+  val nodeId: String? = null,
 )
 
 /**

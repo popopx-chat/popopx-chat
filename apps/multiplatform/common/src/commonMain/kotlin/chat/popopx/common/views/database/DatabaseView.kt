@@ -19,6 +19,7 @@ import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import chat.popopx.common.hardware.PopopxHardwareRuntime
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel.controller
@@ -845,6 +846,7 @@ private fun afterSetCiTTL(
         val chats = m.controller.apiGetChats(m.remoteHostId())
         chatModel.chatsContext.updateChats(chats)
         chat.popopx.common.mesh.PopopxMeshBridgeProductionDelivery.restoreBridgeIncomingChatRows()
+        runCatching { PopopxHardwareRuntime.shared.restoreFriendContacts() }
       }
     } catch (e: Exception) {
       Log.e(TAG, "apiGetChats error: ${e.message}")

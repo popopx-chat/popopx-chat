@@ -3,6 +3,7 @@ package chat.popopx.app.hardware
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -49,7 +50,7 @@ class PopopxHardwareLocaleStringsTest {
 
     val baseXml = File(dir, "base/strings.xml").readText()
     val base = hardwareStrings(baseXml)
-    assertEquals(39, base.size, "base must define all 39 hardware keys: ${base.keys}")
+    assertEquals(33, base.size, "base must define all 33 hardware keys: ${base.keys}")
     assertTrue(base.keys.all { it.startsWith("popopx_hardware_") })
 
     for (locale in localeDirs) {
@@ -65,6 +66,14 @@ class PopopxHardwareLocaleStringsTest {
           placeholderTokens(assertNotNull(base[key])),
           placeholderTokens(value),
           "$locale placeholder mismatch for $key: $value",
+        )
+      }
+      for ((key, value) in values) {
+        assertTrue(
+          !value.contains("smp://", ignoreCase = true) &&
+            !value.contains("xftp://", ignoreCase = true) &&
+            !value.contains("SMP / XFTP", ignoreCase = true),
+          "$locale $key exposes relay scheme/manual entry wording: $value",
         )
       }
     }
@@ -91,19 +100,13 @@ class PopopxHardwareLocaleStringsTest {
       "popopx_hardware_pair_done" to "完成",
       "popopx_hardware_details_section" to "硬件节点",
       "popopx_hardware_details_node_id" to "节点 ID",
-      "popopx_hardware_provision_entry" to "配置节点云端中继（SMP / XFTP）",
+      "popopx_hardware_provision_entry" to "一键配置 ESP32 云端中继",
       "popopx_hardware_provision_title" to "为 %1\$s 配置云端中继",
-      "popopx_hardware_provision_desc" to "中继设置会使用节点会话密钥在本机加密后直接写入安全保险库，不会显示任何明文内容。",
-      "popopx_hardware_provision_smp_address" to "SMP 中继地址",
-      "popopx_hardware_provision_xftp_address" to "XFTP 中继地址",
-      "popopx_hardware_provision_address_hint" to "smp://… 或 xftp://…",
-      "popopx_hardware_provision_recipient_key" to "收件人密钥（Base64 或十六进制）",
-      "popopx_hardware_provision_key_hint" to "32 字节公钥",
-      "popopx_hardware_provision_invalid" to "请检查中继地址和 32 字节收件人密钥。",
-      "popopx_hardware_provision_action" to "加密并发送",
-      "popopx_hardware_provision_busy" to "正在下发…",
-      "popopx_hardware_provision_success" to "中继设置已加密并写入节点安全保险库。",
-      "popopx_hardware_provision_failed" to "无法配置该节点。",
+      "popopx_hardware_provision_desc" to "点击下方按钮后，客户端会自动从当前活跃的中继配置中生成该节点的加密参数，并通过蓝牙写入 ESP32 安全保险库。全程不显示任何服务器地址或密钥。",
+      "popopx_hardware_provision_action" to "一键配置 ESP32 云端中继",
+      "popopx_hardware_provision_busy" to "正在加密配置…",
+      "popopx_hardware_provision_success" to "✓ 已完成加密配置 · 点击重新同步",
+      "popopx_hardware_provision_failed" to "配置失败，请重试。",
       "popopx_hardware_error_invalid_qr" to "此硬件配对码无效或已过期。",
       "popopx_hardware_error_invalid_code" to "6 位确认码不正确。",
       "popopx_hardware_error_bluetooth" to "蓝牙不可用，或未找到该硬件节点。",
@@ -115,9 +118,32 @@ class PopopxHardwareLocaleStringsTest {
       "popopx_hardware_error_provision_invalid" to "中继配置或消息无效。",
       "popopx_hardware_error_generic" to "出现错误，请重试。",
     )
-    assertEquals(39, expected.size)
+    assertEquals(33, expected.size)
     for ((key, value) in expected) {
       assertEquals(value, zh[key], "zh-rCN mismatch for $key")
     }
+  }
+
+  @Test
+  fun provisioningDialogHasNoManualSecretInputsOrPlaintextSchemeCopy() {
+    val uiFile = File(
+      repoDir("common/src/commonMain/kotlin/chat/popopx/common/views/hardware"),
+      "PopopxHardwareUi.kt",
+    )
+    val source = uiFile.readText()
+    val dialog = source.substringAfter("fun PopopxHardwareProvisionDialog")
+    assertTrue("runtime.provisionOneTap(friend.nodeId)" in dialog)
+    assertTrue("popopx_hardware_provision_action" in dialog)
+    assertTrue("popopx_hardware_provision_success" in dialog)
+    assertFalse("HardwareSecretField" in source)
+    assertFalse("PopopxHardwareProvisionMapping" in source)
+    assertFalse("popopx_hardware_provision_smp_address" in source)
+    assertFalse("popopx_hardware_provision_xftp_address" in source)
+    assertFalse("popopx_hardware_provision_recipient_key" in source)
+    assertFalse("BasicTextField" in dialog, "provisioning dialog must not expose text inputs")
+    assertFalse("LiquidGlassInput" in dialog, "provisioning dialog must not expose text inputs")
+    assertFalse(source.contains("smp://", ignoreCase = true))
+    assertFalse(source.contains("xftp://", ignoreCase = true))
+    assertFalse("64" in dialog, "no 64-char key hint belongs in the one-tap dialog")
   }
 }

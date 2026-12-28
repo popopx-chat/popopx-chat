@@ -1,10 +1,15 @@
 package chat.popopx.common.hardware
 
+import chat.popopx.common.cfgsec.PopopxBootstrapRoster
+import chat.popopx.common.cfgsec.PopopxPresetNodes
+import chat.popopx.common.cfgsec.PopopxPresetUris
+import chat.popopx.common.cfgsec.PopopxServerConfigHostTransport
 import chat.popopx.meshtastic.hardware.PopopxPairErrors
 import chat.popopx.meshtastic.hardware.PopopxPairException
 import chat.popopx.meshtastic.hardware.PopopxPairLimits
 import chat.popopx.meshtastic.hardware.PopopxPairProtocol
 import chat.popopx.meshtastic.hardware.PopopxPairProvision
+import chat.popopx.meshtastic.hardware.PopopxPairRandom
 import chat.popopx.meshtastic.hardware.PopopxPairSmpConfig
 import chat.popopx.meshtastic.hardware.PopopxPairXftpConfig
 import java.io.ByteArrayOutputStream
@@ -58,6 +63,16 @@ object PopopxHardwareProvisionMapping {
     expectedKind: PopopxHardwareRelayKind? = null,
     defaultPort: Int = DEFAULT_PORT,
   ): PopopxHardwareRelayEndpoint? {
+    val endpoint = parseBaseEndpoint(rawAddress, expectedKind, defaultPort) ?: return null
+    if (endpoint.kind == PopopxHardwareRelayKind.SMP && endpoint.queueId.isEmpty()) return null
+    return endpoint
+  }
+
+  fun parseBaseEndpoint(
+    rawAddress: String,
+    expectedKind: PopopxHardwareRelayKind? = null,
+    defaultPort: Int = DEFAULT_PORT,
+  ): PopopxHardwareRelayEndpoint? {
     val trimmed = rawAddress.trim()
     if (trimmed.isEmpty() || '\u0000' in trimmed || trimmed.encodeToByteArray().size > RELAY_MAX_BYTES) {
       return null
@@ -78,7 +93,6 @@ object PopopxHardwareProvisionMapping {
     if (expectedKind != null && expectedKind != kind) return null
     val parsed = parseAuthorityAndPath(trimmed, scheme, defaultPort) ?: return null
     if (parsed.host.encodeToByteArray().size > HOST_MAX_BYTES) return null
-    if (kind == PopopxHardwareRelayKind.SMP && parsed.queueId.isEmpty()) return null
     return PopopxHardwareRelayEndpoint(
       kind = kind,
       relayAddress = trimmed,
@@ -271,5 +285,144 @@ object PopopxHardwareProvisionMapping {
     in 'a'..'f' -> c - 'a' + 10
     in 'A'..'F' -> c - 'A' + 10
     else -> -1
+  }
+}
+
+data class PopopxHardwareActiveRelayConfig(
+  val smpServers: List<String>,
+  val xftpServers: List<String>,
+)
+
+fun interface PopopxHardwareActiveRelayProvider {
+  suspend fun load(): PopopxHardwareActiveRelayConfig
+}
+
+object PopopxHardwareProductionRelayProvider : PopopxHardwareActiveRelayProvider {
+  override suspend fun load(): PopopxHardwareActiveRelayConfig {
+    val table = runCatching { PopopxServerConfigHostTransport.serverTable() }.getOrNull().orEmpty()
+    var smp = table.flatMap { it.smpServers }
+      .filter { it.enabled && !it.deleted }
+      .map { it.server }
+      .filter { usable(it, PopopxHardwareRelayKind.SMP) }
+      .distinct()
+    var xftp = table.flatMap { it.xftpServers }
+      .filter { it.enabled && !it.deleted }
+      .map { it.server }
+      .filter { usable(it, PopopxHardwareRelayKind.XFTP) }
+      .distinct()
+    if (smp.isEmpty()) {
+      val links = runCatching {
+        listOf(PopopxPresetUris.channelUri, PopopxPresetUris.botUri, PopopxPresetUris.teamUri)
+      }.getOrDefault(emptyList())
+      smp = PopopxBootstrapRoster.serverRows(links)
+        .filter { usable(it, PopopxHardwareRelayKind.SMP) }
+        .distinct()
+    }
+    if (smp.isEmpty()) {
+      smp = runCatching { PopopxPresetNodes.hosts(PopopxPresetNodes.Kind.SMP) }
+        .getOrDefault(emptyList())
+        .map { "smp://$it" }
+        .filter { usable(it, PopopxHardwareRelayKind.SMP) }
+        .distinct()
+    }
+    if (xftp.isEmpty()) {
+      xftp = runCatching { PopopxPresetNodes.hosts(PopopxPresetNodes.Kind.XFTP) }
+        .getOrDefault(emptyList())
+        .map { "xftp://$it" }
+        .filter { usable(it, PopopxHardwareRelayKind.XFTP) }
+        .distinct()
+    }
+    return PopopxHardwareActiveRelayConfig(smpServers = smp, xftpServers = xftp)
+  }
+
+  private fun usable(uri: String, kind: PopopxHardwareRelayKind): Boolean {
+    val endpoint = PopopxHardwareProvisionMapping.parseBaseEndpoint(uri, kind) ?: return false
+    val host = endpoint.host.lowercase()
+    return host != "localhost" && !host.endsWith(".example.invalid") && !host.endsWith(".onion")
+  }
+}
+
+object PopopxHardwareOneTapProvisioning {
+  private const val QUEUE_BYTES = 12
+  private const val KEY_BYTES = PopopxHardwareCodec.KEY_BYTES
+
+  fun generate(
+    nodeId: String,
+    active: PopopxHardwareActiveRelayConfig,
+    random: PopopxPairRandom,
+  ): PopopxPairProvision? {
+    val nodePart = nodeId.trim().filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(16)
+    val smpQueue = queueId(nodePart, random)
+    val xftpQueue = queueId(nodePart, random)
+    val smpBase = active.smpServers.asSequence()
+      .mapNotNull { PopopxHardwareProvisionMapping.parseBaseEndpoint(it, PopopxHardwareRelayKind.SMP) }
+      .firstOrNull { relayAddressWithQueue(it, smpQueue) != null }
+    val xftpBase = active.xftpServers.asSequence()
+      .mapNotNull { PopopxHardwareProvisionMapping.parseBaseEndpoint(it, PopopxHardwareRelayKind.XFTP) }
+      .firstOrNull { relayAddressWithQueue(it, xftpQueue) != null }
+    if (smpBase == null && xftpBase == null) return null
+    val key = random.nextBytes(KEY_BYTES)
+    if (PopopxHardwareCodec.isZero(key)) key[0] = 1
+    var smp: PopopxPairSmpConfig? = null
+    var xftp: PopopxPairXftpConfig? = null
+    return try {
+      if (smpBase != null) {
+        val address = relayAddressWithQueue(smpBase, smpQueue)
+        val endpoint = address?.let {
+          PopopxHardwareProvisionMapping.parseEndpoint(it, PopopxHardwareRelayKind.SMP)
+        } ?: run {
+          key.fill(0)
+          return null
+        }
+        smp = PopopxHardwareProvisionMapping.smpConfig(endpoint, key)
+      }
+      if (xftpBase != null) {
+        val address = relayAddressWithQueue(xftpBase, xftpQueue)
+        val endpoint = address?.let {
+          PopopxHardwareProvisionMapping.parseEndpoint(it, PopopxHardwareRelayKind.XFTP)
+        } ?: run {
+          smp?.recipientKey?.fill(0)
+          key.fill(0)
+          return null
+        }
+        xftp = PopopxHardwareProvisionMapping.xftpConfig(endpoint, key)
+      }
+      val provision = PopopxPairProvision(smp = smp, xftp = xftp)
+      PopopxPairProtocol.provisionEncode(provision).fill(0)
+      provision
+    } catch (_: Throwable) {
+      smp?.recipientKey?.fill(0)
+      xftp?.recipientKey?.fill(0)
+      key.fill(0)
+      null
+    }
+  }
+
+  fun wipe(provision: PopopxPairProvision?) {
+    provision?.smp?.recipientKey?.fill(0)
+    provision?.xftp?.recipientKey?.fill(0)
+  }
+
+  private fun queueId(nodePart: String, random: PopopxPairRandom): String {
+    val token = PopopxHardwareCodec.hex(random.nextBytes(QUEUE_BYTES))
+    return if (nodePart.isEmpty()) "hw-$token" else "hw-$nodePart-$token"
+  }
+
+  private fun relayAddressWithQueue(
+    base: PopopxHardwareRelayEndpoint,
+    queueId: String,
+  ): String? {
+    val scheme = "${base.kind.wire}://"
+    val raw = base.relayAddress
+    if (!raw.startsWith(scheme, ignoreCase = true)) return null
+    val afterScheme = raw.substring(scheme.length)
+    val authorityEnd = afterScheme.indexOfFirst { it == '/' || it == '?' || it == '#' }
+      .let { if (it < 0) afterScheme.length else it }
+    val authority = afterScheme.substring(0, authorityEnd)
+    if (authority.isEmpty()) return null
+    val built = scheme + authority + "/" + queueId
+    val endpoint = PopopxHardwareProvisionMapping.parseEndpoint(built, base.kind) ?: return null
+    if (endpoint.queueId != queueId) return null
+    return built
   }
 }

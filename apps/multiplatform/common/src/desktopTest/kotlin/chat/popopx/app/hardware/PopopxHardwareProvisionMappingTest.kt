@@ -1,6 +1,8 @@
 package chat.popopx.app.hardware
 
+import chat.popopx.common.hardware.PopopxHardwareActiveRelayConfig
 import chat.popopx.common.hardware.PopopxHardwareCodec
+import chat.popopx.common.hardware.PopopxHardwareOneTapProvisioning
 import chat.popopx.common.hardware.PopopxHardwareProvisionMapping
 import chat.popopx.common.hardware.PopopxHardwareRelayKind
 import chat.popopx.meshtastic.hardware.PopopxPairErrors
@@ -14,6 +16,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -175,6 +178,108 @@ class PopopxHardwareProvisionMappingTest {
     assertNotNull(PopopxHardwareProvisionMapping.xftpConfig(link, recipient))
     assertNull(PopopxHardwareProvisionMapping.smpConfig("popopx://contact?xftp=xftp%3A%2F%2Ffiles", recipient))
     assertNull(PopopxHardwareProvisionMapping.xftpConfig("popopx://contact?smp=smp%3A%2F%2Frelay%2Fq", recipient))
+  }
+
+  @Test
+  fun parseBaseEndpointAllowsQueueLessSmpHostRowsWhileParseEndpointStaysStrict() {
+    val smpBase = assertNotNull(PopopxHardwareProvisionMapping.parseBaseEndpoint("smp://relay.example:5223"))
+    assertEquals(PopopxHardwareRelayKind.SMP, smpBase.kind)
+    assertEquals("relay.example", smpBase.host)
+    assertEquals(5223, smpBase.port)
+    assertEquals("", smpBase.queueId)
+    assertNull(PopopxHardwareProvisionMapping.parseEndpoint("smp://relay.example:5223"))
+    assertNull(PopopxHardwareProvisionMapping.parseBaseEndpoint("smp://relay.example", PopopxHardwareRelayKind.XFTP))
+    assertNull(PopopxHardwareProvisionMapping.parseBaseEndpoint("https://relay.example"))
+    assertNull(PopopxHardwareProvisionMapping.parseBaseEndpoint("smp://"))
+    assertNotNull(PopopxHardwareProvisionMapping.parseBaseEndpoint("xftp://files.example"))
+  }
+
+  @Test
+  fun oneTapProvisioningGeneratesPerNodeQueuesValidPpv1AndWipesKeys() {
+    val random = PopopxPairRandom(SecureRandom())
+    val active = PopopxHardwareActiveRelayConfig(
+      smpServers = listOf("https://ignored.example", "smp://relay.example:5223"),
+      xftpServers = listOf("xftp://files.example"),
+    )
+    val first = assertNotNull(PopopxHardwareOneTapProvisioning.generate("node-esp32-01", active, random))
+    val second = assertNotNull(PopopxHardwareOneTapProvisioning.generate("node-esp32-02", active, random))
+    val firstSmp = assertNotNull(first.smp)
+    val firstXftp = assertNotNull(first.xftp)
+    val secondSmp = assertNotNull(second.smp)
+    val secondXftp = assertNotNull(second.xftp)
+    assertEquals("relay.example", firstSmp.host)
+    assertEquals(5223, firstSmp.port)
+    assertTrue(firstSmp.queueId.startsWith("hw-node-esp32-01-"), firstSmp.queueId)
+    assertEquals(firstSmp.queueId, firstSmp.recipientFp)
+    assertEquals("smp://relay.example:5223/${firstSmp.queueId}", firstSmp.relayAddress)
+    assertEquals("xftp://files.example/${firstXftp.queueId}", firstXftp.relayAddress)
+    assertTrue(firstXftp.queueId.startsWith("hw-node-esp32-01-"), firstXftp.queueId)
+    assertTrue(firstSmp.queueId != firstXftp.queueId)
+    assertTrue(firstSmp.queueId != secondSmp.queueId)
+    assertTrue(firstXftp.queueId != secondXftp.queueId)
+    assertEquals(32, firstSmp.recipientKey.size)
+    assertFalse(firstSmp.recipientKey.all { it == 0.toByte() })
+    assertContentEquals(firstSmp.recipientKey, firstXftp.recipientKey)
+    assertContentEquals(secondSmp.recipientKey, secondXftp.recipientKey)
+    assertFalse(firstSmp.recipientKey.contentEquals(secondSmp.recipientKey))
+
+    val encoded = PopopxPairProtocol.provisionEncode(first)
+    assertTrue(encoded.decodeToString().startsWith("PPV1"))
+    val decoded = PopopxPairProtocol.provisionDecode(encoded)
+    assertEquals(firstSmp.host, decoded.smp?.host)
+    assertEquals(firstSmp.port, decoded.smp?.port)
+    assertEquals(firstSmp.queueId, decoded.smp?.queueId)
+    assertEquals(firstXftp.relayAddress, decoded.xftp?.relayAddress)
+    assertEquals(firstXftp.queueId, decoded.xftp?.queueId)
+    assertContentEquals(firstSmp.recipientKey, decoded.smp?.recipientKey)
+
+    PopopxHardwareOneTapProvisioning.wipe(first)
+    PopopxHardwareOneTapProvisioning.wipe(second)
+    assertTrue(firstSmp.recipientKey.all { it == 0.toByte() })
+    assertTrue(firstXftp.recipientKey.all { it == 0.toByte() })
+    assertTrue(secondSmp.recipientKey.all { it == 0.toByte() })
+    assertTrue(secondXftp.recipientKey.all { it == 0.toByte() })
+  }
+
+  @Test
+  fun oneTapProvisioningHandlesSingleRelayKindAndRejectsEmptyConfiguration() {
+    val random = PopopxPairRandom(SecureRandom())
+    val smpOnly = assertNotNull(
+      PopopxHardwareOneTapProvisioning.generate(
+        nodeId = "node-smp",
+        active = PopopxHardwareActiveRelayConfig(smpServers = listOf("smp://relay.example"), xftpServers = emptyList()),
+        random = random,
+      )
+    )
+    assertNotNull(smpOnly.smp)
+    assertNull(smpOnly.xftp)
+    PopopxHardwareOneTapProvisioning.wipe(smpOnly)
+
+    val xftpOnly = assertNotNull(
+      PopopxHardwareOneTapProvisioning.generate(
+        nodeId = "node-xftp",
+        active = PopopxHardwareActiveRelayConfig(smpServers = emptyList(), xftpServers = listOf("xftp://files.example")),
+        random = random,
+      )
+    )
+    assertNull(xftpOnly.smp)
+    assertNotNull(xftpOnly.xftp)
+    PopopxHardwareOneTapProvisioning.wipe(xftpOnly)
+
+    assertNull(
+      PopopxHardwareOneTapProvisioning.generate(
+        nodeId = "node-empty",
+        active = PopopxHardwareActiveRelayConfig(smpServers = emptyList(), xftpServers = emptyList()),
+        random = random,
+      )
+    )
+    assertNull(
+      PopopxHardwareOneTapProvisioning.generate(
+        nodeId = "",
+        active = PopopxHardwareActiveRelayConfig(smpServers = listOf("not-a-relay"), xftpServers = listOf("https://files.example")),
+        random = random,
+      )
+    )
   }
 
   @Test

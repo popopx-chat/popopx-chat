@@ -25,6 +25,7 @@ data class PopopxHardwareFriendRecord(
   @SerialName("paired_at_ms") val pairedAtMs: Long,
   @SerialName("display_name") val displayName: String = "",
   @SerialName("peripheral_address") val peripheralAddress: String? = null,
+  @SerialName("relay_configured_at_ms") val relayConfiguredAtMs: Long? = null,
 ) {
   val x25519PublicBytes: ByteArray
     get() = PopopxHardwareCodec.base64DecodeOrNull(x25519Public, PopopxHardwareCodec.KEY_BYTES)

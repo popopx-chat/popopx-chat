@@ -32,11 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import chat.popopx.common.hardware.PopopxHardwareCodec
 import chat.popopx.common.hardware.PopopxHardwareFailureReason
 import chat.popopx.common.hardware.PopopxHardwareFriendRecord
-import chat.popopx.common.hardware.PopopxHardwareProvisionMapping
-import chat.popopx.common.hardware.PopopxHardwareRelayKind
 import chat.popopx.common.hardware.PopopxHardwareRuntime
 import chat.popopx.common.mesh.PopopxRadioReadiness
 import chat.popopx.common.meshtastic.rememberPopopxMeshtasticRadioGate
@@ -52,7 +49,6 @@ import chat.popopx.common.views.helpers.PopopxGuidanceKind
 import chat.popopx.common.views.helpers.showGuidance
 import chat.popopx.meshtastic.hardware.PopopxHardwareMeshLimits
 import chat.popopx.meshtastic.hardware.PopopxPairLimits
-import chat.popopx.meshtastic.hardware.PopopxPairProvision
 import chat.popopx.meshtastic.hardware.PopopxPairProtocol
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.stringResource
@@ -325,40 +321,12 @@ fun PopopxHardwareProvisionDialog(friend: PopopxHardwareFriendRecord, onDismiss:
   val runtime = PopopxHardwareRuntime.shared
   val gate = rememberPopopxMeshtasticRadioGate()
   val scope = rememberCoroutineScope()
-  var smp by remember(friend.nodeId) { mutableStateOf("") }
-  var xftp by remember(friend.nodeId) { mutableStateOf("") }
-  var key by remember(friend.nodeId) { mutableStateOf("") }
+  val provisionedIds by runtime.provisionedNodeIds.collectAsState()
   var busy by remember(friend.nodeId) { mutableStateOf(false) }
   var error by remember(friend.nodeId) { mutableStateOf<PopopxHardwareFailureReason?>(null) }
-  var validationFailed by remember(friend.nodeId) { mutableStateOf(false) }
   var succeeded by remember(friend.nodeId) { mutableStateOf(false) }
   val scroll = rememberScrollState()
-
-  fun clearSensitive() {
-    smp = ""
-    xftp = ""
-    key = ""
-  }
-
-  fun buildProvision(): PopopxPairProvision? {
-    val recipientKey = PopopxHardwareCodec.parseKey(key) ?: return null
-    val smpText = smp.trim()
-    val xftpText = xftp.trim()
-    val smpConfig = if (smpText.isNotEmpty()) {
-      val endpoint = PopopxHardwareProvisionMapping.parseEndpoint(smpText, PopopxHardwareRelayKind.SMP) ?: return null
-      runCatching { PopopxHardwareProvisionMapping.smpConfig(endpoint, recipientKey) }.getOrNull() ?: return null
-    } else {
-      null
-    }
-    val xftpConfig = if (xftpText.isNotEmpty()) {
-      val endpoint = PopopxHardwareProvisionMapping.parseEndpoint(xftpText, PopopxHardwareRelayKind.XFTP) ?: return null
-      runCatching { PopopxHardwareProvisionMapping.xftpConfig(endpoint, recipientKey) }.getOrNull() ?: return null
-    } else {
-      null
-    }
-    if (smpConfig == null && xftpConfig == null) return null
-    return runCatching { PopopxHardwareProvisionMapping.buildProvision(smpConfig, xftpConfig) }.getOrNull()
-  }
+  val configured = succeeded || friend.nodeId in provisionedIds || runtime.isProvisioned(friend.nodeId)
 
   LiquidGlassDialog(onDismissRequest = { if (!busy) onDismiss() }) {
     Column(
@@ -370,167 +338,84 @@ fun PopopxHardwareProvisionDialog(friend: PopopxHardwareFriendRecord, onDismiss:
         style = PopopxTypeScale.title2,
         fontWeight = FontWeight.SemiBold,
       )
-      if (succeeded) {
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colors.onSurface.copy(alpha = 0.05f),
+        border = BorderStroke(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.12f)),
+      ) {
         Text(
-          stringResource(MR.strings.popopx_hardware_provision_success),
-          style = PopopxTypeScale.callout,
-          color = PopopxBrand,
-        )
-        GlisseActionButton(
-          text = stringResource(MR.strings.popopx_hardware_pair_done),
-          onClick = onDismiss,
-          primary = true,
-        )
-      } else {
-        Text(
-          stringResource(MR.strings.popopx_hardware_provision_desc),
-          style = PopopxTypeScale.callout,
-          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-        )
-        HardwareSecretField(
-          label = stringResource(MR.strings.popopx_hardware_provision_smp_address),
-          value = smp,
-          hint = stringResource(MR.strings.popopx_hardware_provision_address_hint),
-          enabled = !busy,
-          onChange = { smp = it; validationFailed = false; error = null },
-        )
-        HardwareSecretField(
-          label = stringResource(MR.strings.popopx_hardware_provision_xftp_address),
-          value = xftp,
-          hint = stringResource(MR.strings.popopx_hardware_provision_address_hint),
-          enabled = !busy,
-          onChange = { xftp = it; validationFailed = false; error = null },
-        )
-        HardwareSecretField(
-          label = stringResource(MR.strings.popopx_hardware_provision_recipient_key),
-          value = key,
-          hint = stringResource(MR.strings.popopx_hardware_provision_key_hint),
-          enabled = !busy,
-          onChange = { key = it; validationFailed = false; error = null },
-        )
-        if (validationFailed) {
-          Text(
-            stringResource(MR.strings.popopx_hardware_provision_invalid),
-            style = PopopxTypeScale.caption,
-            color = MaterialTheme.colors.error,
-          )
-        }
-        if (error != null) {
-          Text(
-            stringResource(MR.strings.popopx_hardware_provision_failed),
-            style = PopopxTypeScale.caption,
-            color = MaterialTheme.colors.error,
-          )
-          Text(
-            popopxHardwareErrorText(error),
-            style = PopopxTypeScale.caption,
-            color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-          )
-        }
-        GlisseActionButton(
-          text = stringResource(
-            if (busy) MR.strings.popopx_hardware_provision_busy
-            else MR.strings.popopx_hardware_provision_action
+          stringResource(
+            if (configured) MR.strings.popopx_hardware_provision_success
+            else MR.strings.popopx_hardware_provision_desc
           ),
-          onClick = {
-            if (busy) return@GlisseActionButton
-            val provision = buildProvision()
-            if (provision == null) {
-              validationFailed = true
-              clearSensitive()
-              return@GlisseActionButton
-            }
-            busy = true
-            error = null
-            validationFailed = false
-            clearSensitive()
-            scope.launch {
-              val readiness = gate.ensureReady()
-              when (readiness) {
-                PopopxRadioReadiness.READY -> Unit
-                PopopxRadioReadiness.PERMISSIONS_MISSING -> {
-                  busy = false
-                  showGuidance(PopopxGuidanceKind.BLUETOOTH_UNAUTHORIZED)
-                  return@launch
-                }
-                PopopxRadioReadiness.LOCATION_SERVICES_OFF -> {
-                  busy = false
-                  showGuidance(PopopxGuidanceKind.LOCATION_SERVICES_OFF, onConfirm = { gate.openLocationServices() })
-                  return@launch
-                }
-                PopopxRadioReadiness.BLUETOOTH_OFF -> {
-                  busy = false
-                  showGuidance(PopopxGuidanceKind.BLUETOOTH_OFF, onConfirm = { gate.openBluetoothSwitch() })
-                  return@launch
-                }
-              }
-              val result = runCatching { runtime.provision(friend.nodeId, provision) }.getOrNull()
-              busy = false
-              if (result?.success == true) {
-                succeeded = true
-              } else {
-                error = result?.failure ?: PopopxHardwareFailureReason.PROVISION_INVALID
-              }
-            }
-          },
-          enabled = !busy,
-          loading = busy,
-          loadingText = stringResource(MR.strings.popopx_hardware_provision_busy),
-          primary = true,
-        )
-        GlisseActionButton(
-          text = stringResource(MR.strings.back),
-          onClick = {
-            clearSensitive()
-            onDismiss()
-          },
-          enabled = !busy,
-          primary = false,
+          style = PopopxTypeScale.callout,
+          color = if (configured) PopopxBrand
+          else MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
         )
       }
-    }
-  }
-}
-
-@Composable
-private fun HardwareSecretField(
-  label: String,
-  value: String,
-  hint: String,
-  enabled: Boolean,
-  onChange: (String) -> Unit,
-) {
-  Text(
-    label,
-    style = PopopxTypeScale.caption.copy(fontWeight = FontWeight.SemiBold),
-    color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
-  )
-  LiquidGlassInput(
-    modifier = Modifier.fillMaxWidth(),
-    cornerRadius = 18.dp,
-  ) {
-    BasicTextField(
-      value = value,
-      onValueChange = onChange,
-      enabled = enabled,
-      singleLine = true,
-      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrect = false),
-      visualTransformation = PasswordVisualTransformation(),
-      textStyle = PopopxTypeScale.subheadline.copy(color = MaterialTheme.colors.onSurface),
-      cursorBrush = SolidColor(PopopxBrand),
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
-      decorationBox = { inner ->
-        Box {
-          if (value.isEmpty()) {
-            Text(
-              hint,
-              style = PopopxTypeScale.subheadline,
-              color = MaterialTheme.colors.onSurface.copy(alpha = 0.4f),
-            )
+      if (error != null) {
+        Text(
+          stringResource(MR.strings.popopx_hardware_provision_failed),
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.error,
+        )
+        Text(
+          popopxHardwareErrorText(error),
+          style = PopopxTypeScale.caption,
+          color = MaterialTheme.colors.onSurface.copy(alpha = PopopxAlpha.secondary),
+        )
+      }
+      GlisseActionButton(
+        text = stringResource(
+          if (busy) MR.strings.popopx_hardware_provision_busy
+          else MR.strings.popopx_hardware_provision_action
+        ),
+        onClick = {
+          if (busy) return@GlisseActionButton
+          busy = true
+          error = null
+          scope.launch {
+            val readiness = gate.ensureReady()
+            when (readiness) {
+              PopopxRadioReadiness.READY -> Unit
+              PopopxRadioReadiness.PERMISSIONS_MISSING -> {
+                busy = false
+                showGuidance(PopopxGuidanceKind.BLUETOOTH_UNAUTHORIZED)
+                return@launch
+              }
+              PopopxRadioReadiness.LOCATION_SERVICES_OFF -> {
+                busy = false
+                showGuidance(PopopxGuidanceKind.LOCATION_SERVICES_OFF, onConfirm = { gate.openLocationServices() })
+                return@launch
+              }
+              PopopxRadioReadiness.BLUETOOTH_OFF -> {
+                busy = false
+                showGuidance(PopopxGuidanceKind.BLUETOOTH_OFF, onConfirm = { gate.openBluetoothSwitch() })
+                return@launch
+              }
+            }
+            val result = runCatching { runtime.provisionOneTap(friend.nodeId) }.getOrNull()
+            busy = false
+            if (result?.success == true) {
+              succeeded = true
+            } else {
+              error = result?.failure ?: PopopxHardwareFailureReason.PROVISION_INVALID
+            }
           }
-          inner()
-        }
-      },
-    )
+        },
+        enabled = !busy,
+        loading = busy,
+        loadingText = stringResource(MR.strings.popopx_hardware_provision_busy),
+        primary = true,
+      )
+      GlisseActionButton(
+        text = stringResource(MR.strings.back),
+        onClick = onDismiss,
+        enabled = !busy,
+        primary = false,
+      )
+    }
   }
 }

@@ -1,5 +1,6 @@
 package chat.popopx.common.model
 
+import chat.popopx.common.hardware.PopopxHardwareRuntime
 import chat.popopx.common.mesh.PopopxAckBoundaryNormalizer
 import chat.popopx.common.mesh.PopopxBlindRelayProductionHost
 import chat.popopx.common.mesh.PopopxBridgeRelaySource
@@ -814,6 +815,7 @@ object ChatController {
           val chats = apiGetChats(null)
           chatModel.chatsContext.updateChats(chats)
           PopopxMeshBridgeProductionDelivery.restoreBridgeIncomingChatRows()
+          runCatching { PopopxHardwareRuntime.shared.restoreFriendContacts() }
         }
         Log.d(TAG, "startChat: running")
       }
@@ -907,6 +909,7 @@ object ChatController {
       chatModel.chatsContext.updateChats(chats, keepingChatId = keepingChatId)
       if (rhId == null) {
         PopopxMeshBridgeProductionDelivery.restoreBridgeIncomingChatRows()
+        runCatching { PopopxHardwareRuntime.shared.restoreFriendContacts() }
       }
     }
     chatModel.userTags.value = if (hasUser) apiGetChatTags(rhId) ?: emptyList() else emptyList()

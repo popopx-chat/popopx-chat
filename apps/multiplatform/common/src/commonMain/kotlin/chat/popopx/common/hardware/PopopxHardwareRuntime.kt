@@ -17,6 +17,7 @@ import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.MsgReceiptStatus
 import chat.popopx.common.model.SndCIStatusProgress
 import chat.popopx.common.platform.Log
@@ -153,6 +154,8 @@ class PopopxHardwareRuntime(
   private val provisionTimeoutMs: Long = 15_000L,
   private val scanTimeoutMs: Long = 8_000L,
   private val connectTimeoutMs: Long = 12_000L,
+  private val activeRelayProvider: PopopxHardwareActiveRelayProvider = PopopxHardwareProductionRelayProvider,
+  private val chatsContext: ChatModel.ChatsContext = ChatModel.chatsContext,
 ) {
   companion object {
     private const val LOG_TAG: String = "POPOPX_HARDWARE"
@@ -161,6 +164,8 @@ class PopopxHardwareRuntime(
     private const val ACK_PAYLOAD_PREFIX: String = "BRIDGED_ACK:"
     private const val EXPECTED_CHANNEL_ACK: String = "ACK"
     private const val EXPECTED_PROVISION_OK: String = "PROVISION_OK"
+    private val NORMALIZED_GATT_SERVICE_UUID: String =
+      PopopxHardwareMeshLimits.GATT_SERVICE_UUID.trim().lowercase()
 
     val shared: PopopxHardwareRuntime by lazy { PopopxHardwareRuntime() }
 
@@ -179,15 +184,36 @@ class PopopxHardwareRuntime(
     @Volatile var friendRecord: PopopxHardwareFriendRecord? = null
     @Volatile var contactId: Long? = null
     @Volatile var pairDeferred: CompletableDeferred<ByteArray>? = null
-    @Volatile var provisionDeferred: CompletableDeferred<Boolean>? = null
     @Volatile var closed: Boolean = false
     var pumpJob: Job? = null
+    private val waiterLock = Any()
+    private var provisionDeferred: CompletableDeferred<Boolean>? = null
 
     suspend fun send(packet: PopopxHardwareMeshPacket) {
       writeMutex.withLock {
         if (closed) throw PopopxHardwareBleException("link closed")
         link.writePacket(packet)
       }
+    }
+
+    fun installProvisionWaiter(deferred: CompletableDeferred<Boolean>): Boolean =
+      synchronized(waiterLock) {
+        if (closed || provisionDeferred != null) {
+          false
+        } else {
+          provisionDeferred = deferred
+          true
+        }
+      }
+
+    fun takeProvisionWaiter(): CompletableDeferred<Boolean>? = synchronized(waiterLock) {
+      val waiter = provisionDeferred
+      provisionDeferred = null
+      waiter
+    }
+
+    fun clearProvisionWaiter(deferred: CompletableDeferred<Boolean>) = synchronized(waiterLock) {
+      if (provisionDeferred === deferred) provisionDeferred = null
     }
   }
 
@@ -196,12 +222,22 @@ class PopopxHardwareRuntime(
     val failure: PopopxHardwareFailureReason?,
   )
 
+  private data class ProvisionFlightKey(
+    val nodeId: String,
+    val digest: String,
+  )
+
   private val lock = Any()
   private val sessions = LinkedHashMap<String, HardwareSession>()
   private val contactIds = HashMap<String, Long>()
   private val pairMutex = Mutex()
   private val provisionMutex = Mutex()
   private val connectMutex = Mutex()
+  private val provisionFlightLock = Any()
+  private val provisionFlights =
+    HashMap<ProvisionFlightKey, CompletableDeferred<PopopxHardwareProvisionResult>>()
+  private val oneTapLock = Any()
+  private val oneTapFlights = HashMap<String, CompletableDeferred<PopopxHardwareProvisionResult>>()
 
   @Volatile private var attachedHost: PopopxHardwareBleHost? = null
 
@@ -210,6 +246,9 @@ class PopopxHardwareRuntime(
 
   private val _connectedNodeIds = MutableStateFlow<Set<String>>(emptySet())
   val connectedNodeIds: StateFlow<Set<String>> = _connectedNodeIds.asStateFlow()
+
+  private val _provisionedNodeIds = MutableStateFlow<Set<String>>(emptySet())
+  val provisionedNodeIds: StateFlow<Set<String>> = _provisionedNodeIds.asStateFlow()
 
   private val _storeCorrupt = MutableStateFlow(false)
   val storeCorrupt: StateFlow<Boolean> = _storeCorrupt.asStateFlow()
@@ -234,6 +273,8 @@ class PopopxHardwareRuntime(
       }
     }
     _friends.value = loaded
+    _provisionedNodeIds.value = _provisionedNodeIds.value +
+      loaded.filter { it.relayConfiguredAtMs != null }.map { it.nodeId }
     _storeCorrupt.value = store.isCorrupt()
   }
 
@@ -251,7 +292,24 @@ class PopopxHardwareRuntime(
         Log.w(LOG_TAG, "hardware_restore_friend_failed node=${friend.shortNodeId()} reason=${e::class.simpleName}")
       }
     }
+    var restoredChats = 0
+    try {
+      restoredChats = PopopxMeshBridgeProductionDelivery.restoreBridgeIncomingChatRows(syntheticStore, chatsContext)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      Log.w(LOG_TAG, "hardware_restore_chats_failed reason=${e::class.simpleName}")
+    }
+    if (restored > 0 || restoredChats > 0) {
+      Log.i(LOG_TAG, "hardware_restore_done friends=$restored chats=$restoredChats")
+    }
     return restored
+  }
+
+  fun isProvisioned(nodeId: String): Boolean {
+    val normalized = nodeId.trim()
+    if (normalized in _provisionedNodeIds.value) return true
+    return store.friend(normalized)?.relayConfiguredAtMs != null
   }
 
   fun friendForNode(nodeId: String): PopopxHardwareFriendRecord? = store.friend(nodeId)
@@ -435,10 +493,13 @@ class PopopxHardwareRuntime(
       }
       val contactId = registerFriendContact(friend)
       bindSession(session, friend, contactId)
-      synchronized(lock) {
-        sessions[friend.nodeId] = session
+      val replaced = synchronized(lock) {
+        val previous = sessions.put(friend.nodeId, session)
         publishConnectedLocked()
+        previous
       }
+      if (replaced != null && replaced !== session) closeSession(replaced)
+      _provisionedNodeIds.value = _provisionedNodeIds.value - friend.nodeId
       refreshFriends()
       paired = true
       Log.i(
@@ -570,7 +631,7 @@ class PopopxHardwareRuntime(
     if (!wasOpen) return
     val error = PopopxHardwareBleException("link closed")
     session.pairDeferred?.let { if (!it.isCompleted) it.completeExceptionally(error) }
-    session.provisionDeferred?.let { if (!it.isCompleted) it.completeExceptionally(error) }
+    session.takeProvisionWaiter()?.let { if (!it.isCompleted) it.completeExceptionally(error) }
     if (cancelPump) session.pumpJob?.cancel()
     try {
       session.link.close()
@@ -624,12 +685,12 @@ class PopopxHardwareRuntime(
   }
 
   private fun handleChannelPacket(session: HardwareSession, kind: Int, blob: ByteArray) {
+    val provisionWaiter = if (kind == PROVISION_CHANNEL_KIND) session.takeProvisionWaiter() else null
+    if (kind == PROVISION_CHANNEL_KIND && provisionWaiter == null) return
     val friend = session.friendRecord
     val identity = store.identity()
     if (friend == null || identity == null) {
-      if (kind == PROVISION_CHANNEL_KIND) {
-        session.provisionDeferred?.let { if (!it.isCompleted) it.complete(false) }
-      }
+      if (provisionWaiter != null && !provisionWaiter.isCompleted) provisionWaiter.complete(false)
       return
     }
     val opened = try {
@@ -637,16 +698,12 @@ class PopopxHardwareRuntime(
     } catch (e: CancellationException) {
       throw e
     } catch (_: Throwable) {
-      if (kind == PROVISION_CHANNEL_KIND) {
-        session.provisionDeferred?.let { if (!it.isCompleted) it.complete(false) }
-      }
+      if (provisionWaiter != null && !provisionWaiter.isCompleted) provisionWaiter.complete(false)
       return
     }
     if (!opened.senderPublic.contentEquals(friend.x25519PublicBytes)) {
       opened.plaintext.fill(0)
-      if (kind == PROVISION_CHANNEL_KIND) {
-        session.provisionDeferred?.let { if (!it.isCompleted) it.complete(false) }
-      }
+      if (provisionWaiter != null && !provisionWaiter.isCompleted) provisionWaiter.complete(false)
       return
     }
     val plaintext = opened.plaintext
@@ -660,7 +717,7 @@ class PopopxHardwareRuntime(
         }
         PROVISION_CHANNEL_KIND -> {
           val ok = plaintext.contentEquals(EXPECTED_PROVISION_OK.encodeToByteArray())
-          session.provisionDeferred?.let { if (!it.isCompleted) it.complete(ok) }
+          if (provisionWaiter != null && !provisionWaiter.isCompleted) provisionWaiter.complete(ok)
           Log.i(
             LOG_TAG,
             "hardware_provision_channel node=${friend.shortNodeId()} ok=${if (ok) 1 else 0}",
@@ -828,15 +885,22 @@ class PopopxHardwareRuntime(
         ?: return@withLock SessionConnectResult(null, PopopxHardwareFailureReason.BLUETOOTH_UNAVAILABLE)
       val address = friend.peripheralAddress?.trim()?.takeIf { it.isNotEmpty() }
         ?: return@withLock SessionConnectResult(null, PopopxHardwareFailureReason.DISCONNECTED)
-      val link = try {
-        withTimeoutOrNull(connectTimeoutMs) { host.connect(address) }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (t: Throwable) {
-        return@withLock SessionConnectResult(null, mapConnectFailure(t))
-      } ?: return@withLock SessionConnectResult(null, PopopxHardwareFailureReason.TIMEOUT)
-      val session = HardwareSession(link)
-      bindSession(session, friend, contactIdForFriend(friend))
+      val (link, failure) = reconnectLinkForFriend(host, friend, address)
+      val connectedLink = link
+        ?: return@withLock SessionConnectResult(null, failure ?: PopopxHardwareFailureReason.DISCONNECTED)
+      val refreshed = if (connectedLink.address != friend.peripheralAddress) {
+        val updated = friend.copy(peripheralAddress = connectedLink.address)
+        if (store.upsertFriend(updated)) {
+          refreshFriends()
+          updated
+        } else {
+          friend
+        }
+      } else {
+        friend
+      }
+      val session = HardwareSession(connectedLink)
+      bindSession(session, refreshed, contactIdForFriend(refreshed))
       val raced = synchronized(lock) {
         val current = sessions[friend.nodeId]
         if (current != null && !current.closed) {
@@ -849,7 +913,7 @@ class PopopxHardwareRuntime(
       }
       if (raced != null) {
         try {
-          link.close()
+          connectedLink.close()
         } catch (_: Throwable) {
         }
         return@withLock SessionConnectResult(raced, null)
@@ -859,16 +923,158 @@ class PopopxHardwareRuntime(
     }
   }
 
-  suspend fun provision(nodeId: String, provision: PopopxPairProvision): PopopxHardwareProvisionResult =
-    provisionMutex.withLock { provisionLocked(nodeId, provision) }
+  private fun matchesFriendPeripheral(
+    friend: PopopxHardwareFriendRecord,
+    candidate: PopopxHardwareNearbyPeripheral,
+  ): Boolean {
+    val candidateNodeId = candidate.nodeId?.trim().orEmpty()
+    if (candidateNodeId.isNotEmpty()) return candidateNodeId == friend.nodeId
+    val hasUuid = candidate.serviceUuids.any { it.isNotBlank() }
+    val name = candidate.name?.trim().orEmpty()
+    if (!hasUuid && name.isEmpty()) return true
+    if (candidate.serviceUuids.any { it.trim().lowercase() == NORMALIZED_GATT_SERVICE_UUID }) return true
+    return name.equals(PopopxHardwareMeshLimits.GAP_NAME, ignoreCase = true) ||
+      name.equals(PopopxHardwareMeshLimits.ADVERTISED_NAME, ignoreCase = true)
+  }
 
-  private suspend fun provisionLocked(
-    nodeId: String,
-    provision: PopopxPairProvision,
-  ): PopopxHardwareProvisionResult {
+  private suspend fun reconnectLinkForFriend(
+    host: PopopxHardwareBleHost,
+    friend: PopopxHardwareFriendRecord,
+    storedAddress: String,
+  ): Pair<PopopxHardwareBleLink?, PopopxHardwareFailureReason?> {
+    var failure: PopopxHardwareFailureReason? = null
+    val direct = try {
+      withTimeoutOrNull(connectTimeoutMs) { host.connect(storedAddress) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (t: Throwable) {
+      failure = mapConnectFailure(t)
+      null
+    }
+    if (direct != null) return direct to null
+    if (failure == null) failure = PopopxHardwareFailureReason.TIMEOUT
+    val candidates = try {
+      host.scan(scanTimeoutMs)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      emptyList()
+    }
+    val ordered = candidates
+      .filter { matchesFriendPeripheral(friend, it) }
+      .sortedWith(
+        compareBy<PopopxHardwareNearbyPeripheral> {
+          if (it.nodeId?.trim() == friend.nodeId) 0 else 1
+        }
+          .thenByDescending { it.rssi }
+          .thenByDescending { it.address.equals(storedAddress, ignoreCase = true) }
+          .thenBy { it.address.lowercase() }
+      )
+    if (ordered.isEmpty()) return null to PopopxHardwareFailureReason.DEVICE_NOT_FOUND
+    for (candidate in ordered) {
+      try {
+        val link = withTimeoutOrNull(connectTimeoutMs) { host.connect(candidate.address) }
+        if (link != null) {
+          Log.i(
+            LOG_TAG,
+            "hardware_connect_rediscovered node=${friend.shortNodeId()} candidates=${ordered.size} " +
+              "changed=${if (link.address == friend.peripheralAddress) 0 else 1}",
+          )
+          return link to null
+        }
+        failure = PopopxHardwareFailureReason.TIMEOUT
+      } catch (e: CancellationException) {
+        throw e
+      } catch (t: Throwable) {
+        failure = mapConnectFailure(t)
+      }
+    }
+    return null to (failure ?: PopopxHardwareFailureReason.DEVICE_NOT_FOUND)
+  }
+
+  private fun markProvisioned(nodeId: String) {
+    val trimmed = nodeId.trim()
+    if (trimmed.isEmpty()) return
+    _provisionedNodeIds.value = _provisionedNodeIds.value + trimmed
+    val existing = store.friend(trimmed) ?: return
+    val updated = existing.copy(relayConfiguredAtMs = nowMs().coerceAtLeast(1L))
+    if (store.upsertFriend(updated)) refreshFriends()
+  }
+
+  suspend fun provisionOneTap(nodeId: String): PopopxHardwareProvisionResult {
+    val normalized = nodeId.trim()
+    if (normalized.isEmpty()) return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.NOT_PAIRED)
+    val flight: CompletableDeferred<PopopxHardwareProvisionResult>
+    val owner: Boolean
+    synchronized(oneTapLock) {
+      val existing = oneTapFlights[normalized]
+      if (existing != null) {
+        flight = existing
+        owner = false
+      } else {
+        flight = CompletableDeferred()
+        oneTapFlights[normalized] = flight
+        owner = true
+      }
+    }
+    if (!owner) return flight.await()
+    var cancelled: CancellationException? = null
+    val result = try {
+      provisionOneTapLocked(normalized)
+    } catch (e: CancellationException) {
+      cancelled = e
+      null
+    } catch (_: Throwable) {
+      PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.CRYPTO)
+    }
+    synchronized(oneTapLock) {
+      if (oneTapFlights[normalized] === flight) oneTapFlights.remove(normalized)
+    }
+    if (cancelled != null) {
+      flight.completeExceptionally(cancelled)
+      throw cancelled
+    }
+    val completed = result ?: PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.CRYPTO)
+    flight.complete(completed)
+    return completed
+  }
+
+  suspend fun oneTapProvision(nodeId: String): PopopxHardwareProvisionResult = provisionOneTap(nodeId)
+
+  private suspend fun provisionOneTapLocked(nodeId: String): PopopxHardwareProvisionResult {
     if (store.isCorrupt()) return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.STORAGE)
-    val friend = store.friend(nodeId) ?: return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.NOT_PAIRED)
-    val identity = store.identity() ?: return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.STORAGE)
+    val friend = store.friend(nodeId)
+      ?: return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.NOT_PAIRED)
+    store.identity() ?: return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.STORAGE)
+    val active = try {
+      activeRelayProvider.load()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.PROVISION_INVALID)
+    }
+    val provision = PopopxHardwareOneTapProvisioning.generate(friend.nodeId, active, random)
+      ?: return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.PROVISION_INVALID)
+    val encoded = try {
+      PopopxPairProtocol.provisionEncode(provision)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Throwable) {
+      return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.PROVISION_INVALID)
+    } finally {
+      PopopxHardwareOneTapProvisioning.wipe(provision)
+    }
+    return submitEncodedProvision(friend.nodeId, encoded)
+  }
+
+  private fun provisionDigest(encoded: ByteArray): String =
+    PopopxHardwareCodec.hex(MessageDigest.getInstance("SHA-256").digest(encoded))
+
+  suspend fun provision(nodeId: String, provision: PopopxPairProvision): PopopxHardwareProvisionResult {
+    val normalized = nodeId.trim()
+    if (store.isCorrupt()) return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.STORAGE)
+    store.friend(normalized) ?: return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.NOT_PAIRED)
+    store.identity() ?: return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.STORAGE)
     val encoded = try {
       PopopxPairProtocol.provisionEncode(provision)
     } catch (e: CancellationException) {
@@ -876,6 +1082,61 @@ class PopopxHardwareRuntime(
     } catch (_: Throwable) {
       return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.PROVISION_INVALID)
     }
+    return submitEncodedProvision(normalized, encoded)
+  }
+
+  private suspend fun submitEncodedProvision(
+    nodeId: String,
+    encoded: ByteArray,
+  ): PopopxHardwareProvisionResult {
+    val key = ProvisionFlightKey(nodeId, provisionDigest(encoded))
+    val flight: CompletableDeferred<PopopxHardwareProvisionResult>
+    val owner: Boolean
+    synchronized(provisionFlightLock) {
+      val existing = provisionFlights[key]
+      if (existing != null) {
+        flight = existing
+        owner = false
+      } else {
+        flight = CompletableDeferred()
+        provisionFlights[key] = flight
+        owner = true
+      }
+    }
+    if (!owner) {
+      encoded.fill(0)
+      return flight.await()
+    }
+    var cancelled: CancellationException? = null
+    val result = try {
+      provisionMutex.withLock { provisionEncodedLocked(nodeId, encoded) }
+    } catch (e: CancellationException) {
+      cancelled = e
+      null
+    } catch (_: Throwable) {
+      PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.DISCONNECTED)
+    } finally {
+      encoded.fill(0)
+      synchronized(provisionFlightLock) {
+        if (provisionFlights[key] === flight) provisionFlights.remove(key)
+      }
+    }
+    if (cancelled != null) {
+      flight.completeExceptionally(cancelled)
+      throw cancelled
+    }
+    val completed = result ?: PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.DISCONNECTED)
+    flight.complete(completed)
+    return completed
+  }
+
+  private suspend fun provisionEncodedLocked(
+    nodeId: String,
+    encoded: ByteArray,
+  ): PopopxHardwareProvisionResult {
+    if (store.isCorrupt()) return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.STORAGE)
+    val friend = store.friend(nodeId) ?: return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.NOT_PAIRED)
+    val identity = store.identity() ?: return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.STORAGE)
     var sealedBlob: ByteArray? = null
     try {
       val connected = ensureSessionForFriend(friend)
@@ -893,6 +1154,8 @@ class PopopxHardwareRuntime(
         throw e
       } catch (_: Throwable) {
         return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.CRYPTO)
+      } finally {
+        encoded.fill(0)
       }
       sealedBlob = blob
       val payload = try {
@@ -901,9 +1164,14 @@ class PopopxHardwareRuntime(
         throw e
       } catch (_: Throwable) {
         return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.PROVISION_INVALID)
+      } finally {
+        blob.fill(0)
+        sealedBlob = null
       }
       val deferred = CompletableDeferred<Boolean>()
-      session.provisionDeferred = deferred
+      if (!session.installProvisionWaiter(deferred)) {
+        return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.DISCONNECTED)
+      }
       val packet = try {
         PopopxHardwarePairingFrames.pairingRequest(
           senderId = phoneSenderId(identity),
@@ -911,34 +1179,31 @@ class PopopxHardwareRuntime(
           timestampSeconds = nowMs() / 1000L,
         )
       } catch (e: CancellationException) {
-        session.provisionDeferred = null
+        session.clearProvisionWaiter(deferred)
         throw e
       } catch (_: Throwable) {
-        session.provisionDeferred = null
+        session.clearProvisionWaiter(deferred)
         return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.PROVISION_INVALID)
       }
       try {
         session.send(packet)
       } catch (e: CancellationException) {
-        if (session.provisionDeferred === deferred) session.provisionDeferred = null
+        session.clearProvisionWaiter(deferred)
         throw e
       } catch (t: Throwable) {
-        if (session.provisionDeferred === deferred) session.provisionDeferred = null
-        val mapped = mapConnectFailure(t)
-        return PopopxHardwareProvisionResult.error(
-          if (mapped == PopopxHardwareFailureReason.DISCONNECTED) mapped else mapped
-        )
+        session.clearProvisionWaiter(deferred)
+        return PopopxHardwareProvisionResult.error(mapConnectFailure(t))
       }
       val answer = try {
         withTimeoutOrNull(provisionTimeoutMs) { deferred.await() }
       } catch (e: CancellationException) {
-        if (session.provisionDeferred === deferred) session.provisionDeferred = null
+        session.clearProvisionWaiter(deferred)
         throw e
       } catch (_: Throwable) {
-        if (session.provisionDeferred === deferred) session.provisionDeferred = null
+        session.clearProvisionWaiter(deferred)
         return PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.DISCONNECTED)
       } finally {
-        if (session.provisionDeferred === deferred) session.provisionDeferred = null
+        session.clearProvisionWaiter(deferred)
       }
       if (answer == null) {
         Log.i(LOG_TAG, "hardware_provision_result node=${friend.shortNodeId()} ok=0 timeout=1")
@@ -946,6 +1211,7 @@ class PopopxHardwareRuntime(
       }
       Log.i(LOG_TAG, "hardware_provision_result node=${friend.shortNodeId()} ok=${if (answer) 1 else 0}")
       return if (answer) {
+        markProvisioned(friend.nodeId)
         PopopxHardwareProvisionResult.Success
       } else {
         PopopxHardwareProvisionResult.error(PopopxHardwareFailureReason.PROVISION_REJECTED)

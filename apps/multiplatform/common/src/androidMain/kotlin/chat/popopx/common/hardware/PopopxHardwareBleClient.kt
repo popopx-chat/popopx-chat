@@ -76,8 +76,22 @@ class PopopxHardwareBleClient(private val context: Context) {
         } catch (_: SecurityException) {
           null
         }
+        val serviceUuids = try {
+          result.scanRecord?.serviceUuids?.mapNotNull { parcel -> parcel?.uuid?.toString() }.orEmpty()
+        } catch (_: SecurityException) {
+          emptyList()
+        }
         synchronized(lock) {
-          found[device.address] = PopopxHardwareNearbyPeripheral(device.address, name, result.rssi)
+          val previous = found[device.address]
+          if (previous == null || result.rssi >= previous.rssi) {
+            found[device.address] = PopopxHardwareNearbyPeripheral(
+              address = device.address,
+              name = name ?: previous?.name,
+              rssi = result.rssi,
+              serviceUuids = serviceUuids.ifEmpty { previous?.serviceUuids.orEmpty() },
+              nodeId = previous?.nodeId,
+            )
+          }
         }
       }
     }
@@ -86,6 +100,8 @@ class PopopxHardwareBleClient(private val context: Context) {
       .build()
     val filters = listOf(
       ScanFilter.Builder().setServiceUuid(ParcelUuid(SERVICE_UUID)).build(),
+      ScanFilter.Builder().setDeviceName(PopopxHardwareMeshLimits.GAP_NAME).build(),
+      ScanFilter.Builder().setDeviceName(PopopxHardwareMeshLimits.ADVERTISED_NAME).build(),
     )
     try {
       scanner.startScan(filters, settings, callback)

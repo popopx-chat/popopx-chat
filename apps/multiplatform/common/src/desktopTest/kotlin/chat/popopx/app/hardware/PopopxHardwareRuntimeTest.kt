@@ -1,8 +1,11 @@
 package chat.popopx.app.hardware
 
+import chat.popopx.common.hardware.PopopxHardwareActiveRelayConfig
+import chat.popopx.common.hardware.PopopxHardwareActiveRelayProvider
 import chat.popopx.common.hardware.PopopxHardwareBleException
 import chat.popopx.common.hardware.PopopxHardwareBleHost
 import chat.popopx.common.hardware.PopopxHardwareBleLink
+import chat.popopx.common.hardware.PopopxHardwareCodec
 import chat.popopx.common.hardware.PopopxHardwareFailureReason
 import chat.popopx.common.hardware.PopopxHardwareFriendRecord
 import chat.popopx.common.hardware.PopopxHardwareNearbyPeripheral
@@ -22,10 +25,13 @@ import chat.popopx.common.model.CIStatus
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatInfo
 import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.ChatModel
+import chat.popopx.common.model.ChatController
 import chat.popopx.common.model.Contact
 import chat.popopx.common.model.LocalProfile
 import chat.popopx.common.model.MsgReceiptStatus
 import chat.popopx.common.model.SndCIStatusProgress
+import chat.popopx.common.platform.LogLevel
 import chat.popopx.common.platform.chatModel
 import chat.popopx.meshtastic.hardware.PopopxHardwareBridgeCrypto
 import chat.popopx.meshtastic.hardware.PopopxHardwareBridgeJson
@@ -41,10 +47,14 @@ import chat.popopx.meshtastic.hardware.PopopxPairProtocol
 import chat.popopx.meshtastic.hardware.PopopxPairProvision
 import chat.popopx.meshtastic.hardware.PopopxPairQr
 import chat.popopx.meshtastic.hardware.PopopxPairRandom
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
 import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -54,10 +64,12 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -408,6 +420,10 @@ private class Fixture(
   pairTimeoutMs: Long = 1_000L,
   provisionTimeoutMs: Long = 1_000L,
   connectTimeoutMs: Long = 300L,
+  activeRelayProvider: PopopxHardwareActiveRelayProvider = PopopxHardwareActiveRelayProvider {
+    PopopxHardwareActiveRelayConfig(smpServers = emptyList(), xftpServers = emptyList())
+  },
+  private val chatsContext: ChatModel.ChatsContext = ChatModel.chatsContext,
 ) {
   val host = FakeHost(node)
   val store = PopopxHardwareStore(secrets = secrets, random = PopopxPairRandom(SecureRandom()))
@@ -439,6 +455,8 @@ private class Fixture(
     provisionTimeoutMs = provisionTimeoutMs,
     scanTimeoutMs = 50L,
     connectTimeoutMs = connectTimeoutMs,
+    activeRelayProvider = activeRelayProvider,
+    chatsContext = chatsContext,
   ).also {
     it.attachHost(host)
     it.start()
@@ -485,10 +503,22 @@ class PopopxHardwareRuntimeTest {
     pairTimeoutMs: Long = 1_000L,
     provisionTimeoutMs: Long = 1_000L,
     connectTimeoutMs: Long = 300L,
+    activeRelayProvider: PopopxHardwareActiveRelayProvider = PopopxHardwareActiveRelayProvider {
+      PopopxHardwareActiveRelayConfig(smpServers = emptyList(), xftpServers = emptyList())
+    },
+    chatsContext: ChatModel.ChatsContext = ChatModel.chatsContext,
     block: suspend Fixture.() -> Unit,
   ) {
     PopopxBridgeIncomingChats.reset()
-    val fixture = Fixture(node, secrets, pairTimeoutMs, provisionTimeoutMs, connectTimeoutMs)
+    val fixture = Fixture(
+      node = node,
+      secrets = secrets,
+      pairTimeoutMs = pairTimeoutMs,
+      provisionTimeoutMs = provisionTimeoutMs,
+      connectTimeoutMs = connectTimeoutMs,
+      activeRelayProvider = activeRelayProvider,
+      chatsContext = chatsContext,
+    )
     try {
       runBlocking { fixture.block() }
     } finally {
@@ -823,6 +853,377 @@ class PopopxHardwareRuntimeTest {
     }
     assertFalse(containsBytes(wire, recipientKey), "provision wire leaked recipient key")
     assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
+  fun reconnectScansAndPersistsRefreshedAddressWhenStoredPeripheralIsStale() = runFixture {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val friend = assertNotNull(paired.friend)
+    val staleAddress = "AA:BB:CC:DD:EE:99"
+    assertTrue(store.upsertFriend(friend.copy(peripheralAddress = staleAddress)))
+    runtime.refreshFriends()
+    runtime.disconnect()
+    val freshAddress = "AA:BB:CC:DD:EE:02"
+    host.devices.clear()
+    host.devices.add(PopopxHardwareNearbyPeripheral(freshAddress, "POPOPX-RELAY", -41))
+    host.connectErrors[staleAddress] = PopopxHardwareBleException("connect timed out")
+    host.connectCalls.clear()
+    host.scanCalls.set(0)
+
+    val result = runtime.provision(node.nodeId, sampleProvision())
+    assertEquals(PopopxHardwareProvisionResult.Success, result)
+    assertEquals(listOf(staleAddress, freshAddress), host.connectCalls.toList())
+    assertEquals(1, host.scanCalls.get())
+    assertEquals(freshAddress, assertNotNull(store.friend(node.nodeId)).peripheralAddress)
+    assertEquals(freshAddress, runtime.friendForNode(node.nodeId)?.peripheralAddress)
+    assertTrue(runtime.isConnected(node.nodeId))
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
+  fun reconnectScanFiltersUnrelatedMetadataAndConnectsStrongestMatchingPeripheral() = runFixture {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val friend = assertNotNull(paired.friend)
+    val staleAddress = "AA:BB:CC:DD:EE:99"
+    assertTrue(store.upsertFriend(friend.copy(peripheralAddress = staleAddress)))
+    runtime.refreshFriends()
+    runtime.disconnect()
+    val unrelated = "AA:BB:CC:DD:EE:10"
+    val serviceMatchBusy = "AA:BB:CC:DD:EE:11"
+    val gapNameMatch = "AA:BB:CC:DD:EE:12"
+    val advertisedNameMatch = "AA:BB:CC:DD:EE:13"
+    host.devices.clear()
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = unrelated,
+        name = "OTHER-SENSOR",
+        rssi = -5,
+        serviceUuids = listOf("0000FFF0-0000-1000-8000-00805F9B34FB"),
+      )
+    )
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = serviceMatchBusy,
+        name = null,
+        rssi = -50,
+        serviceUuids = listOf(PopopxHardwareMeshLimits.GATT_SERVICE_UUID.lowercase()),
+      )
+    )
+    host.devices.add(PopopxHardwareNearbyPeripheral(gapNameMatch, PopopxHardwareMeshLimits.GAP_NAME, -60))
+    host.devices.add(PopopxHardwareNearbyPeripheral(advertisedNameMatch, PopopxHardwareMeshLimits.ADVERTISED_NAME, -70))
+    host.connectErrors[staleAddress] = PopopxHardwareBleException("connect timed out")
+    host.connectErrors[serviceMatchBusy] = PopopxHardwareBleException("connect timed out")
+    host.connectCalls.clear()
+    host.scanCalls.set(0)
+
+    val result = runtime.provision(node.nodeId, sampleProvision())
+    assertEquals(PopopxHardwareProvisionResult.Success, result)
+    assertEquals(listOf(staleAddress, serviceMatchBusy, gapNameMatch), host.connectCalls.toList())
+    assertFalse(unrelated in host.connectCalls)
+    assertFalse(advertisedNameMatch in host.connectCalls)
+    assertEquals(1, host.scanCalls.get())
+    assertEquals(gapNameMatch, assertNotNull(store.friend(node.nodeId)).peripheralAddress)
+    assertEquals(gapNameMatch, runtime.friendForNode(node.nodeId)?.peripheralAddress)
+    assertTrue(runtime.isConnected(node.nodeId))
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
+  fun reconnectScanPrefersExplicitNodeIdMatchOverStrongerRssiCandidates() = runFixture {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val friend = assertNotNull(paired.friend)
+    val staleAddress = "AA:BB:CC:DD:EE:99"
+    assertTrue(store.upsertFriend(friend.copy(peripheralAddress = staleAddress)))
+    runtime.refreshFriends()
+    runtime.disconnect()
+    val strongerOtherNodeId = "AA:BB:CC:DD:EE:21"
+    val explicitNodeMatch = "AA:BB:CC:DD:EE:22"
+    host.devices.clear()
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = strongerOtherNodeId,
+        name = PopopxHardwareMeshLimits.GAP_NAME,
+        rssi = -15,
+        serviceUuids = listOf(PopopxHardwareMeshLimits.GATT_SERVICE_UUID),
+        nodeId = "node-someone-else",
+      )
+    )
+    host.devices.add(
+      PopopxHardwareNearbyPeripheral(
+        address = explicitNodeMatch,
+        name = null,
+        rssi = -85,
+        serviceUuids = emptyList(),
+        nodeId = node.nodeId,
+      )
+    )
+    host.connectErrors[staleAddress] = PopopxHardwareBleException("connect timed out")
+    host.connectCalls.clear()
+    host.scanCalls.set(0)
+
+    val result = runtime.provision(node.nodeId, sampleProvision())
+    assertEquals(PopopxHardwareProvisionResult.Success, result)
+    assertEquals(listOf(staleAddress, explicitNodeMatch), host.connectCalls.toList())
+    assertFalse(strongerOtherNodeId in host.connectCalls)
+    assertEquals(explicitNodeMatch, assertNotNull(store.friend(node.nodeId)).peripheralAddress)
+    assertTrue(runtime.isConnected(node.nodeId))
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
+  fun restoreFriendContactsRestoresFriendAndSyntheticHistoryOnColdStart() = runFixture {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val friend = assertNotNull(paired.friend)
+    val contactId = assertNotNull(paired.contactId)
+    val restoredText = "hardware cold history"
+    val inbound = PopopxSyntheticInboxMessage(
+      localItemId = -1_900_000_000_001L,
+      sharedMsgId = "hardware-restore-history-0001",
+      text = restoredText,
+      routedContactId = contactId,
+      receivedAtMs = TEST_NOW_MS + 40_000L,
+      senderMeshPublicKeyHex = friend.x25519PublicHex,
+    )
+    assertTrue(syntheticStore.append(inbound))
+
+    PopopxBridgeIncomingChats.reset()
+    val reloaded = PopopxHardwareStore(secrets = secrets, random = PopopxPairRandom(SecureRandom()))
+    val coldChatsContext = ChatModel.ChatsContext(null, syntheticStore)
+    val coldScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val coldRegistrations = CopyOnWriteArrayList<PopopxHardwareFriendRecord>()
+    try {
+      val coldRuntime = PopopxHardwareRuntime(
+        store = reloaded,
+        offlineQueue = PopopxOfflineQueue.inMemory(),
+        syntheticStore = syntheticStore,
+        scope = coldScope,
+        contactRegistrar = { stored ->
+          coldRegistrations.add(stored)
+          val hex = stored.x25519PublicHex
+          PopopxBridgeIncomingChats.register(hex)
+          PopopxBridgeIncomingChats.contactIdFor(hex)
+        },
+        chatsContext = coldChatsContext,
+      )
+      coldRuntime.start()
+      assertEquals(1, coldRuntime.restoreFriendContacts())
+      assertEquals(listOf(friend), coldRegistrations)
+      assertEquals(listOf(friend), coldRuntime.friends.value)
+      assertEquals(friend, coldRuntime.friendForContact(contactId))
+      val restoredChat = coldChatsContext.chats.value.singleOrNull { candidate ->
+        (candidate.chatInfo as? ChatInfo.Direct)?.apiId == contactId
+      }
+      val direct = assertIs<ChatInfo.Direct>(assertNotNull(restoredChat).chatInfo)
+      assertEquals(contactId, direct.contact.contactId)
+      assertTrue(
+        coldChatsContext.chats.value.single().chatItems.any { it.meta.itemText == restoredText },
+        "restored preview must carry the synthetic ledger text",
+      )
+      val restoredItems = PopopxBridgeIncomingChats.items(contactId)
+      assertEquals(1, restoredItems.size)
+      assertEquals(restoredText, restoredItems.single().meta.itemText)
+      coldRuntime.disconnect()
+    } finally {
+      coldScope.cancel()
+    }
+  }
+
+  @Test
+  fun concurrentIdenticalProvisionRequestsShareOnePairProvFlight() = runFixture(provisionTimeoutMs = 2_000L) {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val provision = sampleProvision()
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    node.onProvisionReceived = {
+      if (node.provisions.size == 1) {
+        entered.countDown()
+        release.await(3, TimeUnit.SECONDS)
+      }
+    }
+    val connectsBefore = host.connectCalls.size
+    val first = scope.async(Dispatchers.Default) { runtime.provision(node.nodeId, provision) }
+    assertTrue(entered.await(3, TimeUnit.SECONDS), "first provision never reached the node")
+    val second = scope.async(Dispatchers.Default) { runtime.provision(node.nodeId, provision) }
+    delay(200L)
+    assertEquals(1, node.provisions.size, "identical in-flight provisioning must not duplicate PAIR_PROV")
+    release.countDown()
+    val results = listOf(first.await(), second.await())
+    node.onProvisionReceived = null
+    assertTrue(results.all { it.success }, "results=$results")
+    assertEquals(1, node.provisions.size)
+    assertEquals(connectsBefore, host.connectCalls.size, "reused single active GATT link")
+    assertEquals(1, host.links.size)
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
+  fun concurrentOneTapProvisionSharesFlightAndResyncSendsFreshPpv1() {
+    val active = PopopxHardwareActiveRelayConfig(
+      smpServers = listOf("smp://one-tap-concurrent.example:5223"),
+      xftpServers = listOf("xftp://one-tap-concurrent-files.example"),
+    )
+    runFixture(provisionTimeoutMs = 3_000L, activeRelayProvider = { active }) {
+      val paired = pair()
+      assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+      val entered = CountDownLatch(1)
+      val release = CountDownLatch(1)
+      node.onProvisionReceived = {
+        if (node.provisions.size == 1) {
+          entered.countDown()
+          release.await(3, TimeUnit.SECONDS)
+        }
+      }
+      val connectsBefore = host.connectCalls.size
+      val first = scope.async(Dispatchers.Default) { runtime.provisionOneTap(node.nodeId) }
+      assertTrue(entered.await(3, TimeUnit.SECONDS), "first one-tap provision never reached the node")
+      val second = scope.async(Dispatchers.Default) { runtime.provisionOneTap(node.nodeId) }
+      delay(200L)
+      assertEquals(1, node.provisions.size, "concurrent one-tap clicks must not duplicate PAIR_PROV")
+      release.countDown()
+      val results = listOf(first.await(), second.await())
+      node.onProvisionReceived = null
+      assertTrue(results.all { it.success }, "results=$results")
+      assertEquals(1, node.provisions.size)
+      assertEquals(connectsBefore, host.connectCalls.size, "reused single active GATT link")
+      assertEquals(1, host.links.size)
+      assertTrue(runtime.isProvisioned(node.nodeId))
+      val firstRecord = node.provisions.single()
+      assertEquals(2, firstRecord.channelKind)
+      assertTrue(firstRecord.plaintext.decodeToString().startsWith("PPV1"))
+      val firstQueue = assertNotNull(firstRecord.provision.smp).queueId
+
+      val resync = runtime.provisionOneTap(node.nodeId)
+      assertEquals(PopopxHardwareProvisionResult.Success, resync)
+      assertEquals(2, node.provisions.size, "resync must send a fresh PAIR_PROV after the prior flight finished")
+      assertEquals(connectsBefore, host.connectCalls.size)
+      assertEquals(1, host.links.size)
+      val resyncRecord = node.provisions.last()
+      assertEquals(2, resyncRecord.channelKind)
+      assertTrue(resyncRecord.plaintext.decodeToString().startsWith("PPV1"))
+      val resyncQueue = assertNotNull(resyncRecord.provision.smp).queueId
+      assertTrue(firstQueue != resyncQueue, "each one-tap provisioning must mint fresh node queues")
+      assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+    }
+  }
+
+  @Test
+  fun oneTapProvisioningGeneratesSealedPpv1PersistsStateAndLeaksNoPlaintext() {
+    val smpHost = "smp-one-tap-secret.example"
+    val xftpHost = "xftp-one-tap-secret.example"
+    val active = PopopxHardwareActiveRelayConfig(
+      smpServers = listOf("not-a-relay", "smp://$smpHost:5223"),
+      xftpServers = listOf("xftp://$xftpHost"),
+    )
+    runFixture(activeRelayProvider = { active }) {
+      val paired = pair()
+      assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+      val connectsBefore = host.connectCalls.size
+      val originalOut = System.out
+      val originalDev = ChatController.appPrefs.developerTools.get()
+      val originalLevel = ChatController.appPrefs.logLevel.get()
+      val captured = ByteArrayOutputStream()
+      System.setOut(PrintStream(captured, true, Charsets.UTF_8.name()))
+      ChatController.appPrefs.developerTools.set(true)
+      ChatController.appPrefs.logLevel.set(LogLevel.INFO)
+      val result: PopopxHardwareProvisionResult
+      try {
+        result = runtime.provisionOneTap(node.nodeId)
+        awaitUntil(message = "one-tap provision logs") {
+          val logs = captured.toString(Charsets.UTF_8.name())
+          logs.contains("hardware_provision_result") && logs.contains("hardware_provision_channel")
+        }
+      } finally {
+        ChatController.appPrefs.developerTools.set(originalDev)
+        ChatController.appPrefs.logLevel.set(originalLevel)
+        System.setOut(originalOut)
+      }
+      val logs = captured.toString(Charsets.UTF_8.name())
+      assertEquals(PopopxHardwareProvisionResult.Success, result)
+      assertTrue(result.success)
+      assertNull(result.failure)
+      assertEquals(1, node.provisions.size)
+      assertEquals(connectsBefore, host.connectCalls.size)
+      val record = node.provisions.single()
+      assertEquals(2, record.channelKind)
+      assertTrue(record.plaintext.decodeToString().startsWith("PPV1"))
+      val smp = assertNotNull(record.provision.smp)
+      assertEquals(smpHost, smp.host)
+      assertEquals(5223, smp.port)
+      assertTrue(smp.queueId.startsWith("hw-"), "per-node queue id must be generated: ${smp.queueId}")
+      assertEquals(smp.queueId, smp.recipientFp)
+      assertEquals("smp://$smpHost:5223/${smp.queueId}", smp.relayAddress)
+      val xftp = assertNotNull(record.provision.xftp)
+      assertTrue(xftp.relayAddress.startsWith("xftp://$xftpHost/"))
+      assertTrue(xftp.queueId.startsWith("hw-"))
+      assertTrue(xftp.queueId != smp.queueId, "SMP and XFTP queues must be distinct")
+      assertEquals("xftp://$xftpHost/${xftp.queueId}", xftp.relayAddress)
+      assertEquals(32, smp.recipientKey.size)
+      assertFalse(smp.recipientKey.all { it == 0.toByte() })
+      assertContentEquals(smp.recipientKey, xftp.recipientKey)
+      assertTrue(runtime.isProvisioned(node.nodeId))
+      assertEquals(setOf(node.nodeId), runtime.provisionedNodeIds.value)
+      val persisted = assertNotNull(store.friend(node.nodeId))
+      assertNotNull(persisted.relayConfiguredAtMs, "configured marker must persist")
+      assertEquals(persisted, runtime.friends.value.single())
+
+      val wire = flattenFrames(record.wireFrames)
+      val markers = listOf(
+        smpHost,
+        xftpHost,
+        smp.queueId,
+        xftp.queueId,
+        "smp://",
+        "xftp://",
+        PopopxHardwareCodec.hex(smp.recipientKey),
+        PopopxHardwareCodec.base64(smp.recipientKey),
+      )
+      for (marker in markers) {
+        assertFalse(containsBytes(wire, marker.encodeToByteArray()), "provision wire leaked $marker")
+        assertFalse(result.toString().contains(marker), "result leaked $marker")
+        assertFalse(logs.contains(marker), "logcat leaked $marker")
+      }
+      assertTrue(logs.contains("hardware_provision_result node=${node.nodeId.take(12)} ok=1"), logs)
+      assertFalse(logs.contains("PROVISION_OK"), "confirmation plaintext must not be logged")
+      assertEquals(1, host.links.size)
+      assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+    }
+  }
+
+  @Test
+  fun oneTapProvisioningRejectsMissingRelayConfigAndProviderFailures() = runFixture {
+    val paired = pair()
+    assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+    val missing = runtime.provisionOneTap(node.nodeId)
+    assertEquals(PopopxHardwareFailureReason.PROVISION_INVALID, missing.failure)
+    assertTrue(node.provisions.isEmpty())
+
+    val failingActive = PopopxHardwareActiveRelayProvider {
+      throw IllegalStateException("relay config unavailable")
+    }
+    val secondScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    try {
+      val secondRuntime = PopopxHardwareRuntime(
+        store = store,
+        offlineQueue = PopopxOfflineQueue.inMemory(),
+        syntheticStore = syntheticStore,
+        scope = secondScope,
+        activeRelayProvider = failingActive,
+      )
+      secondRuntime.attachHost(host)
+      secondRuntime.start()
+      val failed = secondRuntime.provisionOneTap(node.nodeId)
+      assertEquals(PopopxHardwareFailureReason.PROVISION_INVALID, failed.failure)
+      assertTrue(node.provisions.isEmpty())
+      assertFalse(secondRuntime.isProvisioned(node.nodeId))
+      secondRuntime.disconnect()
+    } finally {
+      secondScope.cancel()
+    }
   }
 
   @Test
