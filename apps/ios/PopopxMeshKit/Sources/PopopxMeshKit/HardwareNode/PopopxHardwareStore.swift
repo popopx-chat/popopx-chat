@@ -251,7 +251,8 @@ public enum PopopxHardwareMessageBuilder {
         let packet = try PopopxHardwarePacketComposer.pairingRequestPacket(
             payload: payload,
             phone: phone,
-            nodeX25519PublicKey: friend.x25519PublicKey
+            nodeX25519PublicKey: friend.x25519PublicKey,
+            ttl: PopopxHardwareNodeProtocol.directTTL
         )
         return (provisionBytes, sealedBlob, payload, packet)
     }
@@ -279,7 +280,8 @@ public enum PopopxHardwareMessageBuilder {
         let packet = try PopopxHardwarePacketComposer.pairingRequestPacket(
             payload: payload,
             phone: phone,
-            nodeX25519PublicKey: friend.x25519PublicKey
+            nodeX25519PublicKey: friend.x25519PublicKey,
+            ttl: PopopxHardwareNodeProtocol.directTTL
         )
         return (sealedBlob, payload, packet)
     }

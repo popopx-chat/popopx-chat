@@ -198,6 +198,37 @@ struct PopopxHardwarePairingTests {
         #expect(friend.caps == qr.caps)
     }
 
+    @Test func pairingHelloPacketUsesDirectSingleHopTTL() throws {
+        let node = try makeNodeIdentity()
+        let phone = try makePhoneIdentity()
+        let qr = try makeQR(node: node)
+        let created = try PopopxHardwarePairHello.create(
+            phone: phone,
+            qr: qr,
+            code: 123_456,
+            timestampMs: 1_500
+        )
+        let packet = try PopopxHardwarePacketComposer.pairingRequestPacket(
+            payload: created.packet,
+            phone: phone,
+            nodeX25519PublicKey: node.x25519Public,
+            timestampMs: 1_500
+        )
+        #expect(packet.decodedType == .pairingRequest)
+        #expect(packet.ttl == PopopxHardwareNodeProtocol.directTTL)
+        #expect(packet.ttl == 1)
+        let frames = try PopopxHardwarePacketComposer.frames(for: packet)
+        #expect(!frames.isEmpty)
+        for frame in frames {
+            let decoded = try #require(PopopxMeshPacket.decode(frame))
+            #expect(decoded.ttl == PopopxHardwareNodeProtocol.directTTL)
+            #expect(
+                decoded.decodedType == .pairingRequest
+                    || decoded.decodedType == .fragment
+            )
+        }
+    }
+
     @Test func handshakeRejectsWrongCodeExpiryAndTamper() throws {
         let node = try makeNodeIdentity()
         let phone = try makePhoneIdentity()
@@ -745,6 +776,17 @@ struct PopopxHardwareProvisioningTests {
         )
         #expect(built.provisionBytes == (try provision.encoded()))
         #expect(built.packetPayload.first == PopopxHardwarePairChannelKind.provision.rawValue)
+        #expect(built.packet.ttl == PopopxHardwareNodeProtocol.directTTL)
+        #expect(built.packet.ttl == 1)
+        let builtFrames = try PopopxHardwarePacketComposer.frames(
+            for: built.packet,
+            maxFrameBytes: 180
+        )
+        #expect(!builtFrames.isEmpty)
+        for frame in builtFrames {
+            let packet = try #require(PopopxMeshPacket.decode(frame))
+            #expect(packet.ttl == PopopxHardwareNodeProtocol.directTTL)
+        }
         let reply = try PopopxHardwarePairPayload.channelReply(from: built.packetPayload)
         #expect(reply.kind == .provision)
         let opened = try PopopxHardwarePairChannel.open(
@@ -774,6 +816,8 @@ struct PopopxHardwareProvisioningTests {
             friend: friend
         )
         #expect(built.packetPayload.first == PopopxHardwarePairChannelKind.provision.rawValue)
+        #expect(built.packet.ttl == PopopxHardwareNodeProtocol.directTTL)
+        #expect(built.packet.ttl == 1)
         #expect(!built.sealedBlob.contains(Data("smp.relay.invalid".utf8)))
         #expect(!built.sealedBlob.contains(encoded))
         let reply = try PopopxHardwarePairPayload.channelReply(from: built.packetPayload)
@@ -1217,6 +1261,8 @@ struct PopopxHardwareWireTests {
         )
         #expect(built.messageID.utf8.count == 32)
         #expect(built.packet.type == PopopxMeshMessageType.meshBridge.rawValue)
+        #expect(built.packet.ttl == PopopxHardwareNodeProtocol.defaultTTL)
+        #expect(built.packet.ttl == 5)
         #expect(built.packet.senderID == PopopxHardwarePacketComposer.senderID(for: phone))
         #expect(built.packet.recipientID == (try PopopxHardwarePacketComposer.peerID(forX25519PublicKey: node.x25519Public)))
         let request = try PopopxHardwareMeshBridgeRequest.decode(built.packet.payload)
@@ -1253,6 +1299,7 @@ struct PopopxHardwareWireTests {
             phone: phone,
             friend: friend
         )
+        #expect(built.packet.ttl == PopopxHardwareNodeProtocol.directTTL)
         let frames = try PopopxHardwarePacketComposer.frames(
             for: built.packet,
             maxFrameBytes: 180
@@ -1262,6 +1309,7 @@ struct PopopxHardwareWireTests {
             #expect(frame.count <= 180)
             let packet = try #require(PopopxMeshPacket.decode(frame))
             #expect(packet.type == PopopxMeshMessageType.fragment.rawValue)
+            #expect(packet.ttl == PopopxHardwareNodeProtocol.directTTL)
             #expect(packet.senderID == built.packet.senderID)
             #expect(packet.recipientID == built.packet.recipientID)
         }
@@ -1454,6 +1502,23 @@ struct PopopxHardwareWireTests {
         #expect(PopopxHardwareNodeProtocol.serviceUUID == "D3A6F5A1-2C4E-4B9A-8F7D-1E2C3B4A5960")
         #expect(PopopxHardwareNodeProtocol.characteristicUUID == "B7C1D4E2-5A6F-4B3C-9D8E-0F1A2B3C4D5E")
         #expect(PopopxHardwareNodeProtocol.peripheralName == "POPOPX-RELAY")
+        #expect(PopopxHardwareNodeProtocol.advertisedName == "POPOPX")
+        #expect(PopopxHardwareNodeProtocol.directTTL == 1)
+        #expect(PopopxHardwareNodeProtocol.defaultTTL == 5)
         #expect(PopopxHardwareNodeProtocol.nodeSenderID == Data("ESP32S3!".utf8))
+        #expect(PopopxHardwareNodeProtocol.isHardwareName("POPOPX-RELAY"))
+        #expect(PopopxHardwareNodeProtocol.isHardwareName("  popopx \n"))
+        #expect(!PopopxHardwareNodeProtocol.isHardwareName("Cabin Phone"))
+        #expect(!PopopxHardwareNodeProtocol.isHardwareName(""))
+        #expect(!PopopxHardwareNodeProtocol.isHardwareName(nil))
+    }
+
+    @Test func meshTransportSkipsHardwareNodeAdvertisements() {
+        #expect(PopopxBLETransport.isHardwareNodePeripheral(localName: "POPOPX", peripheralName: nil))
+        #expect(PopopxBLETransport.isHardwareNodePeripheral(localName: "popopx-relay", peripheralName: nil))
+        #expect(PopopxBLETransport.isHardwareNodePeripheral(localName: nil, peripheralName: "POPOPX-RELAY"))
+        #expect(PopopxBLETransport.isHardwareNodePeripheral(localName: "Cabin Phone", peripheralName: "POPOPX"))
+        #expect(!PopopxBLETransport.isHardwareNodePeripheral(localName: "Cabin Phone", peripheralName: nil))
+        #expect(!PopopxBLETransport.isHardwareNodePeripheral(localName: nil, peripheralName: nil))
     }
 }

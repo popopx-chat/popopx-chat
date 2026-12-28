@@ -240,6 +240,11 @@ private actor FakeHardwareNode {
         let rawPayload: Data
     }
 
+    struct InboundFrameRecord: Equatable, Sendable {
+        let type: UInt8?
+        let ttl: UInt8?
+    }
+
     let nodeIdentity: PopopxHardwarePairIdentity
     let phoneIdentity: PopopxHardwarePairIdentity
     let qr: PopopxHardwarePairQR
@@ -257,6 +262,7 @@ private actor FakeHardwareNode {
     private(set) var unexpectedTypes: [UInt8] = []
     private(set) var unexpectedSenders: [Data] = []
     private(set) var invalidFrameCount = 0
+    private(set) var receivedFrames: [InboundFrameRecord] = []
 
     private var tamperPairAck = false
     private var autoAckBridged = true
@@ -296,6 +302,13 @@ private actor FakeHardwareNode {
     func process(frames: [Data]) async throws -> [Data] {
         var outbound: [Data] = []
         for frame in frames {
+            if let packet = PopopxMeshPacket.decode(frame) {
+                receivedFrames.append(
+                    InboundFrameRecord(type: packet.type, ttl: packet.ttl)
+                )
+            } else {
+                receivedFrames.append(InboundFrameRecord(type: nil, ttl: nil))
+            }
             let outcome = await assembler.accept(
                 frame: frame,
                 now: Date(timeIntervalSince1970: Double(nowMs) / 1_000)
@@ -613,6 +626,7 @@ private final class FakeHardwareNodeLink: PopopxHardwareBLELink {
     private var frameCountStorage = 0
     private var writeCallCountStorage = 0
     private var scanCountStorage = 0
+    private var scanKnownIdentifiersStorage: [Set<String>] = []
     private var connectAttemptsStorage: [String] = []
 
     init(node: FakeHardwareNode, plan: FakeHardwareNodeLinkPlan) {
@@ -656,6 +670,12 @@ private final class FakeHardwareNodeLink: PopopxHardwareBLELink {
         return scanCountStorage
     }
 
+    var scanKnownIdentifiers: [Set<String>] {
+        lock.lock()
+        defer { lock.unlock() }
+        return scanKnownIdentifiersStorage
+    }
+
     var connectAttempts: [String] {
         lock.lock()
         defer { lock.unlock() }
@@ -686,8 +706,16 @@ private final class FakeHardwareNodeLink: PopopxHardwareBLELink {
     }
 
     func scanNearby(timeout: TimeInterval) async throws -> [PopopxHardwareNearbyPeripheral] {
+        try await scanNearby(timeout: timeout, knownPeripheralIdentifiers: [])
+    }
+
+    func scanNearby(
+        timeout: TimeInterval,
+        knownPeripheralIdentifiers: Set<String>
+    ) async throws -> [PopopxHardwareNearbyPeripheral] {
         lock.withLock {
             scanCountStorage += 1
+            scanKnownIdentifiersStorage.append(knownPeripheralIdentifiers)
         }
         if let error = plan.scanError {
             throw error
@@ -1591,6 +1619,15 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         let h = try HardwareHarness()
         _ = try await h.manager.pair(qr: h.qr, code: h.code)
         let link = try XCTUnwrap(h.factory.lastLink)
+        let pairFrames = await h.node.receivedFrames
+        XCTAssertFalse(pairFrames.isEmpty)
+        XCTAssertTrue(pairFrames.allSatisfy {
+            $0.ttl == PopopxHardwareNodeProtocol.directTTL
+        })
+        XCTAssertTrue(pairFrames.contains {
+            $0.type == PopopxMeshMessageType.pairingRequest.rawValue
+                || $0.type == PopopxMeshMessageType.fragment.rawValue
+        })
         let writesBefore = link.writeCallCount
         h.plan.emitDelayNanoseconds = 250_000_000
 
@@ -1617,6 +1654,16 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         let provisions = await h.node.receivedProvisions
         XCTAssertEqual(provisions.count, 1)
         XCTAssertEqual(link.writeCallCount - writesBefore, 1)
+        let allFrames = await h.node.receivedFrames
+        let provisionFrames = Array(allFrames.dropFirst(pairFrames.count))
+        XCTAssertFalse(provisionFrames.isEmpty)
+        XCTAssertTrue(provisionFrames.allSatisfy {
+            $0.ttl == PopopxHardwareNodeProtocol.directTTL
+        })
+        XCTAssertTrue(provisionFrames.contains {
+            $0.type == PopopxMeshMessageType.fragment.rawValue
+                || $0.type == PopopxMeshMessageType.pairingRequest.rawValue
+        })
         XCTAssertEqual(h.manager.provisionEntryState(forNodeID: "node-1"), .configured)
         let record = PopopxHardwareProvisionRecord(
             hasSMP: true,
@@ -1636,6 +1683,10 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         XCTAssertEqual(duplicateLink.writeCallCount - duplicateWritesBefore, 1)
         let duplicateProvisions = await duplicate.node.receivedProvisions
         XCTAssertEqual(duplicateProvisions.count, 1)
+        let duplicateFrames = await duplicate.node.receivedFrames
+        XCTAssertTrue(duplicateFrames.allSatisfy {
+            $0.ttl == PopopxHardwareNodeProtocol.directTTL
+        })
         XCTAssertEqual(duplicate.manager.provisionEntryState(forNodeID: "node-1"), .configured)
         XCTAssertEqual(duplicate.manager.provisionRecord(forContactId: duplicate.contactId), record)
     }
@@ -1648,6 +1699,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         let strongID = "33333333-3333-3333-3333-333333333333"
         let weakID = "22222222-2222-2222-2222-222222222222"
         let otherID = "44444444-4444-4444-4444-444444444444"
+        let serviceOnlyID = "55555555-5555-5555-5555-555555555555"
         let plan = FakeHardwareNodeLinkPlan()
         plan.directIdentifier = oldID
         let h = try HardwareHarness(plan: plan)
@@ -1663,8 +1715,14 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         plan.scanResults = [
             PopopxHardwareNearbyPeripheral(
                 identifier: weakID,
-                name: "weak",
+                name: "Cabin Phone",
                 rssi: -80,
+                serviceUUIDs: [PopopxHardwareNodeProtocol.serviceUUID]
+            ),
+            PopopxHardwareNearbyPeripheral(
+                identifier: serviceOnlyID,
+                name: nil,
+                rssi: -30,
                 serviceUUIDs: [PopopxHardwareNodeProtocol.serviceUUID]
             ),
             PopopxHardwareNearbyPeripheral(
@@ -1685,6 +1743,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         let link = try XCTUnwrap(h.factory.lastLink)
         XCTAssertTrue(link !== pairingLink)
         XCTAssertEqual(link.scanCount, 1)
+        XCTAssertEqual(link.scanKnownIdentifiers, [Set([oldID])])
         XCTAssertEqual(link.connectAttempts, [oldID, strongID])
         XCTAssertEqual(link.peripheralIdentifier, strongID)
         XCTAssertEqual(h.manager.connectionState, .connected(nodeID: "node-1"))
@@ -1747,6 +1806,12 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
                 name: "Other",
                 rssi: -10,
                 serviceUUIDs: ["0000180F-0000-1000-8000-00805F9B34FB"]
+            ),
+            PopopxHardwareNearbyPeripheral(
+                identifier: "55555555-5555-5555-5555-555555555555",
+                name: "Cabin Phone",
+                rssi: -5,
+                serviceUUIDs: [PopopxHardwareNodeProtocol.serviceUUID]
             )
         ]
         await assertHardwareError(.notFound) {
@@ -1758,6 +1823,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         XCTAssertEqual(decodeMeta(missing.store.friendMeta)["node-1"]?.peripheralIdentifier, oldID)
         let missingLink = try XCTUnwrap(missing.factory.lastLink)
         XCTAssertEqual(missingLink.scanCount, 1)
+        XCTAssertEqual(missingLink.scanKnownIdentifiers, [Set([oldID])])
         XCTAssertEqual(missingLink.connectAttempts, [oldID])
 
         let offPlan = FakeHardwareNodeLinkPlan()
@@ -1785,7 +1851,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
             nodeID: "node-1",
             candidate: PopopxHardwareNearbyPeripheral(
                 identifier: "a",
-                name: "POPOPX",
+                name: "  POPOPX\n",
                 rssi: -60
             )
         ))
@@ -1793,9 +1859,36 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
             nodeID: "node-1",
             candidate: PopopxHardwareNearbyPeripheral(
                 identifier: "a",
+                name: "POPOPX-RELAY",
+                rssi: -60,
+                serviceUUIDs: [PopopxHardwareNodeProtocol.serviceUUID.lowercased()]
+            )
+        ))
+        XCTAssertFalse(PopopxHardwareNodeManager.matchesFriendPeripheral(
+            nodeID: "node-1",
+            candidate: PopopxHardwareNearbyPeripheral(
+                identifier: "a",
                 name: "Unrelated",
                 rssi: -60,
                 serviceUUIDs: [PopopxHardwareNodeProtocol.serviceUUID.lowercased()]
+            )
+        ))
+        XCTAssertFalse(PopopxHardwareNodeManager.matchesFriendPeripheral(
+            nodeID: "node-1",
+            candidate: PopopxHardwareNearbyPeripheral(
+                identifier: "a",
+                name: "Cabin Phone",
+                rssi: -60,
+                serviceUUIDs: [PopopxHardwareNodeProtocol.serviceUUID]
+            )
+        ))
+        XCTAssertFalse(PopopxHardwareNodeManager.matchesFriendPeripheral(
+            nodeID: "node-1",
+            candidate: PopopxHardwareNearbyPeripheral(
+                identifier: "a",
+                name: "POPOPX-RELAY",
+                rssi: -60,
+                serviceUUIDs: ["0000180F-0000-1000-8000-00805F9B34FB"]
             )
         ))
         XCTAssertTrue(PopopxHardwareNodeManager.matchesFriendPeripheral(
@@ -1835,9 +1928,48 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
                 rssi: -60
             )
         ))
-        XCTAssertTrue(PopopxHardwareNodeManager.matchesFriendPeripheral(
+        XCTAssertFalse(PopopxHardwareNodeManager.matchesFriendPeripheral(
             nodeID: "node-1",
             candidate: PopopxHardwareNearbyPeripheral(identifier: "a", name: nil, rssi: -60)
+        ))
+        XCTAssertTrue(PopopxHardwareNodeManager.matchesFriendPeripheral(
+            nodeID: "node-1",
+            candidate: PopopxHardwareNearbyPeripheral(
+                identifier: "CACHED-ID",
+                name: "Cabin Phone",
+                rssi: -60,
+                serviceUUIDs: [PopopxHardwareNodeProtocol.serviceUUID]
+            ),
+            storedIdentifier: "cached-id"
+        ))
+        XCTAssertTrue(PopopxHardwareNodeManager.matchesFriendPeripheral(
+            nodeID: "node-1",
+            candidate: PopopxHardwareNearbyPeripheral(
+                identifier: "cached-id",
+                name: nil,
+                rssi: -60
+            ),
+            storedIdentifier: "  CACHED-ID "
+        ))
+        XCTAssertFalse(PopopxHardwareNodeManager.matchesFriendPeripheral(
+            nodeID: "node-1",
+            candidate: PopopxHardwareNearbyPeripheral(
+                identifier: "cached-id",
+                name: "Cabin Phone",
+                rssi: -60,
+                serviceUUIDs: ["0000180F-0000-1000-8000-00805F9B34FB"]
+            ),
+            storedIdentifier: "cached-id"
+        ))
+        XCTAssertFalse(PopopxHardwareNodeManager.matchesFriendPeripheral(
+            nodeID: "node-1",
+            candidate: PopopxHardwareNearbyPeripheral(
+                identifier: "other-id",
+                name: "Cabin Phone",
+                rssi: -60,
+                serviceUUIDs: [PopopxHardwareNodeProtocol.serviceUUID]
+            ),
+            storedIdentifier: "cached-id"
         ))
 
         let explicitLow = PopopxHardwareNearbyPeripheral(
@@ -1847,20 +1979,112 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
             nodeID: "node-1"
         )
         let strong = PopopxHardwareNearbyPeripheral(identifier: "b", name: nil, rssi: -40)
-        let storedSameRSSI = PopopxHardwareNearbyPeripheral(identifier: "c", name: nil, rssi: -40)
+        let storedWeak = PopopxHardwareNearbyPeripheral(identifier: "c", name: nil, rssi: -90)
         let weak = PopopxHardwareNearbyPeripheral(identifier: "a", name: nil, rssi: -70)
         let ordered = PopopxHardwareNodeManager.orderPeripheralCandidates(
-            [weak, storedSameRSSI, strong, explicitLow],
+            [weak, storedWeak, strong, explicitLow],
             nodeID: "node-1",
             storedIdentifier: "c"
         )
         XCTAssertEqual(ordered.map(\.identifier), ["d", "c", "b", "a"])
+        let tieA = PopopxHardwareNearbyPeripheral(identifier: "c", name: nil, rssi: -40)
+        let tieB = PopopxHardwareNearbyPeripheral(identifier: "b", name: nil, rssi: -40)
         let tieBroken = PopopxHardwareNodeManager.orderPeripheralCandidates(
-            [storedSameRSSI, strong],
+            [tieA, tieB],
             nodeID: "node-1",
             storedIdentifier: nil
         )
         XCTAssertEqual(tieBroken.map(\.identifier), ["b", "c"])
+    }
+
+    @MainActor
+    func testHardwareAdvertisementFilterSkipsCabinPhonesAndRequiresNameOrCachedIdentifier() {
+        let hardwareUUID = PopopxHardwareNodeProtocol.serviceUUID
+        let otherUUID = "0000180F-0000-1000-8000-00805F9B34FB"
+        XCTAssertFalse(PopopxHardwareBLECentralLink.matchesHardwareAdvertisement(
+            identifier: "cabin-service-only",
+            name: "Cabin Phone",
+            serviceUUIDs: [hardwareUUID],
+            knownPeripheralIdentifiers: []
+        ))
+        XCTAssertFalse(PopopxHardwareBLECentralLink.matchesHardwareAdvertisement(
+            identifier: "unnamed-service-only",
+            name: nil,
+            serviceUUIDs: [hardwareUUID],
+            knownPeripheralIdentifiers: []
+        ))
+        XCTAssertTrue(PopopxHardwareBLECentralLink.matchesHardwareAdvertisement(
+            identifier: "relay-name-only",
+            name: "POPOPX-RELAY",
+            serviceUUIDs: [],
+            knownPeripheralIdentifiers: []
+        ))
+        XCTAssertTrue(PopopxHardwareBLECentralLink.matchesHardwareAdvertisement(
+            identifier: "short-name-lowercase",
+            name: " popopx ",
+            serviceUUIDs: [hardwareUUID.lowercased()],
+            knownPeripheralIdentifiers: []
+        ))
+        XCTAssertFalse(PopopxHardwareBLECentralLink.matchesHardwareAdvertisement(
+            identifier: "named-other-service",
+            name: "POPOPX",
+            serviceUUIDs: [otherUUID],
+            knownPeripheralIdentifiers: []
+        ))
+        XCTAssertTrue(PopopxHardwareBLECentralLink.matchesHardwareAdvertisement(
+            identifier: "cached-service",
+            name: "Cabin Phone",
+            serviceUUIDs: [hardwareUUID],
+            knownPeripheralIdentifiers: ["CACHED-SERVICE"]
+        ))
+        XCTAssertTrue(PopopxHardwareBLECentralLink.matchesHardwareAdvertisement(
+            identifier: "cached-no-service",
+            name: nil,
+            serviceUUIDs: [],
+            knownPeripheralIdentifiers: ["cached-no-service"]
+        ))
+        XCTAssertFalse(PopopxHardwareBLECentralLink.matchesHardwareAdvertisement(
+            identifier: "cached-other-service",
+            name: nil,
+            serviceUUIDs: [otherUUID],
+            knownPeripheralIdentifiers: ["cached-other-service"]
+        ))
+        XCTAssertFalse(PopopxHardwareBLECentralLink.matchesHardwareAdvertisement(
+            identifier: "not-cached",
+            name: nil,
+            serviceUUIDs: [],
+            knownPeripheralIdentifiers: ["someone-else"]
+        ))
+    }
+
+    func testConnectCandidateOrderPrefersCachedIdentifierThenFullRelayNameThenRSSI() {
+        let staleShort = PopopxHardwareNearbyPeripheral(
+            identifier: "11111111-1111-1111-1111-111111111111",
+            name: "POPOPX",
+            rssi: -30
+        )
+        let freshRelay = PopopxHardwareNearbyPeripheral(
+            identifier: "22222222-2222-2222-2222-222222222222",
+            name: "POPOPX-RELAY",
+            rssi: -70
+        )
+        let weakRelay = PopopxHardwareNearbyPeripheral(
+            identifier: "33333333-3333-3333-3333-333333333333",
+            name: "popopx-relay",
+            rssi: -80
+        )
+        let ordered = PopopxHardwareBLECentralLink.orderConnectCandidates(
+            [staleShort, weakRelay, freshRelay],
+            preferredPeripheralID: nil
+        )
+        XCTAssertEqual(ordered.map(\.identifier), [freshRelay.identifier, weakRelay.identifier, staleShort.identifier])
+
+        let preferredID = UUID(uuidString: staleShort.identifier)
+        let pinned = PopopxHardwareBLECentralLink.orderConnectCandidates(
+            [freshRelay, staleShort],
+            preferredPeripheralID: preferredID
+        )
+        XCTAssertEqual(pinned.map(\.identifier), [staleShort.identifier, freshRelay.identifier])
     }
 
     // MARK: - Persistence, cold restore, display and unpair
@@ -1973,8 +2197,10 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         XCTAssertTrue(delivered)
         let ledgerEntries = decodeLedger(h.store.ledger)
         XCTAssertEqual(ledgerEntries.first(where: { $0.messageId == sentID })?.delivered, true)
-        XCTAssertEqual(recreated.chatItems.count, 2)
-        let updatedSent = try XCTUnwrap(recreated.chatItems.first)
+        restored.reattachChats()
+        let updatedChat = try XCTUnwrap(ChatModel.shared.getContactChat(h.contactId))
+        XCTAssertEqual(updatedChat.chatItems.count, 2)
+        let updatedSent = try XCTUnwrap(updatedChat.chatItems.first)
         XCTAssertEqual(updatedSent.meta.itemSharedMsgId, sentID)
         XCTAssertEqual(updatedSent.text, "persist me")
         XCTAssertEqual(updatedSent.meta.itemStatus, .sndRcvd(msgRcptStatus: .ok, sndProgress: .complete))

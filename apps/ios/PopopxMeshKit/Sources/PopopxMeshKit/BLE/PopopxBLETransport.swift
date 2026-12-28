@@ -58,6 +58,10 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     /// Handles kept from discovery, restoration and disconnection, so `connect(to:)` can redial a peer
     /// it has seen. CoreBluetooth will not accept a bare UUID in place of a `CBPeripheral`.
     private var dialablePeripherals: [UUID: CBPeripheral] = [:]
+    /// Hardware nodes restored while the app was away are disconnected on `.poweredOn`: the dedicated
+    /// hardware channel owns those peripherals, and CoreBluetooth will not carry a second link to the
+    /// same board from this process.
+    private var restoredHardwarePeripherals: [UUID: CBPeripheral] = [:]
     /// Centrals connected to us (peripheral role), keyed by their peripheral-role link id.
     private var centrals: [UUID: CBCentral] = [:]
     /// Peers whose advertised characteristic could not be subscribed to (missing CCCD / CBATTError
@@ -366,6 +370,7 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         dropAllLinks(error: nil)
         writeTargets.removeAll()
         dialablePeripherals.removeAll()
+        restoredHardwarePeripherals.removeAll()
         dialCooldownUntil.removeAll()
         characteristic = nil
 
@@ -722,6 +727,13 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         delegate?.bleTransport(self, didUpdateState: state)
     }
 
+    /// A hardware relay board reuses the Cabin service UUID. Its advertisement carries the short
+    /// `POPOPX` name and its scan response (or GAP name) carries `POPOPX-RELAY`.
+    static func isHardwareNodePeripheral(localName: String?, peripheralName: String?) -> Bool {
+        PopopxHardwareNodeProtocol.isHardwareName(localName)
+            || PopopxHardwareNodeProtocol.isHardwareName(peripheralName)
+    }
+
     /// Both roles share one radio, so the state the app is shown is the most limiting of the two
     /// managers'. `.poweredOn` only when both are up: a node that can scan but cannot be dialed is not
     /// a mesh member, and the banner should not claim otherwise.
@@ -747,6 +759,8 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         cancelTimers()
         dropAllLinks(error: PopopxBLETransportError.radioOff)
         writeTargets.removeAll()
+        dialablePeripherals.removeAll()
+        restoredHardwarePeripherals.removeAll()
         dialCooldownUntil.removeAll()
         characteristic = nil
     }
@@ -758,6 +772,13 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         publishState()
         switch central.state {
         case .poweredOn:
+            // A restored hardware-node link belongs to the dedicated hardware channel; release it
+            // before discovery so the board is free for that channel's own central.
+            for (restoredID, restoredPeripheral) in restoredHardwarePeripherals {
+                dialablePeripherals.removeValue(forKey: restoredID)
+                central.cancelPeripheralConnection(restoredPeripheral)
+            }
+            restoredHardwarePeripherals.removeAll()
             // A link restored as connected arrives without its `CBCharacteristic` objects — connected
             // but mute until this process reads the database again.
             if wantsToRun {
@@ -780,6 +801,13 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
     public func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
         let restored = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]) ?? []
         for peripheral in restored {
+            if Self.isHardwareNodePeripheral(
+                localName: nil,
+                peripheralName: peripheral.name
+            ) {
+                restoredHardwarePeripherals[peripheral.identifier] = peripheral
+                continue
+            }
             let linkID = centralLinkID(for: peripheral.identifier)
             peripheral.delegate = self
             dialablePeripherals[linkID] = peripheral
@@ -810,6 +838,12 @@ public final class PopopxBLETransport: NSObject, PopopxBLETransporting, CBCentra
         // that only partly match, and a dial spent on a stranger is a slot a neighbour did not get.
         guard ((advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []).contains(serviceUUID) else { return }
         guard (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? true else { return }
+        // Hardware relay boards reuse the Cabin service UUID but speak the hardware channel's protocol;
+        // letting the mesh dial them steals the single radio link the hardware central needs.
+        guard !Self.isHardwareNodePeripheral(
+            localName: advertisementData[CBAdvertisementDataLocalNameKey] as? String,
+            peripheralName: peripheral.name
+        ) else { return }
 
         let linkID = centralLinkID(for: peripheral.identifier)
         dialablePeripherals[linkID] = peripheral

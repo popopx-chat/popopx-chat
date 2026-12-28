@@ -268,6 +268,51 @@ func handshakeMsg1IsHeldThenFlushed() async throws {
     await bob.0.stop()
 }
 
+// MARK: - Engine: direct pairing control
+
+@Test("bare pairing control frames are never relayed or queued even with relay TTL left")
+func barePairingControlFramesAreNeverRelayed() async throws {
+    let (engine, transport, directory) = try await makeHeldEngine(nickname: "PairGate")
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let sender = Data(repeating: 0xCD, count: 8)
+    var frames: [Data] = []
+    for (typeIndex, type) in [PopopxMeshMessageType.pairingRequest, .pairingAck].enumerated() {
+        for (ttlIndex, ttl) in [UInt8(5), UInt8(1)].enumerated() {
+            let packet = PopopxMeshPacket(
+                type: type.rawValue,
+                ttl: ttl,
+                timestamp: 1_700_000_000_000 + UInt64(typeIndex * 10 + ttlIndex),
+                senderID: sender,
+                recipientID: nil,
+                payload: Data("PXH1gate".utf8)
+            )
+            frames.append(try #require(packet.encoded(padded: false)))
+        }
+    }
+    for frame in frames {
+        engine.bleTransport(transport, didReceive: frame, from: UUID())
+    }
+    let relayedBeforeLink = await held(timeout: 0.3) { !transport.frames.isEmpty }
+    #expect(!relayedBeforeLink)
+    #expect(transport.frames.isEmpty)
+
+    let link = transport.openWritableLink()
+    engine.bleTransport(transport, didBecomeWritable: link)
+    let leakedAfterLink = await held(timeout: 0.3) { !transport.frames.isEmpty }
+    #expect(!leakedAfterLink, "pairing frames must not sit in the pending-forward queue")
+    #expect(transport.frames.isEmpty)
+
+    try await engine.sendBroadcast(text: "live after pairing")
+    let live = await held { transport.packets(of: .message).count == 1 }
+    #expect(live)
+    #expect(transport.packets.allSatisfy {
+        $0.decodedType != .pairingRequest && $0.decodedType != .pairingAck
+    })
+
+    await engine.stop()
+}
+
 // MARK: - Engine: mixed link budgets
 
 @Test("a large send fragments for the largest writable link, not the smallest link's budget")

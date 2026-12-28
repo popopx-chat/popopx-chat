@@ -1747,6 +1747,12 @@ public actor PopopxMeshEngine {
             )
             return false
         }
+        if let type = packet.decodedType, type == .pairingRequest || type == .pairingAck {
+            PopopxMeshLog.route.notice(
+                "PopopxMeshEngine 🚫 direct pairing type=\(type.rawValue, privacy: .public) not forwarded"
+            )
+            return false
+        }
         var forwarded = packet
         forwarded.ttl = packet.ttl - 1
         PopopxMeshLog.route.notice(

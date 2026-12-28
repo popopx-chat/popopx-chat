@@ -21,9 +21,18 @@ public enum PopopxHardwareNodeProtocol {
     public static let advertisedName = "POPOPX"
     public static let nodeSenderID = Data("ESP32S3!".utf8)
     public static let defaultTTL: UInt8 = 5
+    public static let directTTL: UInt8 = 1
     public static let firmwareMTU = 180
     public static let maxJSONBytes = 8448
     public static let minATTFrameBytes = 44
+
+    public static func isHardwareName(_ name: String?) -> Bool {
+        guard let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty
+        else { return false }
+        return trimmed.caseInsensitiveCompare(peripheralName) == .orderedSame
+            || trimmed.caseInsensitiveCompare(advertisedName) == .orderedSame
+    }
 }
 
 // MARK: - Packet composition
@@ -47,7 +56,7 @@ public enum PopopxHardwarePacketComposer {
         phone: PopopxHardwarePairIdentity,
         nodeX25519PublicKey: Data,
         timestampMs: UInt64 = PopopxMeshPacket.nowMillis,
-        ttl: UInt8 = PopopxHardwareNodeProtocol.defaultTTL
+        ttl: UInt8 = PopopxHardwareNodeProtocol.directTTL
     ) throws -> PopopxMeshPacket {
         guard !payload.isEmpty, payload.count <= 4158 else {
             throw PopopxHardwareError.format

@@ -48,6 +48,10 @@ protocol PopopxHardwareBLELink: AnyObject {
     var onEvent: ((PopopxHardwareBLEEvent) -> Void)? { get set }
     func connect(preferredPeripheralID: UUID?, timeout: TimeInterval) async throws
     func scanNearby(timeout: TimeInterval) async throws -> [PopopxHardwareNearbyPeripheral]
+    func scanNearby(
+        timeout: TimeInterval,
+        knownPeripheralIdentifiers: Set<String>
+    ) async throws -> [PopopxHardwareNearbyPeripheral]
     func writeFrames(_ frames: [Data], timeout: TimeInterval) async throws
     func disconnect()
 }
@@ -55,6 +59,13 @@ protocol PopopxHardwareBLELink: AnyObject {
 extension PopopxHardwareBLELink {
     func scanNearby(timeout: TimeInterval) async throws -> [PopopxHardwareNearbyPeripheral] {
         []
+    }
+
+    func scanNearby(
+        timeout: TimeInterval,
+        knownPeripheralIdentifiers: Set<String>
+    ) async throws -> [PopopxHardwareNearbyPeripheral] {
+        try await scanNearby(timeout: timeout)
     }
 }
 
@@ -77,8 +88,14 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
     private var connectPreferredPeripheralID: UUID?
     private var nearbyScanContinuation: CheckedContinuation<[PopopxHardwareNearbyPeripheral], Error>?
     private var nearbyScanTimeoutItem: DispatchWorkItem?
+    private var nearbyScanSettleItem: DispatchWorkItem?
+    private var nearbyScanKnownPeripheralIdentifiers: Set<String> = []
     private var nearbyScanResults: [String: PopopxHardwareNearbyPeripheral] = [:]
+    private var connectScanResults: [String: PopopxHardwareNearbyPeripheral] = [:]
+    private var connectScanSettleItem: DispatchWorkItem?
     private var discoveredPeripherals: [String: CBPeripheral] = [:]
+    private static let hardwareCandidateSettleDelay: TimeInterval = 0.3
+    private static let connectCandidateSettleDelay: TimeInterval = 0.5
 
     private struct PendingWrite {
         let frames: [Data]
@@ -148,6 +165,7 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
                 self.manualDisconnect = false
                 self.connectPreferredPeripheralID = preferredPeripheralID
                 self.connectContinuation = continuation
+                self.resetConnectScanSelection()
                 self.ensureCentral()
                 let work = DispatchWorkItem { [weak self] in
                     guard let self, self.connectContinuation != nil else { return }
@@ -165,6 +183,13 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
     private var manualDisconnect = false
 
     func scanNearby(timeout: TimeInterval) async throws -> [PopopxHardwareNearbyPeripheral] {
+        try await scanNearby(timeout: timeout, knownPeripheralIdentifiers: [])
+    }
+
+    func scanNearby(
+        timeout: TimeInterval,
+        knownPeripheralIdentifiers: Set<String>
+    ) async throws -> [PopopxHardwareNearbyPeripheral] {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[PopopxHardwareNearbyPeripheral], Error>) in
             queue.async { [weak self] in
                 guard let self else {
@@ -178,6 +203,11 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
                 self.manualDisconnect = false
                 self.nearbyScanResults = [:]
                 self.discoveredPeripherals = [:]
+                self.nearbyScanSettleItem?.cancel()
+                self.nearbyScanSettleItem = nil
+                self.nearbyScanKnownPeripheralIdentifiers = Self.normalizedIdentifiers(
+                    knownPeripheralIdentifiers
+                )
                 self.nearbyScanContinuation = continuation
                 self.ensureCentral()
                 let work = DispatchWorkItem { [weak self] in
@@ -244,6 +274,9 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
         guard let continuation = nearbyScanContinuation else { return }
         nearbyScanTimeoutItem?.cancel()
         nearbyScanTimeoutItem = nil
+        nearbyScanSettleItem?.cancel()
+        nearbyScanSettleItem = nil
+        nearbyScanKnownPeripheralIdentifiers = []
         stopNearbyScanIfNeeded()
         nearbyScanContinuation = nil
         let results = nearbyScanResults.values.sorted { lhs, rhs in
@@ -258,10 +291,33 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
         guard let continuation = nearbyScanContinuation else { return }
         nearbyScanTimeoutItem?.cancel()
         nearbyScanTimeoutItem = nil
+        nearbyScanSettleItem?.cancel()
+        nearbyScanSettleItem = nil
+        nearbyScanKnownPeripheralIdentifiers = []
         stopNearbyScanIfNeeded()
         nearbyScanContinuation = nil
         nearbyScanResults = [:]
         continuation.resume(throwing: error)
+    }
+
+    private func scheduleNearbyScanSettleIfNeeded() {
+        guard nearbyScanContinuation != nil, nearbyScanSettleItem == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.finishNearbyScanWithResults()
+        }
+        nearbyScanSettleItem = work
+        queue.asyncAfter(
+            deadline: .now() + Self.hardwareCandidateSettleDelay,
+            execute: work
+        )
+    }
+
+    private static func normalizedIdentifiers(_ identifiers: Set<String>) -> Set<String> {
+        Set(
+            identifiers
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
     }
 
     private func stopNearbyScanIfNeeded() {
@@ -283,6 +339,7 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
                 return
             }
         }
+        resetConnectScanSelection()
         isScanning = true
         central.scanForPeripherals(
             withServices: nil,
@@ -290,8 +347,71 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
         )
     }
 
+    private func resetConnectScanSelection() {
+        connectScanSettleItem?.cancel()
+        connectScanSettleItem = nil
+        connectScanResults = [:]
+    }
+
+    private func scheduleConnectScanSettleIfNeeded() {
+        guard connectContinuation != nil, peripheral == nil, connectScanSettleItem == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.finishConnectScanSelection()
+        }
+        connectScanSettleItem = work
+        queue.asyncAfter(deadline: .now() + Self.connectCandidateSettleDelay, execute: work)
+    }
+
+    private func finishConnectScanSelection() {
+        connectScanSettleItem?.cancel()
+        connectScanSettleItem = nil
+        guard connectContinuation != nil, peripheral == nil else { return }
+        let ordered = Self.orderConnectCandidates(
+            Array(connectScanResults.values),
+            preferredPeripheralID: connectPreferredPeripheralID
+        )
+        guard let best = ordered.first,
+              let target = discoveredPeripherals[best.identifier]
+        else { return }
+        connectPeripheral(target)
+    }
+
+    static func orderConnectCandidates(
+        _ candidates: [PopopxHardwareNearbyPeripheral],
+        preferredPeripheralID: UUID?
+    ) -> [PopopxHardwareNearbyPeripheral] {
+        let preferred = preferredPeripheralID?.uuidString.lowercased() ?? ""
+        return candidates.sorted { lhs, rhs in
+            let lhsPreferred = !preferred.isEmpty && lhs.identifier.lowercased() == preferred
+            let rhsPreferred = !preferred.isEmpty && rhs.identifier.lowercased() == preferred
+            if lhsPreferred != rhsPreferred { return lhsPreferred }
+            let lhsRelay = isFullRelayName(lhs.name)
+            let rhsRelay = isFullRelayName(rhs.name)
+            if lhsRelay != rhsRelay { return lhsRelay }
+            if lhs.rssi != rhs.rssi { return lhs.rssi > rhs.rssi }
+            return lhs.identifier.lowercased() < rhs.identifier.lowercased()
+        }
+    }
+
+    private static func isFullRelayName(_ name: String?) -> Bool {
+        guard let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty
+        else { return false }
+        return trimmed.caseInsensitiveCompare(PopopxHardwareNodeProtocol.peripheralName) == .orderedSame
+    }
+
+    private static func mergedHardwareName(
+        reported: String?,
+        previous: String?
+    ) -> String? {
+        if isFullRelayName(reported) { return reported }
+        if isFullRelayName(previous) { return previous }
+        return reported ?? previous
+    }
+
     private func connectPeripheral(_ target: CBPeripheral) {
         stopScanIfNeeded()
+        resetConnectScanSelection()
         if nearbyScanContinuation != nil {
             failNearbyScan(PopopxHardwareNodeError.cancelled)
         }
@@ -309,6 +429,7 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
 
     private func failConnect(_ error: PopopxHardwareNodeError) {
         stopScanIfNeeded()
+        resetConnectScanSelection()
         connectTimeoutItem?.cancel()
         connectTimeoutItem = nil
         let continuation = connectContinuation
@@ -469,9 +590,13 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
             guard let self else { return }
             self.manualDisconnect = true
             self.stopScanIfNeeded()
+            self.resetConnectScanSelection()
             self.stopNearbyScanIfNeeded()
             self.nearbyScanTimeoutItem?.cancel()
             self.nearbyScanTimeoutItem = nil
+            self.nearbyScanSettleItem?.cancel()
+            self.nearbyScanSettleItem = nil
+            self.nearbyScanKnownPeripheralIdentifiers = []
             let nearbyCont = self.nearbyScanContinuation
             self.nearbyScanContinuation = nil
             self.nearbyScanResults = [:]
@@ -499,6 +624,7 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
     private func handleUnexpectedDisconnect(_ peripheral: CBPeripheral) {
         guard self.peripheral === peripheral else { return }
         stopScanIfNeeded()
+        resetConnectScanSelection()
         connectTimeoutItem?.cancel()
         connectTimeoutItem = nil
         let shouldEmit = hasEverConnected && !manualDisconnect
@@ -542,48 +668,90 @@ extension PopopxHardwareBLECentralLink: CBCentralManagerDelegate {
         rssi RSSI: NSNumber
     ) {
         let advertised = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-        let name = advertised ?? peripheral.name
+        let reportedName = advertised ?? peripheral.name
         let services = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]) ?? []
         let serviceUUIDs = services.map(\.uuidString)
-        let hasService = services.contains {
-            $0.uuidString.caseInsensitiveCompare(PopopxHardwareNodeProtocol.serviceUUID) == .orderedSame
-        }
-        let matchesName = name.map(Self.matchesHardwareName) ?? false
+        let identifier = peripheral.identifier.uuidString
+        let rssi = RSSI.intValue
 
         if nearbyScanContinuation != nil, connectContinuation == nil, !isReady {
-            guard hasService || matchesName else { return }
-            let identifier = peripheral.identifier.uuidString
+            let previous = nearbyScanResults[identifier]
+            let candidateName = reportedName ?? previous?.name
+            let candidateServices = serviceUUIDs.isEmpty
+                ? (previous?.serviceUUIDs ?? [])
+                : serviceUUIDs
+            let candidateRSSI = max(rssi, previous?.rssi ?? rssi)
+            guard Self.matchesHardwareAdvertisement(
+                identifier: identifier,
+                name: candidateName,
+                serviceUUIDs: candidateServices,
+                knownPeripheralIdentifiers: nearbyScanKnownPeripheralIdentifiers
+            ) else { return }
             discoveredPeripherals[identifier] = peripheral
-            let rssi = RSSI.intValue
-            if let previous = nearbyScanResults[identifier] {
-                guard rssi >= previous.rssi else { return }
-                nearbyScanResults[identifier] = PopopxHardwareNearbyPeripheral(
-                    identifier: identifier,
-                    name: name ?? previous.name,
-                    rssi: rssi,
-                    serviceUUIDs: serviceUUIDs.isEmpty ? previous.serviceUUIDs : serviceUUIDs,
-                    nodeID: previous.nodeID
-                )
-            } else {
-                nearbyScanResults[identifier] = PopopxHardwareNearbyPeripheral(
-                    identifier: identifier,
-                    name: name,
-                    rssi: rssi,
-                    serviceUUIDs: serviceUUIDs,
-                    nodeID: nil
-                )
-            }
+            nearbyScanResults[identifier] = PopopxHardwareNearbyPeripheral(
+                identifier: identifier,
+                name: candidateName,
+                rssi: candidateRSSI,
+                serviceUUIDs: candidateServices,
+                nodeID: previous?.nodeID
+            )
+            scheduleNearbyScanSettleIfNeeded()
             return
         }
 
         guard connectContinuation != nil, !isReady, self.peripheral == nil else { return }
-        guard hasService || matchesName else { return }
-        connectPeripheral(peripheral)
+        let known = connectPreferredPeripheralID.map { Set([$0.uuidString]) } ?? []
+        let previous = connectScanResults[identifier]
+        let candidateName = Self.mergedHardwareName(
+            reported: reportedName,
+            previous: previous?.name
+        )
+        let candidateServices = serviceUUIDs.isEmpty
+            ? (previous?.serviceUUIDs ?? [])
+            : serviceUUIDs
+        let candidateRSSI = max(rssi, previous?.rssi ?? rssi)
+        guard Self.matchesHardwareAdvertisement(
+            identifier: identifier,
+            name: candidateName,
+            serviceUUIDs: candidateServices,
+            knownPeripheralIdentifiers: known
+        ) else { return }
+        discoveredPeripherals[identifier] = peripheral
+        connectScanResults[identifier] = PopopxHardwareNearbyPeripheral(
+            identifier: identifier,
+            name: candidateName,
+            rssi: candidateRSSI,
+            serviceUUIDs: candidateServices,
+            nodeID: previous?.nodeID
+        )
+        if let preferred = connectPreferredPeripheralID,
+           identifier.caseInsensitiveCompare(preferred.uuidString) == .orderedSame {
+            connectPeripheral(peripheral)
+            return
+        }
+        scheduleConnectScanSettleIfNeeded()
     }
 
-    private static func matchesHardwareName(_ name: String) -> Bool {
-        name.caseInsensitiveCompare(PopopxHardwareNodeProtocol.peripheralName) == .orderedSame
-            || name.caseInsensitiveCompare(PopopxHardwareNodeProtocol.advertisedName) == .orderedSame
+    static func matchesHardwareAdvertisement(
+        identifier: String,
+        name: String?,
+        serviceUUIDs: [String],
+        knownPeripheralIdentifiers: Set<String>
+    ) -> Bool {
+        let trimmedIdentifier = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let known = !trimmedIdentifier.isEmpty && knownPeripheralIdentifiers.contains {
+            let trimmed = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !trimmed.isEmpty
+                && trimmed.caseInsensitiveCompare(trimmedIdentifier) == .orderedSame
+        }
+        guard PopopxHardwareNodeProtocol.isHardwareName(name) || known else { return false }
+        let normalizedServices = serviceUUIDs
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if normalizedServices.isEmpty { return true }
+        return normalizedServices.contains {
+            $0.caseInsensitiveCompare(PopopxHardwareNodeProtocol.serviceUUID) == .orderedSame
+        }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {

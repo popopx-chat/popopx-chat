@@ -433,7 +433,8 @@ final class PopopxHardwareNodeManager: ObservableObject {
                 payload: hello.packet,
                 phone: phone,
                 nodeX25519PublicKey: qr.nodeX25519Public,
-                timestampMs: now
+                timestampMs: now,
+                ttl: PopopxHardwareNodeProtocol.directTTL
             )
             let preferred = existing?.peripheralIdentifier.flatMap { UUID(uuidString: $0) }
             let link = try await openLink(nodeID: qr.nodeID, preferredPeripheralID: preferred)
@@ -1085,12 +1086,22 @@ final class PopopxHardwareNodeManager: ObservableObject {
             guard Self.shouldScanFallback(after: directError) else { throw directError }
             let scanned: [PopopxHardwareNearbyPeripheral]
             do {
-                scanned = try await link.scanNearby(timeout: Self.fallbackScanTimeout)
+                let knownIdentifiers = Set(
+                    [preferredPeripheralID?.uuidString].compactMap { $0 }
+                )
+                scanned = try await link.scanNearby(
+                    timeout: Self.fallbackScanTimeout,
+                    knownPeripheralIdentifiers: knownIdentifiers
+                )
             } catch {
                 throw directError
             }
             let matching = scanned.filter {
-                Self.matchesFriendPeripheral(nodeID: nodeID, candidate: $0)
+                Self.matchesFriendPeripheral(
+                    nodeID: nodeID,
+                    candidate: $0,
+                    storedIdentifier: preferredPeripheralID?.uuidString
+                )
             }
             let ordered = Self.orderPeripheralCandidates(
                 matching,
@@ -1137,7 +1148,8 @@ final class PopopxHardwareNodeManager: ObservableObject {
 
     static func matchesFriendPeripheral(
         nodeID: String,
-        candidate: PopopxHardwareNearbyPeripheral
+        candidate: PopopxHardwareNearbyPeripheral,
+        storedIdentifier: String? = nil
     ) -> Bool {
         let normalizedNodeID = nodeID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedNodeID.isEmpty else { return false }
@@ -1145,19 +1157,19 @@ final class PopopxHardwareNodeManager: ObservableObject {
         if !candidateNodeID.isEmpty {
             return candidateNodeID == normalizedNodeID
         }
-        let hasUUID = candidate.serviceUUIDs.contains {
-            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hardwareName = PopopxHardwareNodeProtocol.isHardwareName(candidate.name)
+        let cachedIdentifier = storedIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cachedMatch = !cachedIdentifier.isEmpty
+            && candidate.identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+                .caseInsensitiveCompare(cachedIdentifier) == .orderedSame
+        guard hardwareName || cachedMatch else { return false }
+        let services = candidate.serviceUUIDs
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if services.isEmpty { return true }
+        return services.contains {
+            $0.caseInsensitiveCompare(PopopxHardwareNodeProtocol.serviceUUID) == .orderedSame
         }
-        let name = candidate.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !hasUUID && name.isEmpty { return true }
-        if candidate.serviceUUIDs.contains(where: {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                .caseInsensitiveCompare(PopopxHardwareNodeProtocol.serviceUUID) == .orderedSame
-        }) {
-            return true
-        }
-        return name.caseInsensitiveCompare(PopopxHardwareNodeProtocol.peripheralName) == .orderedSame
-            || name.caseInsensitiveCompare(PopopxHardwareNodeProtocol.advertisedName) == .orderedSame
     }
 
     static func orderPeripheralCandidates(
@@ -1166,17 +1178,19 @@ final class PopopxHardwareNodeManager: ObservableObject {
         storedIdentifier: String?
     ) -> [PopopxHardwareNearbyPeripheral] {
         let normalizedNodeID = nodeID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stored = storedIdentifier?.lowercased()
+        let stored = storedIdentifier?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
         return candidates.sorted { lhs, rhs in
             let lhsNodeID = lhs.nodeID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let rhsNodeID = rhs.nodeID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let lhsExplicit = !normalizedNodeID.isEmpty && lhsNodeID == normalizedNodeID
             let rhsExplicit = !normalizedNodeID.isEmpty && rhsNodeID == normalizedNodeID
             if lhsExplicit != rhsExplicit { return lhsExplicit }
-            if lhs.rssi != rhs.rssi { return lhs.rssi > rhs.rssi }
-            let lhsStored = stored != nil && lhs.identifier.lowercased() == stored
-            let rhsStored = stored != nil && rhs.identifier.lowercased() == stored
+            let lhsStored = !stored.isEmpty && lhs.identifier.lowercased() == stored
+            let rhsStored = !stored.isEmpty && rhs.identifier.lowercased() == stored
             if lhsStored != rhsStored { return lhsStored }
+            if lhs.rssi != rhs.rssi { return lhs.rssi > rhs.rssi }
             return lhs.identifier.lowercased() < rhs.identifier.lowercased()
         }
     }
