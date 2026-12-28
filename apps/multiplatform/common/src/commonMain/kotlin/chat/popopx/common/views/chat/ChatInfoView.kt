@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.*
 import chat.popopx.common.hardware.PopopxHardwareRuntime
 import chat.popopx.common.model.*
 import chat.popopx.common.views.hardware.PopopxHardwareProvisionDialog
+import chat.popopx.common.views.hardware.popopxHardwareProvisionEntryLabel
+import chat.popopx.common.views.hardware.popopxHardwareProvisionEntryState
 import chat.popopx.common.invite.popopxSharedLink
 import chat.popopx.common.model.ChatController.appPrefs
 import chat.popopx.common.model.ChatModel.controller
@@ -554,6 +556,7 @@ fun ChatInfoLayout(
   val scope = rememberCoroutineScope()
   val hardwareRuntime = remember { PopopxHardwareRuntime.shared }
   val hardwareFriends by hardwareRuntime.friends.collectAsState()
+  val hardwareProvisionedNodeIds by hardwareRuntime.provisionedNodeIds.collectAsState()
   val hardwareFriend = remember(contact.contactId, hardwareFriends) {
     hardwareRuntime.friendForContact(contact.contactId)
   }
@@ -635,6 +638,12 @@ fun ChatInfoLayout(
 
     val hwFriend = hardwareFriend
     if (hwFriend != null) {
+      val entryState = popopxHardwareProvisionEntryState(
+        nodeId = hwFriend.nodeId,
+        provisionedNodeIds = hardwareProvisionedNodeIds,
+        relayConfiguredAtMs = hwFriend.relayConfiguredAtMs,
+        runtimeProvisioned = hardwareRuntime.isProvisioned(hwFriend.nodeId),
+      )
       SectionView(stringResource(MR.strings.popopx_hardware_details_section)) {
         InfoRow(
           stringResource(MR.strings.popopx_hardware_details_node_id),
@@ -642,7 +651,7 @@ fun ChatInfoLayout(
         )
         SettingsActionItem(
           painterResource(MR.images.ic_lock),
-          stringResource(MR.strings.popopx_hardware_provision_entry),
+          stringResource(popopxHardwareProvisionEntryLabel(entryState)),
           click = { showHardwareProvision = true },
         )
       }

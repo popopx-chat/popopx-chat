@@ -14,6 +14,9 @@ import chat.popopx.common.hardware.PopopxHardwareProvisionMapping
 import chat.popopx.common.hardware.PopopxHardwareProvisionResult
 import chat.popopx.common.hardware.PopopxHardwareRuntime
 import chat.popopx.common.hardware.PopopxHardwareStore
+import chat.popopx.common.views.hardware.PopopxHardwareProvisionEntryState
+import chat.popopx.common.views.hardware.popopxHardwareProvisionDialogConfigured
+import chat.popopx.common.views.hardware.popopxHardwareProvisionEntryState
 import chat.popopx.common.mesh.PopopxBridgeIncomingChats
 import chat.popopx.common.mesh.PopopxMeshSecretStoring
 import chat.popopx.common.mesh.PopopxOfflineMessaging
@@ -1107,6 +1110,79 @@ class PopopxHardwareRuntimeTest {
       assertTrue(resyncRecord.plaintext.decodeToString().startsWith("PPV1"))
       val resyncQueue = assertNotNull(resyncRecord.provision.smp).queueId
       assertTrue(firstQueue != resyncQueue, "each one-tap provisioning must mint fresh node queues")
+      assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+    }
+  }
+
+  @Test
+  fun outerProvisionEntryStateUpdatesAfterOneTapSuccessDialogCloseAndColdStart() {
+    val active = PopopxHardwareActiveRelayConfig(
+      smpServers = listOf("smp://entry-state.example:5223"),
+      xftpServers = listOf("xftp://entry-state-files.example"),
+    )
+    runFixture(activeRelayProvider = { active }) {
+      val paired = pair()
+      assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")
+      val nodeId = node.nodeId
+      fun outerState(
+        provisionedIds: Set<String>,
+        relayConfiguredAtMs: Long?,
+        runtimeProvisioned: Boolean,
+      ) = popopxHardwareProvisionEntryState(
+        nodeId = nodeId,
+        provisionedNodeIds = provisionedIds,
+        relayConfiguredAtMs = relayConfiguredAtMs,
+        runtimeProvisioned = runtimeProvisioned,
+      )
+
+      val before = outerState(
+        runtime.provisionedNodeIds.value,
+        store.friend(nodeId)?.relayConfiguredAtMs,
+        runtime.isProvisioned(nodeId),
+      )
+      assertEquals(PopopxHardwareProvisionEntryState.NotConfigured, before)
+      assertFalse(popopxHardwareProvisionDialogConfigured(before, succeeded = false))
+
+      val result = runtime.provisionOneTap(nodeId)
+      assertEquals(PopopxHardwareProvisionResult.Success, result)
+
+      val afterDialogSuccess = outerState(
+        runtime.provisionedNodeIds.value,
+        store.friend(nodeId)?.relayConfiguredAtMs,
+        runtime.isProvisioned(nodeId),
+      )
+      assertEquals(PopopxHardwareProvisionEntryState.Configured, afterDialogSuccess)
+      assertTrue(popopxHardwareProvisionDialogConfigured(afterDialogSuccess, succeeded = true))
+
+      val afterDialogClose = outerState(
+        runtime.provisionedNodeIds.value,
+        store.friend(nodeId)?.relayConfiguredAtMs,
+        runtime.isProvisioned(nodeId),
+      )
+      assertEquals(PopopxHardwareProvisionEntryState.Configured, afterDialogClose)
+
+      val secondScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+      try {
+        val secondRuntime = PopopxHardwareRuntime(
+          store = store,
+          offlineQueue = PopopxOfflineQueue.inMemory(),
+          syntheticStore = syntheticStore,
+          scope = secondScope,
+          activeRelayProvider = PopopxHardwareActiveRelayProvider {
+            PopopxHardwareActiveRelayConfig(smpServers = emptyList(), xftpServers = emptyList())
+          },
+        )
+        secondRuntime.start()
+        val coldStart = outerState(
+          secondRuntime.provisionedNodeIds.value,
+          store.friend(nodeId)?.relayConfiguredAtMs,
+          secondRuntime.isProvisioned(nodeId),
+        )
+        assertEquals(PopopxHardwareProvisionEntryState.Configured, coldStart)
+        secondRuntime.disconnect()
+      } finally {
+        secondScope.cancel()
+      }
       assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
     }
   }

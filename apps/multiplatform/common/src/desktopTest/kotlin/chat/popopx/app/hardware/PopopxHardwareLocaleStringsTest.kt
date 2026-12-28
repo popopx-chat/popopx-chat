@@ -80,6 +80,46 @@ class PopopxHardwareLocaleStringsTest {
   }
 
   @Test
+  fun allFortyOneLocalesCarryConfiguredProvisionEntryCopyWithoutSchemes() {
+    val dir = repoDir("common/src/commonMain/moko-resources")
+    val localeDirs = dir.listFiles()
+      ?.filter { it.isDirectory && File(it, "strings.xml").isFile }
+      ?.sortedBy { it.name }
+      .orEmpty()
+    assertEquals(41, localeDirs.size, "Configured entry copy must be present in all 41 locales")
+    for (locale in localeDirs) {
+      val xml = File(dir, "${locale.name}/strings.xml").readText()
+      val copy = assertNotNull(
+        hardwareStrings(xml)["popopx_hardware_provision_success"],
+        "${locale.name} missing configured provision entry copy",
+      )
+      assertTrue(copy.isNotBlank(), "${locale.name} configured entry copy is blank")
+      assertTrue(copy.startsWith("✓"), "${locale.name} configured entry copy lacks success marker: $copy")
+      assertTrue(
+        !copy.contains("smp://", ignoreCase = true) &&
+          !copy.contains("xftp://", ignoreCase = true) &&
+          !copy.contains("SMP / XFTP", ignoreCase = true),
+        "${locale.name} configured entry copy exposes scheme/manual wording: $copy",
+      )
+    }
+  }
+
+  @Test
+  fun chatInfoEntryRowUsesSharedProvisionStateAndConfiguredLabel() {
+    val chatInfo = File(
+      repoDir("common/src/commonMain/kotlin/chat/popopx/common/views/chat"),
+      "ChatInfoView.kt",
+    ).readText()
+    val section = chatInfo
+      .substringAfter("val hwFriend = hardwareFriend")
+      .substringBefore("SectionView(stringResource(MR.strings.chat_summary_section_title))")
+    assertTrue("hardwareRuntime.provisionedNodeIds.collectAsState()" in chatInfo)
+    assertTrue("popopxHardwareProvisionEntryState(" in section)
+    assertTrue("stringResource(popopxHardwareProvisionEntryLabel(entryState))" in section)
+    assertFalse("stringResource(MR.strings.popopx_hardware_provision_entry)" in section)
+  }
+
+  @Test
   fun zhCnCarriesTheExactHardwarePairingProvisioningAndErrorCopy() {
     val xml = File(repoDir("common/src/commonMain/moko-resources"), "zh-rCN/strings.xml").readText()
     val zh = hardwareStrings(xml)

@@ -326,7 +326,13 @@ fun PopopxHardwareProvisionDialog(friend: PopopxHardwareFriendRecord, onDismiss:
   var error by remember(friend.nodeId) { mutableStateOf<PopopxHardwareFailureReason?>(null) }
   var succeeded by remember(friend.nodeId) { mutableStateOf(false) }
   val scroll = rememberScrollState()
-  val configured = succeeded || friend.nodeId in provisionedIds || runtime.isProvisioned(friend.nodeId)
+  val entryState = popopxHardwareProvisionEntryState(
+    nodeId = friend.nodeId,
+    provisionedNodeIds = provisionedIds,
+    relayConfiguredAtMs = friend.relayConfiguredAtMs,
+    runtimeProvisioned = runtime.isProvisioned(friend.nodeId),
+  )
+  val configured = popopxHardwareProvisionDialogConfigured(entryState, succeeded)
 
   LiquidGlassDialog(onDismissRequest = { if (!busy) onDismiss() }) {
     Column(
