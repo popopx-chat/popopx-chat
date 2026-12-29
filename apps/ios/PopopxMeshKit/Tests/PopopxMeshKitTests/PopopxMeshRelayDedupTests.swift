@@ -718,9 +718,7 @@ struct PopopxMeshRelayIdentityGuardTests {
             carriedMeshPublicKeyHex: friend.meshPublicKeyHex,
             senderMeshPublicKeyHex: friend.meshPublicKeyHex,
             awaiting: awaiting,
-            store: store,
-            now: now.addingTimeInterval(1),
-            isRelayContact: { $0 == 5 }
+            store: store
         )
         #expect(outcome == .adopted(
             contactId: 3,
@@ -729,11 +727,11 @@ struct PopopxMeshRelayIdentityGuardTests {
         ))
         #expect(await store.mapping(forMeshPublicKeyHex: friend.meshPublicKeyHex)?.contactId == 3)
         #expect(await store.meshPublicKeyHexes(forContactId: 5).isEmpty)
-        #expect(await awaiting.awaitingContactIds(now: now.addingTimeInterval(1)).isEmpty)
+        #expect(await awaiting.awaitingContactIds(now: now.addingTimeInterval(1)) == [5])
     }
 
-    @Test("a sole awaiting relay contact is cancelled instead of adopted, and a real waiting contact after it still binds")
-    func adoptRefusesRelayContactClaim() async throws {
+    @Test("an unmapped neighbour never binds to a waiting relay or regular contact")
+    func adoptRefusesUnmappedSenderAgainstAwaitingLedger() async throws {
         let sandbox = try MeshTestSandbox(label: "relay-adopt-sole")
         defer { sandbox.reset() }
         let store = try sandbox.makeStore()
@@ -747,29 +745,22 @@ struct PopopxMeshRelayIdentityGuardTests {
             carriedMeshPublicKeyHex: friend.meshPublicKeyHex,
             senderMeshPublicKeyHex: friend.meshPublicKeyHex,
             awaiting: awaiting,
-            store: store,
-            now: now.addingTimeInterval(1),
-            isRelayContact: { $0 == 9 }
+            store: store
         )
-        #expect(refused == .noAwaitingContact)
+        #expect(refused == .unresolvedSender)
         #expect(await store.mapping(forMeshPublicKeyHex: friend.meshPublicKeyHex) == nil)
-        #expect(await awaiting.awaitingContactIds(now: now.addingTimeInterval(1)).isEmpty)
+        #expect(await store.meshPublicKeyHexes(forContactId: 9).isEmpty)
 
         await awaiting.noteAwaiting(contactId: 10, now: now.addingTimeInterval(2))
-        let adopted = await PopopxMeshIdentityExchange.adopt(
+        let stillRefused = await PopopxMeshIdentityExchange.adopt(
             carriedMeshPublicKeyHex: friend.meshPublicKeyHex,
             senderMeshPublicKeyHex: friend.meshPublicKeyHex,
             awaiting: awaiting,
-            store: store,
-            now: now.addingTimeInterval(3),
-            isRelayContact: { $0 == 9 }
+            store: store
         )
-        #expect(adopted == .adopted(
-            contactId: 10,
-            meshPublicKeyHex: friend.meshPublicKeyHex,
-            newlyBound: true
-        ))
-        #expect(await store.mapping(forMeshPublicKeyHex: friend.meshPublicKeyHex)?.contactId == 10)
-        #expect(await awaiting.awaitingContactIds(now: now.addingTimeInterval(3)).isEmpty)
+        #expect(stillRefused == .unresolvedSender)
+        #expect(await store.mapping(forMeshPublicKeyHex: friend.meshPublicKeyHex) == nil)
+        #expect(await store.meshPublicKeyHexes(forContactId: 10).isEmpty)
+        #expect(await awaiting.awaitingContactIds(now: now.addingTimeInterval(3)) == [9, 10])
     }
 }

@@ -206,14 +206,18 @@ actor PopopxMeshFakeBindingStore: PopopxMeshBindingObserving {
     let journal: PopopxMeshJournal
     private(set) var policyWrites: [MeshPairingPolicy] = []
     private(set) var unbindRequests: [String] = []
+    private(set) var fingerprintClearRequests = 0
+    private var fingerprintBindings: Int
 
     init(
         policy: MeshPairingPolicy = .manualConfirm,
         mappings: [PopopxMeshContactMapping] = [],
+        fingerprintBindings: Int = 0,
         journal: PopopxMeshJournal
     ) {
         self.policy = policy
         self.mappings = mappings
+        self.fingerprintBindings = fingerprintBindings
         self.journal = journal
     }
 
@@ -244,6 +248,15 @@ actor PopopxMeshFakeBindingStore: PopopxMeshBindingObserving {
     /// Lets a test see what the policy write actually did, without reading the module's own copy.
     func recordedPolicyWrites() -> [MeshPairingPolicy] {
         policyWrites
+    }
+
+    @discardableResult
+    func unbindAllFingerprintBindings() async throws(IdentityMappingError) -> Int {
+        fingerprintClearRequests += 1
+        let removed = fingerprintBindings
+        fingerprintBindings = 0
+        journal.record("unbind-fingerprints:\(removed)")
+        return removed
     }
 }
 

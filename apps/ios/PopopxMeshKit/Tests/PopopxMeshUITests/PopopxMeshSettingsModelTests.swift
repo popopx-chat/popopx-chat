@@ -31,10 +31,16 @@ struct PopopxMeshSettingsModelTests {
     private func makeHarness(
         label: String,
         mappings: [PopopxMeshContactMapping] = [],
+        fingerprintBindings: Int = 0,
         policy: MeshPairingPolicy = .manualConfirm
     ) throws -> Harness {
         let journal = PopopxMeshJournal()
-        let store = PopopxMeshFakeBindingStore(policy: policy, mappings: mappings, journal: journal)
+        let store = PopopxMeshFakeBindingStore(
+            policy: policy,
+            mappings: mappings,
+            fingerprintBindings: fingerprintBindings,
+            journal: journal
+        )
         let pairing = PopopxMeshFakePairing(journal: journal, bindingStore: store)
         let engine = PopopxMeshFakeComponent(name: "engine", journal: journal)
         let interface = PopopxMeshFakeComponent(name: "interface", journal: journal)
@@ -151,6 +157,33 @@ struct PopopxMeshSettingsModelTests {
         // Clearing takes the fuse down first: unbinding a live peer would leave the engine re-pairing it
         // on the next announce, which reads as the button not working.
         #expect(made.fuse.isEnabled == false)
+    }
+
+    @Test("Clearing identity bindings drops the fingerprint rows the list never showed")
+    func clearAllBindingsClearsFingerprintRows() async throws {
+        let made = try makeHarness(
+            label: "settings-clear-fp",
+            mappings: [PopopxMeshTestKeys.mapping(for: PopopxMeshTestKeys.peerA)],
+            fingerprintBindings: 2
+        )
+        await made.model.refresh()
+        await made.model.setFuseEnabled(true)
+        #expect(made.model.bindings.count == 1)
+
+        let removed = await made.model.clearAllBindings()
+        #expect(removed == 1)
+        #expect(made.model.bindings.isEmpty)
+        #expect(await made.store.fingerprintClearRequests == 1)
+        #expect(made.journal.all.contains("unbind-fingerprints:2"))
+
+        // The sweep runs after the fuse is down and after every listed row: the store's own unbind
+        // already drops a row's own fingerprint, and a pinned row the list never showed is the
+        // sweep's job. Forgetting rows first keeps a refused sweep from skipping them.
+        let stop = try #require(made.journal.index(containing: "stop:engine"))
+        let forget = try #require(made.journal.index(containing: "forget:"))
+        let sweep = try #require(made.journal.index(containing: "unbind-fingerprints:"))
+        #expect(stop < forget)
+        #expect(forget < sweep)
     }
 
     @Test("A binding the store refuses to remove is counted as left behind")

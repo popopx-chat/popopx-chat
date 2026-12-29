@@ -10,8 +10,10 @@
 //  encrypted channel. `PPXID1:` carries the sender's own mesh public key; the Noise envelope
 //  authenticates the sender, so an adoption is only accepted when the carried key equals the key
 //  the session authenticated — otherwise a peer could claim somebody else's key and hijack a
-//  contact. The awaiting ledger covers the window between "contact exists" and "peer's first
-//  encrypted frame arrives": a single pending contact is adopted, zero or two or more are not.
+//  contact. An authenticated sender is bound only when the mapping table already ties that key
+//  to a contact (a direct row, a `mesh_fp` from a scanned invite, or a key pinned over the SMP
+//  chat); being a nearby neighbour is never evidence of which contact the sender is. The
+//  awaiting ledger only records contacts still waiting for a key, for diagnostics.
 //
 
 import Foundation
@@ -23,8 +25,8 @@ public enum PopopxMeshIdentityAdoption: Hashable, Sendable {
     case adopted(contactId: Int64, meshPublicKeyHex: String, newlyBound: Bool)
     /// The carried key is not the key the Noise session authenticated; nothing is written.
     case unverifiedSender
-    /// Verified sender, but no contact is waiting and the key resolves to nobody.
-    case noAwaitingContact
+    /// Verified sender, but no direct mapping or fingerprint ties its key to a contact.
+    case unresolvedSender
     case mappingStoreFailed(String)
 }
 
@@ -137,26 +139,16 @@ public enum PopopxMeshIdentityExchange {
         return .adopted(contactId: contactId, meshPublicKeyHex: keyHex, newlyBound: true)
     }
 
-    /// Binds the verified sender key to a contact: first through what the table already knows
-    /// (direct key or `mesh_fp` from a scanned invite), then through the awaiting ledger when
-    /// exactly one contact is waiting.
-    ///
-    /// A peer that reconnected through a fresh invite gets a new contact row; when the table still
-    /// points the peer's key at the older row, a sole awaiting contact noted after that binding
-    /// takes the key over, so the new chat's online and offline routes agree on one contact
-    /// instead of leaving the new contact waiting forever.
-    ///
-    /// `isRelayContact` names contacts that are only anonymous relay transport legs (see
-    /// `PopopxMeshRelayContactsStore`): they receive no identity beacon and are never adopted, so
-    /// a friend's mesh key stays on the friend's chat instead of being pulled onto a random
-    /// incognito row.
+    /// Binds the verified sender key to a contact through what the table already knows: a direct
+    /// mapping or a `mesh_fp` pinned from a scanned invite. An authenticated neighbour whose key
+    /// matches neither is ignored, mirroring Android's fail-closed
+    /// `PopopxMeshContactLinkStore.adoptPublicKey`: the awaiting ledger only lists contacts still
+    /// missing a key and is never evidence that an arbitrary nearby sender belongs to one of them.
     public static func adopt(
         carriedMeshPublicKeyHex: String,
         senderMeshPublicKeyHex: String,
         awaiting: PopopxMeshAwaitingIdentityStore,
-        store: IdentityMappingStore,
-        now: Date = .now,
-        isRelayContact: (Int64) -> Bool = { _ in false }
+        store: IdentityMappingStore
     ) async -> PopopxMeshIdentityAdoption {
         guard let senderHex = verifiedMeshPublicKeyHex(
             carriedHex: carriedMeshPublicKeyHex,
@@ -164,89 +156,18 @@ public enum PopopxMeshIdentityExchange {
         ) else {
             return .unverifiedSender
         }
-        let fingerprint = fingerprintHex(forMeshPublicKeyHex: senderHex)
-
-        if let existingContactId = await store.resolveContactId(forMeshPublicKeyHex: senderHex) {
-            if let claim = await awaiting.awaitingClaim(now: now) {
-                if claim.contactId == existingContactId {
-                    await awaiting.cancel(contactId: existingContactId)
-                } else if isRelayContact(claim.contactId) {
-                    await awaiting.cancel(contactId: claim.contactId)
-                } else if await contactAlreadyHasIdentity(claim.contactId, store: store) {
-                    // The claimed contact already knows a mesh identity of its own; a stray frame
-                    // from another neighbour must not stack a second key onto it.
-                    await awaiting.cancel(contactId: claim.contactId)
-                    PopopxMeshLog.pairing.notice(
-                        "🚫 identity exchange refused: awaiting @\(claim.contactId, privacy: .public) already bound"
-                    )
-                } else {
-                    let boundAt = await existingBoundAt(
-                        senderHex: senderHex,
-                        fingerprint: fingerprint,
-                        existingContactId: existingContactId,
-                        store: store
-                    )
-                    if claim.notedAt >= boundAt {
-                        do {
-                            _ = try await store.bind(
-                                contactId: claim.contactId,
-                                meshPublicKeyHex: senderHex,
-                                nickname: nil,
-                                meshFingerprintHex: fingerprint
-                            )
-                        } catch {
-                            return .mappingStoreFailed(String(describing: error))
-                        }
-                        await awaiting.cancel(contactId: claim.contactId)
-                        return .adopted(
-                            contactId: claim.contactId,
-                            meshPublicKeyHex: senderHex,
-                            newlyBound: true
-                        )
-                    }
-                }
-            }
-            if await store.mapping(forMeshPublicKeyHex: senderHex)?.contactId == existingContactId {
-                return .adopted(
-                    contactId: existingContactId,
-                    meshPublicKeyHex: senderHex,
-                    newlyBound: false
-                )
-            }
-            do {
-                _ = try await store.bind(
-                    contactId: existingContactId,
-                    meshPublicKeyHex: senderHex,
-                    nickname: nil,
-                    meshFingerprintHex: fingerprint
-                )
-            } catch {
-                return .mappingStoreFailed(String(describing: error))
-            }
+        guard let contactId = await store.resolveContactId(forMeshPublicKeyHex: senderHex) else {
+            return .unresolvedSender
+        }
+        if await store.mapping(forMeshPublicKeyHex: senderHex)?.contactId == contactId {
+            await awaiting.cancel(contactId: contactId)
             return .adopted(
-                contactId: existingContactId,
+                contactId: contactId,
                 meshPublicKeyHex: senderHex,
-                newlyBound: true
+                newlyBound: false
             )
         }
-
-        guard let contactId = await awaiting.claimForAdoption(now: now) else {
-            return .noAwaitingContact
-        }
-        if isRelayContact(contactId) {
-            await awaiting.cancel(contactId: contactId)
-            return .noAwaitingContact
-        }
-        if await contactAlreadyHasIdentity(contactId, store: store) {
-            // Same rule as the takeover branch: only a contact that still has no identity may
-            // adopt an authenticated sender key, so an unrelated BLE neighbour's `PPXID1` cannot
-            // land on a friend who is already bound.
-            await awaiting.cancel(contactId: contactId)
-            PopopxMeshLog.pairing.notice(
-                "🚫 identity exchange refused: awaiting @\(contactId, privacy: .public) already bound"
-            )
-            return .noAwaitingContact
-        }
+        let fingerprint = fingerprintHex(forMeshPublicKeyHex: senderHex)
         do {
             _ = try await store.bind(
                 contactId: contactId,
@@ -264,42 +185,12 @@ public enum PopopxMeshIdentityExchange {
             newlyBound: true
         )
     }
-
-    /// True when the contact already owns a mesh key or a scanned fingerprint: an awaiting entry
-    /// left behind by a contact that has since been bound must not be handed a second identity.
-    private static func contactAlreadyHasIdentity(
-        _ contactId: Int64,
-        store: IdentityMappingStore
-    ) async -> Bool {
-        if !(await store.meshPublicKeyHexes(forContactId: contactId)).isEmpty { return true }
-        return !(await store.fingerprintBindings(forContactId: contactId)).isEmpty
-    }
-
-    /// When the table already places `senderHex` at a contact: the direct row's `updatedAt`, else
-    /// the fingerprint row's. A stale awaiting entry older than this must not pull the key back
-    /// off a binding that is newer than the entry.
-    private static func existingBoundAt(
-        senderHex: String,
-        fingerprint: String?,
-        existingContactId: Int64,
-        store: IdentityMappingStore
-    ) async -> Date {
-        if let mapping = await store.mapping(forMeshPublicKeyHex: senderHex) {
-            return mapping.updatedAt
-        }
-        if let fingerprint {
-            let bindings = await store.fingerprintBindings(forContactId: existingContactId)
-            if let binding = bindings.first(where: { $0.meshFingerprintHex == fingerprint }) {
-                return binding.updatedAt
-            }
-        }
-        return .distantPast
-    }
 }
 
 /// Contacts whose mesh key is not known yet. Persisted next to the other mesh cache files so a
-/// relaunch between "contact created" and "peer's first frame" does not lose the waiting state;
-/// wiped with the rest of `Documents/popopx_mesh/` by the panic wipe.
+/// relaunch between "contact created" and "peer's first frame" keeps the deferred state for
+/// diagnostics; wiped with the rest of `Documents/popopx_mesh/` by the panic wipe. Entries are
+/// never a basis for binding a neighbour's key — adoption requires a direct mapping or `mesh_fp`.
 public actor PopopxMeshAwaitingIdentityStore {
     public static let fileName = "identity_awaiting.json"
     public static let schemaVersion = 1
@@ -350,25 +241,6 @@ public actor PopopxMeshAwaitingIdentityStore {
         let before = entries.count
         entries.removeAll { $0.contactId == contactId }
         if entries.count != before { persist() }
-    }
-
-    /// The one contact waiting for its peer's mesh key, or nil when zero or several are waiting —
-    /// an ambiguous ledger must never guess whose key a frame carries.
-    public func claimForAdoption(now: Date = .now) -> Int64? {
-        awaitingClaim(now: now)?.contactId
-    }
-
-    /// Like `claimForAdoption`, but also reports when the wait was noted, so a caller can tell a
-    /// fresh waiting contact from a stale entry that predates an existing binding.
-    public func awaitingClaim(now: Date = .now) -> (contactId: Int64, notedAt: Date)? {
-        loadIfNeeded()
-        prune(nowMs: Self.millis(now))
-        guard entries.count == 1 else { return nil }
-        let entry = entries[0]
-        return (
-            contactId: entry.contactId,
-            notedAt: Date(timeIntervalSince1970: Double(entry.notedAtMs) / 1000)
-        )
     }
 
     public func awaitingContactIds(now: Date = .now) -> [Int64] {

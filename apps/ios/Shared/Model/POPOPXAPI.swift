@@ -2544,10 +2544,10 @@ private final class PopopxSMPIdentityAnnounceCooldown: @unchecked Sendable {
 }
 
 /// D1: the identity-beacon exchange that gives both sides of a new friendship the peer's mesh key.
-/// The side that created the invite link never runs the scanner's Accept path and holds no `mesh_fp`
-/// for us, so the only evidence it can adopt is a `PPXID1:` frame whose carried key equals the key
-/// its Noise session authenticated. A contact whose key is not known yet sits in the awaiting
-/// ledger; the frame goes out once its peer is observed.
+/// Adoption needs evidence: a direct mapping, a `mesh_fp` pinned from a scanned invite, or a
+/// `PPXID1:` frame whose carried key equals the key the Noise session authenticated. A nearby
+/// neighbour is never evidence of which contact the sender is; the awaiting ledger only records
+/// contacts still waiting for a key, for diagnostics, and the frame goes out once a peer is observed.
 enum PopopxMeshIdentityBeaconHost {
     private static let smpAnnounceCooldown = PopopxSMPIdentityAnnounceCooldown()
     private static let smpAnnounceWindow: TimeInterval = 15
@@ -9043,8 +9043,7 @@ actor PopopxMeshReverseHost {
             carriedMeshPublicKeyHex: carriedMeshPublicKeyHex,
             senderMeshPublicKeyHex: senderHex,
             awaiting: PopopxMeshAwaitingIdentityStore.shared,
-            store: IdentityMappingStore.shared,
-            isRelayContact: { PopopxMeshRelayContactsStore().isRelayContact($0) }
+            store: IdentityMappingStore.shared
         )
         switch outcome {
         case let .adopted(contactId, meshPublicKeyHex, newlyBound):
@@ -9055,9 +9054,9 @@ actor PopopxMeshReverseHost {
             PopopxMeshLog.pairing.warning(
                 "PPXID1: rejected carried=\(carriedMeshPublicKeyHex.prefix(8), privacy: .public) sender=\(senderHex.prefix(8), privacy: .public) reason=unverified_sender"
             )
-        case .noAwaitingContact:
+        case .unresolvedSender:
             PopopxMeshLog.pairing.info(
-                "PPXID1: ignored sender=\(senderHex.prefix(8), privacy: .public) reason=no_awaiting_contact"
+                "PPXID1: ignored sender=\(senderHex.prefix(8), privacy: .public) reason=unresolved_sender"
             )
         case let .mappingStoreFailed(reason):
             PopopxMeshLog.pairing.error(
@@ -9084,14 +9083,14 @@ actor PopopxMeshReverseHost {
         let store = IdentityMappingStore.shared
         var contactId = await store.resolveContactId(forMeshPublicKeyHex: senderHex)
         if contactId == nil {
-            // The peer's first authenticated frame after a link-created friendship is also the
-            // evidence its key is adopted on, so the message is not dropped while D1 is pending.
+            // A `mesh_fp` pinned at accept may resolve the sender on its first authenticated
+            // frame; a sender the table still cannot tie to any contact is dropped here. Being a
+            // nearby neighbour is never evidence that a waiting contact is this sender.
             _ = await PopopxMeshIdentityExchange.adopt(
                 carriedMeshPublicKeyHex: senderHex,
                 senderMeshPublicKeyHex: senderHex,
                 awaiting: PopopxMeshAwaitingIdentityStore.shared,
-                store: store,
-                isRelayContact: { PopopxMeshRelayContactsStore().isRelayContact($0) }
+                store: store
             )
             contactId = await store.resolveContactId(forMeshPublicKeyHex: senderHex)
         }

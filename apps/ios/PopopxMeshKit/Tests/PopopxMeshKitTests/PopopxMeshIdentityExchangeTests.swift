@@ -7,9 +7,9 @@
 //
 //  D1: only the side that ran Accept ever bound a `mesh_fp`; the link creator learned the new
 //  contact's mesh key only if the scanner told it. These cases pin the `PPXID1:` frame, the rule
-//  that an adopted key must equal the Noise-authenticated sender key, the adoption ladder
-//  (direct mapping -> fingerprint table -> single awaiting contact) and the persisted awaiting
-//  ledger's TTL, cap and ambiguity rules.
+//  that an adopted key must equal the Noise-authenticated sender key, the evidence-only adoption
+//  ladder (direct mapping -> fingerprint table; an awaiting entry never claims a neighbour's
+//  key) and the persisted awaiting ledger's TTL and cap.
 //
 
 import Foundation
@@ -140,8 +140,7 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: scanner.meshPublicKeyHex,
             senderMeshPublicKeyHex: liar.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: Date(timeIntervalSince1970: 1_010)
+            store: fixture.store
         )
         #expect(outcome == .unverifiedSender)
         #expect(await fixture.store.allMappings().isEmpty)
@@ -214,8 +213,8 @@ struct PopopxMeshIdentityExchangeTests {
         ))
     }
 
-    @Test("the link creator adopts the scanner through its single awaiting contact and clears the ledger")
-    func adoptClaimsSoleAwaitingContact() async throws {
+    @Test("a sole awaiting contact never adopts a sender whose key matches no binding or mesh_fp")
+    func adoptRefusesUnrelatedSenderWithSoleAwaitingContact() async throws {
         let fixture = try makeIdentityExchangeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let scanner = try exchangeIdentity(0x53)
@@ -226,22 +225,17 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: scanner.meshPublicKeyHex,
             senderMeshPublicKeyHex: scanner.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: now.addingTimeInterval(30)
+            store: fixture.store
         )
-        #expect(outcome == .adopted(
-            contactId: 21,
-            meshPublicKeyHex: scanner.meshPublicKeyHex,
-            newlyBound: true
-        ))
-        let mapping = await fixture.store.mapping(forMeshPublicKeyHex: scanner.meshPublicKeyHex)
-        #expect(mapping?.contactId == 21)
-        #expect(mapping?.meshFingerprintHex == scanner.meshFingerprintHex)
-        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(30)).isEmpty)
+        #expect(outcome == .unresolvedSender)
+        #expect(await fixture.store.allMappings().isEmpty)
+        #expect(await fixture.store.allFingerprintBindings().isEmpty)
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 21).isEmpty)
+        #expect(await fixture.store.fingerprintBindings(forContactId: 21).isEmpty)
 
-        // Persisted state agrees after a fresh ledger instance reads the same file.
+        // The ledger is diagnostic only: the unanswered wait stays recorded until its TTL.
         let reopened = PopopxMeshAwaitingIdentityStore(fileURL: fixture.awaiting.fileURL)
-        #expect(await reopened.claimForAdoption(now: now.addingTimeInterval(30)) == nil)
+        #expect(await reopened.awaitingContactIds(now: now.addingTimeInterval(30)) == [21])
     }
 
     @Test("zero or several awaiting contacts never guess whose key a frame carries")
@@ -255,10 +249,9 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: scanner.meshPublicKeyHex,
             senderMeshPublicKeyHex: scanner.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: now
+            store: fixture.store
         )
-        #expect(withNone == .noAwaitingContact)
+        #expect(withNone == .unresolvedSender)
 
         await fixture.awaiting.noteAwaiting(contactId: 21, now: now)
         await fixture.awaiting.noteAwaiting(contactId: 22, now: now.addingTimeInterval(1))
@@ -266,16 +259,15 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: scanner.meshPublicKeyHex,
             senderMeshPublicKeyHex: scanner.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: now.addingTimeInterval(2)
+            store: fixture.store
         )
-        #expect(withTwo == .noAwaitingContact)
+        #expect(withTwo == .unresolvedSender)
         #expect(await fixture.store.allMappings().isEmpty)
         #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(2)) == [21, 22])
     }
 
-    @Test("a new connection over an old binding takes the peer key over instead of staying deferred")
-    func adoptRebindsKeyFromOldContactToNewAwaitingContact() async throws {
+    @Test("a bound key is never moved onto another awaiting contact by a neighbour's beacon")
+    func adoptNeverMovesABoundKeyOntoAnotherAwaitingContact() async throws {
         let fixture = try makeIdentityExchangeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let scanner = try exchangeIdentity(0x56)
@@ -293,42 +285,37 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: scanner.meshPublicKeyHex,
             senderMeshPublicKeyHex: scanner.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: now.addingTimeInterval(1)
+            store: fixture.store
         )
         #expect(outcome == .adopted(
-            contactId: 4,
+            contactId: 3,
             meshPublicKeyHex: scanner.meshPublicKeyHex,
-            newlyBound: true
+            newlyBound: false
         ))
         let mapping = await fixture.store.mapping(forMeshPublicKeyHex: scanner.meshPublicKeyHex)
-        #expect(mapping?.contactId == 4)
+        #expect(mapping?.contactId == 3)
         #expect(mapping?.meshFingerprintHex == scanner.meshFingerprintHex)
-        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 3).isEmpty)
-        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 4) == [scanner.meshPublicKeyHex])
-        #expect(await fixture.store.fingerprintBindings(forContactId: 4).map(\.meshFingerprintHex)
-            == [scanner.meshFingerprintHex])
-        #expect(await fixture.store.fingerprintBindings(forContactId: 3).isEmpty)
-        // The new contact is no longer deferred: the awaiting entry is consumed, not left to expire.
-        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)).isEmpty)
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 3) == [scanner.meshPublicKeyHex])
+        #expect(await fixture.store.meshPublicKeyHexes(forContactId: 4).isEmpty)
+        #expect(await fixture.store.fingerprintBindings(forContactId: 4).isEmpty)
+        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)) == [4])
 
-        // The new contact now owns the key, so the next frame is an ordinary no-reply adoption.
+        // The next frame is the same no-reply adoption, still on the original contact.
         let again = await PopopxMeshIdentityExchange.adopt(
             carriedMeshPublicKeyHex: scanner.meshPublicKeyHex,
             senderMeshPublicKeyHex: scanner.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: now.addingTimeInterval(2)
+            store: fixture.store
         )
         #expect(again == .adopted(
-            contactId: 4,
+            contactId: 3,
             meshPublicKeyHex: scanner.meshPublicKeyHex,
             newlyBound: false
         ))
     }
 
-    @Test("a stale or ambiguous awaiting ledger never pulls the key off a newer binding")
-    func adoptKeepsNewerBindingOverStaleOrAmbiguousAwaiting() async throws {
+    @Test("a bound key stays put whatever the awaiting ledger holds")
+    func adoptKeepsBoundKeyRegardlessOfAwaitingLedger() async throws {
         let fixture = try makeIdentityExchangeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let scanner = try exchangeIdentity(0x57)
@@ -344,8 +331,7 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: scanner.meshPublicKeyHex,
             senderMeshPublicKeyHex: scanner.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: Date()
+            store: fixture.store
         )
         #expect(stale == .adopted(
             contactId: 3,
@@ -362,8 +348,7 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: scanner.meshPublicKeyHex,
             senderMeshPublicKeyHex: scanner.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: now.addingTimeInterval(2)
+            store: fixture.store
         )
         #expect(ambiguous == .adopted(
             contactId: 3,
@@ -391,8 +376,7 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: scanner.meshPublicKeyHex,
             senderMeshPublicKeyHex: scanner.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: Date().addingTimeInterval(3)
+            store: fixture.store
         )
         #expect(outcome == .adopted(
             contactId: 7,
@@ -423,13 +407,12 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: stranger.meshPublicKeyHex,
             senderMeshPublicKeyHex: stranger.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: now.addingTimeInterval(1)
+            store: fixture.store
         )
-        #expect(outcome == .noAwaitingContact)
+        #expect(outcome == .unresolvedSender)
         #expect(await fixture.store.meshPublicKeyHexes(forContactId: 3) == [bound.meshPublicKeyHex])
         #expect(await fixture.store.mapping(forMeshPublicKeyHex: stranger.meshPublicKeyHex) == nil)
-        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)).isEmpty)
+        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)) == [3])
     }
 
     @Test("an awaiting contact that already owns a scanned fingerprint refuses a second key")
@@ -450,15 +433,14 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: stranger.meshPublicKeyHex,
             senderMeshPublicKeyHex: stranger.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: now.addingTimeInterval(1)
+            store: fixture.store
         )
-        #expect(outcome == .noAwaitingContact)
+        #expect(outcome == .unresolvedSender)
         #expect(await fixture.store.meshPublicKeyHexes(forContactId: 11).isEmpty)
         #expect(await fixture.store.fingerprintBindings(forContactId: 11).map(\.meshFingerprintHex)
             == [scanned.meshFingerprintHex])
         #expect(await fixture.store.mapping(forMeshPublicKeyHex: stranger.meshPublicKeyHex) == nil)
-        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)).isEmpty)
+        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)) == [11])
     }
 
     @Test("a claimed awaiting contact who already has an identity cannot take a neighbour's key over")
@@ -486,8 +468,7 @@ struct PopopxMeshIdentityExchangeTests {
             carriedMeshPublicKeyHex: owner.meshPublicKeyHex,
             senderMeshPublicKeyHex: owner.meshPublicKeyHex,
             awaiting: fixture.awaiting,
-            store: fixture.store,
-            now: now.addingTimeInterval(1)
+            store: fixture.store
         )
         #expect(outcome == .adopted(
             contactId: 5,
@@ -496,7 +477,7 @@ struct PopopxMeshIdentityExchangeTests {
         ))
         #expect(await fixture.store.meshPublicKeyHexes(forContactId: 5) == [owner.meshPublicKeyHex])
         #expect(await fixture.store.meshPublicKeyHexes(forContactId: 3) == [claimed.meshPublicKeyHex])
-        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)).isEmpty)
+        #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(1)) == [3])
     }
 
     // MARK: - Awaiting ledger
@@ -512,12 +493,12 @@ struct PopopxMeshIdentityExchangeTests {
         #expect(await fixture.awaiting.awaitingContactIds(now: now.addingTimeInterval(6)) == [31])
 
         let reopened = PopopxMeshAwaitingIdentityStore(fileURL: fixture.awaiting.fileURL)
-        #expect(await reopened.claimForAdoption(now: now.addingTimeInterval(6)) == 31)
+        #expect(await reopened.awaitingContactIds(now: now.addingTimeInterval(6)) == [31])
 
         await reopened.cancel(contactId: 31)
         #expect(await reopened.awaitingContactIds(now: now.addingTimeInterval(6)).isEmpty)
         let second = PopopxMeshAwaitingIdentityStore(fileURL: fixture.awaiting.fileURL)
-        #expect(await second.claimForAdoption(now: now.addingTimeInterval(6)) == nil)
+        #expect(await second.awaitingContactIds(now: now.addingTimeInterval(6)).isEmpty)
     }
 
     @Test("awaiting entries expire after the TTL and the ledger keeps the newest entries under the cap")
@@ -526,7 +507,6 @@ struct PopopxMeshIdentityExchangeTests {
         defer { try? FileManager.default.removeItem(at: fixture.directory) }
         let t0 = Date(timeIntervalSince1970: 5_000)
         await fixture.awaiting.noteAwaiting(contactId: 1, now: t0)
-        #expect(await fixture.awaiting.claimForAdoption(now: t0.addingTimeInterval(601)) == nil)
         #expect(await fixture.awaiting.awaitingContactIds(now: t0.addingTimeInterval(601)).isEmpty)
 
         await fixture.awaiting.noteAwaiting(contactId: 1, now: t0)
@@ -536,7 +516,7 @@ struct PopopxMeshIdentityExchangeTests {
 
         await fixture.awaiting.clear()
         let reopened = PopopxMeshAwaitingIdentityStore(fileURL: fixture.awaiting.fileURL)
-        #expect(await reopened.claimForAdoption(now: t0.addingTimeInterval(21)) == nil)
+        #expect(await reopened.awaitingContactIds(now: t0.addingTimeInterval(21)).isEmpty)
     }
 
     @Test("PPXID1 text is filtered from chat surfaces like every other carrier")
@@ -839,6 +819,130 @@ struct PopopxMeshIdentityExchangeTests {
             scopeProvider: { "bbbbbbbbbbbbbbbb" }
         )
         #expect(await probeB.meshPublicKeyHexes(forContactId: 6) == [second.meshPublicKeyHex])
+    }
+
+    // MARK: - Clearing a binding takes its fingerprint evidence with it
+
+    @Test("unbinding a key also drops the mesh_fp row that would re-adopt it")
+    func unbindDropsOwnFingerprintRow() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let peer = try exchangeIdentity(0x80)
+        let neighbour = try exchangeIdentity(0x81)
+        try await fixture.store.bind(
+            contactId: 6,
+            meshPublicKeyHex: peer.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: peer.meshFingerprintHex
+        )
+        try await fixture.store.bindFingerprint(contactId: 7, meshFingerprintHex: neighbour.meshFingerprintHex)
+        #expect(await fixture.store.resolveContactId(forMeshPublicKeyHex: peer.meshPublicKeyHex) == 6)
+
+        let unbound = try await fixture.store.unbind(meshPublicKeyHex: peer.meshPublicKeyHex)
+        #expect(unbound)
+        #expect(await fixture.store.contactId(forMeshPublicKeyHex: peer.meshPublicKeyHex) == nil)
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: peer.meshFingerprintHex) == nil)
+        #expect(await fixture.store.resolveContactId(forMeshPublicKeyHex: peer.meshPublicKeyHex) == nil)
+        // The neighbour's fingerprint row is not this key's to drop.
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: neighbour.meshFingerprintHex) == 7)
+        #expect(await fixture.store.allMappings().isEmpty)
+        let again = try await fixture.store.unbind(meshPublicKeyHex: peer.meshPublicKeyHex)
+        #expect(again == false)
+    }
+
+    @Test("unbinding a key drops a stored mesh_fp pin even when it is not the key's own hash")
+    func unbindDropsStoredFingerprintPin() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let peer = try exchangeIdentity(0x82)
+        let legacyPin = String(repeating: "9a", count: 32)
+        try await fixture.store.bind(
+            contactId: 6,
+            meshPublicKeyHex: peer.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: legacyPin
+        )
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: legacyPin) == 6)
+
+        let unbound = try await fixture.store.unbind(meshPublicKeyHex: peer.meshPublicKeyHex)
+        #expect(unbound)
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: legacyPin) == nil)
+        #expect(await fixture.store.allFingerprintBindings().isEmpty)
+    }
+
+    @Test("unbinding an unpinned key drops the mesh_fp row computed from it")
+    func unbindDropsComputedFingerprintRow() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let peer = try exchangeIdentity(0x83)
+        try await fixture.store.bind(contactId: 6, meshPublicKeyHex: peer.meshPublicKeyHex, nickname: nil)
+        try await fixture.store.bindFingerprint(contactId: 6, meshFingerprintHex: peer.meshFingerprintHex)
+        #expect(await fixture.store.resolveContactId(forMeshPublicKeyHex: peer.meshPublicKeyHex) == 6)
+
+        let unbound = try await fixture.store.unbind(meshPublicKeyHex: peer.meshPublicKeyHex)
+        #expect(unbound)
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: peer.meshFingerprintHex) == nil)
+        #expect(await fixture.store.resolveContactId(forMeshPublicKeyHex: peer.meshPublicKeyHex) == nil)
+    }
+
+    @Test("a fingerprint still stored on another key's mapping survives this key's unbind")
+    func unbindKeepsFingerprintStillPinnedByAnotherMapping() async throws {
+        let fixture = try makeIdentityExchangeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let first = try exchangeIdentity(0x84)
+        let second = try exchangeIdentity(0x88)
+        let sharedPin = String(repeating: "5c", count: 32)
+        try await fixture.store.bind(
+            contactId: 6,
+            meshPublicKeyHex: first.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: sharedPin
+        )
+        try await fixture.store.bind(
+            contactId: 7,
+            meshPublicKeyHex: second.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: sharedPin
+        )
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: sharedPin) == 7)
+
+        let unbound = try await fixture.store.unbind(meshPublicKeyHex: first.meshPublicKeyHex)
+        #expect(unbound)
+        #expect(await fixture.store.mapping(forMeshPublicKeyHex: first.meshPublicKeyHex) == nil)
+        #expect(await fixture.store.mapping(forMeshPublicKeyHex: second.meshPublicKeyHex) != nil)
+        #expect(await fixture.store.contactId(forMeshFingerprintHex: sharedPin) == 7)
+    }
+
+    @Test("clearing every mesh_fp row leaves direct mappings alone and survives a reopen")
+    func clearAllFingerprintBindings() async throws {
+        let suiteName = try makeScopedIdentitySuite()
+        defer { resetScopedIdentitySuite(suiteName) }
+        let secrets = MeshTestSecrets()
+        let store = try makeScopedIdentityStore(suiteName: suiteName, secrets: secrets)
+        let peer = try exchangeIdentity(0x85)
+        let neighbour = try exchangeIdentity(0x86)
+        try await store.bind(
+            contactId: 6,
+            meshPublicKeyHex: peer.meshPublicKeyHex,
+            nickname: nil,
+            meshFingerprintHex: peer.meshFingerprintHex
+        )
+        try await store.bindFingerprint(contactId: 7, meshFingerprintHex: neighbour.meshFingerprintHex)
+
+        let cleared = try await store.unbindAllFingerprintBindings()
+        #expect(cleared == 2)
+        #expect(await store.allFingerprintBindings().isEmpty)
+        #expect(await store.contactId(forMeshFingerprintHex: peer.meshFingerprintHex) == nil)
+        #expect(await store.contactId(forMeshFingerprintHex: neighbour.meshFingerprintHex) == nil)
+        // The direct rows stay: the sweep touches the fingerprint table only.
+        #expect(await store.meshPublicKeyHexes(forContactId: 6) == [peer.meshPublicKeyHex])
+        #expect(await store.resolveContactId(forMeshPublicKeyHex: peer.meshPublicKeyHex) == 6)
+        let secondSweep = try await store.unbindAllFingerprintBindings()
+        #expect(secondSweep == 0)
+
+        let reopened = try makeScopedIdentityStore(suiteName: suiteName, secrets: secrets)
+        #expect(await reopened.allFingerprintBindings().isEmpty)
+        #expect(await reopened.meshPublicKeyHexes(forContactId: 6) == [peer.meshPublicKeyHex])
     }
 }
 

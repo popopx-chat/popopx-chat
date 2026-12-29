@@ -36,6 +36,12 @@ public protocol PopopxMeshBindingObserving: Sendable {
 
     @discardableResult
     func unbind(meshPublicKeyHex: String) async throws(IdentityMappingError) -> Bool
+
+    /// Drops the `mesh_fp` rows the binding list does not show. A fingerprint pinned by a scanned
+    /// invite keeps `resolveContactId` answering for a forgotten key, so clearing the visible rows
+    /// alone would let the next peer appearance bind it straight back.
+    @discardableResult
+    func unbindAllFingerprintBindings() async throws(IdentityMappingError) -> Int
 }
 
 public extension PopopxMeshBindingObserving {
@@ -45,6 +51,9 @@ public extension PopopxMeshBindingObserving {
 
     @discardableResult
     func unbind(meshPublicKeyHex: String) async throws(IdentityMappingError) -> Bool { false }
+
+    @discardableResult
+    func unbindAllFingerprintBindings() async throws(IdentityMappingError) -> Int { 0 }
 }
 
 extension IdentityMappingStore: PopopxMeshBindingObserving {
@@ -262,13 +271,24 @@ public final class PopopxMeshSettingsModel: ObservableObject {
                 }
             }
         }
+        // `mesh_fp` rows are bindings too, and the list above never showed them: without this a
+        // cleared key still resolves through its pinned fingerprint and comes straight back on the
+        // next peer appearance.
+        var fingerprintsCleared = 0
+        do {
+            fingerprintsCleared = try await store.unbindAllFingerprintBindings()
+        } catch {
+            PopopxMeshLog.store.error(
+                "❌ fingerprint bindings refused to clear: \(String(describing: error), privacy: .public)"
+            )
+        }
         isClearing = false
         await refresh()
         let after = Set(bindings.map(\.meshPublicKeyHex))
         let removed = before.subtracting(after).count
         bindingsLeftAfterClear = after.count
         PopopxMeshLog.pairing.notice(
-            "🧹 settings: cleared \(removed, privacy: .public) binding(s), \(after.count, privacy: .public) left"
+            "🧹 settings: cleared \(removed, privacy: .public) binding(s), \(fingerprintsCleared, privacy: .public) fingerprint(s), \(after.count, privacy: .public) left"
         )
         return removed
     }

@@ -527,17 +527,34 @@ public actor IdentityMappingStore {
     @discardableResult
     public func unbind(meshPublicKeyHex candidate: String) throws(IdentityMappingError) -> Bool {
         loadIfNeeded()
-        guard let hex = Self.canonicalMeshPublicKeyHex(candidate), mappings[hex] != nil else { return false }
+        guard let hex = Self.canonicalMeshPublicKeyHex(candidate), let removed = mappings[hex] else { return false }
         var next = mappings
         next[hex] = nil
         var nextFP = fingerprintBindings
-        if let fp = mappings[hex]?.meshFingerprintHex,
-           !next.values.contains(where: { $0.meshFingerprintHex == fp }) {
+        // The `mesh_fp` row is the same key's second identity in this table: `resolveContactId`
+        // still answers for it after the direct row is gone, and the next peer appearance would
+        // bind the key straight back. Drop the stored fingerprint and the one the key hashes to.
+        let ownFingerprints = [removed.meshFingerprintHex, PopopxMeshIdentityExchange.fingerprintHex(forMeshPublicKeyHex: hex)]
+            .compactMap { $0 }
+        for fp in Set(ownFingerprints) where !next.values.contains(where: { $0.meshFingerprintHex == fp }) {
             nextFP[fp] = nil
         }
         try writeThrough(next, fingerprintBindings: nextFP)
         PopopxMeshLog.store.notice("✂️ unbound \(hex.prefix(8), privacy: .public)")
         return true
+    }
+
+    /// Drops every `mesh_fp` row. The settings page lists direct key rows only, so a fingerprint
+    /// pinned earlier (a scanned invite, a face-to-face pairing) must be cleared explicitly or
+    /// `resolveContactId` keeps answering for peers the owner just removed.
+    @discardableResult
+    public func unbindAllFingerprintBindings() throws(IdentityMappingError) -> Int {
+        loadIfNeeded()
+        let removed = fingerprintBindings.count
+        guard removed > 0 else { return 0 }
+        try writeThrough(mappings, fingerprintBindings: [:])
+        PopopxMeshLog.store.notice("✂️ unbound \(removed, privacy: .public) mesh_fp binding(s)")
+        return removed
     }
 
     /// A deleted contact takes every one of that peer's radios with it.
@@ -686,6 +703,9 @@ public actor IdentityMappingStore {
         if loaded && loadedAccount != account {
             // The database behind the table changed (new profile, rebuilt or replaced database):
             // the previous scope's rows must not survive in memory for even one read.
+            PopopxMeshLog.store.notice(
+                "🔀 identity map account switched — \(Self.accountTag(self.loadedAccount ?? ""), privacy: .public) → \(Self.accountTag(account), privacy: .public), reloading"
+            )
             apply([:])
             fingerprintBindings = [:]
             payloadIssue = nil
@@ -695,15 +715,19 @@ public actor IdentityMappingStore {
         guard !loaded else { return }
         loaded = true
         loadedAccount = account
+        let accountTag = Self.accountTag(account)
         let payload: Data?
         do {
             payload = try secrets.data(service: Self.keychainService, account: account)
         } catch {
             payloadIssue = .keychainReadFailed(reason: Self.describe(error))
-            PopopxMeshLog.store.error("❌ identity map unreadable: \(String(describing: error), privacy: .public)")
+            PopopxMeshLog.store.error("❌ identity map unreadable: \(String(describing: error), privacy: .public) account=\(accountTag, privacy: .public)")
             return
         }
-        guard let payload else { return }
+        guard let payload else {
+            PopopxMeshLog.store.notice("📖 identity map empty — no stored row account=\(accountTag, privacy: .public)")
+            return
+        }
         do {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
@@ -712,14 +736,23 @@ public actor IdentityMappingStore {
             fingerprintBindings = Dictionary(
                 uniqueKeysWithValues: (snapshot.fingerprintBindings ?? []).map { ($0.meshFingerprintHex, $0) }
             )
-            PopopxMeshLog.store.info("📖 identity map loaded — \(snapshot.mappings.count, privacy: .public) binding(s), \(self.fingerprintBindings.count, privacy: .public) fingerprint(s)")
+            PopopxMeshLog.store.notice("📖 identity map loaded — \(snapshot.mappings.count, privacy: .public) binding(s), \(self.fingerprintBindings.count, privacy: .public) fingerprint(s) account=\(accountTag, privacy: .public)")
         } catch {
             preservedPayload = payload
             payloadIssue = .undecodablePayload(byteCount: payload.count)
             PopopxMeshLog.store.error(
-                "⚠️ identity payload of \(payload.count, privacy: .public) bytes did not decode — kept verbatim, writes blocked until repaired"
+                "⚠️ identity payload of \(payload.count, privacy: .public) bytes did not decode — kept verbatim, writes blocked until repaired account=\(accountTag, privacy: .public)"
             )
         }
+    }
+
+    /// A non-secret discriminator for diagnostics: tells the legacy, pending and digest-scoped rows
+    /// apart in a log without printing an account name derived from the database passphrase.
+    private static func accountTag(_ account: String) -> String {
+        if account == keychainAccount { return "legacy" }
+        if account == "pending-db.\(keychainAccount)" { return "pending" }
+        let digest = SHA256.hash(data: Data("popopx-identity-account:\(account)".utf8))
+        return "scoped-" + digest.prefix(3).map { String(format: "%02x", $0) }.joined()
     }
 
     private static func clamped(_ nickname: String?) -> String? {
