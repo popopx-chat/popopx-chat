@@ -14,6 +14,8 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.os.Build
 import android.os.ParcelUuid
+import android.os.SystemClock
+import android.util.Log
 import chat.popopx.meshtastic.hardware.PopopxHardwareBleFraming
 import chat.popopx.meshtastic.hardware.PopopxHardwareMeshLimits
 import chat.popopx.meshtastic.hardware.PopopxHardwareMeshPacket
@@ -50,6 +52,7 @@ class PopopxHardwareBleClient(private val context: Context) {
     val CHARACTERISTIC_UUID: UUID = UUID.fromString(PopopxHardwareMeshLimits.GATT_CHARACTERISTIC_UUID)
     val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     const val REQUESTED_MTU = PopopxHardwareMeshLimits.BLE_MAX_ATT_MTU
+    private const val LOG_TAG = "POPOPX_HARDWARE"
     private const val HARDWARE_NAME_SETTLE_MS = 300L
     private val HARDWARE_SEEN = Any()
     private val connectionGeneration = AtomicInteger(0)
@@ -109,6 +112,7 @@ class PopopxHardwareBleClient(private val context: Context) {
       ScanFilter.Builder().setDeviceName(PopopxHardwareMeshLimits.GAP_NAME).build(),
       ScanFilter.Builder().setDeviceName(PopopxHardwareMeshLimits.ADVERTISED_NAME).build(),
     )
+    val startedAtMs = SystemClock.elapsedRealtime()
     try {
       scanner.startScan(filters, settings, callback)
     } catch (_: SecurityException) {
@@ -136,7 +140,20 @@ class PopopxHardwareBleClient(private val context: Context) {
       } catch (_: SecurityException) {
       }
     }
-    synchronized(lock) { found.values.sortedByDescending { it.rssi } }
+    val result = synchronized(lock) { found.values.sortedByDescending { it.rssi } }
+    val filteredPeers = result.count { !isHardwarePeer(it) }
+    Log.i(
+      LOG_TAG,
+      "hardware_ble_scan_done scan_elapsed_ms=${(SystemClock.elapsedRealtime() - startedAtMs).coerceAtLeast(0L)} " +
+        "filtered_peers=$filteredPeers candidates=${result.size}",
+    )
+    result
+  }
+
+  private fun isHardwarePeer(peripheral: PopopxHardwareNearbyPeripheral): Boolean {
+    if (isPopopxHardwareName(peripheral.name)) return true
+    val service = SERVICE_UUID.toString()
+    return peripheral.serviceUuids.any { it.trim().equals(service, ignoreCase = true) }
   }
 
   suspend fun connect(address: String): PopopxHardwareBleLink = withContext(Dispatchers.IO) {

@@ -1003,6 +1003,38 @@ class PopopxHardwareRuntimeTest {
   }
 
   @Test
+  fun scanLogsElapsedMsAndFilteredNonHardwarePeersWithoutAddresses() = runFixture {
+    host.devices.clear()
+    host.devices.add(PopopxHardwareNearbyPeripheral("AA:BB:CC:DD:EE:01", "POPOPX-RELAY", -40))
+    host.devices.add(PopopxHardwareNearbyPeripheral("AA:BB:CC:DD:EE:10", "OTHER-SENSOR", -20))
+    host.devices.add(PopopxHardwareNearbyPeripheral("AA:BB:CC:DD:EE:11", "Cabin Phone", -30))
+    val originalOut = System.out
+    val originalDev = ChatController.appPrefs.developerTools.get()
+    val originalLevel = ChatController.appPrefs.logLevel.get()
+    val captured = ByteArrayOutputStream()
+    System.setOut(PrintStream(captured, true, Charsets.UTF_8.name()))
+    ChatController.appPrefs.developerTools.set(true)
+    ChatController.appPrefs.logLevel.set(LogLevel.INFO)
+    val result: PopopxHardwarePairResult
+    try {
+      result = pair()
+    } finally {
+      ChatController.appPrefs.developerTools.set(originalDev)
+      ChatController.appPrefs.logLevel.set(originalLevel)
+      System.setOut(originalOut)
+    }
+    val logs = captured.toString(Charsets.UTF_8.name())
+    assertTrue(result.isSuccess, "nodeErrors=${node.errors} result=$result")
+    val line = assertNotNull(logs.lines().firstOrNull { it.contains("hardware_scan_done phase=pair") }, "logs=$logs")
+    assertTrue(line.contains("scan_elapsed_ms="), line)
+    assertTrue(line.contains("filtered_peers=2"), line)
+    assertTrue(line.contains("candidates=3"), line)
+    assertTrue(line.contains("eligible=1"), line)
+    assertFalse(line.contains("AA:BB:CC"), line)
+    assertTrue(node.errors.isEmpty(), node.errors.joinToString("\n"))
+  }
+
+  @Test
   fun reconnectScansAndPersistsRefreshedAddressWhenStoredPeripheralIsStale() = runFixture {
     val paired = pair()
     assertTrue(paired.isSuccess, "nodeErrors=${node.errors} result=$paired")

@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 
 enum class PopopxHardwareFailureReason {
   INVALID_QR,
@@ -404,6 +405,7 @@ class PopopxHardwareRuntime(
     }
     val identity = store.identity() ?: return PopopxHardwarePairResult.error(PopopxHardwareFailureReason.STORAGE)
     val host = attachedHost ?: return PopopxHardwarePairResult.error(PopopxHardwareFailureReason.UNSUPPORTED)
+    val scanStarted = TimeSource.Monotonic.markNow()
     val candidates = try {
       host.scan(scanTimeoutMs)
     } catch (e: CancellationException) {
@@ -411,7 +413,15 @@ class PopopxHardwareRuntime(
     } catch (_: Throwable) {
       return PopopxHardwarePairResult.error(PopopxHardwareFailureReason.BLUETOOTH_UNAVAILABLE)
     }
+    val scanElapsedMs = scanStarted.elapsedNow().inWholeMilliseconds.coerceAtLeast(0L)
     val eligible = selectHardwareScanCandidates(candidates, qr.nodeId, existing?.peripheralAddress)
+    logHardwareScan(
+      phase = "pair",
+      elapsedMs = scanElapsedMs,
+      filteredPeers = countFilteredNonHardwarePeers(candidates, existing?.peripheralAddress),
+      candidateCount = candidates.size,
+      eligibleCount = eligible.size,
+    )
     if (eligible.isEmpty()) {
       return PopopxHardwarePairResult.error(PopopxHardwareFailureReason.DEVICE_NOT_FOUND)
     }
@@ -934,6 +944,32 @@ class PopopxHardwareRuntime(
     }
   }
 
+  private fun countFilteredNonHardwarePeers(
+    candidates: List<PopopxHardwareNearbyPeripheral>,
+    cachedAddress: String?,
+  ): Int {
+    val normalizedCached = cachedAddress?.trim()?.takeIf { it.isNotEmpty() }
+    return candidates.count { candidate ->
+      candidate.nodeId.isNullOrBlank() &&
+        !isPopopxHardwareName(candidate.name) &&
+        (normalizedCached == null || !candidate.address.trim().equals(normalizedCached, ignoreCase = true))
+    }
+  }
+
+  private fun logHardwareScan(
+    phase: String,
+    elapsedMs: Long,
+    filteredPeers: Int,
+    candidateCount: Int,
+    eligibleCount: Int,
+  ) {
+    Log.i(
+      LOG_TAG,
+      "hardware_scan_done phase=$phase scan_elapsed_ms=$elapsedMs filtered_peers=$filteredPeers " +
+        "candidates=$candidateCount eligible=$eligibleCount",
+    )
+  }
+
   private fun isHardwareScanCandidate(
     candidate: PopopxHardwareNearbyPeripheral,
     targetNodeId: String,
@@ -988,6 +1024,7 @@ class PopopxHardwareRuntime(
     }
     if (direct != null) return direct to null
     if (failure == null) failure = PopopxHardwareFailureReason.TIMEOUT
+    val scanStarted = TimeSource.Monotonic.markNow()
     val candidates = try {
       host.scan(scanTimeoutMs)
     } catch (e: CancellationException) {
@@ -995,7 +1032,15 @@ class PopopxHardwareRuntime(
     } catch (_: Throwable) {
       emptyList()
     }
+    val scanElapsedMs = scanStarted.elapsedNow().inWholeMilliseconds.coerceAtLeast(0L)
     val ordered = selectHardwareScanCandidates(candidates, friend.nodeId, storedAddress)
+    logHardwareScan(
+      phase = "reconnect",
+      elapsedMs = scanElapsedMs,
+      filteredPeers = countFilteredNonHardwarePeers(candidates, storedAddress),
+      candidateCount = candidates.size,
+      eligibleCount = ordered.size,
+    )
     if (ordered.isEmpty()) return null to PopopxHardwareFailureReason.DEVICE_NOT_FOUND
     for (candidate in ordered) {
       try {
