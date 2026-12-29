@@ -240,6 +240,7 @@ public struct PopopxHardwareRelayEndpoint: Equatable, Hashable, Sendable {
     public let host: String
     public let port: UInt16
     public let queueID: String
+    public let identity: String?
 
     public var id: String {
         "\(kind.rawValue)|\(relayAddress)|\(queueID)"
@@ -321,8 +322,147 @@ public enum PopopxHardwareProvisionMapping {
             relayAddress: trimmed,
             host: parsed.host,
             port: parsed.port,
-            queueID: parsed.queueID
+            queueID: parsed.queueID,
+            identity: parsed.identity
         )
+    }
+
+    public static func isValidFullRelayAddress(
+        _ rawAddress: String,
+        expectedKind: PopopxHardwareRelayEndpoint.Kind? = nil
+    ) -> Bool {
+        let trimmed = rawAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed == rawAddress,
+              !trimmed.isEmpty,
+              !trimmed.contains("\0"),
+              !trimmed.contains("?"),
+              !trimmed.contains("#"),
+              Data(trimmed.utf8).count <= PopopxHardwareSMPConfig.relayMaxBytes
+        else {
+            return false
+        }
+        let kind: PopopxHardwareRelayEndpoint.Kind
+        let scheme: String
+        if trimmed.hasPrefix("smp://") {
+            kind = .smp
+            scheme = "smp://"
+        } else if trimmed.hasPrefix("xftp://") {
+            kind = .xftp
+            scheme = "xftp://"
+        } else {
+            return false
+        }
+        if let expectedKind, expectedKind != kind { return false }
+        let afterScheme = trimmed.dropFirst(scheme.count)
+        let components = afterScheme.split(separator: "/", omittingEmptySubsequences: false)
+        guard components.count == 2 else { return false }
+        let authority = String(components[0])
+        let queueID = String(components[1])
+        guard authorityContainsExplicitPort(authority),
+              isValidStrictQueue(queueID),
+              let endpoint = parseEndpoint(trimmed, expectedKind: kind),
+              let identity = endpoint.identity,
+              isValidRelayIdentity(identity),
+              endpoint.queueID == queueID
+        else {
+            return false
+        }
+        return true
+    }
+
+    public static func canonicalRelayAddress(
+        from base: PopopxHardwareRelayEndpoint,
+        queueID: String
+    ) -> String? {
+        guard !base.relayAddress.contains("?"),
+              !base.relayAddress.contains("#"),
+              let identity = base.identity,
+              isValidRelayIdentity(identity),
+              let host = canonicalStrictHost(base.host),
+              base.port > 0,
+              isValidStrictQueue(queueID)
+        else {
+            return nil
+        }
+        let renderedHost = host.contains(":") ? "[\(host)]" : host
+        let candidate = "\(base.kind.rawValue)://\(identity)@\(renderedHost):\(base.port)/\(queueID)"
+        guard Data(candidate.utf8).count <= PopopxHardwareSMPConfig.relayMaxBytes,
+              isValidFullRelayAddress(candidate, expectedKind: base.kind),
+              let parsed = parseEndpoint(candidate, expectedKind: base.kind),
+              parsed.identity == identity,
+              parsed.host == host,
+              parsed.port == base.port,
+              parsed.queueID == queueID
+        else {
+            return nil
+        }
+        return candidate
+    }
+
+    public static func bootstrapRelayBase(fromOfficialLink rawLink: String) -> String? {
+        let link = rawLink.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !link.isEmpty,
+              !link.contains("\0"),
+              !link.contains("$("),
+              Data(link.utf8).count <= 1024,
+              link.hasPrefix("https://")
+        else {
+            return nil
+        }
+        let afterScheme = link.dropFirst("https://".count)
+        guard let hashIndex = afterScheme.firstIndex(of: "#") else { return nil }
+        let beforeHash = afterScheme[..<hashIndex]
+        let fragment = String(afterScheme[afterScheme.index(after: hashIndex)...])
+        guard let slashIndex = beforeHash.firstIndex(of: "/") else { return nil }
+        let host = String(beforeHash[..<slashIndex]).lowercased()
+        var route = String(beforeHash[beforeHash.index(after: slashIndex)...])
+        if route.hasSuffix("/") { route.removeLast() }
+        guard isValidBootstrapHost(host),
+              route.count == 1,
+              let routeScalar = route.unicodeScalars.first,
+              isASCIIAlpha(routeScalar.value)
+        else {
+            return nil
+        }
+        guard let queryIndex = fragment.firstIndex(of: "?") else { return nil }
+        let fragmentID = String(fragment[..<queryIndex])
+        let query = String(fragment[fragment.index(after: queryIndex)...])
+        guard isValidBootstrapFragmentID(fragmentID),
+              query.unicodeScalars.allSatisfy({ scalar in
+                  isASCIIAlpha(scalar.value) || isASCIIDigit(scalar.value)
+                      || scalar == "_" || scalar == "=" || scalar == "."
+                      || scalar == "&" || scalar == "%" || scalar == "-"
+              })
+        else {
+            return nil
+        }
+        let params = query.split(separator: "&", omittingEmptySubsequences: true).compactMap { pair -> (String, String)? in
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2 else { return nil }
+            return (String(parts[0]), String(parts[1]))
+        }
+        guard let rawKey = params.first(where: { $0.0 == "c" })?.1 else { return nil }
+        let identity: String
+        if rawKey.count == 43, isURLSafeKey(rawKey) {
+            identity = rawKey + "="
+        } else if rawKey.count == 44, rawKey.hasSuffix("="), isURLSafeKey(String(rawKey.dropLast())) {
+            identity = rawKey
+        } else {
+            return nil
+        }
+        var port: UInt16 = defaultPort
+        if let rawPort = params.first(where: { $0.0 == "p" })?.1,
+           let parsedPort = UInt16(rawPort),
+           parsedPort > 0 {
+            port = parsedPort
+        }
+        return "smp://\(identity)@\(host):\(port)"
+    }
+
+    public static func nodeRecipientFingerprint(nodeID: String) -> String {
+        let normalized = nodeID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digest = SHA256.hash(data: Data(normalized.utf8))
+        return PopopxHardwareCodec.hex(Data(digest.prefix(16)))
     }
 
     public static func fingerprint(queueID: String) -> String {
@@ -448,16 +588,21 @@ public enum PopopxHardwareProvisionMapping {
         _ raw: String,
         scheme: String,
         defaultPort: UInt16
-    ) -> (host: String, port: UInt16, queueID: String)? {
+    ) -> (identity: String?, host: String, port: UInt16, queueID: String)? {
         let afterScheme = raw.dropFirst(scheme.count)
         let endOfAuthority = afterScheme.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" })
             ?? afterScheme.endIndex
         let authority = String(afterScheme[..<endOfAuthority])
         guard !authority.isEmpty else { return nil }
+        let identity: String?
         let hostPort: String
         if let at = authority.lastIndex(of: "@") {
+            let rawIdentity = String(authority[..<at])
+            guard isValidRelayIdentity(rawIdentity) else { return nil }
+            identity = rawIdentity
             hostPort = String(authority[authority.index(after: at)...])
         } else {
+            identity = nil
             hostPort = authority
         }
         guard !hostPort.isEmpty else { return nil }
@@ -513,7 +658,127 @@ public enum PopopxHardwareProvisionMapping {
         else {
             return nil
         }
-        return (host, port, queueID)
+        return (identity, host, port, queueID)
+    }
+
+    private static func isValidRelayIdentity(_ raw: String) -> Bool {
+        let bytes = Data(raw.utf8)
+        guard !bytes.isEmpty,
+              bytes.count <= PopopxHardwareSMPConfig.hostMaxBytes,
+              !bytes.contains(0)
+        else {
+            return false
+        }
+        return raw.unicodeScalars.allSatisfy { scalar in
+            isASCIIAlpha(scalar.value) || isASCIIDigit(scalar.value)
+                || scalar == "-" || scalar == "." || scalar == "_" || scalar == "~"
+                || scalar == "%" || scalar == "!" || scalar == "$" || scalar == "&"
+                || scalar == "'" || scalar == "(" || scalar == ")" || scalar == "*"
+                || scalar == "+" || scalar == "," || scalar == ";" || scalar == "="
+        }
+    }
+
+    private static func isValidStrictQueue(_ queue: String) -> Bool {
+        let bytes = Data(queue.utf8)
+        guard !bytes.isEmpty,
+              bytes.count <= PopopxHardwareSMPConfig.queueMaxBytes,
+              !bytes.contains(0)
+        else {
+            return false
+        }
+        return queue.unicodeScalars.allSatisfy { scalar in
+            isASCIIAlpha(scalar.value) || isASCIIDigit(scalar.value)
+                || scalar == "-" || scalar == "." || scalar == "_" || scalar == "~"
+                || scalar == "=" || scalar == "+"
+        }
+    }
+
+    private static func canonicalStrictHost(_ raw: String) -> String? {
+        let host = raw.lowercased()
+        let bytes = Data(host.utf8)
+        guard !bytes.isEmpty,
+              bytes.count <= PopopxHardwareSMPConfig.hostMaxBytes,
+              !bytes.contains(0)
+        else {
+            return nil
+        }
+        if host.contains(":") {
+            let valid = host.unicodeScalars.allSatisfy { scalar in
+                isHexDigit(scalar.value) || scalar == ":" || scalar == "."
+            }
+            return valid ? host : nil
+        }
+        let valid = host.unicodeScalars.allSatisfy { scalar in
+            isASCIIAlpha(scalar.value) || isASCIIDigit(scalar.value)
+                || scalar == "-" || scalar == "."
+        }
+        return valid ? host : nil
+    }
+
+    private static func authorityContainsExplicitPort(_ authority: String) -> Bool {
+        guard let at = authority.lastIndex(of: "@") else { return false }
+        let hostPort = authority[authority.index(after: at)...]
+        if hostPort.hasPrefix("[") {
+            guard let close = hostPort.firstIndex(of: "]") else { return false }
+            let rest = hostPort[hostPort.index(after: close)...]
+            return rest.hasPrefix(":") && rest.count > 1
+        }
+        guard let colon = hostPort.lastIndex(of: ":") else { return false }
+        let hostPart = hostPort[..<colon]
+        let portPart = hostPort[hostPort.index(after: colon)...]
+        return !hostPart.isEmpty && !portPart.isEmpty && portPart.allSatisfy(\.isNumber)
+    }
+
+    private static func isValidBootstrapHost(_ host: String) -> Bool {
+        let bytes = Data(host.utf8)
+        guard !bytes.isEmpty,
+              bytes.count <= PopopxHardwareSMPConfig.hostMaxBytes,
+              !bytes.contains(0)
+        else {
+            return false
+        }
+        let validChars = host.unicodeScalars.allSatisfy { scalar in
+            isASCIIAlpha(scalar.value) || isASCIIDigit(scalar.value)
+                || scalar == "-" || scalar == "."
+        }
+        guard validChars,
+              host != "localhost",
+              !host.hasSuffix(".example.invalid"),
+              !host.hasSuffix(".onion")
+        else {
+            return false
+        }
+        return true
+    }
+
+    private static func isValidBootstrapFragmentID(_ value: String) -> Bool {
+        let parts = value.split(separator: "/", omittingEmptySubsequences: false)
+        guard (1...2).contains(parts.count) else { return false }
+        return parts.allSatisfy { part in
+            !part.isEmpty && part.unicodeScalars.allSatisfy { scalar in
+                isASCIIAlpha(scalar.value) || isASCIIDigit(scalar.value)
+                    || scalar == "_" || scalar == "-"
+            }
+        }
+    }
+
+    private static func isURLSafeKey(_ value: String) -> Bool {
+        value.unicodeScalars.allSatisfy { scalar in
+            isASCIIAlpha(scalar.value) || isASCIIDigit(scalar.value)
+                || scalar == "_" || scalar == "-"
+        }
+    }
+
+    private static func isASCIIAlpha(_ value: UInt32) -> Bool {
+        (0x41...0x5A).contains(value) || (0x61...0x7A).contains(value)
+    }
+
+    private static func isASCIIDigit(_ value: UInt32) -> Bool {
+        (0x30...0x39).contains(value)
+    }
+
+    private static func isHexDigit(_ value: UInt32) -> Bool {
+        isASCIIDigit(value) || (0x41...0x46).contains(value) || (0x61...0x66).contains(value)
     }
 }
 
@@ -538,6 +803,7 @@ public enum PopopxHardwareOneTapProvisioning {
         randomBytes: (Int) -> Data
     ) -> PopopxHardwareProvision? {
         let nodePart = sanitizedNodePart(nodeID)
+        let recipientFingerprint = PopopxHardwareProvisionMapping.nodeRecipientFingerprint(nodeID: nodeID)
         let smpQueue = queueID(nodePart: nodePart, randomBytes: randomBytes)
         let xftpQueue = queueID(nodePart: nodePart, randomBytes: randomBytes)
         let smpBase = firstBase(
@@ -563,7 +829,10 @@ public enum PopopxHardwareOneTapProvisioning {
         var xftp: PopopxHardwareXFTPConfig?
         do {
             if let smpBase {
-                guard let address = relayAddressWithQueue(smpBase, queueID: smpQueue),
+                guard let address = PopopxHardwareProvisionMapping.canonicalRelayAddress(
+                    from: smpBase,
+                    queueID: smpQueue
+                ),
                       let endpoint = PopopxHardwareProvisionMapping.parseEndpoint(
                           address,
                           expectedKind: .smp
@@ -574,11 +843,15 @@ public enum PopopxHardwareOneTapProvisioning {
                 }
                 smp = try PopopxHardwareProvisionMapping.smpConfig(
                     from: endpoint,
-                    recipientKey: key
+                    recipientKey: key,
+                    recipientFingerprint: recipientFingerprint
                 )
             }
             if let xftpBase {
-                guard let address = relayAddressWithQueue(xftpBase, queueID: xftpQueue),
+                guard let address = PopopxHardwareProvisionMapping.canonicalRelayAddress(
+                    from: xftpBase,
+                    queueID: xftpQueue
+                ),
                       let endpoint = PopopxHardwareProvisionMapping.parseEndpoint(
                           address,
                           expectedKind: .xftp
@@ -644,35 +917,11 @@ public enum PopopxHardwareOneTapProvisioning {
             ) else {
                 continue
             }
-            if relayAddressWithQueue(base, queueID: queueID) != nil {
+            if PopopxHardwareProvisionMapping.canonicalRelayAddress(from: base, queueID: queueID) != nil {
                 return base
             }
         }
         return nil
-    }
-
-    private static func relayAddressWithQueue(
-        _ base: PopopxHardwareRelayEndpoint,
-        queueID: String
-    ) -> String? {
-        let scheme = "\(base.kind.rawValue)://"
-        let raw = base.relayAddress
-        guard let schemeRange = raw.range(of: scheme, options: [.anchored, .caseInsensitive]) else {
-            return nil
-        }
-        let afterScheme = raw[schemeRange.upperBound...]
-        let end = afterScheme.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" })
-            ?? afterScheme.endIndex
-        let authority = String(afterScheme[..<end])
-        guard !authority.isEmpty else { return nil }
-        let built = scheme + authority + "/" + queueID
-        guard let endpoint = PopopxHardwareProvisionMapping.parseEndpoint(
-            built,
-            expectedKind: base.kind
-        ), endpoint.queueID == queueID else {
-            return nil
-        }
-        return built
     }
 
     private static func wipe(

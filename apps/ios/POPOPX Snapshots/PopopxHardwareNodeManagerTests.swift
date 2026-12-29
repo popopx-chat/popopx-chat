@@ -5,8 +5,8 @@ import XCTest
 
 private let messageIDOne = String(repeating: "a", count: 32)
 private let messageIDTwo = String(repeating: "b", count: 32)
-private let smpRelayBase = "smp://smp.relay.invalid:5223"
-private let xftpRelayBase = "xftp://xftp.relay.invalid"
+private let smpRelayBase = "smp://smp-key@smp.relay.invalid:5223"
+private let xftpRelayBase = "xftp://xftp-key@xftp.relay.invalid"
 
 private func makeActiveRelayConfig() -> PopopxHardwareActiveRelayConfig {
     PopopxHardwareActiveRelayConfig(
@@ -526,6 +526,10 @@ private final class FakeHardwareNodeLinkPlan: @unchecked Sendable {
     private var failPreferredIdentifiersStorage: Set<String> = []
     private var scanResultsStorage: [PopopxHardwareNearbyPeripheral] = []
     private var scanErrorStorage: PopopxHardwareNodeError?
+    private var scanReportStorage: PopopxHardwareScanReport?
+    private var connectReportStorage: PopopxHardwareScanReport?
+    private var scanDelayNanosecondsStorage: UInt64 = 0
+    private var connectDelayNanosecondsStorage: UInt64 = 0
     private var emitDelayNanosecondsStorage: UInt64 = 30_000_000
 
     var directConnectError: PopopxHardwareNodeError? {
@@ -593,6 +597,58 @@ private final class FakeHardwareNodeLinkPlan: @unchecked Sendable {
         }
     }
 
+    var scanReport: PopopxHardwareScanReport? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return scanReportStorage
+        }
+        set {
+            lock.lock()
+            scanReportStorage = newValue
+            lock.unlock()
+        }
+    }
+
+    var connectReport: PopopxHardwareScanReport? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return connectReportStorage
+        }
+        set {
+            lock.lock()
+            connectReportStorage = newValue
+            lock.unlock()
+        }
+    }
+
+    var scanDelayNanoseconds: UInt64 {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return scanDelayNanosecondsStorage
+        }
+        set {
+            lock.lock()
+            scanDelayNanosecondsStorage = newValue
+            lock.unlock()
+        }
+    }
+
+    var connectDelayNanoseconds: UInt64 {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return connectDelayNanosecondsStorage
+        }
+        set {
+            lock.lock()
+            connectDelayNanosecondsStorage = newValue
+            lock.unlock()
+        }
+    }
+
     var emitDelayNanoseconds: UInt64 {
         get {
             lock.lock()
@@ -628,6 +684,7 @@ private final class FakeHardwareNodeLink: PopopxHardwareBLELink {
     private var scanCountStorage = 0
     private var scanKnownIdentifiersStorage: [Set<String>] = []
     private var connectAttemptsStorage: [String] = []
+    private var lastScanReportStorage: PopopxHardwareScanReport?
 
     init(node: FakeHardwareNode, plan: FakeHardwareNodeLinkPlan) {
         self.node = node
@@ -682,11 +739,25 @@ private final class FakeHardwareNodeLink: PopopxHardwareBLELink {
         return connectAttemptsStorage
     }
 
+    var lastScanReport: PopopxHardwareScanReport? {
+        lock.lock()
+        defer { lock.unlock() }
+        return lastScanReportStorage
+    }
+
     func connect(preferredPeripheralID: UUID?, timeout: TimeInterval) async throws {
         let preferred = preferredPeripheralID?.uuidString
         lock.withLock {
             connectCountStorage += 1
             connectAttemptsStorage.append(preferred ?? "<direct>")
+        }
+        let delay = plan.connectDelayNanoseconds
+        if delay > 0 {
+            try? await Task.sleep(nanoseconds: delay)
+        }
+        let report = plan.connectReport
+        lock.withLock {
+            lastScanReportStorage = report
         }
         if let error = plan.directConnectError {
             throw error
@@ -716,6 +787,14 @@ private final class FakeHardwareNodeLink: PopopxHardwareBLELink {
         lock.withLock {
             scanCountStorage += 1
             scanKnownIdentifiersStorage.append(knownPeripheralIdentifiers)
+        }
+        let delay = plan.scanDelayNanoseconds
+        if delay > 0 {
+            try? await Task.sleep(nanoseconds: delay)
+        }
+        let report = plan.scanReport
+        lock.withLock {
+            lastScanReportStorage = report
         }
         if let error = plan.scanError {
             throw error
@@ -1444,7 +1523,10 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         let xftpQueue = "hw-node-1-\(tokenHex(0x02))"
         let key = Data(repeating: 0x03, count: 32)
         let smpRelay = "\(smpRelayBase)/\(smpQueue)"
-        let xftpRelay = "\(xftpRelayBase)/\(xftpQueue)"
+        let xftpRelay = "xftp://xftp-key@xftp.relay.invalid:443/\(xftpQueue)"
+        let expectedFingerprint = PopopxHardwareProvisionMapping.nodeRecipientFingerprint(
+            nodeID: "node-1"
+        )
 
         var provisions = await h.node.receivedProvisions
         XCTAssertEqual(provisions.count, 1)
@@ -1454,10 +1536,22 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         XCTAssertEqual(smp.port, 5223)
         XCTAssertEqual(smp.relayAddress, smpRelay)
         XCTAssertEqual(smp.queueID, smpQueue)
-        XCTAssertEqual(smp.recipientFingerprint, smpQueue)
+        XCTAssertEqual(smp.recipientFingerprint, expectedFingerprint)
         XCTAssertEqual(smp.recipientKey, key)
+        XCTAssertTrue(
+            PopopxHardwareProvisionMapping.isValidFullRelayAddress(
+                smp.relayAddress,
+                expectedKind: .smp
+            )
+        )
         let xftp = try XCTUnwrap(provision.xftp)
         XCTAssertEqual(xftp.relayAddress, xftpRelay)
+        XCTAssertTrue(
+            PopopxHardwareProvisionMapping.isValidFullRelayAddress(
+                xftp.relayAddress,
+                expectedKind: .xftp
+            )
+        )
         XCTAssertEqual(xftp.queueID, xftpQueue)
         XCTAssertEqual(xftp.recipientKey, key)
 
@@ -1506,9 +1600,26 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         let resync = try XCTUnwrap(provisions.last)
         XCTAssertEqual(resync.smp?.queueID, resyncSMPQueue)
         XCTAssertEqual(resync.smp?.recipientKey, resyncKey)
+        XCTAssertEqual(resync.smp?.recipientFingerprint, expectedFingerprint)
         XCTAssertEqual(resync.xftp?.queueID, resyncXFTPQueue)
         XCTAssertEqual(resync.xftp?.recipientKey, resyncKey)
         XCTAssertNotEqual(resync.smp?.recipientKey, key)
+        let resyncSMPRelay = "\(smpRelayBase)/\(resyncSMPQueue)"
+        let resyncXFTPRelay = "xftp://xftp-key@xftp.relay.invalid:443/\(resyncXFTPQueue)"
+        XCTAssertEqual(resync.smp?.relayAddress, resyncSMPRelay)
+        XCTAssertEqual(resync.xftp?.relayAddress, resyncXFTPRelay)
+        XCTAssertTrue(
+            PopopxHardwareProvisionMapping.isValidFullRelayAddress(
+                resyncSMPRelay,
+                expectedKind: .smp
+            )
+        )
+        XCTAssertTrue(
+            PopopxHardwareProvisionMapping.isValidFullRelayAddress(
+                resyncXFTPRelay,
+                expectedKind: .xftp
+            )
+        )
         XCTAssertEqual(h.manager.provisionEntryState(forNodeID: "node-1"), .configured)
         let rawRequestsAfter = await h.node.provisionRequests
         XCTAssertEqual(rawRequestsAfter.count, 2)
@@ -1631,7 +1742,11 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
 
         let invalid = try HardwareHarness(
             activeRelay: PopopxHardwareActiveRelayConfig(
-                smpServers: ["http://relay.invalid", "smp://relay.invalid:notaport"],
+                smpServers: [
+                    "http://relay.invalid",
+                    "smp://relay.invalid:notaport",
+                    "smp://relay.invalid:5223"
+                ],
                 xftpServers: ["xftp://"]
             )
         )
@@ -1913,6 +2028,48 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         let offLink = try XCTUnwrap(off.factory.lastLink)
         XCTAssertEqual(offLink.scanCount, 0)
         XCTAssertEqual(offLink.connectAttempts, ["<direct>"])
+    }
+
+    @MainActor
+    func testPairAndReconnectRecordScanTelemetry() async throws {
+        let oldID = "11111111-1111-1111-1111-111111111111"
+        let strongID = "33333333-3333-3333-3333-333333333333"
+        let plan = FakeHardwareNodeLinkPlan()
+        plan.directIdentifier = oldID
+        plan.connectReport = PopopxHardwareScanReport(filteredNonHardwareCount: 4)
+        plan.connectDelayNanoseconds = 30_000_000
+        let h = try HardwareHarness(plan: plan)
+        _ = try await h.manager.pair(qr: h.qr, code: h.code)
+        let pairTelemetry = try XCTUnwrap(h.manager.lastScanTelemetry)
+        XCTAssertEqual(pairTelemetry.phase, .pair)
+        XCTAssertGreaterThanOrEqual(pairTelemetry.scanLockMs, 20)
+        XCTAssertEqual(pairTelemetry.filteredNonHardwareCount, 4)
+
+        let pairingLink = try XCTUnwrap(h.factory.lastLink)
+        pairingLink.emitDisconnected()
+        let dropped = await waitUntil { h.manager.connectionState == .disconnected }
+        XCTAssertTrue(dropped)
+
+        plan.failPreferredIdentifiers = [oldID]
+        plan.scanResults = [
+            PopopxHardwareNearbyPeripheral(
+                identifier: strongID,
+                name: "popopx-relay",
+                rssi: -40
+            )
+        ]
+        plan.scanReport = PopopxHardwareScanReport(filteredNonHardwareCount: 7)
+        plan.scanDelayNanoseconds = 40_000_000
+        await h.node.setAutoAckBridged(false)
+        _ = try await h.manager.sendText(contactId: h.contactId, text: "telemetry")
+
+        let reconnectTelemetry = try XCTUnwrap(h.manager.lastScanTelemetry)
+        XCTAssertEqual(reconnectTelemetry.phase, .reconnect)
+        XCTAssertGreaterThanOrEqual(reconnectTelemetry.scanLockMs, 30)
+        XCTAssertEqual(reconnectTelemetry.filteredNonHardwareCount, 7)
+        let link = try XCTUnwrap(h.factory.lastLink)
+        XCTAssertEqual(link.scanCount, 1)
+        XCTAssertEqual(link.connectAttempts, [oldID, strongID])
     }
 
     @MainActor

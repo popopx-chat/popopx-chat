@@ -20,6 +20,17 @@ import SwiftUI
 
 private let hardwareLog = Logger(subsystem: "com.popopxchat.popopx", category: "hardware")
 
+enum PopopxHardwareScanPhase: String, Sendable {
+    case pair
+    case reconnect
+}
+
+struct PopopxHardwareScanTelemetry: Equatable, Sendable {
+    let phase: PopopxHardwareScanPhase
+    let scanLockMs: Int
+    let filteredNonHardwareCount: Int
+}
+
 // MARK: - Contact directory
 
 /// Lock-guarded mirror of the hardware friend contact ids for non-isolated callers
@@ -99,6 +110,7 @@ final class PopopxHardwareNodeManager: ObservableObject {
     @Published private(set) var isProvisioning = false
     @Published private(set) var isPairing = false
     @Published private(set) var lastError: PopopxHardwareNodeError?
+    private(set) var lastScanTelemetry: PopopxHardwareScanTelemetry?
 
     private let persistence: PopopxHardwarePersisting
     private let linkFactory: () -> PopopxHardwareBLELink
@@ -437,7 +449,11 @@ final class PopopxHardwareNodeManager: ObservableObject {
                 ttl: PopopxHardwareNodeProtocol.directTTL
             )
             let preferred = existing?.peripheralIdentifier.flatMap { UUID(uuidString: $0) }
-            let link = try await openLink(nodeID: qr.nodeID, preferredPeripheralID: preferred)
+            let link = try await openLink(
+                nodeID: qr.nodeID,
+                preferredPeripheralID: preferred,
+                phase: .pair
+            )
             openedLink = true
             let ack = try await exchangePairAck(
                 link: link,
@@ -597,7 +613,11 @@ final class PopopxHardwareNodeManager: ObservableObject {
                 throw PopopxHardwareNodeError.map(error, fallback: .payloadTooLarge)
             }
             let preferred = friend.peripheralIdentifier.flatMap { UUID(uuidString: $0) }
-            let link = try await openLink(nodeID: friend.nodeID, preferredPeripheralID: preferred)
+            let link = try await openLink(
+                nodeID: friend.nodeID,
+                preferredPeripheralID: preferred,
+                phase: .reconnect
+            )
             let frames: [Data]
             do {
                 frames = try PopopxHardwarePacketComposer.frames(
@@ -656,27 +676,33 @@ final class PopopxHardwareNodeManager: ObservableObject {
         var seenSMP = Set<String>()
         var seenXFTP = Set<String>()
 
-        func usable(_ raw: String, kind: PopopxHardwareRelayEndpoint.Kind) -> String? {
+        func usable(
+            _ raw: String,
+            kind: PopopxHardwareRelayEndpoint.Kind
+        ) -> (value: String, key: String)? {
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let endpoint = PopopxHardwareProvisionMapping.parseBaseEndpoint(
                 trimmed,
                 expectedKind: kind
-            ) else { return nil }
+            ), let identity = endpoint.identity, !identity.isEmpty else { return nil }
             let host = endpoint.host.lowercased()
             guard host != "localhost",
                   !host.hasSuffix(".example.invalid"),
                   !host.hasSuffix(".onion")
             else { return nil }
-            return trimmed
+            return (
+                trimmed,
+                "\(identity)|\(host)|\(endpoint.port)"
+            )
         }
 
         func append(_ raw: String, kind: PopopxHardwareRelayEndpoint.Kind) {
-            guard let value = usable(raw, kind: kind) else { return }
+            guard let entry = usable(raw, kind: kind) else { return }
             switch kind {
             case .smp:
-                if seenSMP.insert(value).inserted { smp.append(value) }
+                if seenSMP.insert(entry.key).inserted { smp.append(entry.value) }
             case .xftp:
-                if seenXFTP.insert(value).inserted { xftp.append(value) }
+                if seenXFTP.insert(entry.key).inserted { xftp.append(entry.value) }
             }
         }
 
@@ -716,13 +742,22 @@ final class PopopxHardwareNodeManager: ObservableObject {
             }
         }
         if smp.isEmpty {
-            for host in PopopxPresetNodes.hosts(.smp) {
-                append("smp://\(host)", kind: .smp)
-            }
-        }
-        if xftp.isEmpty {
-            for host in PopopxPresetNodes.hosts(.xftp) {
-                append("xftp://\(host)", kind: .xftp)
+            let officialLinks: [String?] = [
+                PopopxOfficialLinks.officialChannelURI,
+                PopopxOfficialLinks.officialBotURI,
+                PopopxOfficialLinks.teamURL?.absoluteString
+            ]
+            for link in officialLinks.compactMap({ $0 }) {
+                if let base = PopopxHardwareProvisionMapping.bootstrapRelayBase(
+                    fromOfficialLink: link
+                ) {
+                    append(base, kind: .smp)
+                } else if let raw = PopopxHardwareProvisionMapping.addressParameter(
+                    named: "smp",
+                    fromContactLink: link
+                ) {
+                    append(raw, kind: .smp)
+                }
             }
         }
         return PopopxHardwareActiveRelayConfig(smpServers: smp, xftpServers: xftp)
@@ -878,7 +913,11 @@ final class PopopxHardwareNodeManager: ObservableObject {
         var openedLink = false
         do {
             let preferred = friend.peripheralIdentifier.flatMap { UUID(uuidString: $0) }
-            let link = try await openLink(nodeID: nodeID, preferredPeripheralID: preferred)
+            let link = try await openLink(
+                nodeID: nodeID,
+                preferredPeripheralID: preferred,
+                phase: .reconnect
+            )
             openedLink = true
             try await exchangeProvisionReply(
                 link: link,
@@ -1022,6 +1061,7 @@ final class PopopxHardwareNodeManager: ObservableObject {
     private func openLink(
         nodeID: String,
         preferredPeripheralID: UUID?,
+        phase: PopopxHardwareScanPhase,
         timeout: TimeInterval = 12
     ) async throws -> PopopxHardwareBLELink {
         if case let .connected(connectedID) = connectionState,
@@ -1047,6 +1087,7 @@ final class PopopxHardwareNodeManager: ObservableObject {
                 link: link,
                 nodeID: nodeID,
                 preferredPeripheralID: preferredPeripheralID,
+                phase: phase,
                 timeout: timeout
             )
         } catch {
@@ -1075,15 +1116,21 @@ final class PopopxHardwareNodeManager: ObservableObject {
         link: PopopxHardwareBLELink,
         nodeID: String,
         preferredPeripheralID: UUID?,
+        phase: PopopxHardwareScanPhase,
         timeout: TimeInterval
     ) async throws {
+        lastScanTelemetry = nil
+        let directStart = DispatchTime.now().uptimeNanoseconds
         do {
             try await link.connect(preferredPeripheralID: preferredPeripheralID, timeout: timeout)
+            let filtered = link.lastScanReport?.filteredNonHardwareCount ?? 0
+            recordScanTelemetry(phase: phase, startedAt: directStart, filtered: filtered)
             refreshPeripheralIdentifier(nodeID: nodeID, identifier: link.peripheralIdentifier)
             return
         } catch {
             let directError = PopopxHardwareNodeError.map(error, fallback: .connectTimeout)
             guard Self.shouldScanFallback(after: directError) else { throw directError }
+            let scanStart = DispatchTime.now().uptimeNanoseconds
             let scanned: [PopopxHardwareNearbyPeripheral]
             do {
                 let knownIdentifiers = Set(
@@ -1094,8 +1141,11 @@ final class PopopxHardwareNodeManager: ObservableObject {
                     knownPeripheralIdentifiers: knownIdentifiers
                 )
             } catch {
+                let filtered = link.lastScanReport?.filteredNonHardwareCount ?? 0
+                recordScanTelemetry(phase: phase, startedAt: scanStart, filtered: filtered)
                 throw directError
             }
+            let filtered = link.lastScanReport?.filteredNonHardwareCount ?? 0
             let matching = scanned.filter {
                 Self.matchesFriendPeripheral(
                     nodeID: nodeID,
@@ -1109,6 +1159,7 @@ final class PopopxHardwareNodeManager: ObservableObject {
                 storedIdentifier: preferredPeripheralID?.uuidString
             )
             guard !ordered.isEmpty else {
+                recordScanTelemetry(phase: phase, startedAt: scanStart, filtered: filtered)
                 throw PopopxHardwareNodeError.notFound
             }
             var lastError = directError
@@ -1119,6 +1170,7 @@ final class PopopxHardwareNodeManager: ObservableObject {
                         preferredPeripheralID: identifier,
                         timeout: min(timeout, 12)
                     )
+                    recordScanTelemetry(phase: phase, startedAt: scanStart, filtered: filtered)
                     let stored = preferredPeripheralID?.uuidString
                     let changed = stored?.caseInsensitiveCompare(candidate.identifier) != .orderedSame
                     hardwareLog.notice(
@@ -1133,8 +1185,29 @@ final class PopopxHardwareNodeManager: ObservableObject {
                     lastError = PopopxHardwareNodeError.map(error, fallback: .connectTimeout)
                 }
             }
+            recordScanTelemetry(phase: phase, startedAt: scanStart, filtered: filtered)
             throw lastError
         }
+    }
+
+    private func recordScanTelemetry(
+        phase: PopopxHardwareScanPhase,
+        startedAt: UInt64,
+        filtered: Int
+    ) {
+        let now = DispatchTime.now().uptimeNanoseconds
+        let elapsed = now >= startedAt ? now - startedAt : 0
+        let elapsedMs = Int(min(elapsed / 1_000_000, UInt64(Int.max)))
+        let filteredCount = max(filtered, 0)
+        let telemetry = PopopxHardwareScanTelemetry(
+            phase: phase,
+            scanLockMs: elapsedMs,
+            filteredNonHardwareCount: filteredCount
+        )
+        lastScanTelemetry = telemetry
+        hardwareLog.notice(
+            "hardware_scan_done phase=\(phase.rawValue, privacy: .public) scan_lock_ms=\(elapsedMs, privacy: .public) filtered_non_hw_count=\(filteredCount, privacy: .public)"
+        )
     }
 
     private static func shouldScanFallback(after error: PopopxHardwareNodeError) -> Bool {

@@ -42,9 +42,14 @@ struct PopopxHardwareNearbyPeripheral: Equatable, Sendable {
     }
 }
 
+struct PopopxHardwareScanReport: Equatable, Sendable {
+    let filteredNonHardwareCount: Int
+}
+
 protocol PopopxHardwareBLELink: AnyObject {
     var peripheralIdentifier: String? { get }
     var maximumFrameBytes: Int { get }
+    var lastScanReport: PopopxHardwareScanReport? { get }
     var onEvent: ((PopopxHardwareBLEEvent) -> Void)? { get set }
     func connect(preferredPeripheralID: UUID?, timeout: TimeInterval) async throws
     func scanNearby(timeout: TimeInterval) async throws -> [PopopxHardwareNearbyPeripheral]
@@ -57,6 +62,8 @@ protocol PopopxHardwareBLELink: AnyObject {
 }
 
 extension PopopxHardwareBLELink {
+    var lastScanReport: PopopxHardwareScanReport? { nil }
+
     func scanNearby(timeout: TimeInterval) async throws -> [PopopxHardwareNearbyPeripheral] {
         []
     }
@@ -91,7 +98,10 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
     private var nearbyScanSettleItem: DispatchWorkItem?
     private var nearbyScanKnownPeripheralIdentifiers: Set<String> = []
     private var nearbyScanResults: [String: PopopxHardwareNearbyPeripheral] = [:]
+    private var nearbyScanFilteredNonHardwareIdentifiers: Set<String> = []
     private var connectScanResults: [String: PopopxHardwareNearbyPeripheral] = [:]
+    private var connectScanFilteredNonHardwareIdentifiers: Set<String> = []
+    private var lastScanReportStorage: PopopxHardwareScanReport?
     private var connectScanSettleItem: DispatchWorkItem?
     private var discoveredPeripherals: [String: CBPeripheral] = [:]
     private static let hardwareCandidateSettleDelay: TimeInterval = 0.3
@@ -132,6 +142,12 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
         return maximumFrameBytesStorage
     }
 
+    var lastScanReport: PopopxHardwareScanReport? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return lastScanReportStorage
+    }
+
     var onEvent: ((PopopxHardwareBLEEvent) -> Void)? {
         get {
             stateLock.lock()
@@ -165,6 +181,7 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
                 self.manualDisconnect = false
                 self.connectPreferredPeripheralID = preferredPeripheralID
                 self.connectContinuation = continuation
+                self.setLastScanReport(nil)
                 self.resetConnectScanSelection()
                 self.ensureCentral()
                 let work = DispatchWorkItem { [weak self] in
@@ -202,6 +219,8 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
                 }
                 self.manualDisconnect = false
                 self.nearbyScanResults = [:]
+                self.nearbyScanFilteredNonHardwareIdentifiers = []
+                self.setLastScanReport(nil)
                 self.discoveredPeripherals = [:]
                 self.nearbyScanSettleItem?.cancel()
                 self.nearbyScanSettleItem = nil
@@ -276,6 +295,8 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
         nearbyScanTimeoutItem = nil
         nearbyScanSettleItem?.cancel()
         nearbyScanSettleItem = nil
+        let filteredCount = nearbyScanFilteredNonHardwareIdentifiers.count
+        nearbyScanFilteredNonHardwareIdentifiers = []
         nearbyScanKnownPeripheralIdentifiers = []
         stopNearbyScanIfNeeded()
         nearbyScanContinuation = nil
@@ -284,6 +305,7 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
             return lhs.identifier < rhs.identifier
         }
         nearbyScanResults = [:]
+        setLastScanReport(PopopxHardwareScanReport(filteredNonHardwareCount: filteredCount))
         continuation.resume(returning: results)
     }
 
@@ -293,11 +315,20 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
         nearbyScanTimeoutItem = nil
         nearbyScanSettleItem?.cancel()
         nearbyScanSettleItem = nil
+        let filteredCount = nearbyScanFilteredNonHardwareIdentifiers.count
+        nearbyScanFilteredNonHardwareIdentifiers = []
         nearbyScanKnownPeripheralIdentifiers = []
         stopNearbyScanIfNeeded()
         nearbyScanContinuation = nil
         nearbyScanResults = [:]
+        setLastScanReport(PopopxHardwareScanReport(filteredNonHardwareCount: filteredCount))
         continuation.resume(throwing: error)
+    }
+
+    private func setLastScanReport(_ report: PopopxHardwareScanReport?) {
+        stateLock.lock()
+        lastScanReportStorage = report
+        stateLock.unlock()
     }
 
     private func scheduleNearbyScanSettleIfNeeded() {
@@ -339,7 +370,7 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
                 return
             }
         }
-        resetConnectScanSelection()
+        resetConnectScanSelection(clearFiltered: false)
         isScanning = true
         central.scanForPeripherals(
             withServices: nil,
@@ -347,10 +378,13 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
         )
     }
 
-    private func resetConnectScanSelection() {
+    private func resetConnectScanSelection(clearFiltered: Bool = true) {
         connectScanSettleItem?.cancel()
         connectScanSettleItem = nil
         connectScanResults = [:]
+        if clearFiltered {
+            connectScanFilteredNonHardwareIdentifiers = []
+        }
     }
 
     private func scheduleConnectScanSettleIfNeeded() {
@@ -411,7 +445,7 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
 
     private func connectPeripheral(_ target: CBPeripheral) {
         stopScanIfNeeded()
-        resetConnectScanSelection()
+        resetConnectScanSelection(clearFiltered: false)
         if nearbyScanContinuation != nil {
             failNearbyScan(PopopxHardwareNodeError.cancelled)
         }
@@ -428,8 +462,10 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
     }
 
     private func failConnect(_ error: PopopxHardwareNodeError) {
+        let filteredCount = connectScanFilteredNonHardwareIdentifiers.count
         stopScanIfNeeded()
         resetConnectScanSelection()
+        setLastScanReport(PopopxHardwareScanReport(filteredNonHardwareCount: filteredCount))
         connectTimeoutItem?.cancel()
         connectTimeoutItem = nil
         let continuation = connectContinuation
@@ -448,6 +484,9 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
     }
 
     private func finishConnectIfReady(_ peripheral: CBPeripheral, _ characteristic: CBCharacteristic) {
+        let filteredCount = connectScanFilteredNonHardwareIdentifiers.count
+        resetConnectScanSelection()
+        setLastScanReport(PopopxHardwareScanReport(filteredNonHardwareCount: filteredCount))
         let negotiated = min(
             max(
                 peripheral.maximumWriteValueLength(for: .withResponse),
@@ -597,6 +636,8 @@ final class PopopxHardwareBLECentralLink: NSObject, PopopxHardwareBLELink, @unch
             self.nearbyScanSettleItem?.cancel()
             self.nearbyScanSettleItem = nil
             self.nearbyScanKnownPeripheralIdentifiers = []
+            self.nearbyScanFilteredNonHardwareIdentifiers = []
+            self.connectScanFilteredNonHardwareIdentifiers = []
             let nearbyCont = self.nearbyScanContinuation
             self.nearbyScanContinuation = nil
             self.nearbyScanResults = [:]
@@ -674,6 +715,10 @@ extension PopopxHardwareBLECentralLink: CBCentralManagerDelegate {
         let identifier = peripheral.identifier.uuidString
         let rssi = RSSI.intValue
 
+        let normalizedIdentifier = identifier
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+
         if nearbyScanContinuation != nil, connectContinuation == nil, !isReady {
             let previous = nearbyScanResults[identifier]
             let candidateName = reportedName ?? previous?.name
@@ -686,7 +731,13 @@ extension PopopxHardwareBLECentralLink: CBCentralManagerDelegate {
                 name: candidateName,
                 serviceUUIDs: candidateServices,
                 knownPeripheralIdentifiers: nearbyScanKnownPeripheralIdentifiers
-            ) else { return }
+            ) else {
+                if !nearbyScanKnownPeripheralIdentifiers.contains(normalizedIdentifier) {
+                    nearbyScanFilteredNonHardwareIdentifiers.insert(normalizedIdentifier)
+                }
+                return
+            }
+            nearbyScanFilteredNonHardwareIdentifiers.remove(normalizedIdentifier)
             discoveredPeripherals[identifier] = peripheral
             nearbyScanResults[identifier] = PopopxHardwareNearbyPeripheral(
                 identifier: identifier,
@@ -715,7 +766,14 @@ extension PopopxHardwareBLECentralLink: CBCentralManagerDelegate {
             name: candidateName,
             serviceUUIDs: candidateServices,
             knownPeripheralIdentifiers: known
-        ) else { return }
+        ) else {
+            let normalizedPreferred = connectPreferredPeripheralID?.uuidString.lowercased()
+            if normalizedPreferred != normalizedIdentifier {
+                connectScanFilteredNonHardwareIdentifiers.insert(normalizedIdentifier)
+            }
+            return
+        }
+        connectScanFilteredNonHardwareIdentifiers.remove(normalizedIdentifier)
         discoveredPeripherals[identifier] = peripheral
         connectScanResults[identifier] = PopopxHardwareNearbyPeripheral(
             identifier: identifier,

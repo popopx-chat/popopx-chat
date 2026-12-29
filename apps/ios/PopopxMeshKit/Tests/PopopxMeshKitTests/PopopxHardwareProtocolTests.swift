@@ -57,7 +57,7 @@ private func makeQR(
 private func makeSMPConfig(
     host: String = "smp.relay.invalid",
     port: UInt16 = 5223,
-    relay: String = "smp://smp.relay.invalid:5223/queue-1",
+    relay: String = "smp://smp-key@smp.relay.invalid:5223/queue-1",
     queue: String = "queue-1",
     fingerprint: String = "0011223344556677",
     keyByte: UInt8 = 0x33
@@ -73,7 +73,7 @@ private func makeSMPConfig(
 }
 
 private func makeXFTPConfig(
-    relay: String = "xftp://xftp.relay.invalid/file-1",
+    relay: String = "xftp://xftp-key@xftp.relay.invalid:443/file-1",
     queue: String = "file-1",
     keyByte: UInt8 = 0x44
 ) -> PopopxHardwareXFTPConfig {
@@ -696,10 +696,10 @@ struct PopopxHardwareProvisioningTests {
     }
 
     private func smpHostBytes() -> Data { Data("smp.relay.invalid".utf8) }
-    private func smpRelayBytes() -> Data { Data("smp://smp.relay.invalid:5223/queue-1".utf8) }
+    private func smpRelayBytes() -> Data { Data("smp://smp-key@smp.relay.invalid:5223/queue-1".utf8) }
 
     @Test func addressLinkParametersMapToEndpoints() throws {
-        let link = "popopx:/contact#/?v=2&smp=smp%3A%2F%2Fsmp.relay.invalid%3A5223%2Fqueue-1&xftp=xftp%3A%2F%2Fxftp.relay.invalid%2Ffile-1#frag"
+        let link = "popopx:/contact#/?v=2&smp=smp%3A%2F%2Fsmp-key%40smp.relay.invalid%3A5223%2Fqueue-1&xftp=xftp%3A%2F%2Fxftp-key%40xftp.relay.invalid%2Ffile-1#frag"
         let key = Data(repeating: 0x33, count: 32)
         let fingerprint = "0011223344556677"
         let smpOptional = try PopopxHardwareProvisionMapping.smpConfig(
@@ -710,7 +710,7 @@ struct PopopxHardwareProvisioningTests {
         let smp = try #require(smpOptional)
         #expect(smp.host == "smp.relay.invalid")
         #expect(smp.port == 5223)
-        #expect(smp.relayAddress == "smp://smp.relay.invalid:5223/queue-1")
+        #expect(smp.relayAddress == "smp://smp-key@smp.relay.invalid:5223/queue-1")
         #expect(smp.queueID == "queue-1")
         #expect(smp.recipientFingerprint == fingerprint)
         #expect(smp.recipientKey == key)
@@ -719,7 +719,7 @@ struct PopopxHardwareProvisioningTests {
             recipientKey: key
         )
         let xftp = try #require(xftpOptional)
-        #expect(xftp.relayAddress == "xftp://xftp.relay.invalid/file-1")
+        #expect(xftp.relayAddress == "xftp://xftp-key@xftp.relay.invalid/file-1")
         #expect(xftp.queueID == "file-1")
         #expect(xftp.recipientKey == key)
         let provisionOptional = try PopopxHardwareProvisionMapping.provision(
@@ -736,6 +736,8 @@ struct PopopxHardwareProvisioningTests {
         #expect(ipv6.host == "2001:db8::1")
         #expect(ipv6.port == 443)
         #expect(ipv6.queueID == "q 1")
+        #expect(ipv6.identity == nil)
+        #expect(PopopxHardwareProvisionMapping.parseEndpoint("smp://smp-key@smp.relay.invalid:5223/queue-1")?.identity == "smp-key")
         #expect(PopopxHardwareProvisionMapping.parseEndpoint("smp://host/", expectedKind: .smp) == nil)
         #expect(PopopxHardwareProvisionMapping.parseEndpoint("xftp://host:0/q") == nil)
         #expect(PopopxHardwareProvisionMapping.parseEndpoint("smp://host/q", expectedKind: .xftp) == nil)
@@ -884,8 +886,8 @@ struct PopopxHardwareOneTapProvisioningTests {
 
     @Test func generateDerivesNodeScopedQueuesAndKeyForBothRelayKinds() throws {
         let active = PopopxHardwareActiveRelayConfig(
-            smpServers: ["http://ignored.invalid", "smp://smp.relay.invalid:5223"],
-            xftpServers: ["xftp://xftp.relay.invalid/base"]
+            smpServers: ["http://ignored.invalid", "smp://smp-key@smp.relay.invalid:5223"],
+            xftpServers: ["xftp://xftp-key@xftp.relay.invalid/base"]
         )
         let provision = try #require(
             PopopxHardwareOneTapProvisioning.generate(
@@ -900,10 +902,10 @@ struct PopopxHardwareOneTapProvisioningTests {
         #expect(smp.host == "smp.relay.invalid")
         #expect(smp.port == 5223)
         #expect(smp.queueID == "hw-node-abc-111111111111111111111111")
-        #expect(smp.relayAddress == "smp://smp.relay.invalid:5223/hw-node-abc-111111111111111111111111")
+        #expect(smp.relayAddress == "smp://smp-key@smp.relay.invalid:5223/hw-node-abc-111111111111111111111111")
         #expect(smp.recipientKey == expectedKey)
-        #expect(smp.recipientFingerprint == smp.queueID)
-        #expect(xftp.relayAddress == "xftp://xftp.relay.invalid/hw-node-abc-222222222222222222222222")
+        #expect(smp.recipientFingerprint == PopopxHardwareProvisionMapping.nodeRecipientFingerprint(nodeID: "node-abc"))
+        #expect(xftp.relayAddress == "xftp://xftp-key@xftp.relay.invalid:443/hw-node-abc-222222222222222222222222")
         #expect(xftp.queueID == "hw-node-abc-222222222222222222222222")
         #expect(xftp.recipientKey == expectedKey)
         #expect(try PopopxHardwareProvision(decoding: provision.encoded()) == provision)
@@ -911,7 +913,7 @@ struct PopopxHardwareOneTapProvisioningTests {
 
     @Test func generateSanitizesAndTruncatesNodeID() throws {
         let active = PopopxHardwareActiveRelayConfig(
-            smpServers: ["smp://smp.relay.invalid"],
+            smpServers: ["smp://smp-key@smp.relay.invalid"],
             xftpServers: []
         )
         let provision = try #require(
@@ -938,7 +940,7 @@ struct PopopxHardwareOneTapProvisioningTests {
                 nodeID: "   ",
                 active: PopopxHardwareActiveRelayConfig(
                     smpServers: [],
-                    xftpServers: ["xftp://xftp.relay.invalid"]
+                    xftpServers: ["xftp://xftp-key@xftp.relay.invalid"]
                 ),
                 randomBytes: fixedRandom(0x01)
             )
@@ -951,7 +953,10 @@ struct PopopxHardwareOneTapProvisioningTests {
         #expect(
             PopopxHardwareOneTapProvisioning.generate(
                 nodeID: "node-1",
-                active: PopopxHardwareActiveRelayConfig(smpServers: ["http://bad", "smp://relay.invalid:0/q"], xftpServers: []),
+                active: PopopxHardwareActiveRelayConfig(
+                    smpServers: ["http://bad", "smp://key@relay.invalid:0/q", "smp://relay.invalid:5223/q"],
+                    xftpServers: []
+                ),
                 randomBytes: fixedRandom(0x01)
             ) == nil
         )
@@ -965,7 +970,7 @@ struct PopopxHardwareOneTapProvisioningTests {
         // Key generator returning a short key aborts without exposing partial configs.
         let shortKey = PopopxHardwareOneTapProvisioning.generate(
             nodeID: "node-1",
-            active: PopopxHardwareActiveRelayConfig(smpServers: ["smp://relay.invalid"], xftpServers: []),
+            active: PopopxHardwareActiveRelayConfig(smpServers: ["smp://smp-key@relay.invalid"], xftpServers: []),
             randomBytes: { count in
                 count == 32 ? Data(repeating: 0x01, count: 31) : Data(repeating: 0x02, count: count)
             }
@@ -973,10 +978,235 @@ struct PopopxHardwareOneTapProvisioningTests {
         #expect(shortKey == nil)
     }
 
+    @Test func generatedPPV1RelaysMatchFirmwareFullURIRules() throws {
+        let active = PopopxHardwareActiveRelayConfig(
+            smpServers: ["smp://smp-key@SMP.Relay.Invalid:5223/old-queue"],
+            xftpServers: ["xftp://xftp-key@xftp.relay.invalid/base"]
+        )
+        let provision = try #require(
+            PopopxHardwareOneTapProvisioning.generate(
+                nodeID: "node-abc",
+                active: active,
+                randomBytes: sequencedRandom()
+            )
+        )
+        let smp = try #require(provision.smp)
+        let xftp = try #require(provision.xftp)
+        let smpQueue = "hw-node-abc-\(String(repeating: "11", count: 12))"
+        let xftpQueue = "hw-node-abc-\(String(repeating: "22", count: 12))"
+        let smpRelay = "smp://smp-key@smp.relay.invalid:5223/\(smpQueue)"
+        let xftpRelay = "xftp://xftp-key@xftp.relay.invalid:443/\(xftpQueue)"
+        #expect(smp.relayAddress == smpRelay)
+        #expect(xftp.relayAddress == xftpRelay)
+        #expect(PopopxHardwareProvisionMapping.isValidFullRelayAddress(smpRelay, expectedKind: .smp))
+        #expect(PopopxHardwareProvisionMapping.isValidFullRelayAddress(xftpRelay, expectedKind: .xftp))
+        #expect(!smpRelay.contains("old-queue"))
+        #expect(!smpRelay.contains("?"))
+        #expect(!smpRelay.contains("#"))
+
+        let parsedSMP = try #require(
+            PopopxHardwareProvisionMapping.parseEndpoint(smpRelay, expectedKind: .smp)
+        )
+        #expect(parsedSMP.identity == "smp-key")
+        #expect(parsedSMP.host == "smp.relay.invalid")
+        #expect(parsedSMP.port == 5223)
+        #expect(parsedSMP.queueID == smpQueue)
+        let parsedXFTP = try #require(
+            PopopxHardwareProvisionMapping.parseEndpoint(xftpRelay, expectedKind: .xftp)
+        )
+        #expect(parsedXFTP.identity == "xftp-key")
+        #expect(parsedXFTP.host == "xftp.relay.invalid")
+        #expect(parsedXFTP.port == 443)
+        #expect(parsedXFTP.queueID == xftpQueue)
+
+        let firmwareSMPPattern = #"^smp://[A-Za-z0-9._~%!$&'()*+,;=-]+@[A-Za-z0-9.-]+:[0-9]{2,5}/[A-Za-z0-9._~=+-]+$"#
+        let firmwareXFTPPattern = #"^xftp://[A-Za-z0-9._~%!$&'()*+,;=-]+@[A-Za-z0-9.-]+:[0-9]{2,5}/[A-Za-z0-9._~=+-]+$"#
+        #expect(smpRelay.range(of: firmwareSMPPattern, options: .regularExpression) != nil)
+        #expect(xftpRelay.range(of: firmwareXFTPPattern, options: .regularExpression) != nil)
+
+        let decoded = try PopopxHardwareProvision(decoding: try provision.encoded())
+        #expect(decoded.smp?.relayAddress == smpRelay)
+        #expect(decoded.xftp?.relayAddress == xftpRelay)
+        #expect(decoded.smp?.host == "smp.relay.invalid")
+        #expect(decoded.smp?.port == 5223)
+        #expect(decoded.smp?.queueID == smpQueue)
+        #expect(decoded.xftp?.queueID == xftpQueue)
+    }
+
+    @Test func generatorRejectsIncompleteRelayBases() throws {
+        let invalidSMPBases = [
+            "smp://smp.relay.invalid:5223",
+            "smp://smp.relay.invalid/queue",
+            "smp://@smp.relay.invalid:5223",
+            "smp://bad@key@smp.relay.invalid:5223",
+            "smp://key@smp.relay.invalid:0",
+            "smp://key@smp.relay.invalid:5223?x=1",
+            "smp://key@smp.relay.invalid:5223#frag",
+            "smp://key@smp.relay.invalid:notaport",
+            "smtp://key@smp.relay.invalid:5223"
+        ]
+        for base in invalidSMPBases {
+            let result = PopopxHardwareOneTapProvisioning.generate(
+                nodeID: "node-1",
+                active: PopopxHardwareActiveRelayConfig(smpServers: [base], xftpServers: []),
+                randomBytes: fixedRandom(0x01)
+            )
+            #expect(result == nil, "expected reject for \(base)")
+        }
+        let invalidXFTP = [
+            "xftp://xftp.relay.invalid/file",
+            "xftp://@xftp.relay.invalid:443/file",
+            "xftp://key@xftp.relay.invalid:0/file"
+        ]
+        for base in invalidXFTP {
+            let result = PopopxHardwareOneTapProvisioning.generate(
+                nodeID: "node-1",
+                active: PopopxHardwareActiveRelayConfig(smpServers: [], xftpServers: [base]),
+                randomBytes: fixedRandom(0x01)
+            )
+            #expect(result == nil, "expected reject for \(base)")
+        }
+        #expect(
+            !PopopxHardwareProvisionMapping.isValidFullRelayAddress(
+                "smp://smp.relay.invalid:5223/hw-queue",
+                expectedKind: .smp
+            )
+        )
+        #expect(
+            !PopopxHardwareProvisionMapping.isValidFullRelayAddress(
+                "smp://key@smp.relay.invalid/hw-queue",
+                expectedKind: .smp
+            )
+        )
+        #expect(
+            PopopxHardwareProvisionMapping.isValidFullRelayAddress(
+                "smp://key@smp.relay.invalid:443/hw-queue",
+                expectedKind: .smp
+            )
+        )
+        #expect(
+            PopopxHardwareProvisionMapping.isValidFullRelayAddress(
+                "smp://key@[2001:db8::1]:5223/hw-queue",
+                expectedKind: .smp
+            )
+        )
+        #expect(
+            !PopopxHardwareProvisionMapping.isValidFullRelayAddress(
+                "smp://key@smp.relay.invalid:443/hw-queue?x=1",
+                expectedKind: .smp
+            )
+        )
+    }
+
+    @Test func generatorUsesStableRecipientFingerprintAcrossRepeatedProvisioning() throws {
+        let active = PopopxHardwareActiveRelayConfig(
+            smpServers: ["smp://smp-key@smp.relay.invalid:5223"],
+            xftpServers: ["xftp://xftp-key@xftp.relay.invalid"]
+        )
+        let first = try #require(
+            PopopxHardwareOneTapProvisioning.generate(
+                nodeID: "node-abc",
+                active: active,
+                randomBytes: fixedRandom(0x11)
+            )
+        )
+        let second = try #require(
+            PopopxHardwareOneTapProvisioning.generate(
+                nodeID: "node-abc",
+                active: active,
+                randomBytes: fixedRandom(0x22)
+            )
+        )
+        let expected = PopopxHardwareProvisionMapping.nodeRecipientFingerprint(nodeID: "node-abc")
+        #expect(first.smp?.recipientFingerprint == expected)
+        #expect(second.smp?.recipientFingerprint == expected)
+        #expect(first.smp?.queueID != second.smp?.queueID)
+        #expect(first.smp?.recipientKey != second.smp?.recipientKey)
+        #expect(first.xftp?.queueID != second.xftp?.queueID)
+        #expect(first.smp?.relayAddress != second.smp?.relayAddress)
+        #expect(expected.count == 32)
+        #expect(expected.utf8.count <= PopopxHardwareSMPConfig.recipientFingerprintMaxBytes)
+        #expect(first.smp?.recipientKey != Data(repeating: 0, count: 32))
+    }
+
+    @Test func bootstrapOfficialLinkDerivesFullSMPBase() throws {
+        let link = "https://SMP2.Relay.Invalid/g#GmCDvbPE90WY_KZxXhN0Bo-CBvEceji7i3KCZyX4sg0?c=tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0&p=8443"
+        let base = try #require(
+            PopopxHardwareProvisionMapping.bootstrapRelayBase(fromOfficialLink: link)
+        )
+        #expect(base == "smp://tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0=@smp2.relay.invalid:8443")
+        let parsed = try #require(
+            PopopxHardwareProvisionMapping.parseBaseEndpoint(base, expectedKind: .smp)
+        )
+        #expect(parsed.identity == "tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0=")
+        #expect(parsed.host == "smp2.relay.invalid")
+        #expect(parsed.port == 8443)
+        let withoutPort = try #require(
+            PopopxHardwareProvisionMapping.bootstrapRelayBase(
+                fromOfficialLink: "https://smp2.relay.invalid/a/#abc_def?c=tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0"
+            )
+        )
+        #expect(withoutPort == "smp://tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0=@smp2.relay.invalid:443")
+        let invalidPortFallback = try #require(
+            PopopxHardwareProvisionMapping.bootstrapRelayBase(
+                fromOfficialLink: "https://smp2.relay.invalid/g#abc?c=tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0&p=99999"
+            )
+        )
+        #expect(invalidPortFallback.hasSuffix(":443"))
+        let padded = try #require(
+            PopopxHardwareProvisionMapping.bootstrapRelayBase(
+                fromOfficialLink: "https://smp2.relay.invalid/g#abc?c=tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0="
+            )
+        )
+        #expect(padded == "smp://tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0=@smp2.relay.invalid:443")
+        #expect(
+            PopopxHardwareProvisionMapping.bootstrapRelayBase(
+                fromOfficialLink: "https://smp2.example.invalid/g#abc?c=tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0"
+            ) == nil
+        )
+        #expect(
+            PopopxHardwareProvisionMapping.bootstrapRelayBase(
+                fromOfficialLink: "https://smp2.relay.invalid/g#abc?c=short"
+            ) == nil
+        )
+        #expect(
+            PopopxHardwareProvisionMapping.bootstrapRelayBase(
+                fromOfficialLink: "http://smp2.relay.invalid/g#abc?c=tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0"
+            ) == nil
+        )
+        #expect(
+            PopopxHardwareProvisionMapping.bootstrapRelayBase(
+                fromOfficialLink: "https://localhost/g#abc?c=tSUX1_K10TEvTdFEIeaWIcwzkmduDBxbWZ6Wu6xagG0"
+            ) == nil
+        )
+    }
+
+    @Test func canonicalRelaySupportsIPv6IdentityAndExplicitPort() throws {
+        let base = try #require(
+            PopopxHardwareProvisionMapping.parseBaseEndpoint(
+                "smp://smp-key@[2001:db8::1]:5223/old",
+                expectedKind: .smp
+            )
+        )
+        #expect(base.identity == "smp-key")
+        #expect(base.host == "2001:db8::1")
+        let built = try #require(
+            PopopxHardwareProvisionMapping.canonicalRelayAddress(from: base, queueID: "hw-q1")
+        )
+        #expect(built == "smp://smp-key@[2001:db8::1]:5223/hw-q1")
+        #expect(PopopxHardwareProvisionMapping.isValidFullRelayAddress(built, expectedKind: .smp))
+        #expect(
+            PopopxHardwareProvisionMapping.canonicalRelayAddress(
+                from: base,
+                queueID: "bad/queue"
+            ) == nil
+        )
+    }
+
     @Test func generateReplacesAllZeroKeyAndWipeClearsRecipientKeys() throws {
         let relay = PopopxHardwareActiveRelayConfig(
-            smpServers: ["smp://smp.relay.invalid"],
-            xftpServers: ["xftp://xftp.relay.invalid"]
+            smpServers: ["smp://smp-key@smp.relay.invalid"],
+            xftpServers: ["xftp://xftp-key@xftp.relay.invalid"]
         )
         var provision = try #require(
             PopopxHardwareOneTapProvisioning.generate(
