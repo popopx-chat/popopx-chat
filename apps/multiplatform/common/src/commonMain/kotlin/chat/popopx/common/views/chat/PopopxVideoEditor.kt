@@ -344,19 +344,20 @@ fun PopopxVideoEditor(
                       val fraction = ((change.position.x - trackLeft) / trackWidth).coerceIn(0f, 1f)
                       val current = plan.normalized()
                       val currentDuration = if (durationMs > 0L) durationMs else item.originalDurationMs
+                      val minFraction = PopopxVideoEditPlan.minimumTrimFraction(currentDuration)
                       if (draggingStart) {
-                        val newStart = fraction.coerceIn(0f, (current.trimEndFraction - PopopxVideoEditPlan.MIN_TRIM_FRACTION).coerceAtLeast(0f))
+                        val newStart = fraction.coerceIn(0f, (current.trimEndFraction - minFraction).coerceAtLeast(0f))
                         if (newStart != current.trimStartFraction) {
-                          plan = current.copy(trimStartFraction = newStart)
+                          plan = current.copy(trimStartFraction = newStart).normalizedForDuration(currentDuration)
                           seekToMs = plan.trimStartMs(currentDuration)
                         }
                       } else {
                         val newEnd = fraction.coerceIn(
-                          (current.trimStartFraction + PopopxVideoEditPlan.MIN_TRIM_FRACTION).coerceAtMost(1f),
+                          (current.trimStartFraction + minFraction).coerceAtMost(1f),
                           1f,
                         )
                         if (newEnd != current.trimEndFraction) {
-                          plan = current.copy(trimEndFraction = newEnd)
+                          plan = current.copy(trimEndFraction = newEnd).normalizedForDuration(currentDuration)
                           seekToMs = plan.trimEndMs(currentDuration)
                         }
                       }

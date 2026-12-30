@@ -134,19 +134,28 @@ data class PopopxImageEditPlan(
   )
 }
 
+data class PopopxTrimRangeMs(val startMs: Long, val endMs: Long) {
+  val durationMs: Long get() = (endMs - startMs).coerceAtLeast(0L)
+}
+
 data class PopopxVideoEditPlan(
   val trimStartFraction: Float = 0f,
   val trimEndFraction: Float = 1f,
   val rotationQuarterTurns: Int = 0,
   val muted: Boolean = false,
 ) {
-  fun normalized(): PopopxVideoEditPlan {
+  fun normalized(): PopopxVideoEditPlan = normalizedWithMinimum(MIN_TRIM_FRACTION)
+
+  fun normalizedForDuration(durationMs: Long): PopopxVideoEditPlan =
+    normalizedWithMinimum(minimumTrimFraction(durationMs))
+
+  private fun normalizedWithMinimum(minimumFraction: Float): PopopxVideoEditPlan {
     var start = trimStartFraction.coerceIn(0f, 1f)
     var end = trimEndFraction.coerceIn(0f, 1f)
     if (end < start) { val v = start; start = end; end = v }
-    if (end - start < MIN_TRIM_FRACTION) {
-      end = min(1f, start + MIN_TRIM_FRACTION)
-      if (end - start < MIN_TRIM_FRACTION) start = max(0f, end - MIN_TRIM_FRACTION)
+    if (end - start < minimumFraction) {
+      end = min(1f, start + minimumFraction)
+      if (end - start < minimumFraction) start = max(0f, end - minimumFraction)
     }
     return copy(
       trimStartFraction = start,
@@ -155,19 +164,47 @@ data class PopopxVideoEditPlan(
     )
   }
 
-  fun trimStartMs(durationMs: Long): Long =
-    (normalized().trimStartFraction * durationMs.coerceAtLeast(0L)).toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
+  /**
+   * Resolves a trim range in milliseconds from the same clamped fractions for both endpoints, so
+   * `startMs` can never exceed `endMs` or leave `[0, durationMs]`, and rounding cannot collapse a
+   * tiny selection to zero. Video shorter than [MIN_TRIM_DURATION_MS] is kept whole.
+   */
+  fun trimRangeMs(durationMs: Long): PopopxTrimRangeMs {
+    val total = durationMs.coerceAtLeast(0L)
+    if (total == 0L) return PopopxTrimRangeMs(0L, 0L)
+    val bounded = normalizedForDuration(total)
+    var start = (bounded.trimStartFraction * total).toLong().coerceIn(0L, total)
+    var end = (bounded.trimEndFraction * total).toLong().coerceIn(0L, total)
+    if (end < start) { val v = start; start = end; end = v }
+    val minimumSpan = min(
+      total,
+      max((MIN_TRIM_FRACTION * total).toLong(), MIN_TRIM_DURATION_MS),
+    )
+    if (end - start < minimumSpan) {
+      end = min(total, start + minimumSpan)
+      if (end - start < minimumSpan) start = max(0L, end - minimumSpan)
+    }
+    return PopopxTrimRangeMs(start, end)
+  }
 
-  fun trimEndMs(durationMs: Long): Long =
-    (normalized().trimEndFraction * durationMs.coerceAtLeast(0L)).toLong().coerceIn(0L, durationMs.coerceAtLeast(0L))
+  fun trimStartMs(durationMs: Long): Long = trimRangeMs(durationMs).startMs
 
-  fun trimDurationMs(durationMs: Long): Long = (trimEndMs(durationMs) - trimStartMs(durationMs)).coerceAtLeast(0L)
+  fun trimEndMs(durationMs: Long): Long = trimRangeMs(durationMs).endMs
+
+  fun trimDurationMs(durationMs: Long): Long = trimRangeMs(durationMs).durationMs
 
   val isEmpty: Boolean
     get() = trimStartFraction <= 0f && trimEndFraction >= 1f && rotationQuarterTurns % 4 == 0 && !muted
 
   companion object {
     const val MIN_TRIM_FRACTION = 0.02f
+    const val MIN_TRIM_DURATION_MS = 200L
+
+    fun minimumTrimFraction(durationMs: Long): Float {
+      val total = durationMs.coerceAtLeast(0L)
+      if (total <= 0L) return 1f
+      return max(MIN_TRIM_FRACTION, MIN_TRIM_DURATION_MS.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    }
   }
 }
 

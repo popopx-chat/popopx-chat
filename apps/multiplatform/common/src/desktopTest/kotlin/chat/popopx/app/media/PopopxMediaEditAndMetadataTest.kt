@@ -17,6 +17,7 @@ import chat.popopx.common.media.edit.PopopxPixelPoint
 import chat.popopx.common.media.edit.PopopxPixelRect
 import chat.popopx.common.media.edit.PopopxResolvedLayer
 import chat.popopx.common.media.edit.PopopxTextAnnotation
+import chat.popopx.common.media.edit.PopopxTrimRangeMs
 import chat.popopx.common.media.edit.PopopxVideoEditPlan
 import chat.popopx.common.media.edit.popopxDeleteMediaEditTemp
 import chat.popopx.common.media.edit.popopxExportEditedImage
@@ -578,6 +579,56 @@ class PopopxMediaEditAndMetadataTest {
     val tiny = PopopxVideoEditPlan(trimStartFraction = 0.99f, trimEndFraction = 0.99f).normalized()
     assertTrue(tiny.trimEndFraction - tiny.trimStartFraction >= PopopxVideoEditPlan.MIN_TRIM_FRACTION - 1e-5f)
     assertTrue(tiny.trimStartFraction >= 0f && tiny.trimEndFraction <= 1f)
+  }
+
+  @Test
+  fun videoTrimRangeClampsBoundsAndNeverReverses() {
+    val clamped = PopopxVideoEditPlan(trimStartFraction = -2f, trimEndFraction = 3f).trimRangeMs(8_000L)
+    assertEquals(0L, clamped.startMs)
+    assertEquals(8_000L, clamped.endMs)
+
+    val reversed = PopopxVideoEditPlan(trimStartFraction = 0.9f, trimEndFraction = 0.1f).trimRangeMs(10_000L)
+    assertEquals(1_000L, reversed.startMs)
+    assertEquals(9_000L, reversed.endMs)
+    assertTrue(reversed.startMs <= reversed.endMs)
+
+    val emptyDuration = PopopxVideoEditPlan(trimStartFraction = 0.5f, trimEndFraction = 0.5f).trimRangeMs(0L)
+    assertEquals(0L, emptyDuration.startMs)
+    assertEquals(0L, emptyDuration.endMs)
+    assertEquals(0L, emptyDuration.durationMs)
+    val negativeDuration = PopopxVideoEditPlan(trimStartFraction = 0.5f, trimEndFraction = 0.9f).trimRangeMs(-500L)
+    assertEquals(PopopxTrimRangeMs(0L, 0L), negativeDuration)
+  }
+
+  @Test
+  fun videoTrimRangeProtectsMinimumDurationForShortAndLongClips() {
+    val nearEnd = PopopxVideoEditPlan(trimStartFraction = 0.999f, trimEndFraction = 1f)
+    for (duration in listOf(1L, 50L, 199L, 200L, 1_000L, 5_000L, 10_000L, 100_000L)) {
+      val range = nearEnd.trimRangeMs(duration)
+      assertTrue(range.startMs in 0L..duration, "start out of bounds for $duration")
+      assertTrue(range.endMs in 0L..duration, "end out of bounds for $duration")
+      assertTrue(range.endMs > range.startMs, "trim collapsed for $duration")
+      assertTrue(
+        range.durationMs >= minOf(duration, PopopxVideoEditPlan.MIN_TRIM_DURATION_MS),
+        "minimum duration not protected for $duration: $range",
+      )
+      assertTrue(
+        range.durationMs >= minOf(duration, (PopopxVideoEditPlan.MIN_TRIM_FRACTION * duration).toLong()),
+        "fractional minimum not protected for $duration: $range",
+      )
+      assertEquals(range.startMs, nearEnd.trimStartMs(duration))
+      assertEquals(range.endMs, nearEnd.trimEndMs(duration))
+      assertEquals(range.durationMs, nearEnd.trimDurationMs(duration))
+    }
+
+    val nearStart = PopopxVideoEditPlan(trimStartFraction = 0f, trimEndFraction = 0.001f)
+    val startRange = nearStart.trimRangeMs(1_000L)
+    assertEquals(PopopxTrimRangeMs(0L, 200L), startRange)
+
+    assertEquals(1f, PopopxVideoEditPlan.minimumTrimFraction(0L), 1e-5f)
+    assertEquals(1f, PopopxVideoEditPlan.minimumTrimFraction(100L), 1e-5f)
+    assertEquals(0.2f, PopopxVideoEditPlan.minimumTrimFraction(1_000L), 1e-5f)
+    assertEquals(0.02f, PopopxVideoEditPlan.minimumTrimFraction(10_000L), 1e-5f)
   }
 
   // MARK: - Desktop actual smoke tests

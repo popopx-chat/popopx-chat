@@ -268,10 +268,11 @@ actual fun popopxExportEditedVideo(
   return try {
     val info = popopxProbeVideoInfo(staged) ?: return null
     val sourceDurationMs = info.durationMs?.takeIf { it > 0L } ?: durationMs.coerceAtLeast(0L)
-    val startMs = normalized.trimStartMs(sourceDurationMs)
+    val trimRange = normalized.trimRangeMs(sourceDurationMs)
+    val startMs = trimRange.startMs
     if (startMs > 0L) return null
     if (sourceDurationMs <= 0L && (normalized.trimStartFraction > 0f || normalized.trimEndFraction < 1f)) return null
-    val endMs = normalized.trimEndMs(sourceDurationMs)
+    val endMs = trimRange.endMs
     val combinedRotation = combineRotation(info.rotationDegrees, normalized.rotationQuarterTurns)
     val profile = popopxVideoProfile(info)?.let {
       PopopxVideoProfile(
@@ -547,9 +548,10 @@ private fun remuxVideo(
     val formatDurationMs = runCatching { videoFormat.getLong(MediaFormat.KEY_DURATION) / 1_000L }.getOrNull() ?: 0L
     val knownDurationMs = formatDurationMs.takeIf { it > 0L } ?: durationMs.takeIf { it > 0L } ?: 0L
     if (knownDurationMs <= 0L) return false
-    val trimStartUs = normalized.trimStartMs(knownDurationMs) * 1_000L
-    val trimEndUs = normalized.trimEndMs(knownDurationMs) * 1_000L
-    if (trimEndUs <= trimStartUs) return false
+    val trimRange = normalized.trimRangeMs(knownDurationMs)
+    val trimStartUs = trimRange.startMs * 1_000L
+    val trimEndUs = trimRange.endMs * 1_000L
+    if (trimStartUs < 0L || trimEndUs <= trimStartUs || trimEndUs > knownDurationMs * 1_000L) return false
 
     muxer = MediaMuxer(destination.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     if (combinedRotation % 90 == 0) muxer.setOrientationHint(combinedRotation)
@@ -565,10 +567,12 @@ private fun remuxVideo(
     videoExtractor.selectTrack(videoIndex)
     videoExtractor.seekTo(trimStartUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
     if (videoExtractor.sampleTime < 0L) {
-      videoExtractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+      videoExtractor.seekTo(trimStartUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
     }
     val firstVideoTime = videoExtractor.sampleTime
     if (firstVideoTime < 0L) return false
+    // The previous sync sample may sit before the requested start; every emitted timestamp is
+    // rebased on this keyframe so the output never starts negative or runs backwards.
     val cutStartUs = firstVideoTime.coerceAtLeast(0L)
     if (cutStartUs >= trimEndUs) return false
 
