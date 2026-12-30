@@ -6,8 +6,14 @@ import chat.popopx.common.commerce.PopopxTipLeaderboardEntry
 import chat.popopx.common.commerce.PopopxTipResult
 import chat.popopx.common.commerce.PopopxUnlockResult
 import chat.popopx.common.commerce.commerceNowMs
+import chat.popopx.common.crypto.AEAD_NONCE_BYTES
+import chat.popopx.common.crypto.aesGcmOpen
+import chat.popopx.common.crypto.base64UrlDecode
+import chat.popopx.common.crypto.base64UrlEncode
 import chat.popopx.common.crypto.ed25519KeyPair
+import chat.popopx.common.crypto.ed25519Verify
 import chat.popopx.common.crypto.randomBytes
+import chat.popopx.common.crypto.sha256Hex
 import chat.popopx.common.media.pipeline.PopopxAbrController
 import chat.popopx.common.media.pipeline.PopopxAbrState
 import chat.popopx.common.media.pipeline.PopopxEncryptedSegmentPublisher
@@ -19,8 +25,15 @@ import chat.popopx.common.media.pipeline.PopopxQualityPreset
 import chat.popopx.common.media.pipeline.PopopxSegmentIndex
 import chat.popopx.common.media.pipeline.PopopxSegmentOpenResult
 import chat.popopx.common.media.pipeline.PopopxSegmentPublication
+import chat.popopx.common.platform.Log
+import chat.popopx.common.platform.appPlatform
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 data class PopopxLiveRoomSnapshot(
   val config: PopopxLiveSessionConfig,
@@ -69,23 +82,23 @@ data class PopopxLiveCueOutcome(
 )
 
 /**
- * In-process live room coordinator shared by host and viewers. It owns the session content key and
- * signing key, publishes 2-second encrypted media segments through a single object upload (viewers
- * only ever receive the signed index), aggregates likes/presence over the 1.5 second window, and
- * keeps the compute-point paywall, encrypted chat, tips and host action cue queue in sync.
- *
- * It intentionally uses only offline stores: [PopopxMemorySegmentStorage] by default and the local
- * [ComputePointLedger]. No external endpoint is referenced anywhere in this module.
+ * Live room coordinator shared by host and viewers. The host seals 2-second media segments with the session content
+ * key and uploads each ciphertext once through XFTP; the tiny signed index travels over the SMP encrypted carrier.
+ * Viewers discover rooms from announcements, enforce the compute-point gate, pull the encrypted segments from XFTP,
+ * and sync encrypted chat, likes, action tips and cue states over the same carrier. When no transport is installed
+ * (desktop/tests), the same methods keep the original in-process memory-storage behaviour.
  */
 class PopopxLiveRoomHub(
   private val ledger: ComputePointLedger = ComputePointLedger.shared,
   private val storage: PopopxEncryptedSegmentStorage = PopopxMemorySegmentStorage(),
   private val nowMs: () -> Long = { commerceNowMs() },
   private val previewDurationMs: Long = PopopxLivePaywallGate.DEFAULT_PREVIEW_MS,
+  private val transport: PopopxLiveTransport? = null,
 ) {
   private class HostRoom(
     var config: PopopxLiveSessionConfig,
     val contentKey: ByteArray,
+    val signingPrivateKey: ByteArray,
     val signingPublicKey: ByteArray,
     val publisher: PopopxEncryptedSegmentPublisher,
     val interactions: PopopxInteractionAggregator,
@@ -95,12 +108,39 @@ class PopopxLiveRoomHub(
   ) {
     val messages = ArrayList<PopopxLiveChatMessage>()
     val segments = ArrayList<PopopxSegmentIndex>()
-    var online = LinkedHashSet<String>()
+    val online = LinkedHashSet<String>()
+    val remoteTips = LinkedHashMap<String, PopopxLiveActionTipPayload>()
+    val seenLikeEvents = HashSet<String>()
     var totalLikes = 0L
     var latestLikeFrame: PopopxLiveLikeFrame? = null
     var latestActionTip: PopopxLiveActionTipPayload? = null
     var endedAtMs: Long? = null
     var active: Boolean = true
+    var lastHeartbeatMs: Long = 0L
+  }
+
+  private class RemoteRoom(
+    var config: PopopxLiveSessionConfig,
+    val contentKey: ByteArray,
+    val signingPublicKey: ByteArray,
+    val interactions: PopopxInteractionAggregator,
+    val cues: PopopxActionCueQueue,
+    val state: MutableStateFlow<PopopxLiveRoomSnapshot>,
+  ) {
+    val messages = ArrayList<PopopxLiveChatMessage>()
+    val segments = ArrayList<PopopxSegmentIndex>()
+    val online = LinkedHashSet<String>()
+    val remoteTips = LinkedHashMap<String, PopopxLiveActionTipPayload>()
+    val seenLikeEvents = HashSet<String>()
+    val plaintextCache = LinkedHashMap<Int, ByteArray>()
+    var totalLikes = 0L
+    var latestLikeFrame: PopopxLiveLikeFrame? = null
+    var latestActionTip: PopopxLiveActionTipPayload? = null
+    var endedAtMs: Long? = null
+    var active: Boolean = true
+    var lastSeenMs: Long = 0L
+    var stateTotalTips: Int? = null
+    var stateLeaderboard: List<PopopxTipLeaderboardEntry>? = null
   }
 
   private class ViewerEntry(
@@ -109,7 +149,13 @@ class PopopxLiveRoomHub(
   )
 
   private val rooms = LinkedHashMap<String, HostRoom>()
+  private val remoteRooms = LinkedHashMap<String, RemoteRoom>()
   private val viewers = LinkedHashMap<String, ViewerEntry>()
+  private val viewerMountTokens = HashMap<String, MutableSet<Any>>()
+  private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private var lastSegmentUpload: Job? = null
+
+  private val localOrigin: String get() = "local"
 
   @Synchronized
   fun startLive(
@@ -118,7 +164,7 @@ class PopopxLiveRoomHub(
   ): PopopxLiveRoomSnapshot? {
     if (config.validate().isNotEmpty()) return null
     if (contentKey.size != 32) return null
-    if (rooms.containsKey(config.sessionId)) return null
+    if (rooms.containsKey(config.sessionId) || remoteRooms.containsKey(config.sessionId)) return null
     val now = nowMs()
     val timestamped = config.copy(createdAtMs = if (config.createdAtMs > 0L) config.createdAtMs else now)
     val (privateKey, publicKey) = ed25519KeyPair()
@@ -144,6 +190,7 @@ class PopopxLiveRoomHub(
     val room = HostRoom(
       config = timestamped,
       contentKey = contentKey,
+      signingPrivateKey = privateKey,
       signingPublicKey = publicKey,
       publisher = publisher,
       interactions = PopopxInteractionAggregator(),
@@ -152,30 +199,60 @@ class PopopxLiveRoomHub(
       state = MutableStateFlow(initial),
     )
     rooms[timestamped.sessionId] = room
+    if (transport != null) {
+      room.lastHeartbeatMs = now
+      sendAnnouncement(room, now)
+      sendStateSync(room, now)
+    }
     return initial
   }
 
   @Synchronized
   fun endLive(sessionId: String, endAtMs: Long = nowMs()): PopopxLiveRoomSnapshot? {
-    val room = rooms[sessionId] ?: return null
-    if (!room.active) return room.state.value
-    room.active = false
-    room.endedAtMs = endAtMs
-    room.online.clear()
-    viewers.entries.removeIf { it.key.startsWith("$sessionId|") }
-    publishState(room)
-    return room.state.value
+    val room = rooms[sessionId]
+    if (room != null) {
+      if (!room.active) return room.state.value
+      room.active = false
+      room.endedAtMs = endAtMs
+      room.online.clear()
+      viewers.entries.removeIf { it.key.startsWith("$sessionId|") }
+      publishState(room)
+      if (transport != null) {
+        val payload = PopopxLiveTransportWire.sealEnd(room.contentKey, sessionId, endAtMs)
+        if (payload != null) {
+          transport.sendFrame(
+            PopopxLiveTransportFrame(op = "end", sessionId = sessionId, payload = payload, frameId = "end.$endAtMs", sentAtMs = endAtMs),
+            room.config.targetKind,
+            room.config.targetId,
+          )
+        }
+      }
+      return room.state.value
+    }
+    val remote = remoteRooms[sessionId] ?: return null
+    if (!remote.active) return remote.state.value
+    remote.active = false
+    remote.endedAtMs = endAtMs
+    remote.online.clear()
+    publishRemoteState(remote, endAtMs)
+    return remote.state.value
   }
 
   @Synchronized
-  fun roomState(sessionId: String): StateFlow<PopopxLiveRoomSnapshot>? = rooms[sessionId]?.state
+  fun roomState(sessionId: String): StateFlow<PopopxLiveRoomSnapshot>? =
+    rooms[sessionId]?.state ?: remoteRooms[sessionId]?.state
 
   @Synchronized
-  fun roomSnapshot(sessionId: String): PopopxLiveRoomSnapshot? = rooms[sessionId]?.state?.value
+  fun roomSnapshot(sessionId: String): PopopxLiveRoomSnapshot? =
+    rooms[sessionId]?.state?.value ?: remoteRooms[sessionId]?.state?.value
 
   @Synchronized
-  fun activeRooms(): List<PopopxLiveRoomSnapshot> =
-    rooms.values.filter { it.active }.map { it.state.value }
+  fun activeRooms(): List<PopopxLiveRoomSnapshot> {
+    val now = nowMs()
+    val hostRooms = rooms.values.filter { it.active }.map { it.state.value }
+    val remote = remoteRooms.values.filter { it.active && now - it.lastSeenMs <= REMOTE_ROOM_STALE_MS }.map { it.state.value }
+    return hostRooms + remote
+  }
 
   @Synchronized
   fun joinLive(
@@ -184,16 +261,48 @@ class PopopxLiveRoomHub(
     viewerName: String,
     joinAtMs: Long = nowMs(),
   ): PopopxLiveViewerHandle? {
-    val room = rooms[sessionId] ?: return null
-    if (!room.active || viewerId.isBlank()) return null
-    val key = "$sessionId|$viewerId"
-    viewers[key]?.let { existing ->
+    rooms[sessionId]?.let { room ->
+      if (!room.active || viewerId.isBlank()) return null
+      val key = "$sessionId|$viewerId"
+      viewers[key]?.let { existing ->
+        room.online.add(viewerId)
+        room.interactions.recordPresence(viewerId, joinAtMs)
+        publishState(room)
+        return existing.handle
+      }
+      val required = room.config.entranceCost
+      val gate = PopopxLivePaywallGate(required, previewDurationMs = previewDurationMs)
+      gate.start(joinAtMs, ledger, sessionId)
+      val cleanName = viewerName.trim().take(32).ifEmpty { "Guest" }
+      val handle = PopopxLiveViewerHandle(
+        sessionId = sessionId,
+        viewerId = viewerId,
+        viewerName = cleanName,
+        gate = gate,
+        chatGate = PopopxLiveChatGate(),
+      )
+      val subscriber = PopopxEncryptedSegmentSubscriber(
+        sessionId = sessionId,
+        contentKey = room.contentKey,
+        storage = storage,
+        signingPublicKey = room.signingPublicKey,
+      )
+      viewers[key] = ViewerEntry(handle, subscriber)
       room.online.add(viewerId)
       room.interactions.recordPresence(viewerId, joinAtMs)
       publishState(room)
+      return handle
+    }
+    val remote = remoteRooms[sessionId] ?: return null
+    if (!remote.active || viewerId.isBlank()) return null
+    val key = "$sessionId|$viewerId"
+    viewers[key]?.let { existing ->
+      remote.online.add(viewerId)
+      remote.lastSeenMs = joinAtMs
+      publishRemoteState(remote, joinAtMs)
       return existing.handle
     }
-    val required = room.config.entranceCost
+    val required = remote.config.entranceCost
     val gate = PopopxLivePaywallGate(required, previewDurationMs = previewDurationMs)
     gate.start(joinAtMs, ledger, sessionId)
     val cleanName = viewerName.trim().take(32).ifEmpty { "Guest" }
@@ -206,24 +315,58 @@ class PopopxLiveRoomHub(
     )
     val subscriber = PopopxEncryptedSegmentSubscriber(
       sessionId = sessionId,
-      contentKey = room.contentKey,
+      contentKey = remote.contentKey,
       storage = storage,
-      signingPublicKey = room.signingPublicKey,
+      signingPublicKey = remote.signingPublicKey,
     )
     viewers[key] = ViewerEntry(handle, subscriber)
-    room.online.add(viewerId)
-    room.interactions.recordPresence(viewerId, joinAtMs)
-    publishState(room)
+    remote.online.add(viewerId)
+    remote.interactions.recordPresence(viewerId, joinAtMs)
+    remote.lastSeenMs = joinAtMs
+    publishRemoteState(remote, joinAtMs)
+    sendViewerPresence(remote, "join", viewerId, cleanName, joinAtMs)
     return handle
+  }
+
+  /** Ref-counts composed viewer sheets so a transient dispose cannot remove a newer sheet's joined entry. */
+  fun retainViewerSheet(sessionId: String, viewerId: String): Any {
+    val token = Any()
+    synchronized(viewerMountTokens) {
+      viewerMountTokens.getOrPut("$sessionId|$viewerId") { LinkedHashSet() }.add(token)
+    }
+    return token
+  }
+
+  fun releaseViewerSheet(sessionId: String, viewerId: String, token: Any) {
+    val shouldLeave = synchronized(viewerMountTokens) {
+      val key = "$sessionId|$viewerId"
+      val tokens = viewerMountTokens[key] ?: return@synchronized false
+      tokens.remove(token)
+      if (tokens.isEmpty()) {
+        viewerMountTokens.remove(key)
+        true
+      } else false
+    }
+    if (shouldLeave) leaveLive(sessionId, viewerId)
   }
 
   @Synchronized
   fun leaveLive(sessionId: String, viewerId: String, leaveAtMs: Long = nowMs()): Boolean {
-    val room = rooms[sessionId] ?: return false
-    val removed = viewers.remove("$sessionId|$viewerId") != null
+    rooms[sessionId]?.let { room ->
+      val removed = viewers.remove("$sessionId|$viewerId") != null
+      if (removed) {
+        room.online.remove(viewerId)
+        publishState(room)
+      }
+      return removed
+    }
+    val remote = remoteRooms[sessionId] ?: return false
+    val leaving = viewers.remove("$sessionId|$viewerId")
+    val removed = leaving != null
     if (removed) {
-      room.online.remove(viewerId)
-      publishState(room)
+      remote.online.remove(viewerId)
+      publishRemoteState(remote, leaveAtMs)
+      sendViewerPresence(remote, "leave", viewerId, leaving?.handle?.viewerName ?: "", leaveAtMs)
     }
     return removed
   }
@@ -232,16 +375,29 @@ class PopopxLiveRoomHub(
   fun viewerHandle(sessionId: String, viewerId: String): PopopxLiveViewerHandle? =
     viewers["$sessionId|$viewerId"]?.handle
 
-  /** Advances the 15-second preview countdown and the host's action-cue timeouts. */
+  /** Advances the 15-second preview countdown, action-cue timeouts and the host heartbeat. */
   @Synchronized
   fun tick(sessionId: String, nowMs: Long = nowMs()): PopopxLiveRoomSnapshot? {
-    val room = rooms[sessionId] ?: return null
+    rooms[sessionId]?.let { room ->
+      for (entry in viewers.values) {
+        if (entry.handle.sessionId == sessionId) entry.handle.gate.tick(nowMs)
+      }
+      val expired = room.cues.expireOverdue(nowMs)
+      if (expired.isNotEmpty()) publishState(room)
+      if (transport != null && room.active && nowMs - room.lastHeartbeatMs >= HEARTBEAT_INTERVAL_MS) {
+        room.lastHeartbeatMs = nowMs
+        sendAnnouncement(room, nowMs)
+        sendStateSync(room, nowMs)
+      }
+      return room.state.value
+    }
+    val remote = remoteRooms[sessionId] ?: return null
     for (entry in viewers.values) {
       if (entry.handle.sessionId == sessionId) entry.handle.gate.tick(nowMs)
     }
-    val expired = room.cues.expireOverdue(nowMs)
-    if (expired.isNotEmpty()) publishState(room)
-    return room.state.value
+    val expired = remote.cues.expireOverdue(nowMs)
+    if (expired.isNotEmpty()) publishRemoteState(remote, nowMs)
+    return remote.state.value
   }
 
   @Synchronized
@@ -250,15 +406,17 @@ class PopopxLiveRoomHub(
     viewerId: String,
     amountOverride: Int? = null,
   ): PopopxUnlockResult {
-    val room = rooms[sessionId] ?: return PopopxUnlockResult.Rejected("live room not found")
+    val host = rooms[sessionId]
+    val remote = remoteRooms[sessionId]
+    val config = host?.config ?: remote?.config ?: return PopopxUnlockResult.Rejected("live room not found")
     val entry = viewers["$sessionId|$viewerId"]?.handle
       ?: return PopopxUnlockResult.Rejected("viewer not joined")
     if (!entry.gate.isPaid) return PopopxUnlockResult.Rejected("live is free")
     entry.gate.beginUnlock()
-    val amount = amountOverride ?: room.config.entranceCost
+    val amount = amountOverride ?: config.entranceCost
     val result = ledger.unlockLive(sessionId, amount)
     entry.gate.completeUnlock(result)
-    publishState(room)
+    if (host != null) publishState(host) else remote?.let { publishRemoteState(it, nowMs()) }
     return result
   }
 
@@ -290,11 +448,42 @@ class PopopxLiveRoomHub(
     text: String,
     atMs: Long = nowMs(),
   ): PopopxLiveChatOutcome {
-    val room = rooms[sessionId] ?: return PopopxLiveChatOutcome(PopopxLiveChatGateResult.Empty)
+    rooms[sessionId]?.let { room ->
+      val entry = viewers["$sessionId|$viewerId"]?.handle
+        ?: return PopopxLiveChatOutcome(PopopxLiveChatGateResult.PaidOnly)
+      val hasPaid = entry.gate.state is PopopxLiveGateState.Unlocked || ledger.hasUnlockedLive(sessionId)
+      return dispatchChat(room, entry.viewerId, entry.viewerName, text, entry.chatGate, false, atMs, hasPaid)
+    }
+    val remote = remoteRooms[sessionId] ?: return PopopxLiveChatOutcome(PopopxLiveChatGateResult.Empty)
+    if (!remote.active) return PopopxLiveChatOutcome(PopopxLiveChatGateResult.Empty)
     val entry = viewers["$sessionId|$viewerId"]?.handle
       ?: return PopopxLiveChatOutcome(PopopxLiveChatGateResult.PaidOnly)
     val hasPaid = entry.gate.state is PopopxLiveGateState.Unlocked || ledger.hasUnlockedLive(sessionId)
-    return dispatchChat(room, entry.viewerId, entry.viewerName, text, entry.chatGate, false, atMs, hasPaid)
+    val result = entry.chatGate.submit(text, remote.config.resolvedChatPolicy, hasPaid, atMs, isHost = false)
+    if (result !is PopopxLiveChatGateResult.Allowed) return PopopxLiveChatOutcome(result)
+    val message = PopopxLiveChatMessage(
+      messageId = popopxLiveNewId("msg"),
+      sessionId = sessionId,
+      senderId = entry.viewerId,
+      senderName = entry.viewerName,
+      text = result.text,
+      createdAtMs = atMs,
+    )
+    val encoded = PopopxLiveWire.encodeChatMessage(message, remote.contentKey) ?: return PopopxLiveChatOutcome(PopopxLiveChatGateResult.Empty)
+    appendMessage(remote.messages, message)
+    publishRemoteState(remote, atMs)
+    transport?.sendFrame(
+      PopopxLiveTransportFrame(op = "chat", sessionId = sessionId, payload = encoded, frameId = message.messageId, sentAtMs = atMs),
+      remote.config.targetKind,
+      remote.config.targetId,
+    )
+    return PopopxLiveChatOutcome(result, message, encoded)
+  }
+
+  private fun appendMessage(list: ArrayList<PopopxLiveChatMessage>, message: PopopxLiveChatMessage) {
+    if (list.any { it.messageId == message.messageId }) return
+    list.add(message)
+    while (list.size > MAX_MESSAGES) list.removeAt(0)
   }
 
   private fun dispatchChat(
@@ -319,9 +508,15 @@ class PopopxLiveRoomHub(
       createdAtMs = atMs,
     )
     val encoded = PopopxLiveWire.encodeChatMessage(message, room.contentKey)
-    room.messages.add(message)
-    while (room.messages.size > MAX_MESSAGES) room.messages.removeAt(0)
+    appendMessage(room.messages, message)
     publishState(room)
+    if (encoded != null && transport != null) {
+      transport.sendFrame(
+        PopopxLiveTransportFrame(op = "chat", sessionId = room.config.sessionId, payload = encoded, frameId = message.messageId, sentAtMs = atMs),
+        room.config.targetKind,
+        room.config.targetId,
+      )
+    }
     return PopopxLiveChatOutcome(result, message, encoded)
   }
 
@@ -332,6 +527,7 @@ class PopopxLiveRoomHub(
     else PopopxLiveChatPolicy.EVERYONE
     room.config = room.config.copy(chatPolicy = normalized)
     publishState(room)
+    broadcastConfig(room)
     return room.state.value
   }
 
@@ -343,6 +539,7 @@ class PopopxLiveRoomHub(
     if (PopopxLiveActionCatalog.validate(normalized).isNotEmpty()) return room.state.value
     room.config = room.config.copy(actions = normalized)
     publishState(room)
+    broadcastConfig(room)
     return room.state.value
   }
 
@@ -354,11 +551,41 @@ class PopopxLiveRoomHub(
   ): PopopxSegmentPublication? {
     val room = rooms[sessionId] ?: return null
     if (!room.active) return null
-    val publication = room.publisher.publish(plaintext, timestampMs)
-    room.segments.add(publication.index)
-    while (room.segments.size > MAX_SEGMENTS) room.segments.removeAt(0)
-    publishState(room)
-    return publication
+    if (transport == null) {
+      val publication = room.publisher.publish(plaintext, timestampMs)
+      room.segments.add(publication.index)
+      while (room.segments.size > MAX_SEGMENTS) room.segments.removeAt(0)
+      publishState(room)
+      return publication
+    }
+    val sealed = room.publisher.seal(plaintext, timestampMs)
+    val previous = lastSegmentUpload
+    val activeTransport = transport
+    val job = ioScope.launch {
+      previous?.join()
+      val locator = try {
+        activeTransport.uploadSegment(sealed.segmentId, sealed.ciphertext)
+      } catch (e: Throwable) {
+        Log.w("POPOPX_LIVE", "segment_upload_error session=$sessionId index=${sealed.segmentIndex} reason=${e::class.simpleName}")
+        null
+      }
+      if (locator == null) {
+        Log.w("POPOPX_LIVE", "segment_upload_failed session=$sessionId index=${sealed.segmentIndex}")
+        return@launch
+      }
+      val publication = room.publisher.complete(sealed, locator)
+      synchronized(this@PopopxLiveRoomHub) {
+        if (!room.segments.any { it.segmentIndex == publication.index.segmentIndex }) {
+          room.segments.add(publication.index)
+          while (room.segments.size > MAX_SEGMENTS) room.segments.removeAt(0)
+          publishState(room)
+        }
+      }
+      sendIndexFrame(activeTransport, room, publication.index)
+      Log.i("POPOPX_LIVE", "segment_uploaded session=$sessionId index=${publication.index.segmentIndex} bytes=${publication.index.bytes}")
+    }
+    lastSegmentUpload = job
+    return null
   }
 
   @Synchronized
@@ -367,16 +594,115 @@ class PopopxLiveRoomHub(
     viewerId: String,
     segmentIndex: Int,
   ): PopopxSegmentOpenResult {
-    val room = rooms[sessionId] ?: return PopopxSegmentOpenResult.Refused("live room not found")
+    rooms[sessionId]?.let { room ->
+      val entry = viewers["$sessionId|$viewerId"]
+        ?: return PopopxSegmentOpenResult.Refused("viewer not joined")
+      if (room.config.paidEntrance) {
+        entry.handle.gate.tick(nowMs())
+        if (!entry.handle.gate.canPlay) return PopopxSegmentOpenResult.Refused("paywall locked")
+      }
+      val index = room.segments.firstOrNull { it.segmentIndex == segmentIndex }
+        ?: return PopopxSegmentOpenResult.Refused("segment unknown")
+      return entry.subscriber.open(index)
+    }
+    val remote = remoteRooms[sessionId] ?: return PopopxSegmentOpenResult.Refused("live room not found")
     val entry = viewers["$sessionId|$viewerId"]
       ?: return PopopxSegmentOpenResult.Refused("viewer not joined")
-    if (room.config.paidEntrance) {
+    if (remote.config.paidEntrance) {
       entry.handle.gate.tick(nowMs())
       if (!entry.handle.gate.canPlay) return PopopxSegmentOpenResult.Refused("paywall locked")
     }
-    val index = room.segments.firstOrNull { it.segmentIndex == segmentIndex }
-      ?: return PopopxSegmentOpenResult.Refused("segment unknown")
-    return entry.subscriber.open(index)
+    val cached = remote.plaintextCache[segmentIndex]
+    if (cached != null) return PopopxSegmentOpenResult.Opened(sessionId, segmentIndex, cached)
+    return PopopxSegmentOpenResult.Refused("download required")
+  }
+
+  /** Suspend variant used by the viewer UI: downloads and decrypts an XFTP segment outside the hub lock. */
+  suspend fun openViewerSegmentSuspend(
+    sessionId: String,
+    viewerId: String,
+    segmentIndex: Int,
+  ): PopopxSegmentOpenResult {
+    var refusal: String? = null
+    var info: Triple<PopopxSegmentIndex, ByteArray, ByteArray>? = null
+    var cached: ByteArray? = null
+    val isLocal = synchronized(this) {
+      if (rooms.containsKey(sessionId)) {
+        true
+      } else {
+        val remote = remoteRooms[sessionId]
+        if (remote == null) {
+          refusal = "live room not found"
+          true
+        } else {
+          val entry = viewers["$sessionId|$viewerId"]
+          if (entry == null) {
+            refusal = "viewer not joined"
+            true
+          } else {
+            if (remote.config.paidEntrance) {
+              entry.handle.gate.tick(nowMs())
+              if (!entry.handle.gate.canPlay) refusal = "paywall locked"
+            }
+            if (refusal == null) {
+              val index = remote.segments.firstOrNull { it.segmentIndex == segmentIndex }
+              if (index == null) {
+                refusal = "segment unknown"
+              } else {
+                remote.plaintextCache[segmentIndex]?.let { plain ->
+                  cached = plain
+                }
+                if (cached == null) {
+                  val expectedKey = base64UrlEncode(remote.signingPublicKey)
+                  if (index.signingPublicKey != expectedKey) {
+                    refusal = "signing key mismatch"
+                  } else {
+                    val signature = base64UrlDecode(index.signature)
+                    if (signature == null) {
+                      refusal = "missing signature"
+                    } else if (!ed25519Verify(remote.signingPublicKey, index.canonical(), signature)) {
+                      refusal = "bad signature"
+                    } else if (remote.contentKey.size != 32) {
+                      refusal = "bad key"
+                    } else {
+                      info = Triple(index, remote.contentKey, remote.signingPublicKey)
+                    }
+                  }
+                }
+              }
+            }
+            false
+          }
+        }
+      }
+    }
+    if (isLocal) return synchronized(this) { openViewerSegment(sessionId, viewerId, segmentIndex) }
+    refusal?.let { return PopopxSegmentOpenResult.Refused(it) }
+    cached?.let { return PopopxSegmentOpenResult.Opened(sessionId, segmentIndex, it) }
+    val (index, contentKey, _) = info ?: return PopopxSegmentOpenResult.Refused("segment unknown")
+    val activeTransport = transport ?: return PopopxSegmentOpenResult.Refused("transport unavailable")
+    val ciphertext = try {
+      activeTransport.downloadSegment(index.locator)
+    } catch (e: Throwable) {
+      null
+    } ?: return PopopxSegmentOpenResult.Refused("missing object")
+    if (ciphertext.size.toLong() != index.bytes) return PopopxSegmentOpenResult.Refused("size mismatch")
+    if (sha256Hex(ciphertext) != index.sha256) return PopopxSegmentOpenResult.Refused("digest mismatch")
+    val nonce = base64UrlDecode(index.iv)
+    if (nonce == null || nonce.size != AEAD_NONCE_BYTES) return PopopxSegmentOpenResult.Refused("bad nonce")
+    val aad = "${index.sessionId}|${index.segmentIndex}|${index.timestampMs}".encodeToByteArray()
+    val plaintext = aesGcmOpen(contentKey, nonce, ciphertext, aad)
+      ?: return PopopxSegmentOpenResult.Refused("decrypt failed")
+    synchronized(this) {
+      remoteRooms[sessionId]?.let { remote ->
+        remote.plaintextCache[segmentIndex] = plaintext
+        while (remote.plaintextCache.size > MAX_CACHED_SEGMENTS) {
+          val oldest = remote.plaintextCache.keys.firstOrNull() ?: break
+          remote.plaintextCache.remove(oldest)
+        }
+      }
+    }
+    return PopopxSegmentOpenResult.Opened(sessionId, segmentIndex, plaintext)
   }
 
   @Synchronized
@@ -399,13 +725,21 @@ class PopopxLiveRoomHub(
     count: Int = 1,
     atMs: Long = nowMs(),
   ): Long {
-    val room = rooms[sessionId] ?: return 0L
-    if (!room.active || count <= 0) return room.totalLikes
+    rooms[sessionId]?.let { room ->
+      if (!room.active || count <= 0) return room.totalLikes
+      val cleanCount = count.coerceIn(1, 50)
+      room.interactions.recordLike(viewerId, cleanCount, atMs)
+      room.totalLikes += cleanCount
+      publishState(room)
+      return room.totalLikes
+    }
+    val remote = remoteRooms[sessionId] ?: return 0L
+    if (!remote.active || count <= 0) return remote.totalLikes
     val cleanCount = count.coerceIn(1, 50)
-    room.interactions.recordLike(viewerId, cleanCount, atMs)
-    room.totalLikes += cleanCount
-    publishState(room)
-    return room.totalLikes
+    remote.interactions.recordLike(viewerId, cleanCount, atMs)
+    remote.totalLikes += cleanCount
+    publishRemoteState(remote, atMs)
+    return remote.totalLikes
   }
 
   @Synchronized
@@ -414,12 +748,27 @@ class PopopxLiveRoomHub(
     viewerId: String,
     atMs: Long = nowMs(),
   ): PopopxLiveLikeFrame? {
-    val room = rooms[sessionId] ?: return null
-    if (!room.active) return null
-    room.online.add(viewerId)
-    room.interactions.recordPresence(viewerId, atMs)
-    publishState(room)
-    return snapshot(room, atMs).toLikeFrame(room)
+    rooms[sessionId]?.let { room ->
+      if (!room.active) return null
+      room.online.add(viewerId)
+      room.interactions.recordPresence(viewerId, atMs)
+      publishState(room)
+      return snapshot(room, atMs).toLikeFrame(room)
+    }
+    val remote = remoteRooms[sessionId] ?: return null
+    if (!remote.active) return null
+    remote.online.add(viewerId)
+    remote.interactions.recordPresence(viewerId, atMs)
+    remote.lastSeenMs = atMs
+    publishRemoteState(remote, atMs)
+    return remote.latestLikeFrame ?: PopopxLiveLikeFrame(
+      sessionId = sessionId,
+      windowStartMs = (atMs - PopopxInteractionAggregator.DEFAULT_WINDOW_MS).coerceAtLeast(0L),
+      windowEndMs = atMs,
+      totalLikes = 0,
+      likesByViewer = emptyMap(),
+      onlineViewerIds = remote.online.toSet(),
+    )
   }
 
   /** Drains the 1.5 second sliding window into one small control frame. */
@@ -428,18 +777,48 @@ class PopopxLiveRoomHub(
     sessionId: String,
     atMs: Long = nowMs(),
   ): PopopxLiveLikeFrame? {
-    val room = rooms[sessionId] ?: return null
-    val aggregate = room.interactions.drain(atMs)
+    rooms[sessionId]?.let { room ->
+      val aggregate = room.interactions.drain(atMs)
+      val frame = PopopxLiveLikeFrame(
+        sessionId = sessionId,
+        windowStartMs = aggregate.windowStartMs,
+        windowEndMs = aggregate.windowEndMs,
+        totalLikes = aggregate.totalLikes,
+        likesByViewer = aggregate.likesByViewer,
+        onlineViewerIds = aggregate.onlineViewerIds + room.online,
+      )
+      room.latestLikeFrame = frame
+      publishState(room)
+      return frame
+    }
+    val remote = remoteRooms[sessionId] ?: return null
+    val aggregate = remote.interactions.drain(atMs)
     val frame = PopopxLiveLikeFrame(
       sessionId = sessionId,
       windowStartMs = aggregate.windowStartMs,
       windowEndMs = aggregate.windowEndMs,
       totalLikes = aggregate.totalLikes,
       likesByViewer = aggregate.likesByViewer,
-      onlineViewerIds = aggregate.onlineViewerIds + room.online,
+      onlineViewerIds = aggregate.onlineViewerIds + remote.online,
     )
-    room.latestLikeFrame = frame
-    publishState(room)
+    remote.latestLikeFrame = frame
+    publishRemoteState(remote, atMs)
+    if (transport != null && frame.totalLikes > 0) {
+      val payload = PopopxLiveTransportWire.sealLike(remote.contentKey, sessionId, frame)
+      if (payload != null) {
+        transport.sendFrame(
+          PopopxLiveTransportFrame(
+            op = "like",
+            sessionId = sessionId,
+            payload = payload,
+            frameId = "like.${frame.windowEndMs}.${frame.totalLikes}",
+            sentAtMs = atMs,
+          ),
+          remote.config.targetKind,
+          remote.config.targetId,
+        )
+      }
+    }
     return frame
   }
 
@@ -454,8 +833,10 @@ class PopopxLiveRoomHub(
     tipId: String? = null,
     atMs: Long = nowMs(),
   ): PopopxLiveTipOutcome {
-    val room = rooms[sessionId] ?: return PopopxLiveTipOutcome(PopopxTipResult.Rejected("live room not found"))
-    val action = actionId?.let { id -> room.config.resolvedActions.firstOrNull { it.id == id } }
+    val host = rooms[sessionId]
+    val remote = remoteRooms[sessionId]
+    val config = host?.config ?: remote?.config ?: return PopopxLiveTipOutcome(PopopxTipResult.Rejected("live room not found"))
+    val action = actionId?.let { id -> config.resolvedActions.firstOrNull { it.id == id } }
     if (actionId != null && action == null) {
       return PopopxLiveTipOutcome(PopopxTipResult.Rejected("unknown action"))
     }
@@ -473,15 +854,17 @@ class PopopxLiveRoomHub(
       is PopopxTipResult.Sent -> result.record
       is PopopxTipResult.Duplicate -> result.record
       is PopopxTipResult.Insufficient, is PopopxTipResult.Rejected -> {
-        publishStats(room)
+        if (host != null) publishStats(host) else remote?.let { publishRemoteState(it, atMs) }
         return PopopxLiveTipOutcome(result)
       }
     }
+    val contentKey = host?.contentKey ?: remote!!.contentKey
     val payload = PopopxLiveWire.actionTipFromRecord(record)
-    val encoded = PopopxLiveWire.encodeActionTip(payload, room.contentKey)
-    room.latestActionTip = payload
+    val encoded = PopopxLiveWire.encodeActionTip(payload, contentKey)
     var cue: PopopxActionCueSnapshot? = null
     var cueEncoded: String? = null
+    val messages = host?.messages ?: remote!!.messages
+    if (host != null) host.latestActionTip = payload else remote?.latestActionTip = payload
     if (action != null && result is PopopxTipResult.Sent) {
       val now = if (atMs > 0) atMs else nowMs()
       val snapshot = PopopxActionCueSnapshot(
@@ -496,11 +879,12 @@ class PopopxLiveRoomHub(
         createdAtMs = record.createdAtMs,
         durationSeconds = action.durationSeconds,
       )
-      when (val added = room.cues.enqueue(snapshot)) {
+      val cuesQueue = host?.cues ?: remote!!.cues
+      when (val added = cuesQueue.enqueue(snapshot)) {
         is PopopxActionQueueResult.Added -> {
-          val active = room.cues.activateNext(now) ?: added.cue
+          val active = cuesQueue.activateNext(now) ?: added.cue
           cue = active
-          cueEncoded = PopopxLiveWire.encodeCue(active.toBroadcast(), room.contentKey)
+          cueEncoded = PopopxLiveWire.encodeCue(active.toBroadcast(), contentKey)
         }
         is PopopxActionQueueResult.Duplicate -> cue = added.cue
         else -> Unit
@@ -518,10 +902,35 @@ class PopopxLiveRoomHub(
         tipHighlight = true,
         tipAmount = record.amount,
       )
-      room.messages.add(chat)
-      while (room.messages.size > MAX_MESSAGES) room.messages.removeAt(0)
+      appendMessage(messages, chat)
     }
-    publishStats(room)
+    if (host != null) {
+      publishStats(host)
+      if (transport != null && encoded != null) {
+        val bundle = PopopxLiveTransportWire.sealTipBundle(host.contentKey, sessionId, encoded, cueEncoded)
+        if (bundle != null) {
+          transport.sendFrame(
+            PopopxLiveTransportFrame(op = "tip", sessionId = sessionId, payload = bundle, frameId = "tip.${record.tipId}", sentAtMs = atMs),
+            host.config.targetKind,
+            host.config.targetId,
+          )
+        }
+      }
+    } else if (remote != null) {
+      remote.stateTotalTips = null
+      remote.stateLeaderboard = null
+      publishRemoteState(remote, atMs)
+      if (transport != null && encoded != null) {
+        val bundle = PopopxLiveTransportWire.sealTipBundle(remote.contentKey, sessionId, encoded, cueEncoded)
+        if (bundle != null) {
+          transport.sendFrame(
+            PopopxLiveTransportFrame(op = "tip", sessionId = sessionId, payload = bundle, frameId = "tip.${record.tipId}", sentAtMs = atMs),
+            remote.config.targetKind,
+            remote.config.targetId,
+          )
+        }
+      }
+    }
     return PopopxLiveTipOutcome(result, payload, encoded, cue, cueEncoded)
   }
 
@@ -531,14 +940,20 @@ class PopopxLiveRoomHub(
     cueId: String,
     atMs: Long = nowMs(),
   ): PopopxLiveCueOutcome {
-    val room = rooms[sessionId] ?: return PopopxLiveCueOutcome()
-    val result = room.cues.complete(cueId, atMs)
+    val host = rooms[sessionId]
+    if (host != null) {
+      val result = host.cues.complete(cueId, atMs)
+      if (result !is PopopxActionQueueResult.Transitioned) return PopopxLiveCueOutcome()
+      publishState(host)
+      val encoded = PopopxLiveWire.encodeCue(result.cue.toBroadcast(), host.contentKey)
+      sendCueFrame(host, sessionId, encoded, atMs)
+      return PopopxLiveCueOutcome(result.cue, encoded)
+    }
+    val remote = remoteRooms[sessionId] ?: return PopopxLiveCueOutcome()
+    val result = remote.cues.complete(cueId, atMs)
     if (result !is PopopxActionQueueResult.Transitioned) return PopopxLiveCueOutcome()
-    publishState(room)
-    return PopopxLiveCueOutcome(
-      cue = result.cue,
-      encoded = PopopxLiveWire.encodeCue(result.cue.toBroadcast(), room.contentKey),
-    )
+    publishRemoteState(remote, atMs)
+    return PopopxLiveCueOutcome(result.cue, PopopxLiveWire.encodeCue(result.cue.toBroadcast(), remote.contentKey))
   }
 
   @Synchronized
@@ -546,52 +961,82 @@ class PopopxLiveRoomHub(
     sessionId: String,
     atMs: Long = nowMs(),
   ): PopopxLiveCueOutcome {
-    val room = rooms[sessionId] ?: return PopopxLiveCueOutcome()
-    val active = room.cues.activateNext(atMs) ?: return PopopxLiveCueOutcome()
-    publishState(room)
-    return PopopxLiveCueOutcome(
-      cue = active,
-      encoded = PopopxLiveWire.encodeCue(active.toBroadcast(), room.contentKey),
-    )
+    val host = rooms[sessionId]
+    if (host != null) {
+      val active = host.cues.activateNext(atMs) ?: return PopopxLiveCueOutcome()
+      publishState(host)
+      val encoded = PopopxLiveWire.encodeCue(active.toBroadcast(), host.contentKey)
+      sendCueFrame(host, sessionId, encoded, atMs)
+      return PopopxLiveCueOutcome(active, encoded)
+    }
+    val remote = remoteRooms[sessionId] ?: return PopopxLiveCueOutcome()
+    val active = remote.cues.activateNext(atMs) ?: return PopopxLiveCueOutcome()
+    publishRemoteState(remote, atMs)
+    return PopopxLiveCueOutcome(active, PopopxLiveWire.encodeCue(active.toBroadcast(), remote.contentKey))
   }
 
   @Synchronized
   fun expireCues(sessionId: String, atMs: Long = nowMs()): List<PopopxLiveCueOutcome> {
-    val room = rooms[sessionId] ?: return emptyList()
-    val expired = room.cues.expireOverdue(atMs)
-    if (expired.isNotEmpty()) publishState(room)
-    return expired.map { cue ->
-      PopopxLiveCueOutcome(cue, PopopxLiveWire.encodeCue(cue.toBroadcast(), room.contentKey))
+    val host = rooms[sessionId]
+    if (host != null) {
+      val expired = host.cues.expireOverdue(atMs)
+      if (expired.isNotEmpty()) publishState(host)
+      return expired.map { cue ->
+        val encoded = PopopxLiveWire.encodeCue(cue.toBroadcast(), host.contentKey)
+        sendCueFrame(host, sessionId, encoded, atMs)
+        PopopxLiveCueOutcome(cue, encoded)
+      }
     }
+    val remote = remoteRooms[sessionId] ?: return emptyList()
+    val expired = remote.cues.expireOverdue(atMs)
+    if (expired.isNotEmpty()) publishRemoteState(remote, atMs)
+    return expired.map { cue -> PopopxLiveCueOutcome(cue, PopopxLiveWire.encodeCue(cue.toBroadcast(), remote.contentKey)) }
   }
 
   @Synchronized
   fun decodeChatForSession(sessionId: String, encoded: String): PopopxLiveChatMessage? {
-    val room = rooms[sessionId] ?: return null
-    return PopopxLiveWire.decodeChatMessage(encoded, room.contentKey, sessionId)
+    val key = rooms[sessionId]?.contentKey ?: remoteRooms[sessionId]?.contentKey ?: return null
+    return PopopxLiveWire.decodeChatMessage(encoded, key, sessionId)
   }
 
   @Synchronized
   fun decodeActionTipForSession(sessionId: String, encoded: String): PopopxLiveActionTipPayload? {
-    val room = rooms[sessionId] ?: return null
-    return PopopxLiveWire.decodeActionTip(encoded, room.contentKey, sessionId)
+    val key = rooms[sessionId]?.contentKey ?: remoteRooms[sessionId]?.contentKey ?: return null
+    return PopopxLiveWire.decodeActionTip(encoded, key, sessionId)
   }
 
   @Synchronized
   fun decodeCueForSession(sessionId: String, encoded: String): PopopxLiveCueBroadcast? {
-    val room = rooms[sessionId] ?: return null
-    return PopopxLiveWire.decodeCue(encoded, room.contentKey, sessionId)
+    val key = rooms[sessionId]?.contentKey ?: remoteRooms[sessionId]?.contentKey ?: return null
+    return PopopxLiveWire.decodeCue(encoded, key, sessionId)
   }
 
   @Synchronized
   fun ledgerStats(sessionId: String) = ledger.tipStats(sessionId)
 
-  private fun publishStats(room: HostRoom) {
-    publishState(room)
+  private fun mergedStats(sessionId: String, extraTips: Collection<PopopxLiveActionTipPayload>): Pair<Int, List<PopopxTipLeaderboardEntry>> {
+    val ledgerStats = ledger.tipStats(sessionId)
+    val ledgerTipIds = ledger.tipsForSession(sessionId).map { it.tipId }.toSet()
+    var total = ledgerStats.totalAmount
+    val rows = LinkedHashMap<String, Triple<String, Int, Int>>()
+    ledgerStats.leaderboard.forEach { entry ->
+      rows[entry.senderId] = Triple(entry.senderName, entry.totalAmount, entry.tipCount)
+    }
+    for (tip in extraTips) {
+      if (tip.tipId in ledgerTipIds) continue
+      total += tip.amount
+      val current = rows[tip.senderId]
+      rows[tip.senderId] = if (current == null) Triple(tip.senderName, tip.amount, 1)
+      else Triple(current.first, current.second + tip.amount, current.third + 1)
+    }
+    val leaderboard = rows.map { (senderId, values) ->
+      PopopxTipLeaderboardEntry(senderId, values.first, values.second, values.third)
+    }.sortedWith(compareByDescending<PopopxTipLeaderboardEntry> { it.totalAmount }.thenBy { it.senderId })
+    return total to leaderboard
   }
 
   private fun snapshot(room: HostRoom, atMs: Long): PopopxLiveRoomSnapshot {
-    val stats = ledger.tipStats(room.config.sessionId)
+    val stats = mergedStats(room.config.sessionId, room.remoteTips.values)
     val aggregate = room.interactions.snapshot(atMs)
     val activeCue = room.cues.active()
     return PopopxLiveRoomSnapshot(
@@ -603,8 +1048,8 @@ class PopopxLiveRoomHub(
       segments = room.segments.toList(),
       likesInWindow = aggregate.totalLikes,
       totalLikes = room.totalLikes,
-      totalTips = stats.totalAmount,
-      leaderboard = stats.leaderboard,
+      totalTips = stats.first,
+      leaderboard = stats.second,
       cues = room.cues.snapshots(),
       activeCue = activeCue,
       latestActionTip = room.latestActionTip,
@@ -618,6 +1063,42 @@ class PopopxLiveRoomHub(
     room.state.value = snapshot(room, nowMs())
   }
 
+  private fun publishStats(room: HostRoom) {
+    publishState(room)
+  }
+
+  private fun snapshotRemote(remote: RemoteRoom, atMs: Long): PopopxLiveRoomSnapshot {
+    val merged = mergedStats(remote.config.sessionId, remote.remoteTips.values)
+    val overrideTotal = remote.stateTotalTips
+    val resolvedTotal = if (overrideTotal != null && overrideTotal > merged.first) overrideTotal else merged.first
+    val resolvedBoard = if (overrideTotal != null && overrideTotal > merged.first) {
+      remote.stateLeaderboard ?: merged.second
+    } else merged.second
+    val aggregate = remote.interactions.snapshot(atMs)
+    return PopopxLiveRoomSnapshot(
+      config = remote.config,
+      active = remote.active,
+      viewerCount = remote.online.size,
+      onlineViewerIds = remote.online.toSet(),
+      messages = remote.messages.toList(),
+      segments = remote.segments.toList(),
+      likesInWindow = aggregate.totalLikes,
+      totalLikes = remote.totalLikes,
+      totalTips = resolvedTotal,
+      leaderboard = resolvedBoard,
+      cues = remote.cues.snapshots(),
+      activeCue = remote.cues.active(),
+      latestActionTip = remote.latestActionTip,
+      latestLikeFrame = remote.latestLikeFrame,
+      abrState = null,
+      endedAtMs = remote.endedAtMs,
+    )
+  }
+
+  private fun publishRemoteState(remote: RemoteRoom, atMs: Long) {
+    remote.state.value = snapshotRemote(remote, atMs)
+  }
+
   private fun PopopxLiveRoomSnapshot.toLikeFrame(room: HostRoom): PopopxLiveLikeFrame =
     room.latestLikeFrame ?: PopopxLiveLikeFrame(
       sessionId = config.sessionId,
@@ -628,16 +1109,407 @@ class PopopxLiveRoomHub(
       onlineViewerIds = room.online.toSet(),
     )
 
+  private fun sendAnnouncement(room: HostRoom, atMs: Long) {
+    val activeTransport = transport ?: return
+    val frame = PopopxLiveTransportWire.encodeAnnouncement(
+      config = room.config,
+      contentKey = room.contentKey,
+      signingPrivateKey = room.signingPrivateKey,
+      signingPublicKey = room.signingPublicKey,
+      createdAtMs = atMs,
+    ) ?: return
+    activeTransport.sendFrame(frame, room.config.targetKind, room.config.targetId)
+  }
+
+  private fun sendStateSync(room: HostRoom, atMs: Long) {
+    val activeTransport = transport ?: return
+    val snap = snapshot(room, atMs)
+    val state = PopopxLiveStateSync(
+      active = snap.active,
+      viewerCount = snap.viewerCount,
+      onlineViewerIds = snap.onlineViewerIds,
+      messages = snap.messages.takeLast(12),
+      segments = emptyList(),
+      totalLikes = snap.totalLikes,
+      totalTips = snap.totalTips,
+      leaderboard = snap.leaderboard,
+      cues = snap.cues,
+      activeCue = snap.activeCue,
+      latestActionTip = snap.latestActionTip,
+      endedAtMs = snap.endedAtMs,
+    )
+    val payload = PopopxLiveTransportWire.sealState(room.contentKey, room.config.sessionId, state) ?: return
+    activeTransport.sendFrame(
+      PopopxLiveTransportFrame(
+        op = "state",
+        sessionId = room.config.sessionId,
+        payload = payload,
+        frameId = "state.$atMs",
+        sentAtMs = atMs,
+      ),
+      room.config.targetKind,
+      room.config.targetId,
+    )
+  }
+
+  private fun sendIndexFrame(activeTransport: PopopxLiveTransport, room: HostRoom, index: PopopxSegmentIndex) {
+    val payload = PopopxLiveTransportWire.sealIndex(room.contentKey, room.config.sessionId, index) ?: return
+    activeTransport.sendFrame(
+      PopopxLiveTransportFrame(
+        op = "index",
+        sessionId = room.config.sessionId,
+        payload = payload,
+        frameId = "seg.${index.segmentIndex}",
+        sentAtMs = index.timestampMs,
+      ),
+      room.config.targetKind,
+      room.config.targetId,
+    )
+  }
+
+  private fun sendCueFrame(room: HostRoom, sessionId: String, encoded: String?, atMs: Long) {
+    val activeTransport = transport ?: return
+    if (encoded == null) return
+    activeTransport.sendFrame(
+      PopopxLiveTransportFrame(op = "cue", sessionId = sessionId, payload = encoded, frameId = "cue.$atMs", sentAtMs = atMs),
+      room.config.targetKind,
+      room.config.targetId,
+    )
+  }
+
+  private fun broadcastConfig(room: HostRoom) {
+    val activeTransport = transport ?: return
+    val payload = PopopxLiveTransportWire.sealConfig(room.contentKey, room.config.sessionId, room.config) ?: return
+    activeTransport.sendFrame(
+      PopopxLiveTransportFrame(op = "config", sessionId = room.config.sessionId, payload = payload, frameId = "config.${nowMs()}"),
+      room.config.targetKind,
+      room.config.targetId,
+    )
+  }
+
+  private fun sendViewerPresence(remote: RemoteRoom, op: String, viewerId: String, viewerName: String, atMs: Long) {
+    val activeTransport = transport ?: return
+    val payload = PopopxLiveTransportWire.sealPresence(
+      remote.contentKey,
+      remote.config.sessionId,
+      op,
+      PopopxLivePresenceFrame(viewerId, viewerName),
+    ) ?: return
+    activeTransport.sendFrame(
+      PopopxLiveTransportFrame(op = op, sessionId = remote.config.sessionId, payload = payload, frameId = "$op.$viewerId.$atMs", sentAtMs = atMs),
+      remote.config.targetKind,
+      remote.config.targetId,
+    )
+  }
+
+  private fun applyCueBroadcast(queue: PopopxActionCueQueue, broadcast: PopopxLiveCueBroadcast, now: Long) {
+    val snapshot = PopopxActionCueSnapshot(
+      cueId = broadcast.cueId,
+      tipId = broadcast.tipId,
+      sessionId = broadcast.sessionId,
+      viewerId = broadcast.viewerId,
+      viewerName = broadcast.viewerName,
+      actionId = broadcast.actionId,
+      actionTitle = broadcast.actionTitle,
+      amount = broadcast.amount,
+      createdAtMs = broadcast.createdAtMs,
+      durationSeconds = broadcast.durationSeconds,
+      status = when (broadcast.status.lowercase()) {
+        "in_progress" -> PopopxActionCueStatus.IN_PROGRESS
+        "completed" -> PopopxActionCueStatus.COMPLETED
+        "expired" -> PopopxActionCueStatus.EXPIRED
+        else -> PopopxActionCueStatus.PENDING
+      },
+      startedAtMs = broadcast.startedAtMs,
+      completedAtMs = broadcast.completedAtMs,
+    )
+    if (queue.snapshots().none { it.cueId == snapshot.cueId }) {
+      queue.enqueue(snapshot)
+    }
+    when (snapshot.status) {
+      PopopxActionCueStatus.PENDING -> Unit
+      PopopxActionCueStatus.IN_PROGRESS -> queue.begin(snapshot.cueId, snapshot.startedAtMs.takeIf { it > 0L } ?: now)
+      PopopxActionCueStatus.COMPLETED -> {
+        queue.begin(snapshot.cueId, snapshot.startedAtMs.takeIf { it > 0L } ?: snapshot.createdAtMs)
+        queue.complete(snapshot.cueId, snapshot.completedAtMs.takeIf { it > 0L } ?: now)
+      }
+      PopopxActionCueStatus.EXPIRED -> {
+        queue.begin(snapshot.cueId, snapshot.startedAtMs.takeIf { it > 0L } ?: snapshot.createdAtMs)
+        queue.expireOverdue(now)
+      }
+    }
+  }
+
+  /**
+   * Applies one authenticated SMP carrier frame. Called by the transport on the inbound message dispatcher.
+   */
+  @Synchronized
+  fun onTransportFrame(frame: PopopxLiveTransportFrame) {
+    val now = nowMs()
+    val sessionId = frame.sessionId
+    val host = rooms[sessionId]
+    when (frame.op) {
+      "announce" -> {
+        if (host != null) return
+        val announcement = PopopxLiveTransportWire.decodeAnnouncement(frame) ?: return
+        val contentKey = base64UrlDecode(announcement.contentKey) ?: return
+        val signingKey = base64UrlDecode(announcement.signingPublicKey) ?: return
+        if (contentKey.size != 32 || signingKey.size != 32) return
+        val existing = remoteRooms[sessionId]
+        if (existing != null) {
+          if (existing.active) {
+            existing.lastSeenMs = now
+            if (existing.config != announcement.config) {
+              existing.config = announcement.config
+              publishRemoteState(existing, now)
+            }
+          }
+          return
+        }
+        val initial = PopopxLiveRoomSnapshot(config = announcement.config, active = true)
+        val remote = RemoteRoom(
+          config = announcement.config,
+          contentKey = contentKey,
+          signingPublicKey = signingKey,
+          interactions = PopopxInteractionAggregator(),
+          cues = PopopxActionCueQueue(),
+          state = MutableStateFlow(initial),
+        )
+        remote.lastSeenMs = now
+        remoteRooms[sessionId] = remote
+        Log.i("POPOPX_LIVE", "remote_room_announced session=$sessionId paid=${if (announcement.config.paidEntrance) 1 else 0}")
+      }
+      "index" -> {
+        val room = remoteRooms[sessionId]
+        if (room != null) {
+          val index = PopopxLiveTransportWire.openIndex(room.contentKey, sessionId, frame.payload) ?: return
+          if (index.signingPublicKey != base64UrlEncode(room.signingPublicKey)) return
+          val sig = base64UrlDecode(index.signature) ?: return
+          if (!ed25519Verify(room.signingPublicKey, index.canonical(), sig)) return
+          if (room.segments.none { it.segmentIndex == index.segmentIndex }) {
+            room.segments.add(index)
+            room.segments.sortBy { it.segmentIndex }
+            while (room.segments.size > MAX_SEGMENTS) room.segments.removeAt(0)
+          }
+          room.lastSeenMs = now
+          publishRemoteState(room, now)
+        }
+      }
+      "state" -> {
+        val room = remoteRooms[sessionId] ?: return
+        val state = PopopxLiveTransportWire.openState(room.contentKey, sessionId, frame.payload) ?: return
+        applyStateSync(room, state, now)
+      }
+      "chat" -> {
+        if (host != null) {
+          val message = PopopxLiveWire.decodeChatMessage(frame.payload, host.contentKey, sessionId) ?: return
+          appendMessage(host.messages, message)
+          publishState(host)
+        } else {
+          val room = remoteRooms[sessionId] ?: return
+          val message = PopopxLiveWire.decodeChatMessage(frame.payload, room.contentKey, sessionId) ?: return
+          appendMessage(room.messages, message)
+          room.lastSeenMs = now
+          publishRemoteState(room, now)
+        }
+      }
+      "like" -> {
+        if (host != null) {
+          val like = PopopxLiveTransportWire.openLike(host.contentKey, sessionId, frame.payload) ?: return
+          val eventKey = "${frame.origin}|${like.windowStartMs}|${like.windowEndMs}|${like.totalLikes}"
+          if (host.seenLikeEvents.add(eventKey)) {
+            host.totalLikes += like.totalLikes
+            host.online.addAll(like.onlineViewerIds)
+            like.likesByViewer.forEach { (viewerId, count) ->
+              if (count > 0) host.interactions.recordLike(viewerId, count, now)
+            }
+            host.latestLikeFrame = like
+            publishState(host)
+          }
+        } else {
+          val room = remoteRooms[sessionId] ?: return
+          val like = PopopxLiveTransportWire.openLike(room.contentKey, sessionId, frame.payload) ?: return
+          val eventKey = "${frame.origin}|${like.windowStartMs}|${like.windowEndMs}|${like.totalLikes}"
+          if (room.seenLikeEvents.add(eventKey)) {
+            room.totalLikes += like.totalLikes
+            room.online.addAll(like.onlineViewerIds)
+            room.latestLikeFrame = like
+            room.lastSeenMs = now
+            publishRemoteState(room, now)
+          }
+        }
+      }
+      "tip" -> {
+        val roomKey = host?.contentKey ?: remoteRooms[sessionId]?.contentKey ?: return
+        val bundle = PopopxLiveTransportWire.openTipBundle(roomKey, sessionId, frame.payload) ?: return
+        val (tipEncoded, cueEncoded) = bundle
+        val payload = PopopxLiveWire.decodeActionTip(tipEncoded, roomKey, sessionId) ?: return
+        if (host != null) {
+          val added = host.remoteTips.putIfAbsent(payload.tipId, payload) == null
+          if (added) {
+            host.latestActionTip = payload
+            appendMessage(
+              host.messages,
+              PopopxLiveChatMessage(
+                messageId = "tip.${payload.tipId}",
+                sessionId = sessionId,
+                senderId = payload.senderId,
+                senderName = payload.senderName,
+                text = buildString {
+                  append(payload.actionTitle)
+                  if (payload.message.isNotBlank()) append(" · ").append(payload.message)
+                },
+                createdAtMs = payload.createdAtMs,
+                tipHighlight = true,
+                tipAmount = payload.amount,
+              ),
+            )
+          }
+          if (cueEncoded != null) {
+            val broadcast = PopopxLiveWire.decodeCue(cueEncoded, host.contentKey, sessionId)
+            if (broadcast != null) {
+              applyCueBroadcast(host.cues, broadcast, now)
+              val active = host.cues.active()
+              if (active != null) {
+                host.latestActionTip = payload
+                val activeEncoded = PopopxLiveWire.encodeCue(active.toBroadcast(), host.contentKey)
+                if (activeEncoded != null) sendCueFrame(host, sessionId, activeEncoded, now)
+              }
+            }
+          }
+          publishState(host)
+        } else {
+          val remote = remoteRooms[sessionId] ?: return
+          val added = remote.remoteTips.putIfAbsent(payload.tipId, payload) == null
+          if (added) {
+            remote.latestActionTip = payload
+            appendMessage(
+              remote.messages,
+              PopopxLiveChatMessage(
+                messageId = "tip.${payload.tipId}",
+                sessionId = sessionId,
+                senderId = payload.senderId,
+                senderName = payload.senderName,
+                text = buildString {
+                  append(payload.actionTitle)
+                  if (payload.message.isNotBlank()) append(" · ").append(payload.message)
+                },
+                createdAtMs = payload.createdAtMs,
+                tipHighlight = true,
+                tipAmount = payload.amount,
+              ),
+            )
+          }
+          if (cueEncoded != null) {
+            val broadcast = PopopxLiveWire.decodeCue(cueEncoded, remote.contentKey, sessionId)
+            if (broadcast != null) applyCueBroadcast(remote.cues, broadcast, now)
+          }
+          remote.lastSeenMs = now
+          publishRemoteState(remote, now)
+        }
+      }
+      "cue" -> {
+        val broadcast = if (host != null) {
+          PopopxLiveWire.decodeCue(frame.payload, host.contentKey, sessionId)?.also {
+            applyCueBroadcast(host.cues, it, now)
+            publishState(host)
+          }
+        } else {
+          val room = remoteRooms[sessionId] ?: return
+          PopopxLiveWire.decodeCue(frame.payload, room.contentKey, sessionId)?.also {
+            applyCueBroadcast(room.cues, it, now)
+            room.lastSeenMs = now
+            publishRemoteState(room, now)
+          }
+        }
+        if (broadcast == null) return
+      }
+      "join", "sync" -> {
+        if (host != null) {
+          if (frame.op == "join") {
+            PopopxLiveTransportWire.openPresence(host.contentKey, sessionId, "join", frame.payload)?.let { presence ->
+              host.online.add(presence.viewerId)
+              host.interactions.recordPresence(presence.viewerId, now)
+              publishState(host)
+            }
+          }
+          sendAnnouncement(host, now)
+          sendStateSync(host, now)
+          transport?.let { active -> host.segments.takeLast(4).forEach { sendIndexFrame(active, host, it) } }
+        }
+      }
+      "leave" -> {
+        if (host != null) {
+          PopopxLiveTransportWire.openPresence(host.contentKey, sessionId, "leave", frame.payload)?.let { presence ->
+            host.online.remove(presence.viewerId)
+            publishState(host)
+          }
+        }
+      }
+      "config" -> {
+        val room = remoteRooms[sessionId] ?: return
+        val config = PopopxLiveTransportWire.openConfig(room.contentKey, sessionId, frame.payload) ?: return
+        room.config = config
+        publishRemoteState(room, now)
+      }
+      "end" -> {
+        if (host != null) return
+        val room = remoteRooms[sessionId] ?: return
+        val endedAt = PopopxLiveTransportWire.openEnd(room.contentKey, sessionId, frame.payload) ?: now
+        room.active = false
+        room.endedAtMs = endedAt
+        room.online.clear()
+        publishRemoteState(room, endedAt)
+      }
+    }
+  }
+
+  private fun applyStateSync(remote: RemoteRoom, state: PopopxLiveStateSync, now: Long) {
+    remote.active = state.active
+    remote.endedAtMs = state.endedAtMs
+    remote.lastSeenMs = now
+    remote.online.clear()
+    remote.online.addAll(state.onlineViewerIds)
+    for ((key, entry) in viewers) {
+      if (entry.handle.sessionId == remote.config.sessionId) remote.online.add(entry.handle.viewerId)
+    }
+    if (state.viewerCount > remote.online.size) {
+      // Keep host's authoritative count in sync even if presence ids were not carried.
+    }
+    for (message in state.messages) appendMessage(remote.messages, message)
+    for (index in state.segments) {
+      if (remote.segments.none { it.segmentIndex == index.segmentIndex }) remote.segments.add(index)
+    }
+    remote.segments.sortBy { it.segmentIndex }
+    while (remote.segments.size > MAX_SEGMENTS) remote.segments.removeAt(0)
+    remote.totalLikes = maxOf(remote.totalLikes, state.totalLikes)
+    remote.stateTotalTips = state.totalTips
+    remote.stateLeaderboard = state.leaderboard
+    for (cue in state.cues) {
+      applyCueBroadcast(remote.cues, cue.toBroadcast(), now)
+    }
+    if (state.activeCue != null) applyCueBroadcast(remote.cues, state.activeCue.toBroadcast(), now)
+    if (state.latestActionTip != null) remote.latestActionTip = state.latestActionTip
+    publishRemoteState(remote, now)
+  }
+
   companion object {
     const val MIN_ABR_VIDEO_BITRATE_BPS = 200_000
     const val MAX_MESSAGES = 300
     const val MAX_SEGMENTS = 300
     const val WINDOW_MS = PopopxInteractionAggregator.DEFAULT_WINDOW_MS
     const val MAX_ENTRANCE_POINTS = 100_000
+    const val HEARTBEAT_INTERVAL_MS = 4_000L
+    const val REMOTE_ROOM_STALE_MS = 20_000L
+    const val MAX_CACHED_SEGMENTS = 8
 
     fun defaultEntranceChoices(): List<Int> = listOf(0, 10, 50)
     fun qualityChoices(): List<PopopxQualityPreset> = PopopxQualityPreset.entries
 
-    val shared: PopopxLiveRoomHub by lazy { PopopxLiveRoomHub() }
+    val shared: PopopxLiveRoomHub by lazy {
+      PopopxLiveRoomHub(
+        transport = if (appPlatform.isAndroid) chat.popopx.common.transport.PopopxLivePlatformTransport else null,
+      )
+    }
   }
 }

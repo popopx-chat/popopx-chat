@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Build
 import android.os.SystemClock
+import chat.popopx.common.platform.Log
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.max
@@ -47,28 +48,37 @@ internal actual fun popopxTranscodeVideo(
     val decoderMime = videoFormat.getString(MediaFormat.KEY_MIME) ?: return PopopxMediaEngineError.VIDEO_EXPORT_FAILED
     val encodedAudio = when (val outcome = popopxEncodeAudioTrack(source, capUs)) {
       PopopxAudioEncodeResult.Absent -> null
-      PopopxAudioEncodeResult.Failed -> return PopopxMediaEngineError.VIDEO_EXPORT_FAILED
+      PopopxAudioEncodeResult.Failed -> {
+        Log.w("POPOPX_LIVE", "transcode_audio_failed")
+        return PopopxMediaEngineError.VIDEO_EXPORT_FAILED
+      }
       is PopopxAudioEncodeResult.Encoded -> outcome.audio
     }
+    Log.w("POPOPX_LIVE", "transcode_audio_ok samples=${encodedAudio?.samples?.size ?: 0}")
     val encoderMime = popopxSelectEncoderMime(profile.videoCodecMime)
     val frameRate = (if (profile.frameRate > 0) profile.frameRate else popopxAverageFrameRate(extractor, videoIndex, videoFormat).toInt())
       .coerceIn(1, 30)
     val gopSeconds = profile.gopSeconds.coerceAtLeast(1)
+    val encoderColorFormat = popopxSelectEncoderColorFormat(encoderMime)
     val encoderFormat = MediaFormat.createVideoFormat(
       encoderMime,
       profile.width,
       profile.height,
     ).apply {
-      setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+      setInteger(MediaFormat.KEY_COLOR_FORMAT, encoderColorFormat)
       setInteger(MediaFormat.KEY_BIT_RATE, profile.bitrateBps)
       setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
       setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, gopSeconds)
     }
+    Log.w("POPOPX_LIVE", "transcode_encoder mime=$encoderMime color=$encoderColorFormat size=${profile.width}x${profile.height}")
     decoder = popopxCreateCodec(decoderMime, encoder = false)
     encoder = popopxCreateCodec(encoderMime, encoder = true)
     muxer = MediaMuxer(destination.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    popopxRunTranscode(extractor, decoder, encoder, muxer, videoFormat, encoderFormat, videoIndex, encodedAudio, profile)
+    val outcome = popopxRunTranscode(extractor, decoder, encoder, muxer, videoFormat, encoderFormat, videoIndex, encodedAudio, profile, encoderColorFormat)
+    Log.w("POPOPX_LIVE", "transcode_loop_result=${outcome?.name ?: "ok"} mime=$encoderMime")
+    outcome
   } catch (e: Exception) {
+    Log.w("POPOPX_LIVE", "transcode_exception=${e::class.simpleName}:${e.message?.take(120)}")
     PopopxMediaEngineError.VIDEO_EXPORT_FAILED
   } finally {
     runCatching { decoder?.stop() }
@@ -121,6 +131,21 @@ private fun popopxSelectEncoderMime(preferred: String): String {
     ?: preferred.ifBlank { MediaFormat.MIMETYPE_VIDEO_AVC }
 }
 
+private fun popopxSelectEncoderColorFormat(mime: String): Int {
+  val name = popopxFindCodecName(mime, encoder = true)
+  val caps = runCatching {
+    val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.toList()
+    infos.firstOrNull { it.name == name }?.getCapabilitiesForType(mime)
+  }.getOrNull()
+  val formats = caps?.colorFormats?.toSet() ?: emptySet()
+  val preferred = listOf(
+    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar,
+    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar,
+    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
+  )
+  return preferred.firstOrNull { it in formats } ?: MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+}
+
 private data class PopopxAudioSample(
   val bytes: ByteArray,
   val ptsUs: Long,
@@ -153,6 +178,7 @@ private fun popopxRunTranscode(
   videoIndex: Int,
   audio: PopopxEncodedAudio?,
   profile: PopopxVideoProfile,
+  encoderColorFormat: Int,
 ): PopopxMediaEngineError? {
   // `MediaMuxer` carries the rotation as a hint on the track, and it only accepts quarter turns; an
   // odd angle has no container representation, so it is left out rather than guessed at.
@@ -163,7 +189,7 @@ private fun popopxRunTranscode(
   decoder.start()
   encoder.start()
 
-  val sink = PopopxEncoderSink(encoder, muxer, audio?.format)
+  val sink = PopopxEncoderSink(encoder, muxer, audio?.format, encoderColorFormat, profile.width, profile.height)
   val info = MediaCodec.BufferInfo()
   var inputDone = false
   var outputDone = false
@@ -191,16 +217,25 @@ private fun popopxRunTranscode(
     when {
       index == MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
       index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
-      index < 0 -> return PopopxMediaEngineError.VIDEO_EXPORT_FAILED
+      index < 0 -> {
+        Log.w("POPOPX_LIVE", "transcode_decoder_error index=$index")
+        return PopopxMediaEngineError.VIDEO_EXPORT_FAILED
+      }
       else -> {
         val endOfStream = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
         val accepted = sink.accept(decoder, index, info, endOfStream)
         decoder.releaseOutputBuffer(index, false)
-        if (!accepted) return PopopxMediaEngineError.VIDEO_EXPORT_FAILED
+        if (!accepted) {
+          Log.w("POPOPX_LIVE", "transcode_encoder_accept_failed size=${info.size}")
+          return PopopxMediaEngineError.VIDEO_EXPORT_FAILED
+        }
         if (endOfStream) outputDone = true
       }
     }
-    sink.drain()?.let { return it }
+    sink.drain()?.let {
+      Log.w("POPOPX_LIVE", "transcode_encoder_drain_failed=${it.name}")
+      return it
+    }
   }
   // A hardware encoder holds the last few frames until it is emptied, so the tail is bounded by time, not by
   // iteration count: it stops as soon as the end-of-stream buffer arrives.
@@ -208,6 +243,7 @@ private fun popopxRunTranscode(
   while (!sink.finished) {
     sink.drain()?.let { return it }
     if (!sink.finished && SystemClock.elapsedRealtime() >= deadline) {
+      Log.w("POPOPX_LIVE", "transcode_tail_timeout")
       return PopopxMediaEngineError.VIDEO_EXPORT_FAILED
     }
   }
@@ -419,10 +455,17 @@ private fun popopxEncodeAudioTrack(source: File, capUs: Long?): PopopxAudioEncod
       if (!decoderProgress && !encoderEos) runCatching { Thread.sleep(1L) }
     }
 
-    val rawFormat = encoderFormat ?: return PopopxAudioEncodeResult.Failed
-    val muxerFormat = popopxSanitizeAudioFormat(rawFormat, codecConfig) ?: return PopopxAudioEncodeResult.Failed
+    val rawFormat = encoderFormat ?: run {
+      Log.w("POPOPX_LIVE", "transcode_audio_no_format")
+      return PopopxAudioEncodeResult.Failed
+    }
+    val muxerFormat = popopxSanitizeAudioFormat(rawFormat, codecConfig) ?: run {
+      Log.w("POPOPX_LIVE", "transcode_audio_sanitize_failed")
+      return PopopxAudioEncodeResult.Failed
+    }
     return PopopxAudioEncodeResult.Encoded(PopopxEncodedAudio(muxerFormat, samples))
   } catch (e: Exception) {
+    Log.w("POPOPX_LIVE", "transcode_audio_exception=${e::class.simpleName}:${e.message?.take(80)}")
     return PopopxAudioEncodeResult.Failed
   } finally {
     runCatching { decoder?.stop() }

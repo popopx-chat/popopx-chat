@@ -24,6 +24,8 @@ import chat.popopx.common.mesh.PopopxSyntheticInboxStore
 import chat.popopx.common.mesh.PopopxSyntheticInboxWireBindingResult
 import chat.popopx.common.meshtastic.PopopxMeshtasticRuntime
 import chat.popopx.common.meshtastic.PopopxMeshtasticWire
+import chat.popopx.common.transport.PopopxLiveChannelInbound
+import chat.popopx.common.transport.PopopxXftpTransferRuntime
 import SectionItemView
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
@@ -3509,6 +3511,7 @@ object ChatController {
 
   private suspend fun processReceivedMsg(msg: API) {
     lastMsgReceivedTimestamp = System.currentTimeMillis()
+    PopopxXftpTransferRuntime.onApiMessage(msg)
     val rhId = msg.rhId
     fun active(user: UserLike): Boolean = activeUser(rhId, user)
     chatModel.addTerminalItem(TerminalItem.resp(rhId, msg))
@@ -3728,6 +3731,10 @@ object ChatController {
           var cItem = chatItem.chatItem
           var inheritedRead = false
           val rawText = (cItem.content.msgContent as? MsgContent.MCText)?.text
+          if (rawText != null && PopopxLiveChannelInbound.isCarrier(rawText)) {
+            PopopxLiveChannelInbound.handleInbound(rhId, cInfo, cItem.id, rawText, cItem.chatDir.sent)
+            return@forEach
+          }
           if (cInfo.chatType == ChatType.Direct && rawText != null) {
             val controlText = rawText.trim()
             val isReverseAck = controlText.startsWith(PopopxReverseMeshBridgeWire.ACK_PREFIX)

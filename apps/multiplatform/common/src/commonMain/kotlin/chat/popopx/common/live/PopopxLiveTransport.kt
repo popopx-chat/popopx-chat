@@ -1,0 +1,217 @@
+package chat.popopx.common.live
+
+import chat.popopx.common.commerce.PopopxTipLeaderboardEntry
+import chat.popopx.common.crypto.base64UrlDecode
+import chat.popopx.common.crypto.base64UrlEncode
+import chat.popopx.common.crypto.ed25519Sign
+import chat.popopx.common.crypto.ed25519Verify
+import chat.popopx.common.media.pipeline.PopopxSegmentIndex
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+interface PopopxLiveTransport {
+  fun sendFrame(frame: PopopxLiveTransportFrame, targetKind: String = "", targetId: String = "")
+  suspend fun uploadSegment(segmentId: String, ciphertext: ByteArray): String?
+  suspend fun downloadSegment(locator: String): ByteArray?
+}
+
+@Serializable
+data class PopopxLiveTransportFrame(
+  val op: String,
+  val sessionId: String,
+  val origin: String = "",
+  val payload: String = "",
+  val frameId: String = "",
+  val sentAtMs: Long = 0L,
+)
+
+@Serializable
+data class PopopxLiveAnnouncement(
+  val version: Int = 1,
+  val config: PopopxLiveSessionConfig,
+  val contentKey: String,
+  val signingPublicKey: String,
+  val createdAtMs: Long = 0L,
+  val signature: String = "",
+) {
+  fun canonical(): ByteArray = buildString {
+    append("popopx.live.announcement.v1|")
+    append(version).append('|')
+    append(PopopxLiveTransportWire.json.encodeToString(PopopxLiveSessionConfig.serializer(), config)).append('|')
+    append(contentKey).append('|')
+    append(signingPublicKey)
+  }.encodeToByteArray()
+
+  fun validate(): Boolean =
+    version == 1 &&
+      config.validate().isEmpty() &&
+      base64UrlDecode(contentKey)?.size == 32 &&
+      base64UrlDecode(signingPublicKey)?.size == 32 &&
+      signature.isNotBlank()
+}
+
+@Serializable
+data class PopopxLiveStateSync(
+  val active: Boolean,
+  val viewerCount: Int,
+  val onlineViewerIds: Set<String> = emptySet(),
+  val messages: List<PopopxLiveChatMessage> = emptyList(),
+  val segments: List<PopopxSegmentIndex> = emptyList(),
+  val totalLikes: Long = 0L,
+  val totalTips: Int = 0,
+  val leaderboard: List<PopopxTipLeaderboardEntry> = emptyList(),
+  val cues: List<PopopxActionCueSnapshot> = emptyList(),
+  val activeCue: PopopxActionCueSnapshot? = null,
+  val latestActionTip: PopopxLiveActionTipPayload? = null,
+  val endedAtMs: Long? = null,
+)
+
+@Serializable
+data class PopopxLivePresenceFrame(
+  val viewerId: String,
+  val viewerName: String = "",
+)
+
+object PopopxLiveTransportWire {
+  const val PREFIX = "PPXLV1:"
+  private const val SEAL_AAD_PREFIX = "popopx.live.transport.v1"
+  internal val json = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+  }
+
+  fun isCarrier(text: String): Boolean = text.trim().startsWith(PREFIX)
+
+  fun encodeFrame(frame: PopopxLiveTransportFrame): String =
+    PREFIX + base64UrlEncode(json.encodeToString(frame).encodeToByteArray())
+
+  fun decodeFrame(text: String): PopopxLiveTransportFrame? {
+    val trimmed = text.trim()
+    if (!trimmed.startsWith(PREFIX)) return null
+    val raw = base64UrlDecode(trimmed.removePrefix(PREFIX)) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxLiveTransportFrame.serializer(), raw.decodeToString())
+    }.getOrNull()?.takeIf { it.op.isNotBlank() && it.sessionId.isNotBlank() }
+  }
+
+  fun sealPayload(contentKey: ByteArray, sessionId: String, op: String, plaintext: ByteArray): String? =
+    PopopxLiveWire.sealJson(contentKey, "$SEAL_AAD_PREFIX|$sessionId|$op", plaintext)
+
+  fun openPayload(contentKey: ByteArray, sessionId: String, op: String, encoded: String): ByteArray? =
+    PopopxLiveWire.openJson(contentKey, "$SEAL_AAD_PREFIX|$sessionId|$op", encoded)
+
+  fun encodeAnnouncement(
+    config: PopopxLiveSessionConfig,
+    contentKey: ByteArray,
+    signingPrivateKey: ByteArray,
+    signingPublicKey: ByteArray,
+    createdAtMs: Long,
+  ): PopopxLiveTransportFrame? {
+    val unsigned = PopopxLiveAnnouncement(
+      config = config,
+      contentKey = base64UrlEncode(contentKey),
+      signingPublicKey = base64UrlEncode(signingPublicKey),
+      createdAtMs = createdAtMs,
+    )
+    val signature = ed25519Sign(signingPrivateKey, unsigned.canonical()) ?: return null
+    val signed = unsigned.copy(signature = base64UrlEncode(signature))
+    val payload = base64UrlEncode(json.encodeToString(signed).encodeToByteArray())
+    return PopopxLiveTransportFrame(
+      op = "announce",
+      sessionId = config.sessionId,
+      payload = payload,
+      frameId = popopxLiveNewId("ann"),
+      sentAtMs = createdAtMs,
+    )
+  }
+
+  fun decodeAnnouncement(frame: PopopxLiveTransportFrame): PopopxLiveAnnouncement? {
+    if (frame.op != "announce") return null
+    val raw = base64UrlDecode(frame.payload) ?: return null
+    val announcement = runCatching {
+      json.decodeFromString(PopopxLiveAnnouncement.serializer(), raw.decodeToString())
+    }.getOrNull() ?: return null
+    if (!announcement.validate() || announcement.config.sessionId != frame.sessionId) return null
+    val publicKey = base64UrlDecode(announcement.signingPublicKey) ?: return null
+    val signature = base64UrlDecode(announcement.signature) ?: return null
+    if (!ed25519Verify(publicKey, announcement.canonical(), signature)) return null
+    return announcement
+  }
+
+  fun sealState(contentKey: ByteArray, sessionId: String, state: PopopxLiveStateSync): String? =
+    sealPayload(contentKey, sessionId, "state", json.encodeToString(PopopxLiveStateSync.serializer(), state).encodeToByteArray())
+
+  fun openState(contentKey: ByteArray, sessionId: String, payload: String): PopopxLiveStateSync? {
+    val raw = openPayload(contentKey, sessionId, "state", payload) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxLiveStateSync.serializer(), raw.decodeToString())
+    }.getOrNull()
+  }
+
+  fun sealIndex(contentKey: ByteArray, sessionId: String, index: PopopxSegmentIndex): String? =
+    sealPayload(contentKey, sessionId, "index", json.encodeToString(PopopxSegmentIndex.serializer(), index).encodeToByteArray())
+
+  fun openIndex(contentKey: ByteArray, sessionId: String, payload: String): PopopxSegmentIndex? {
+    val raw = openPayload(contentKey, sessionId, "index", payload) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxSegmentIndex.serializer(), raw.decodeToString())
+    }.getOrNull()?.takeIf { it.sessionId == sessionId }
+  }
+
+  fun sealPresence(contentKey: ByteArray, sessionId: String, op: String, presence: PopopxLivePresenceFrame): String? =
+    sealPayload(contentKey, sessionId, op, json.encodeToString(PopopxLivePresenceFrame.serializer(), presence).encodeToByteArray())
+
+  fun openPresence(contentKey: ByteArray, sessionId: String, op: String, payload: String): PopopxLivePresenceFrame? {
+    val raw = openPayload(contentKey, sessionId, op, payload) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxLivePresenceFrame.serializer(), raw.decodeToString())
+    }.getOrNull()
+  }
+
+  fun sealLike(contentKey: ByteArray, sessionId: String, frame: PopopxLiveLikeFrame): String? =
+    sealPayload(contentKey, sessionId, "like", constExpr(frame).encodeToByteArray())
+
+  private fun constExpr(frame: PopopxLiveLikeFrame): String = json.encodeToString(PopopxLiveLikeFrame.serializer(), frame)
+
+  fun openLike(contentKey: ByteArray, sessionId: String, payload: String): PopopxLiveLikeFrame? {
+    val raw = openPayload(contentKey, sessionId, "like", payload) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxLiveLikeFrame.serializer(), raw.decodeToString())
+    }.getOrNull()?.takeIf { it.sessionId == sessionId }
+  }
+
+  fun sealConfig(contentKey: ByteArray, sessionId: String, config: PopopxLiveSessionConfig): String? =
+    sealPayload(contentKey, sessionId, "config", json.encodeToString(PopopxLiveSessionConfig.serializer(), config).encodeToByteArray())
+
+  fun openConfig(contentKey: ByteArray, sessionId: String, payload: String): PopopxLiveSessionConfig? {
+    val raw = openPayload(contentKey, sessionId, "config", payload) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxLiveSessionConfig.serializer(), raw.decodeToString())
+    }.getOrNull()?.takeIf { it.sessionId == sessionId && it.validate().isEmpty() }
+  }
+
+  fun sealEnd(contentKey: ByteArray, sessionId: String, endedAtMs: Long): String? =
+    sealPayload(contentKey, sessionId, "end", endedAtMs.toString().encodeToByteArray())
+
+  fun openEnd(contentKey: ByteArray, sessionId: String, payload: String): Long? =
+    openPayload(contentKey, sessionId, "end", payload)?.decodeToString()?.toLongOrNull()
+
+  fun sealTipBundle(contentKey: ByteArray, sessionId: String, tipEncoded: String, cueEncoded: String?): String? {
+    val text = buildString {
+      append(tipEncoded)
+      if (!cueEncoded.isNullOrBlank()) {
+        append('\n')
+        append(cueEncoded)
+      }
+    }
+    return sealPayload(contentKey, sessionId, "tip", text.encodeToByteArray())
+  }
+
+  fun openTipBundle(contentKey: ByteArray, sessionId: String, payload: String): Pair<String, String?>? {
+    val raw = openPayload(contentKey, sessionId, "tip", payload)?.decodeToString() ?: return null
+    val parts = raw.split('\n', limit = 2)
+    if (parts.isEmpty() || parts[0].isBlank()) return null
+    return parts[0] to parts.getOrNull(1)?.takeIf { it.isNotBlank() }
+  }
+}

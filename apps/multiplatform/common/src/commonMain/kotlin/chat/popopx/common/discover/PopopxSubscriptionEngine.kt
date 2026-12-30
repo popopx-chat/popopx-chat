@@ -216,6 +216,7 @@ class PopopxSubscriptionEngine(
     readInboxInto(inboxRows)
     feedSnapshotRecord = readFeed()
     channelsSnapshotRecord = readChannels()
+    PopopxChannelsCatalog.loadPhoneEntriesIfNeeded()
     PopopxChannelsCatalog.publish(channelsSnapshotRecord)
     tipsSnapshotRecord = readTips()
     PopopxTipsCatalog.publish(tipsSnapshotRecord)

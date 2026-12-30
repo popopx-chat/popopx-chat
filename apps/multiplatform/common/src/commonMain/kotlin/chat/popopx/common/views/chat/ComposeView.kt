@@ -1,6 +1,7 @@
 @file:UseSerializers(UriSerializer::class, ComposeMessageSerializer::class)
 package chat.popopx.common.views.chat
 
+import chat.popopx.common.transport.PopopxChannelPhonePublisher
 import SectionItemView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -740,6 +741,19 @@ fun ComposeView(
       is MsgContent.MCText -> mc.text
       is MsgContent.MCLink -> mc.text
       else -> null
+    }
+    if (mc is MsgContent.MCVideo && file != null && cInfo is ChatInfo.Group && cInfo.groupInfo.isChannel) {
+      if (!PopopxMembershipGate.shared.allows(PopopxMembershipAction.SEND_MESSAGE)) {
+        removeFile(file.filePath)
+        return null
+      }
+      val published = PopopxChannelPhonePublisher.publishChannelVideo(chat, file, mc)
+      removeFile(file.filePath)
+      if (published == null) return null
+      withContext(Dispatchers.Main) {
+        chatModel.addSentChatItem(chatsCtx, chat.remoteHostId, published.chatInfo, published.chatItem)
+      }
+      return published.chatItem
     }
     if (popopxHardwareActive && cInfo is ChatInfo.Direct) {
       val textOnly = replyText != null && file == null && !live && ttl == null &&

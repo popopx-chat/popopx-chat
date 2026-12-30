@@ -111,6 +111,8 @@ object PopopxSysMarker {
     "PPXID1:",
     "PPXMTRG1:",
     "PPXMTRX1:",
+    "PPXLV1:",
+    "PPXCH1:",
   )
 }
 

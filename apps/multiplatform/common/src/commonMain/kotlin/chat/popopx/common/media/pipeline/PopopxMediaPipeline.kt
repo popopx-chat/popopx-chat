@@ -371,6 +371,16 @@ sealed class PopopxSegmentOpenResult {
  * returns the tiny signed index entry that the SMP control channel broadcasts to every viewer. The
  * host never fans out data per viewer.
  */
+data class PopopxSealedSegmentPayload(
+  val sessionId: String,
+  val segmentIndex: Int,
+  val timestampMs: Long,
+  val durationMs: Long,
+  val nonce: ByteArray,
+  val ciphertext: ByteArray,
+  val segmentId: String,
+)
+
 class PopopxEncryptedSegmentPublisher(
   private val sessionId: String,
   private val contentKey: ByteArray,
@@ -384,7 +394,7 @@ class PopopxEncryptedSegmentPublisher(
   private var nextIndex = 0
 
   @Synchronized
-  fun publish(plaintext: ByteArray, timestampMs: Long = nowMs()): PopopxSegmentPublication {
+  fun seal(plaintext: ByteArray, timestampMs: Long = nowMs()): PopopxSealedSegmentPayload {
     require(contentKey.size == 32) { "segment key must be 32 bytes" }
     require(signingPrivateKey.isNotEmpty()) { "signing key required" }
     val segmentIndex = nextIndex++
@@ -392,17 +402,27 @@ class PopopxEncryptedSegmentPublisher(
     val aad = "$sessionId|$segmentIndex|$timestampMs".encodeToByteArray()
     val sealed = aesGcmSeal(contentKey, nonce, plaintext, aad)
       ?: error("AES-GCM seal failed")
-    val segmentId = "$sessionId-$segmentIndex-${timestampMs}"
-    val locator = storage.upload(segmentId, sealed)
-    val unsigned = PopopxSegmentIndex(
+    return PopopxSealedSegmentPayload(
       sessionId = sessionId,
       segmentIndex = segmentIndex,
       timestampMs = timestampMs,
       durationMs = durationMs,
+      nonce = nonce,
+      ciphertext = sealed,
+      segmentId = "$sessionId-$segmentIndex-$timestampMs",
+    )
+  }
+
+  fun complete(sealed: PopopxSealedSegmentPayload, locator: String): PopopxSegmentPublication {
+    val unsigned = PopopxSegmentIndex(
+      sessionId = sessionId,
+      segmentIndex = sealed.segmentIndex,
+      timestampMs = sealed.timestampMs,
+      durationMs = sealed.durationMs,
       locator = locator,
-      iv = base64UrlEncode(nonce),
-      sha256 = sha256Hex(sealed),
-      bytes = sealed.size.toLong(),
+      iv = base64UrlEncode(sealed.nonce),
+      sha256 = sha256Hex(sealed.ciphertext),
+      bytes = sealed.ciphertext.size.toLong(),
       signingPublicKey = publicKeyB64,
     )
     val signature = ed25519Sign(signingPrivateKey, unsigned.canonical())
@@ -412,13 +432,20 @@ class PopopxEncryptedSegmentPublisher(
       index = index,
       encrypted = PopopxEncryptedSegment(
         sessionId = sessionId,
-        segmentIndex = segmentIndex,
-        timestampMs = timestampMs,
-        durationMs = durationMs,
+        segmentIndex = sealed.segmentIndex,
+        timestampMs = sealed.timestampMs,
+        durationMs = sealed.durationMs,
         iv = unsigned.iv,
-        ciphertext = base64UrlEncode(sealed),
+        ciphertext = base64UrlEncode(sealed.ciphertext),
       ),
     )
+  }
+
+  @Synchronized
+  fun publish(plaintext: ByteArray, timestampMs: Long = nowMs()): PopopxSegmentPublication {
+    val sealed = seal(plaintext, timestampMs)
+    val locator = storage.upload(sealed.segmentId, sealed.ciphertext)
+    return complete(sealed, locator)
   }
 }
 

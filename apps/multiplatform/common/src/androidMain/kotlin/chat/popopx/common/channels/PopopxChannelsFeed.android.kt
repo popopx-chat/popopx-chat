@@ -234,9 +234,43 @@ actual fun PopopxChannelsFeedView(close: () -> Unit) {
   }
 }
 
-@Suppress("DEPRECATION") // 2.19's playlist API has no source-level equivalent; concatenation is the shard seam.
 @Composable
 private fun ChannelVideoPage(video: PopopxChannelVideo, active: Boolean, muted: Boolean, looping: Boolean = true) {
+  val needsFetch = remember(video.id) { PopopxChannelVideoFetcher.needsPrefetch(video) }
+  var prefetched by remember(video.id) { mutableStateOf(!needsFetch) }
+  var prefetchFailed by remember(video.id) { mutableStateOf(false) }
+  LaunchedEffect(video.id, prefetched) {
+    if (!prefetched) {
+      prefetchFailed = false
+      val ok = runCatching { PopopxChannelVideoFetcher.prefetch(video, ComputePointLedger.shared) }.getOrDefault(false)
+      if (ok) prefetched = true else prefetchFailed = true
+    }
+  }
+  if (!prefetched) {
+    Box(
+      Modifier
+        .fillMaxSize()
+        .background(Brush.verticalGradient(listOf(Color(0xFF181B26), Color(0xFF0A0B10), Color(0xFF15131E)))),
+      contentAlignment = Alignment.Center,
+    ) {
+      Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(PopopxSpace.s)) {
+        androidx.compose.material.CircularProgressIndicator(color = PopopxBrand)
+        Text(
+          if (prefetchFailed) stringResource(MR.strings.popopx_channel_unlock_failed) else stringResource(MR.strings.popopx_live_streaming),
+          style = PopopxTypeScale.caption,
+          color = Color.White.copy(alpha = 0.72f),
+          textAlign = TextAlign.Center,
+        )
+      }
+    }
+    return
+  }
+  ChannelVideoPageContent(video, active, muted, looping)
+}
+
+@Suppress("DEPRECATION") // 2.19's playlist API has no source-level equivalent; concatenation is the shard seam.
+@Composable
+private fun ChannelVideoPageContent(video: PopopxChannelVideo, active: Boolean, muted: Boolean, looping: Boolean = true) {
   val player = remember(video.id) {
     ExoPlayer.Builder(androidAppContext).build().apply {
       repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF

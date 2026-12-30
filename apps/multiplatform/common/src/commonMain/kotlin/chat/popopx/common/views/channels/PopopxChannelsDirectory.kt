@@ -29,6 +29,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.channels.PopopxChannelCardContent
+import chat.popopx.common.channels.PopopxChannelVideoAccess
+import chat.popopx.common.channels.PopopxChannelsCatalog
 import chat.popopx.common.channels.PopopxChannelCategory
 import chat.popopx.common.channels.popopxChannelCategoryLabel
 import chat.popopx.common.channels.popopxDefaultChannelCards
@@ -125,6 +127,58 @@ fun PopopxDiscoverChannelsSection(onOpenChannel: () -> Unit) {
       }
     }
 
+    val catalogVideos = PopopxChannelsCatalog.videos
+    if (catalogVideos.isNotEmpty()) {
+      Text(
+        stringResource(MR.strings.cabin_channels_title),
+        style = PopopxTypeScale.headline,
+        color = MaterialTheme.colors.onBackground,
+        modifier = Modifier
+          .padding(horizontal = PopopxSpace.gutter)
+          .padding(top = PopopxSpace.xs),
+      )
+      catalogVideos.forEach { video ->
+        val paid = PopopxChannelVideoAccess.isPaid(video)
+        PopopxCard(
+          modifier = Modifier.padding(horizontal = PopopxSpace.gutter),
+          contentPadding = PaddingValues(0.dp),
+        ) {
+          Column(
+            Modifier
+              .fillMaxWidth()
+              .clickable(onClick = onOpenChannel)
+              .padding(PopopxSpace.m),
+            verticalArrangement = Arrangement.spacedBy(PopopxSpace.xxs),
+          ) {
+            Text(
+              video.title,
+              style = PopopxTypeScale.headline,
+              color = MaterialTheme.colors.onBackground,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              video.creator + " · " + video.durationSeconds + "s",
+              style = PopopxTypeScale.caption,
+              fontWeight = FontWeight.SemiBold,
+              color = PopopxBrand,
+              maxLines = 1,
+            )
+            Text(
+              if (paid) {
+                stringResource(MR.strings.popopx_channel_unlock_offer, PopopxChannelVideoAccess.requiredPoints(video))
+              } else {
+                stringResource(MR.strings.channels_entry_subtitle)
+              },
+              style = PopopxTypeScale.subheadline,
+              color = MaterialTheme.colors.onBackground.copy(alpha = PopopxAlpha.secondary),
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
+    }
     cards.forEach { card ->
       PopopxChannelCard(card, onClick = onOpenChannel)
     }

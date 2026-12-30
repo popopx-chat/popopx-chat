@@ -41,6 +41,7 @@ import chat.popopx.common.views.usersettings.SetDeliveryReceiptsView
 import chat.popopx.common.commerce.PopopxBadgeManager
 import chat.popopx.common.commerce.PopopxMembershipGate
 import chat.popopx.common.commerce.PopopxStoreEntitlements
+import chat.popopx.common.commerce.popopxHwTestSeedCreditsIfNeeded
 import chat.popopx.common.commerce.popopxInstallCommerceLedger
 import chat.popopx.common.views.commerce.PopopxBadgePaywallHost
 import chat.popopx.common.model.*
@@ -514,6 +515,7 @@ fun AndroidScreen(userPickerState: MutableStateFlow<AnimatedViewState>) {
     // `pay_credits` button on Android answers LEDGER.
     LaunchedEffect(Unit) {
       popopxInstallCommerceLedger()
+      popopxHwTestSeedCreditsIfNeeded()
       // The 72-hour anchor is write-once per install; a purchase the store settled while the app was
       // not running is applied here and its store transaction finished (iOS `finishOnboarding` maps
       // the same two steps onto `PopopxMembershipGate` and `recoverUnfinishedReceipts`).

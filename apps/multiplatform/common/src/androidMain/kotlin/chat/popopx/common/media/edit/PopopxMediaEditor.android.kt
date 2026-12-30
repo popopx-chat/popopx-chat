@@ -29,6 +29,7 @@ import chat.popopx.common.media.pipeline.PopopxAudioCodec
 import chat.popopx.common.media.pipeline.PopopxQualityPreset
 import chat.popopx.common.media.pipeline.PopopxVideoCodec
 import chat.popopx.common.platform.androidAppContext
+import chat.popopx.common.platform.Log
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -128,10 +129,19 @@ actual fun popopxPrepareChannelVideoForPublish(
   preset: PopopxQualityPreset,
   preferHevc: Boolean,
 ): File? {
-  val staged = stageSourceFile(sourceUri, "publish_stage", "mp4") ?: return null
+  val staged = stageSourceFile(sourceUri, "publish_stage", "mp4") ?: run {
+    Log.w("POPOPX_LIVE", "channel_publish_stage_failed")
+    return null
+  }
   return try {
-    val info = popopxProbeVideoInfo(staged) ?: return null
-    val baseProfile = preset.profileFor(info) ?: return null
+    val info = popopxProbeVideoInfo(staged) ?: run {
+      Log.w("POPOPX_LIVE", "channel_publish_probe_failed")
+      return null
+    }
+    val baseProfile = preset.profileFor(info) ?: run {
+      Log.w("POPOPX_LIVE", "channel_publish_profile_failed size=${info.width}x${info.height}")
+      return null
+    }
     val videoMime = if (preferHevc) PopopxVideoCodec.HEVC.mimeType else PopopxVideoCodec.H264.mimeType
     val profile = PopopxVideoProfile(
       width = baseProfile.width,
@@ -147,13 +157,18 @@ actual fun popopxPrepareChannelVideoForPublish(
     val out = popopxNewMediaEditTempFile("publish", "mp4")
     val failure = popopxTranscodeVideo(staged, out, profile)
     if (failure == null && out.length() > 0L && PopopxMp4MetadataSanitizer.sanitizeFile(out)) {
+      Log.w("POPOPX_LIVE", "channel_publish_transcoded bytes=${out.length()} preset=${preset.wireValue}")
       out
     } else {
+      Log.w("POPOPX_LIVE", "channel_publish_transcode_failed reason=${failure?.name ?: "sanitize"} fallback=remux")
       out.delete()
-      null
+      runCatching { popopxSanitizeVideoFile(sourceUri, 0L) }.getOrNull().also {
+        Log.w("POPOPX_LIVE", "channel_publish_fallback result=${if (it != null) "ok" else "failed"}")
+      }
     }
   } catch (e: Exception) {
-    null
+    Log.w("POPOPX_LIVE", "channel_publish_error reason=${e::class.simpleName}")
+    runCatching { popopxSanitizeVideoFile(sourceUri, 0L) }.getOrNull()
   } finally {
     staged.delete()
   }

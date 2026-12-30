@@ -11,6 +11,7 @@ import java.util.Locale
 private class AndroidLiveAnnouncer(context: Context) : PopopxLiveAnnouncer {
   private var tts: TextToSpeech? = null
   private var ready = false
+  private var pendingText: String? = null
   private val appContext = context.applicationContext
 
   private fun ensureEngine() {
@@ -19,6 +20,10 @@ private class AndroidLiveAnnouncer(context: Context) : PopopxLiveAnnouncer {
       if (status == TextToSpeech.SUCCESS) {
         ready = true
         tts?.language = Locale.getDefault()
+        pendingText?.let { text ->
+          pendingText = null
+          tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "popopx-live-cue")
+        }
       }
     }
   }
@@ -29,14 +34,18 @@ private class AndroidLiveAnnouncer(context: Context) : PopopxLiveAnnouncer {
     ensureEngine()
     if (ready) {
       tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "popopx-live-cue")
+    } else {
+      pendingText = clean
     }
   }
 
   override fun stop() {
+    pendingText = null
     if (ready) tts?.stop()
   }
 
   override fun release() {
+    pendingText = null
     tts?.stop()
     tts?.shutdown()
     tts = null

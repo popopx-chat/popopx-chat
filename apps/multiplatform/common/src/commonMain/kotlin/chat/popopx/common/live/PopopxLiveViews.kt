@@ -90,9 +90,8 @@ private val LiveGold = Color(0xFFFFD166)
 
 internal fun popopxLiveIdentity(): Triple<String, String, String> {
   val user = chatModel.currentUser.value
-  val id = user?.userId ?: 0L
   val name = user?.profile?.displayName?.takeIf { it.isNotBlank() } ?: generalGetString(MR.strings.popopx_live_guest)
-  return Triple("user.$id", name, "user")
+  return Triple(PopopxLiveLocalIdentity.liveId(), name, "user")
 }
 
 @Composable
@@ -990,6 +989,9 @@ fun LiveViewerSheet(
   var likeTrigger by remember { mutableStateOf(0L) }
   var lastOpenedBytes by remember { mutableStateOf(0) }
   var playbackStateText by remember { mutableStateOf<String?>(null) }
+  var playbackSegment by remember { mutableStateOf<ByteArray?>(null) }
+  var playbackSegmentIndex by remember { mutableStateOf(-1) }
+  var requestedSegmentIndex by remember { mutableStateOf(-1) }
   var balance by remember { mutableStateOf(ledger.balance()) }
 
   val snapshotFlow: StateFlow<PopopxLiveRoomSnapshot?> = remember(sessionId) {
@@ -1002,8 +1004,9 @@ fun LiveViewerSheet(
     gateRev++
   }
   DisposableEffect(sessionId, viewerId) {
+    val mountToken = hub.retainViewerSheet(sessionId, viewerId)
     onDispose {
-      hub.leaveLive(sessionId, viewerId)
+      hub.releaseViewerSheet(sessionId, viewerId, mountToken)
     }
   }
   LaunchedEffect(sessionId) {
@@ -1026,15 +1029,28 @@ fun LiveViewerSheet(
   val gateState = remember(gateRev, activeHandle) { activeHandle?.gate?.state }
   val canPlay = remember(gateRev, activeHandle) { activeHandle?.gate?.canPlay == true }
   val latestSegmentIndex = snapshot?.segments?.lastOrNull()?.segmentIndex ?: -1
-  LaunchedEffect(latestSegmentIndex, canPlay, gateRev) {
-    val latestIndex = snapshot?.segments?.lastOrNull()?.segmentIndex ?: return@LaunchedEffect
-    if (!canPlay) return@LaunchedEffect
-    when (val opened = hub.openViewerSegment(sessionId, viewerId, latestIndex)) {
-      is PopopxSegmentOpenResult.Opened -> {
-        lastOpenedBytes = opened.plaintext.size
-        playbackStateText = null
+  LaunchedEffect(latestSegmentIndex, canPlay) {
+    if (canPlay && latestSegmentIndex > requestedSegmentIndex) {
+      requestedSegmentIndex = latestSegmentIndex
+    }
+  }
+  LaunchedEffect(sessionId, viewerId, canPlay, activeHandle != null) {
+    var lastAttempt = -1
+    while (true) {
+      val target = requestedSegmentIndex
+      if (canPlay && target > playbackSegmentIndex && target != lastAttempt) {
+        lastAttempt = target
+        when (val opened = hub.openViewerSegmentSuspend(sessionId, viewerId, target)) {
+          is PopopxSegmentOpenResult.Opened -> {
+            playbackSegment = opened.plaintext
+            playbackSegmentIndex = target
+            lastOpenedBytes = opened.plaintext.size
+            playbackStateText = null
+          }
+          is PopopxSegmentOpenResult.Refused -> playbackStateText = opened.reason
+        }
       }
-      is PopopxSegmentOpenResult.Refused -> playbackStateText = opened.reason
+      delay(80)
     }
   }
   LaunchedEffect(snapshot?.totalLikes) {
@@ -1109,24 +1125,33 @@ fun LiveViewerSheet(
             ),
           contentAlignment = Alignment.Center,
         ) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(
-              painterResource(MR.images.ic_videocam_filled),
-              null,
-              Modifier.size(34.dp),
-              tint = Color.White.copy(alpha = 0.75f),
+          val segment = playbackSegment
+          if (canPlay && segment != null) {
+            PopopxLivePlaybackSurface(
+              segment = segment,
+              segmentKey = playbackSegmentIndex,
+              modifier = Modifier.fillMaxSize(),
             )
-            Text(
-              if (canPlay) stringResource(MR.strings.popopx_live_stream_placeholder) else stringResource(MR.strings.popopx_live_unlock_title),
-              color = Color.White.copy(alpha = 0.86f),
-              style = PopopxTypeScale.callout,
-            )
-            if (canPlay && lastOpenedBytes > 0) {
-              Text(
-                stringResource(MR.strings.popopx_live_abr_line, snapshot?.abrState?.targetVideoBitrateBps?.div(1000) ?: 0),
-                color = Color.White.copy(alpha = 0.55f),
-                fontSize = 11.sp,
+          } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Icon(
+                painterResource(MR.images.ic_videocam_filled),
+                null,
+                Modifier.size(34.dp),
+                tint = Color.White.copy(alpha = 0.75f),
               )
+              Text(
+                if (canPlay) stringResource(MR.strings.popopx_live_stream_placeholder) else stringResource(MR.strings.popopx_live_unlock_title),
+                color = Color.White.copy(alpha = 0.86f),
+                style = PopopxTypeScale.callout,
+              )
+              if (canPlay && lastOpenedBytes > 0) {
+                Text(
+                  stringResource(MR.strings.popopx_live_abr_line, snapshot?.abrState?.targetVideoBitrateBps?.div(1000) ?: 0),
+                  color = Color.White.copy(alpha = 0.55f),
+                  fontSize = 11.sp,
+                )
+              }
             }
           }
         }
@@ -1381,13 +1406,13 @@ fun PopopxDiscoverLiveRow() {
             Column(Modifier.weight(1f)) {
               Text(room.config.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
               Text(
-                "${room.config.hostName} · " + generalGetString(MR.strings.popopx_live_viewers) + " " + room.viewerCount,
+                room.config.hostName + " · " + stringResource(MR.strings.popopx_live_viewers, room.viewerCount),
                 color = Color.White.copy(alpha = 0.62f),
                 fontSize = 11.sp,
               )
             }
             if (room.config.paidEntrance) {
-              Text(generalGetString(MR.strings.popopx_live_paid_badge) + " " + room.config.entranceCost, color = LiveGold, fontSize = 11.sp)
+              Text(stringResource(MR.strings.popopx_live_paid_badge, room.config.entranceCost), color = LiveGold, fontSize = 11.sp)
             }
           }
         }

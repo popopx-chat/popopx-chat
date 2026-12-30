@@ -119,8 +119,11 @@ object PopopxSysMarker {
    * Kotlin counterpart yet — see the note in this module's report; adding the term here later is a one-line change
    * and MUST NOT be done by widening [parse], which would accept oversized payloads for every kind.
    */
-  fun isSignalText(text: String): Boolean =
-    parse(text) != null || PopopxEcoMarker.isControlText(text) || PopopxEcoUplink.isUplinkText(text)
+  fun isSignalText(text: String): Boolean {
+    val trimmed = trimCommerceWhitespace(text)
+    return parse(text) != null || PopopxEcoMarker.isControlText(text) || PopopxEcoUplink.isUplinkText(text) ||
+      trimmed.startsWith("PPXLV1:") || trimmed.startsWith("PPXCH1:")
+  }
 
   /** `trimmingCharacters(in: .whitespacesAndNewlines)` over the SAME measured character class as [PopopxRedeemCode.normalized]. */
   private fun trimCommerceWhitespace(text: String): String {

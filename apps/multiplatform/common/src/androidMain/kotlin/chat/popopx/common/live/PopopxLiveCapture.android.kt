@@ -50,6 +50,7 @@ import chat.popopx.common.media.pipeline.PopopxAudioCodec
 import chat.popopx.common.media.pipeline.PopopxHardwareEncodeSpec
 import chat.popopx.common.media.pipeline.PopopxQualityPreset
 import chat.popopx.common.media.pipeline.PopopxVideoCodec
+import chat.popopx.common.platform.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.isActive
@@ -238,9 +239,9 @@ private fun isHardwareCodec(info: MediaCodecInfo): Boolean =
 private fun supportedYuvColorFormat(info: MediaCodecInfo, mime: String): Int? {
   val formats = runCatching { info.getCapabilitiesForType(mime).colorFormats }.getOrNull() ?: return null
   val preferred = listOf(
-    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
     MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar,
     MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar,
+    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
   )
   return preferred.firstOrNull { candidate -> formats.any { it == candidate } }
 }
@@ -414,26 +415,123 @@ private fun copyProxyToEncoderImage(proxy: ImageProxy, image: Image): Boolean {
   )
 }
 
+private fun fillYuvBuffer(
+  proxy: ImageProxy,
+  buffer: ByteBuffer,
+  colorFormat: Int,
+  dstWidth: Int,
+  dstHeight: Int,
+): Int {
+  if (proxy.planes.size < 3 || dstWidth <= 0 || dstHeight <= 0) return 0
+  return try {
+    val srcW = proxy.width
+    val srcH = proxy.height
+    if (srcW <= 0 || srcH <= 0) return 0
+    val yPlane = proxy.planes[0]
+    val uPlane = proxy.planes[1]
+    val vPlane = proxy.planes[2]
+    val dstW = dstWidth - dstWidth % 2
+    val dstH = dstHeight - dstHeight % 2
+    val ySize = dstW * dstH
+    val chromaW = dstW / 2
+    val chromaH = dstH / 2
+    val yBytes = ByteArray(ySize)
+    val uBytes = ByteArray(chromaW * chromaH)
+    val vBytes = ByteArray(chromaW * chromaH)
+    val srcY = yPlane.buffer.duplicate()
+    val srcU = uPlane.buffer.duplicate()
+    val srcV = vPlane.buffer.duplicate()
+    val yRowStride = yPlane.rowStride
+    val yPixelStride = yPlane.pixelStride
+    val uRowStride = uPlane.rowStride
+    val uPixelStride = uPlane.pixelStride
+    val vRowStride = vPlane.rowStride
+    val vPixelStride = vPlane.pixelStride
+    for (y in 0 until dstH) {
+      val sy = ((y.toLong() * srcH) / dstH).toInt().coerceIn(0, srcH - 1)
+      val srcRow = sy * yRowStride
+      val dstRow = y * dstW
+      for (x in 0 until dstW) {
+        val sx = ((x.toLong() * srcW) / dstW).toInt().coerceIn(0, srcW - 1)
+        yBytes[dstRow + x] = srcY.get(srcRow + sx * yPixelStride)
+      }
+    }
+    val srcChromaW = (srcW + 1) / 2
+    val srcChromaH = (srcH + 1) / 2
+    for (cy in 0 until chromaH) {
+      val sy = ((cy.toLong() * srcChromaH) / chromaH).toInt().coerceIn(0, srcChromaH - 1)
+      val uRow = sy * uRowStride
+      val vRow = sy * vRowStride
+      val dstRow = cy * chromaW
+      for (cx in 0 until chromaW) {
+        val sx = ((cx.toLong() * srcChromaW) / chromaW).toInt().coerceIn(0, srcChromaW - 1)
+        uBytes[dstRow + cx] = srcU.get(uRow + sx * uPixelStride)
+        vBytes[dstRow + cx] = srcV.get(vRow + sx * vPixelStride)
+      }
+    }
+    buffer.clear()
+    when (colorFormat) {
+      MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar -> {
+        buffer.put(yBytes)
+        buffer.put(uBytes)
+        buffer.put(vBytes)
+      }
+      else -> {
+        // Semi-planar (NV12) and the Flexible fallback: Y plane followed by interleaved U/V.
+        buffer.put(yBytes)
+        for (i in 0 until uBytes.size) {
+          buffer.put(uBytes[i])
+          buffer.put(vBytes[i])
+        }
+      }
+    }
+    val size = buffer.position()
+    buffer.flip()
+    size
+  } catch (_: Throwable) {
+    0
+  }
+}
+
 private class PopopxLiveVideoEncoder(
   private val codec: MediaCodec,
   private val assembler: PopopxLiveSegmentAssembler,
   initialBitrateBps: Int,
+  private val colorFormat: Int,
+  private val frameWidth: Int,
+  private val frameHeight: Int,
 ) {
   private var appliedBitrateBps = initialBitrateBps
   private var latestPtsUs = 0L
+  private var loggedFailure = false
 
   fun feed(proxy: ImageProxy, ptsUs: Long): Boolean {
     var queued = false
     val inputIndex = runCatching { codec.dequeueInputBuffer(4_000L) }.getOrDefault(-1)
     if (inputIndex >= 0) {
-      val image = runCatching { codec.getInputImage(inputIndex) }.getOrNull()
+      val image = if (colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible) {
+        runCatching { codec.getInputImage(inputIndex) }.getOrNull()
+      } else null
       if (image != null && copyProxyToEncoderImage(proxy, image)) {
         queued = runCatching {
           codec.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0)
           true
         }.getOrDefault(false)
       } else {
-        runCatching { codec.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0) }
+        val input = runCatching { codec.getInputBuffer(inputIndex) }.getOrNull()
+        val filled = if (input != null) fillYuvBuffer(proxy, input, colorFormat, frameWidth, frameHeight) else 0
+        if (filled > 0) {
+          queued = runCatching {
+            codec.queueInputBuffer(inputIndex, 0, filled, ptsUs, 0)
+            true
+          }.getOrDefault(false)
+        } else {
+          if (!loggedFailure) {
+            loggedFailure = true
+            Log.w("POPOPX_LIVE", "video_encoder_input_failed color=${colorFormat} proxy=${proxy.width}x${proxy.height}")
+          }
+          runCatching { codec.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0) }
+        }
       }
       if (queued) latestPtsUs = max(latestPtsUs, ptsUs)
     }
@@ -490,7 +588,10 @@ private fun createLiveVideoEncoder(
     audioSampleRateHz = LIVE_AUDIO_SAMPLE_RATE,
     audioChannelCount = LIVE_AUDIO_CHANNELS,
   )
-  if (!spec.isValid()) return null
+  if (!spec.isValid()) {
+    Log.w("POPOPX_LIVE", "video_encoder_spec_invalid size=${width}x$height bitrate=${bitrateBps} fps=$frameRate")
+    return null
+  }
   val codecOrder = if (preferred == PopopxVideoCodec.HEVC) {
     listOf(PopopxVideoCodec.HEVC, PopopxVideoCodec.H264)
   } else {
@@ -502,8 +603,17 @@ private fun createLiveVideoEncoder(
       info.isEncoder && info.supportedTypes.any { it.equals(option.mimeType, ignoreCase = true) }
     }
     val ordered = matching.filter { isHardwareCodec(it) } + matching.filterNot { isHardwareCodec(it) }
+    if (ordered.isEmpty()) {
+      Log.w("POPOPX_LIVE", "video_encoder_none mime=${option.mimeType} codecs=${infos.size}")
+    }
     for (info in ordered) {
-      val colorFormat = supportedYuvColorFormat(info, option.mimeType) ?: continue
+      val caps = runCatching { info.getCapabilitiesForType(option.mimeType) }.getOrNull()
+      val formats = caps?.colorFormats?.toList() ?: emptyList()
+      val colorFormat = supportedYuvColorFormat(info, option.mimeType)
+      if (colorFormat == null) {
+        Log.w("POPOPX_LIVE", "video_encoder_no_yuv name=${info.name} mime=${option.mimeType} colorFormats=$formats")
+        continue
+      }
       val codec = runCatching { MediaCodec.createByCodecName(info.name) }.getOrNull() ?: continue
       val started = runCatching {
         val format = MediaFormat.createVideoFormat(option.mimeType, width, height).apply {
@@ -516,7 +626,11 @@ private fun createLiveVideoEncoder(
         codec.start()
         true
       }.getOrDefault(false)
-      if (started) return PopopxLiveVideoEncoder(codec, assembler, spec.bitrateBps)
+      if (started) {
+        Log.w("POPOPX_LIVE", "video_encoder_selected name=${info.name} mime=${option.mimeType} color=$colorFormat size=${width}x$height")
+        return PopopxLiveVideoEncoder(codec, assembler, spec.bitrateBps, colorFormat, width, height)
+      }
+      Log.w("POPOPX_LIVE", "video_encoder_start_failed name=${info.name} color=$colorFormat")
       runCatching { codec.release() }
     }
   }
@@ -531,8 +645,8 @@ private fun createLiveVideoEncoder(
     }
     codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
     codec.start()
-    PopopxLiveVideoEncoder(codec, assembler, spec.bitrateBps)
-  }.getOrNull()
+    PopopxLiveVideoEncoder(codec, assembler, spec.bitrateBps, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible, width, height)
+  }.getOrNull().also { if (it != null) Log.w("POPOPX_LIVE", "video_encoder_fallback size=${width}x$height") else Log.w("POPOPX_LIVE", "video_encoder_fallback_failed") }
   return fallback
 }
 
@@ -743,9 +857,21 @@ actual fun PopopxLiveCaptureSurface(
         var lastEncodedAtUs = Long.MIN_VALUE
         var latestPtsUs = -1L
         var localEncoder: PopopxLiveVideoEncoder? = null
+        var loggedFirstFrame = false
+        var loggedFormat = false
         analysis.setAnalyzer(analysisExecutor) { proxy ->
           try {
-            if (proxy.format != ImageFormat.YUV_420_888) return@setAnalyzer
+            if (!loggedFirstFrame) {
+              loggedFirstFrame = true
+              Log.w("POPOPX_LIVE", "analyzer_first_frame format=${proxy.format} size=${proxy.width}x${proxy.height}")
+            }
+            if (proxy.format != ImageFormat.YUV_420_888) {
+              if (!loggedFormat) {
+                loggedFormat = true
+                Log.w("POPOPX_LIVE", "analyzer_non_yuv format=${proxy.format}")
+              }
+              return@setAnalyzer
+            }
             var encoder = localEncoder
             if (encoder == null) {
               val (width, height) = scaleToPreset(proxy.width, proxy.height, qualityPreset.shortEdge)
@@ -787,7 +913,9 @@ actual fun PopopxLiveCaptureSurface(
         val previewUseCase = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
         try {
           cameraProvider.bindToLifecycle(lifecycleOwner, selector, previewUseCase, analysis)
-        } catch (_: Throwable) {
+          Log.w("POPOPX_LIVE", "camera_bind_ok size=${qualityPreset.shortEdge}")
+        } catch (e: Throwable) {
+          Log.w("POPOPX_LIVE", "camera_bind_failed reason=${e::class.simpleName}")
           runCatching { analysis.clearAnalyzer() }
           return@LaunchedEffect
         }

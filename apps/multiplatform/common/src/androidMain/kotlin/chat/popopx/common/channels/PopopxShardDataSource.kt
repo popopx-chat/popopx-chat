@@ -45,7 +45,7 @@ class PopopxShardDataSource : BaseDataSource(/* isNetwork = */ true) {
     val index = segments.getOrNull(1)?.toIntOrNull() ?: throw IOException("shard uri without an index")
     val video = PopopxChannelsCatalog.video(videoId) ?: throw IOException("video not in the verified catalog")
     val shard = video.shards.getOrNull(index) ?: throw IOException("shard index out of range")
-    val key = PopopxChannelsCatalog.nodeKey() ?: throw IOException("no pinned channel key")
+    val key = PopopxChannelsCatalog.signerKey(videoId) ?: throw IOException("no channel signer key")
     val contentKey = PopopxChannelVideoAccess.resolveContentKey(video, ComputePointLedger.shared)
       ?: throw IOException("shard refused: ${PopopxShardRefusal.KEY}")
     val cache = PopopxEncryptedVideoCache.shared()

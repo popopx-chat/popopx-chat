@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import chat.popopx.common.eco.PopopxEcoStore
 import chat.popopx.common.mesh.PopopxBridgeIncomingStatus
+import chat.popopx.common.live.PopopxLiveChatStrip
 import chat.popopx.common.eco.popopxEcoSuppressesItem
 import chat.popopx.common.views.eco.PopopxEcoMenuBar
 import chat.popopx.common.views.eco.renderableEcoMenu
@@ -365,6 +366,7 @@ fun ChatView(
                   }
                   PopopxMeshtasticChatStrip(chatInfo)
                   PopopxHardwareChatStrip(chatInfo)
+                  PopopxLiveChatStrip(chatInfo)
                   ComposeView(
                     rhId = remoteHostId.value, chatModel, chatsCtx, Chat(remoteHostId = chatRh, chatInfo = chatInfo, chatItems = emptyList()), composeState, showCommandsMenu, attachmentOption, popopxBurnSeconds, popopxSecureSeconds,
                     showChooseAttachment = { scope.launch { attachmentBottomSheetState.show() } },
