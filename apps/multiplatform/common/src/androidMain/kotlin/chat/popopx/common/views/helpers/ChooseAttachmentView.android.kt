@@ -108,6 +108,7 @@ actual fun ChooseAttachmentButtons(
     // draft is in fact a top-secret message — and that is the only visible clue before sending.
     PlusCell(stringResource(MR.strings.plus_panel_secure), MR.images.ic_secure_shield_lock, AttachmentOption.Secure),
     PlusCell(stringResource(MR.strings.plus_panel_profile), MR.images.ic_id_card, AttachmentOption.PersonalProfile),
+    if (!popopxMeshtastic) PlusCell(stringResource(MR.strings.popopx_live_entry), MR.images.ic_videocam_filled, AttachmentOption.LiveBroadcast) else null,
     if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_red_packet), MR.images.ic_redeem, AttachmentOption.RedPacket) else null,
     if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_gift_card), MR.images.ic_card_giftcard, AttachmentOption.GiftCard) else null,
     if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_credits_gift_card), MR.images.ic_card_giftcard_outline, AttachmentOption.CreditsGiftCard) else null,

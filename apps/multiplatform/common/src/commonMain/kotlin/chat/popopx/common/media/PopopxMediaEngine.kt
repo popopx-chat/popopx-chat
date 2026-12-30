@@ -95,6 +95,12 @@ class PopopxVideoProfile(
   val rotationDegrees: Int,
   /** When set, input past this point is dropped and end-of-stream is queued there. */
   val maximumDurationMs: Long? = null,
+  /** Explicit encoder frame rate when a quality preset pins it; 0 keeps the source average. */
+  val frameRate: Int = 0,
+  /** Fixed GOP duration in seconds for hardware presets; legacy profiles keep [keyframeInterval]. */
+  val gopSeconds: Int = 2,
+  /** Encoder video codec mime type; H.264 by default, HEVC when the preset prefers it. */
+  val videoCodecMime: String = "video/avc",
 )
 
 // MARK: - Platform seam

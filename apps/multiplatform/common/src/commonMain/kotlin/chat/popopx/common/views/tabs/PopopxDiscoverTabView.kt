@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import chat.popopx.common.cfgsec.PopopxOfficialConfigLinks
 import chat.popopx.common.channels.PopopxChannelsFeedView
+import chat.popopx.common.live.PopopxDiscoverLiveRow
 import chat.popopx.common.views.channels.PopopxDiscoverChannelsSection
 import chat.popopx.common.cfgsec.popopxHiddenChat
 import chat.popopx.common.commerce.PopopxCreditsManager
@@ -231,6 +232,7 @@ fun PopopxDiscoverTabView() {
       item(key = "tier1.guide") { PopopxDiscoverGuideRow(binding) }
       item(key = "tier1.feed") { PopopxNodeFeedSection(nodeFeed) }
       item(key = "tier1.channels") { PopopxDiscoverChannelsRow() }
+      item(key = "tier1.live") { PopopxDiscoverLiveRow() }
 
       // Tier 2 · official and followed services. "Followed" is exactly the subscription records:
       // activation is the catalogue's only persistent relationship.

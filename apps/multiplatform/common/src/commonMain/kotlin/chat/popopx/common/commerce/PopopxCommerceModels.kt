@@ -455,6 +455,18 @@ enum class PopopxCreditsEntryKind(val wireValue: String, val sign: Int?) {
   @SerialName("cosmetic")
   COSMETIC("cosmetic", -1),
 
+  /** Paying compute points to enter a live room or unlock a paid channel video. */
+  @SerialName("liveUnlock")
+  LIVE_UNLOCK("liveUnlock", -1),
+
+  /** Sending a compute-point tip inside a live room. */
+  @SerialName("liveTip")
+  LIVE_TIP("liveTip", -1),
+
+  /** Paying compute points to unlock a paid channel video. */
+  @SerialName("channelVideoUnlock")
+  CHANNEL_VIDEO_UNLOCK("channelVideoUnlock", -1),
+
   /** Either direction, so [sign] is null and the entry carries its own polarity (`:1235`). */
   @SerialName("adjustment")
   ADJUSTMENT("adjustment", null);
@@ -467,7 +479,8 @@ enum class PopopxCreditsEntryKind(val wireValue: String, val sign: Int?) {
     get() = when (this) {
       STORE_PURCHASE, RED_PACKET_RECEIVED, RED_PACKET_REFUND, CREDIT_GIFT_RECEIVED -> true
       BADGE_EXCHANGE, GIFT_VOUCHER_EXCHANGE, CREDIT_GIFT_SENT, RED_PACKET_SENT, CHANNEL_SUBSCRIPTION,
-      SERVICE_PAYMENT, PROFILE_UNLOCK, SECURE_WINDOW, COSMETIC, ADJUSTMENT -> false
+      SERVICE_PAYMENT, PROFILE_UNLOCK, SECURE_WINDOW, COSMETIC, LIVE_UNLOCK, LIVE_TIP, CHANNEL_VIDEO_UNLOCK,
+      ADJUSTMENT -> false
     }
 
   companion object {

@@ -1,5 +1,6 @@
 package chat.popopx.common.media.edit
 
+import chat.popopx.common.media.pipeline.PopopxQualityPreset
 import chat.popopx.common.platform.tmpDir
 import java.io.File
 import java.net.URI
@@ -73,3 +74,13 @@ expect fun popopxSanitizeImageFile(sourceUri: URI): File?
  * source container metadata is never copied). Used by the Full Image and ordinary fallback paths.
  */
 expect fun popopxSanitizeVideoFile(sourceUri: URI, durationMs: Long): File?
+
+/**
+ * Channel-video pre-publish gate: hardware-transcodes into the chosen bitrate/resolution preset
+ * (30 fps, fixed 2-second GOP) with a fresh muxer and scrubs any residual EXIF/GPS/identity boxes.
+ */
+expect fun popopxPrepareChannelVideoForPublish(
+  sourceUri: URI,
+  preset: PopopxQualityPreset,
+  preferHevc: Boolean = false,
+): File?

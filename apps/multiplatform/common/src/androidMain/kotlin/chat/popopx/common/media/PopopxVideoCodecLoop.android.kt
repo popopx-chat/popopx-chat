@@ -8,8 +8,8 @@ import java.nio.ByteBuffer
 // Buffer plumbing for the transcode loop: one decoder frame into the encoder, one encoded frame into the muxer.
 //
 // The muxer cannot be started before the encoder reports its output format, because that is where the SPS/PPS live,
-// and `MediaMuxer` refuses a track added after `start()`. So the copied audio track — if the clip has one — is
-// registered in that same moment, which is the only reason this class knows about audio at all.
+// and `MediaMuxer` refuses a track added after `start()`. So the pre-encoded AAC-LC audio track — if the clip has
+// one — is registered in that same moment, which is the only reason this class knows about audio at all.
 //
 // A drain call that finds nothing queued returns "keep going" rather than "done": the encoder is free to hold a
 // frame until the next one arrives, and only its end-of-stream flag closes the file.
@@ -84,7 +84,7 @@ internal class PopopxEncoderSink(
     }
   }
 
-  /** Copies one demuxed audio sample straight into the new file. [started] is what makes this legal at all. */
+  /** Writes one pre-encoded AAC-LC sample straight into the new file. [started] is what makes this legal at all. */
   fun writeAudio(buffer: ByteBuffer, info: MediaCodec.BufferInfo): Boolean {
     if (!started || audioTrack < 0) return false
     muxer.writeSampleData(audioTrack, buffer, info)

@@ -5184,7 +5184,15 @@ sealed class MsgContent {
   @Serializable(with = MsgContentSerializer::class) class MCText(override val text: String): MsgContent()
   @Serializable(with = MsgContentSerializer::class) class MCLink(override val text: String, val preview: LinkPreview): MsgContent()
   @Serializable(with = MsgContentSerializer::class) class MCImage(override val text: String, val image: String): MsgContent()
-  @Serializable(with = MsgContentSerializer::class) class MCVideo(override val text: String, val image: String, val duration: Int): MsgContent()
+  @Serializable(with = MsgContentSerializer::class) class MCVideo(
+    override val text: String,
+    val image: String,
+    val duration: Int,
+    val isLooping: Boolean = true,
+    val requiredPoints: Int = 0,
+    val accessPolicy: String = if (requiredPoints > 0) "paid" else "public",
+    val qualityPreset: String = "720p",
+  ): MsgContent()
   @Serializable(with = MsgContentSerializer::class) class MCVoice(override val text: String, val duration: Int): MsgContent()
   @Serializable(with = MsgContentSerializer::class) class MCFile(override val text: String): MsgContent()
   @Serializable(with = MsgContentSerializer::class) class MCReport(override val text: String, val reason: ReportReason): MsgContent()
@@ -5296,7 +5304,12 @@ object MsgContentSerializer : KSerializer<MsgContent> {
           "video" -> {
             val image = json["image"]?.jsonPrimitive?.content ?: "unknown message format"
             val duration = json["duration"]?.jsonPrimitive?.intOrNull ?: 0
-            MsgContent.MCVideo(text, image, duration)
+            val isLooping = json["isLooping"]?.jsonPrimitive?.booleanOrNull ?: true
+            val requiredPoints = (json["requiredPoints"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+            val accessPolicy = json["accessPolicy"]?.jsonPrimitive?.contentOrNull?.takeIf { it == "paid" || it == "public" }
+              ?: if (requiredPoints > 0) "paid" else "public"
+            val qualityPreset = json["qualityPreset"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "720p"
+            MsgContent.MCVideo(text, image, duration, isLooping, requiredPoints, accessPolicy, qualityPreset)
           }
           "voice" -> {
             val duration = json["duration"]?.jsonPrimitive?.intOrNull ?: 0
@@ -5348,6 +5361,10 @@ object MsgContentSerializer : KSerializer<MsgContent> {
           put("text", value.text)
           put("image", value.image)
           put("duration", value.duration)
+          put("isLooping", value.isLooping)
+          put("requiredPoints", value.requiredPoints)
+          put("accessPolicy", value.accessPolicy)
+          put("qualityPreset", value.qualityPreset)
         }
       is MsgContent.MCVoice ->
         buildJsonObject {

@@ -31,6 +31,12 @@ import chat.popopx.common.media.edit.PopopxEditGeometry
 import chat.popopx.common.media.edit.PopopxVideoEditPlan
 import chat.popopx.common.media.edit.popopxDeleteMediaEditTemp
 import chat.popopx.common.media.edit.popopxExportEditedVideo
+import chat.popopx.common.media.edit.popopxPrepareChannelVideoForPublish
+import chat.popopx.common.media.pipeline.PopopxQualityPreset
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.OutlinedTextField
+import androidx.compose.material.TextFieldDefaults
 import chat.popopx.common.ui.theme.PopopxGreen
 import chat.popopx.common.ui.theme.liquidglass.LiquidGlassSurface
 import chat.popopx.common.ui.theme.liquidglass.LiquidGlassTopBar
@@ -64,6 +70,7 @@ fun PopopxVideoEditor(
   onCancel: () -> Unit,
   onDone: (PopopxStagedMedia) -> Unit,
   onBusyChange: (Boolean) -> Unit,
+  channelPublish: Boolean = false,
 ) {
   var plan by remember(item.id) { mutableStateOf((item.videoPlan ?: PopopxVideoEditPlan()).normalized()) }
   val history = remember(item.id) { mutableStateListOf<PopopxVideoEditPlan>() }
@@ -71,6 +78,10 @@ fun PopopxVideoEditor(
   var isPlaying by remember { mutableStateOf(false) }
   var seekToMs by remember { mutableStateOf<Long?>(null) }
   var fullImage by remember(item.id) { mutableStateOf(item.fullImage) }
+  var looping by remember(item.id) { mutableStateOf(item.videoLooping) }
+  var paidUnlock by remember(item.id) { mutableStateOf(item.videoRequiredPoints > 0) }
+  var requiredPointsText by remember(item.id) { mutableStateOf(item.videoRequiredPoints.coerceAtLeast(0).toString()) }
+  var qualityPreset by remember(item.id) { mutableStateOf(PopopxQualityPreset.fromWire(item.videoQualityPreset) ?: PopopxQualityPreset.default) }
   var exporting by remember { mutableStateOf(false) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
   val scope = rememberCoroutineScope()
@@ -108,7 +119,8 @@ fun PopopxVideoEditor(
   fun finish() {
     if (exporting) return
     val normalized = plan.normalized()
-    if (normalized.isEmpty) {
+    val points = requiredPointsText.toIntOrNull()?.coerceIn(0, 100_000) ?: 0
+    if (!channelPublish && normalized.isEmpty) {
       onDone(item.withRevertedEdit().withFullImage(fullImage))
       return
     }
@@ -118,19 +130,36 @@ fun PopopxVideoEditor(
     isPlaying = false
     scope.launch {
       val result = withContext(Dispatchers.IO) {
-        val exported = runCatching {
-          popopxExportEditedVideo(item.originalUri, normalized, resolvedDuration)
-        }.getOrNull() ?: return@withContext null
-        val previewAndDuration = runCatching { popopxPreviewForEditedVideo(exported) }.getOrNull()
+        val base = if (normalized.isEmpty) {
+          null
+        } else {
+          runCatching { popopxExportEditedVideo(item.originalUri, normalized, resolvedDuration) }.getOrNull()
+            ?: return@withContext null
+        }
+        val sourceUri = (base ?: item.originalUri)
+        var exported = base
+        if (channelPublish) {
+          val prepared = runCatching {
+            popopxPrepareChannelVideoForPublish(sourceUri, qualityPreset, preferHevc = false)
+          }.getOrNull()
+          if (prepared != null) {
+            if (base != null && prepared.toURI() != base) popopxDeleteMediaEditTemp(base)
+            exported = prepared.toURI()
+          } else if (base == null) {
+            return@withContext null
+          }
+        }
+        val finalUri = exported ?: return@withContext null
+        val previewAndDuration = runCatching { popopxPreviewForEditedVideo(finalUri) }.getOrNull()
         val preview = previewAndDuration?.first
         val probedDuration = previewAndDuration?.second ?: 0L
-        val bytes = runCatching { getFileSize(exported) }.getOrNull() ?: 0L
+        val bytes = runCatching { getFileSize(finalUri) }.getOrNull() ?: 0L
         if (bytes <= 0L) {
-          popopxDeleteMediaEditTemp(exported)
+          popopxDeleteMediaEditTemp(finalUri)
           return@withContext null
         }
         PopopxEditedVideoResult(
-          uri = exported,
+          uri = finalUri,
           preview = preview ?: item.originalPreview,
           bytes = bytes,
           durationMs = probedDuration.takeIf { it > 0L } ?: normalized.trimDurationMs(resolvedDuration),
@@ -141,9 +170,16 @@ fun PopopxVideoEditor(
       if (result == null) {
         errorMessage = exportFailedText
       } else {
-        val updated = item
-          .withEditedVideo(result.uri, result.preview, result.bytes, result.durationMs, normalized)
-          .withFullImage(fullImage)
+        var updated = if (normalized.isEmpty) {
+          item.withRevertedEdit().withEditedVideo(result.uri, result.preview, result.bytes, result.durationMs, PopopxVideoEditPlan())
+        } else {
+          item.withEditedVideo(result.uri, result.preview, result.bytes, result.durationMs, normalized)
+        }
+        updated = updated.withFullImage(fullImage).withVideoPublishSettings(
+          looping = looping,
+          requiredPoints = if (paidUnlock) points.coerceAtLeast(1) else 0,
+          qualityPreset = qualityPreset.wireValue,
+        )
         onDone(updated)
       }
     }
@@ -403,6 +439,90 @@ fun PopopxVideoEditor(
             )
           }
 
+          if (channelPublish) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+              stringResource(MR.strings.popopx_channel_publish_quality_title),
+              color = Color.White.copy(alpha = 0.82f),
+              fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+              Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              PopopxQualityPreset.entries.forEach { preset ->
+                PopopxEditorChip(
+                  text = when (preset) {
+                    PopopxQualityPreset.SMOOTH_480P -> stringResource(MR.strings.popopx_live_quality_smooth)
+                    PopopxQualityPreset.HD_720P -> stringResource(MR.strings.popopx_live_quality_hd)
+                    PopopxQualityPreset.ULTRA_1080P -> stringResource(MR.strings.popopx_live_quality_ultra)
+                  },
+                  selected = qualityPreset == preset,
+                  enabled = !exporting,
+                  onClick = { qualityPreset = preset },
+                )
+              }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+              Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Row(
+                Modifier
+                  .weight(1f)
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable(enabled = !exporting) { looping = !looping }
+                  .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                CheckboxMark(checked = looping)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                  stringResource(MR.strings.popopx_channel_loop_playback),
+                  color = Color.White,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Medium,
+                )
+              }
+              Row(
+                Modifier
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable(enabled = !exporting) { paidUnlock = !paidUnlock }
+                  .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                CheckboxMark(checked = paidUnlock)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                  stringResource(MR.strings.popopx_channel_paid_unlock),
+                  color = Color.White,
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Medium,
+                )
+              }
+            }
+            if (paidUnlock) {
+              Spacer(Modifier.height(4.dp))
+              OutlinedTextField(
+                value = requiredPointsText,
+                onValueChange = { value -> requiredPointsText = value.filter { it.isDigit() }.take(6) },
+                enabled = !exporting,
+                singleLine = true,
+                label = { Text(stringResource(MR.strings.popopx_channel_required_points), color = Color.White.copy(alpha = 0.65f)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = TextFieldDefaults.outlinedTextFieldColors(
+                  textColor = Color.White,
+                  cursorColor = PopopxGreen,
+                  focusedBorderColor = PopopxGreen,
+                  unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
+                ),
+                modifier = Modifier.fillMaxWidth(),
+              )
+            }
+          }
+
           Spacer(Modifier.height(8.dp))
           Row(
             Modifier.fillMaxWidth(),
@@ -436,7 +556,7 @@ fun PopopxVideoEditor(
             PopopxMediaAccentButton(
               text = stringResource(MR.strings.media_edit_done),
               onClick = { finish() },
-              enabled = !exporting,
+              enabled = !exporting && !(channelPublish && paidUnlock && (requiredPointsText.toIntOrNull() ?: 0) <= 0),
               loading = exporting,
               loadingText = processingText,
               modifier = Modifier.width(100.dp),

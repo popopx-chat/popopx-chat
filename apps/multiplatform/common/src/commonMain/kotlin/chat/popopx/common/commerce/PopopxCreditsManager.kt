@@ -70,6 +70,7 @@ class PopopxCreditsManager(
    */
   private var receivedPaymentTxHashes: MutableSet<String> = mutableSetOf()
   private var ownedCosmetics: MutableSet<PopopxCosmetic> = mutableSetOf()
+  private var computeSpentIds: MutableSet<String> = mutableSetOf()
   private var loaded = false
 
   /**
@@ -148,6 +149,7 @@ class PopopxCreditsManager(
     receivedPaymentTxHashes = store.readStringSet(PopopxCommerceKeys.RECEIVED_PAYMENT_TX_HASHES)
     ownedCosmetics = store.readList(String.serializer(), PopopxCommerceKeys.COSMETICS)
       .mapNotNull { PopopxCosmetic.fromWire(it) }.toMutableSet()
+    computeSpentIds = store.readStringSet(PopopxCommerceKeys.COMPUTE_SPENT_IDS)
     if (unsealed == null) {
       wallet.needsReconcile = true
       saveWallet()
@@ -231,6 +233,36 @@ class PopopxCreditsManager(
       throw PopopxBadgeCreditsError.KeychainUnavailable
     }
     return appendEntry(PopopxCreditsEntry(entryId ?: newId(), sign * amount, kind, note, wallet.updatedAtMs, wallet.balance))
+  }
+
+  /**
+   * Idempotent spend keyed by a caller-supplied entry id. The id is checked against both the retained
+   * ledger and the persisted spent marker, so a retry after a crash or a replayed unlock/tip never
+   * moves money twice. An insufficient balance remains retryable once the balance is topped up.
+   */
+  @Synchronized
+  fun spendOnce(entryId: String, amount: Int, kind: PopopxCreditsEntryKind, note: String): PopopxSpendResult {
+    loadIfNeeded()
+    if (entryId.isBlank()) return PopopxSpendResult.Failed("missing entry id")
+    if (computeSpentIds.contains(entryId) || ledger.any { it.id == entryId }) {
+      return PopopxSpendResult.AlreadySettled(entryId)
+    }
+    return try {
+      val entry = debit(amount, kind, note, entryId)
+      computeSpentIds.add(entryId)
+      if (computeSpentIds.size > 4_000) {
+        computeSpentIds = computeSpentIds.toList().takeLast(3_000).toMutableSet()
+      }
+      store.writeStringSet(PopopxCommerceKeys.COMPUTE_SPENT_IDS, computeSpentIds.toList())
+      revision.value++
+      PopopxSpendResult.Charged(entry)
+    } catch (e: PopopxBadgeCreditsError.InsufficientCredits) {
+      PopopxSpendResult.Insufficient(e.balance, e.required)
+    } catch (e: PopopxBadgeCreditsError) {
+      PopopxSpendResult.Failed(e::class.simpleName ?: "credits error")
+    } catch (e: Exception) {
+      PopopxSpendResult.Failed("unexpected error")
+    }
   }
 
   /** `appendEntry` (`:178-186`): the FIFO trim, then a ledger write whose failure is only logged. */
@@ -727,6 +759,7 @@ class PopopxCreditsManager(
     profileReceipts = mutableListOf()
     receivedPaymentTxHashes = mutableSetOf()
     ownedCosmetics = mutableSetOf()
+    computeSpentIds = mutableSetOf()
     loaded = true
   }
 
@@ -768,6 +801,13 @@ class PopopxCreditsManager(
      */
     val shared: PopopxCreditsManager = PopopxCreditsManager(vault = PopopxP2PVoucherVault.shared)
   }
+}
+
+sealed class PopopxSpendResult {
+  data class Charged(val entry: PopopxCreditsEntry) : PopopxSpendResult()
+  data class AlreadySettled(val entryId: String) : PopopxSpendResult()
+  data class Insufficient(val balance: Int, val required: Int) : PopopxSpendResult()
+  data class Failed(val reason: String) : PopopxSpendResult()
 }
 
 /**

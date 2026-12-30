@@ -71,6 +71,10 @@ data class PopopxStagedMedia(
   val isEdited: Boolean = false,
   val imagePlan: PopopxImageEditPlan? = null,
   val videoPlan: PopopxVideoEditPlan? = null,
+  val videoLooping: Boolean = true,
+  val videoRequiredPoints: Int = 0,
+  val videoAccessPolicy: String = if (videoRequiredPoints > 0) "paid" else "public",
+  val videoQualityPreset: String = "720p",
 ) {
   val currentKind: PopopxStagedMediaKind
     get() = if (isEdited) editedKind ?: kind else kind
@@ -86,10 +90,24 @@ data class PopopxStagedMedia(
   fun currentUploadContent(): UploadContent = when (currentKind) {
     PopopxStagedMediaKind.IMAGE -> UploadContent.SimpleImage(currentUri, fullImage = fullImage, edited = isEdited)
     PopopxStagedMediaKind.ANIMATED_IMAGE -> UploadContent.AnimatedImage(currentUri, fullImage = fullImage, edited = isEdited)
-    PopopxStagedMediaKind.VIDEO -> UploadContent.Video(currentUri, (currentDurationMs / 1000L).toInt(), fullImage = fullImage, edited = isEdited)
+    PopopxStagedMediaKind.VIDEO -> UploadContent.Video(currentUri, (currentDurationMs / 1000L).toInt(), fullImage = fullImage, edited = isEdited, isLooping = videoLooping, requiredPoints = videoRequiredPoints, accessPolicy = videoAccessPolicy, qualityPreset = videoQualityPreset)
   }
 
   fun withFullImage(value: Boolean): PopopxStagedMedia = copy(fullImage = value)
+
+  fun withVideoPublishSettings(
+    looping: Boolean,
+    requiredPoints: Int,
+    qualityPreset: String,
+  ): PopopxStagedMedia {
+    val points = requiredPoints.coerceAtLeast(0)
+    return copy(
+      videoLooping = looping,
+      videoRequiredPoints = points,
+      videoAccessPolicy = if (points > 0) "paid" else "public",
+      videoQualityPreset = qualityPreset,
+    )
+  }
 
   fun withEditedImage(uri: URI, preview: String, bytes: Long, plan: PopopxImageEditPlan): PopopxStagedMedia {
     val previous = editedUri

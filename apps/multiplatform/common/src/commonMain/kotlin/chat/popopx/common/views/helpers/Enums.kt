@@ -52,7 +52,16 @@ object UriSerializer : KSerializer<URI> {
 sealed class UploadContent {
   @Serializable data class SimpleImage(val uri: URI, val fullImage: Boolean = false, val edited: Boolean = false): UploadContent()
   @Serializable data class AnimatedImage(val uri: URI, val fullImage: Boolean = false, val edited: Boolean = false): UploadContent()
-  @Serializable data class Video(val uri: URI, val duration: Int, val fullImage: Boolean = false, val edited: Boolean = false): UploadContent()
+  @Serializable data class Video(
+    val uri: URI,
+    val duration: Int,
+    val fullImage: Boolean = false,
+    val edited: Boolean = false,
+    val isLooping: Boolean = true,
+    val requiredPoints: Int = 0,
+    val accessPolicy: String = if (requiredPoints > 0) "paid" else "public",
+    val qualityPreset: String = "720p",
+  ): UploadContent()
 }
 
 /** The picked attachment's content URI; every variant carries one. */

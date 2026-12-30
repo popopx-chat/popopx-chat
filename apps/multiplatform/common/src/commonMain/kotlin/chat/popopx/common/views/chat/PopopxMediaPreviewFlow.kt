@@ -69,6 +69,7 @@ fun PopopxMediaPreviewDialog(
   initialItems: List<PopopxStagedMedia>,
   onCancel: (List<PopopxStagedMedia>) -> Unit,
   onSend: (List<PopopxStagedMedia>) -> Unit,
+  channelPublish: Boolean = false,
 ) {
   var items by remember(initialItems) { mutableStateOf(initialItems) }
   var multiSelect by remember { mutableStateOf(false) }
@@ -132,6 +133,7 @@ fun PopopxMediaPreviewDialog(
             onCancel = onEditorCancel,
             onDone = onEdited,
             onBusyChange = { editorBusy = it },
+            channelPublish = channelPublish,
           )
         } else {
           PopopxImageEditor(

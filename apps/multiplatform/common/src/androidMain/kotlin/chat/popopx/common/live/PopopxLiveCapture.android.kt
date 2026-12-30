@@ -1,0 +1,821 @@
+@file:Suppress("DEPRECATION")
+
+package chat.popopx.common.live
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.ImageFormat
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.Image
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.media.MediaFormat
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Size
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import chat.popopx.common.media.pipeline.PopopxAudioCodec
+import chat.popopx.common.media.pipeline.PopopxHardwareEncodeSpec
+import chat.popopx.common.media.pipeline.PopopxQualityPreset
+import chat.popopx.common.media.pipeline.PopopxVideoCodec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+private const val LIVE_SEGMENT_DURATION_MS = 2_000L
+private const val LIVE_GOP_SECONDS = 2
+private const val LIVE_VIDEO_FRAME_RATE = 30
+private const val LIVE_AUDIO_SAMPLE_RATE = 48_000
+private const val LIVE_AUDIO_CHANNELS = 1
+private const val LIVE_AUDIO_BITRATE_BPS = 64_000
+
+private const val TAG_VIDEO = 1
+private const val TAG_AUDIO = 2
+private const val TAG_VIDEO_CONFIG = 3
+private const val TAG_AUDIO_CONFIG = 4
+
+private val SEGMENT_MAGIC = byteArrayOf(0x50, 0x58, 0x4C, 0x31) // "PXL1"
+
+private fun granted(context: Context, permission: String): Boolean =
+  ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+/**
+ * Packs encoded H.264/HEVC + AAC-LC packets into 2-second plaintext segments; each packet carries a
+ * kind tag, flags, presentation timestamp and payload length so the encrypted object stays decodable.
+ */
+internal class PopopxLiveSegmentAssembler(
+  private val durationMs: Long = LIVE_SEGMENT_DURATION_MS,
+  private val onSegment: (ByteArray) -> Unit,
+  private val onUplinkSample: (queueDelayMs: Long, packetLossRate: Double) -> Unit,
+) {
+  private class Emitted(val bytes: ByteArray, val lateMs: Long, val lossRate: Double)
+
+  private val lock = Any()
+  private var buffer = ByteArrayOutputStream()
+  private var segmentStarted = false
+  private var segmentHasMedia = false
+  private var deadlineMs = 0L
+  private var videoConfig = emptyList<ByteArray>()
+  private var audioConfig = emptyList<ByteArray>()
+  private var videoConfigInSegment = false
+  private var audioConfigInSegment = false
+  private var receivedFrames = 0
+  private var droppedFrames = 0
+  private var closed = false
+
+  fun setConfig(kind: Int, configs: List<ByteArray>) {
+    if (configs.isEmpty()) return
+    synchronized(lock) {
+      if (closed) return
+      val isVideo = kind == TAG_VIDEO_CONFIG
+      if (isVideo) videoConfig = configs.map { it.copyOf() } else audioConfig = configs.map { it.copyOf() }
+      if (segmentStarted && !segmentHasMedia) {
+        val already = if (isVideo) videoConfigInSegment else audioConfigInSegment
+        if (!already) {
+          writeConfigsLocked(configs, kind)
+          if (isVideo) videoConfigInSegment = true else audioConfigInSegment = true
+        }
+      }
+    }
+  }
+
+  fun recordVideoFrame(encoded: Boolean) {
+    synchronized(lock) {
+      if (encoded) receivedFrames += 1 else droppedFrames += 1
+    }
+  }
+
+  fun appendPacket(kind: Int, flags: Int, ptsUs: Long, data: ByteArray): Boolean {
+    val emitted = synchronized(lock) {
+      if (closed) return false
+      val now = SystemClock.elapsedRealtime()
+      var out: Emitted? = null
+      if (!segmentStarted) {
+        startSegmentLocked(now)
+      } else if (now >= deadlineMs) {
+        out = takeSegmentLocked(now)
+        startSegmentLocked(now)
+      }
+      writePendingConfigsLocked()
+      writePacketLocked(kind, flags, ptsUs, data)
+      segmentHasMedia = true
+      out
+    }
+    emitted?.let { emit(it) }
+    return true
+  }
+
+  fun close() {
+    val emitted = synchronized(lock) {
+      if (closed) return
+      closed = true
+      if (!segmentHasMedia) null else takeSegmentLocked(SystemClock.elapsedRealtime())
+    }
+    emitted?.let { emit(it) }
+  }
+
+  private fun emit(emitted: Emitted) {
+    if (emitted.bytes.isEmpty()) return
+    runCatching { onSegment(emitted.bytes) }
+    runCatching { onUplinkSample(emitted.lateMs, emitted.lossRate) }
+  }
+
+  private fun startSegmentLocked(nowMs: Long) {
+    segmentStarted = true
+    segmentHasMedia = false
+    deadlineMs = nowMs + durationMs
+    videoConfigInSegment = false
+    audioConfigInSegment = false
+    buffer = ByteArrayOutputStream()
+    buffer.write(SEGMENT_MAGIC)
+  }
+
+  private fun takeSegmentLocked(nowMs: Long): Emitted? {
+    if (!segmentHasMedia) return null
+    val lateMs = if (deadlineMs > 0L) max(0L, nowMs - deadlineMs) else 0L
+    val total = receivedFrames + droppedFrames
+    val loss = if (total > 0) droppedFrames.toDouble() / total.toDouble() else 0.0
+    val bytes = buffer.toByteArray()
+    buffer = ByteArrayOutputStream()
+    segmentStarted = false
+    segmentHasMedia = false
+    deadlineMs = 0L
+    videoConfigInSegment = false
+    audioConfigInSegment = false
+    receivedFrames = 0
+    droppedFrames = 0
+    return Emitted(bytes, lateMs, loss.coerceIn(0.0, 1.0))
+  }
+
+  private fun writePendingConfigsLocked() {
+    if (!videoConfigInSegment && videoConfig.isNotEmpty()) {
+      writeConfigsLocked(videoConfig, TAG_VIDEO_CONFIG)
+      videoConfigInSegment = true
+    }
+    if (!audioConfigInSegment && audioConfig.isNotEmpty()) {
+      writeConfigsLocked(audioConfig, TAG_AUDIO_CONFIG)
+      audioConfigInSegment = true
+    }
+  }
+
+  private fun writeConfigsLocked(configs: List<ByteArray>, kind: Int) {
+    configs.forEach { writePacketLocked(kind, 0, 0L, it) }
+  }
+
+  private fun writePacketLocked(kind: Int, flags: Int, ptsUs: Long, data: ByteArray) {
+    buffer.write(kind and 0xFF)
+    buffer.write(flags and 0xFF)
+    writeInt(buffer, data.size)
+    writeLong(buffer, ptsUs)
+    buffer.write(data)
+  }
+
+  private fun writeInt(out: ByteArrayOutputStream, value: Int) {
+    out.write((value ushr 24) and 0xFF)
+    out.write((value ushr 16) and 0xFF)
+    out.write((value ushr 8) and 0xFF)
+    out.write(value and 0xFF)
+  }
+
+  private fun writeLong(out: ByteArrayOutputStream, value: Long) {
+    writeInt(out, (value ushr 32).toInt())
+    writeInt(out, value.toInt())
+  }
+}
+
+private fun codecInfos(): List<MediaCodecInfo> =
+  runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.toList() }.getOrDefault(emptyList())
+
+private fun isSoftwareCodecName(name: String): Boolean {
+  val lower = name.lowercase()
+  return lower.startsWith("omx.google.") || lower.startsWith("c2.android.") || lower.startsWith("omx.android.")
+}
+
+private fun isHardwareCodec(info: MediaCodecInfo): Boolean =
+  if (Build.VERSION.SDK_INT >= 29) runCatching { info.isHardwareAccelerated }.getOrDefault(false)
+  else !isSoftwareCodecName(info.name)
+
+private fun supportedYuvColorFormat(info: MediaCodecInfo, mime: String): Int? {
+  val formats = runCatching { info.getCapabilitiesForType(mime).colorFormats }.getOrNull() ?: return null
+  val preferred = listOf(
+    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
+    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar,
+    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar,
+  )
+  return preferred.firstOrNull { candidate -> formats.any { it == candidate } }
+}
+
+private fun readCodecConfig(format: MediaFormat, key: String): ByteArray? {
+  if (!format.containsKey(key)) return null
+  val source = format.getByteBuffer(key)?.duplicate() ?: return null
+  val bytes = ByteArray(source.remaining())
+  source.get(bytes)
+  return bytes
+}
+
+private fun configsFromFormat(format: MediaFormat): List<ByteArray> =
+  listOfNotNull(
+    readCodecConfig(format, "csd-0"),
+    readCodecConfig(format, "csd-1"),
+    readCodecConfig(format, "csd-2"),
+  )
+
+/** Drains all currently available output buffers; returns true when end-of-stream was seen. */
+private fun drainCodecOutput(
+  codec: MediaCodec,
+  assembler: PopopxLiveSegmentAssembler,
+  tag: Int,
+  configTag: Int,
+): Boolean {
+  var endOfStream = false
+  while (true) {
+    val info = MediaCodec.BufferInfo()
+    val index = runCatching { codec.dequeueOutputBuffer(info, 0L) }.getOrDefault(MediaCodec.INFO_TRY_AGAIN_LATER)
+    when {
+      index == MediaCodec.INFO_TRY_AGAIN_LATER -> return endOfStream
+      index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+        val format = runCatching { codec.outputFormat }.getOrNull()
+        if (format != null) {
+          val configs = configsFromFormat(format)
+          if (configs.isNotEmpty()) assembler.setConfig(configTag, configs)
+        }
+      }
+      index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
+      index >= 0 -> {
+        val buffer = runCatching { codec.getOutputBuffer(index) }.getOrNull()
+        if (buffer != null && info.size > 0) {
+          val bytes = ByteArray(info.size)
+          runCatching {
+            buffer.position(info.offset)
+            buffer.limit(info.offset + info.size)
+            buffer.get(bytes)
+          }
+          if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+            assembler.setConfig(configTag, listOf(bytes))
+          } else {
+            assembler.appendPacket(tag, info.flags, info.presentationTimeUs, bytes)
+          }
+        }
+        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) endOfStream = true
+        runCatching { codec.releaseOutputBuffer(index, false) }
+        if (endOfStream) return true
+      }
+      else -> return endOfStream
+    }
+  }
+}
+
+private fun evenDimension(value: Int): Int {
+  val clamped = max(16, value)
+  return clamped - clamped % 2
+}
+
+private fun scaleToPreset(width: Int, height: Int, shortEdge: Int): Pair<Int, Int> {
+  val shortSide = min(width, height).coerceAtLeast(1)
+  val scale = min(1.0, shortEdge.toDouble() / shortSide.toDouble())
+  val scaledWidth = evenDimension((width * scale).roundToInt())
+  val scaledHeight = evenDimension((height * scale).roundToInt())
+  return scaledWidth to scaledHeight
+}
+
+private fun targetResolutionFor(preset: PopopxQualityPreset): Size {
+  val shortEdge = evenDimension(preset.shortEdge)
+  val longEdge = evenDimension((shortEdge.toLong() * 16L / 9L).toInt())
+  return Size(longEdge, shortEdge)
+}
+
+private fun copyPlane(
+  src: ByteBuffer,
+  srcWidth: Int,
+  srcHeight: Int,
+  srcRowStride: Int,
+  srcPixelStride: Int,
+  dst: ByteBuffer,
+  dstWidth: Int,
+  dstHeight: Int,
+  dstRowStride: Int,
+  dstPixelStride: Int,
+): Boolean {
+  if (srcWidth <= 0 || srcHeight <= 0 || dstWidth <= 0 || dstHeight <= 0) return false
+  return try {
+    if (srcWidth == dstWidth && srcHeight == dstHeight && srcPixelStride == dstPixelStride) {
+      val rowLength = (dstWidth - 1) * dstPixelStride + 1
+      val srcDup = src.duplicate()
+      val dstDup = dst.duplicate()
+      val row = ByteArray(rowLength)
+      for (y in 0 until dstHeight) {
+        val srcPos = y * srcRowStride
+        if (srcPos + rowLength > srcDup.limit() || y * dstRowStride + rowLength > dstDup.limit()) {
+          return copyPlaneScaled(src, srcWidth, srcHeight, srcRowStride, srcPixelStride, dst, dstWidth, dstHeight, dstRowStride, dstPixelStride)
+        }
+        srcDup.position(srcPos)
+        srcDup.get(row, 0, rowLength)
+        dstDup.position(y * dstRowStride)
+        dstDup.put(row, 0, rowLength)
+      }
+      true
+    } else {
+      copyPlaneScaled(src, srcWidth, srcHeight, srcRowStride, srcPixelStride, dst, dstWidth, dstHeight, dstRowStride, dstPixelStride)
+    }
+  } catch (_: Throwable) {
+    false
+  }
+}
+
+private fun copyPlaneScaled(
+  src: ByteBuffer,
+  srcWidth: Int,
+  srcHeight: Int,
+  srcRowStride: Int,
+  srcPixelStride: Int,
+  dst: ByteBuffer,
+  dstWidth: Int,
+  dstHeight: Int,
+  dstRowStride: Int,
+  dstPixelStride: Int,
+): Boolean = try {
+  for (y in 0 until dstHeight) {
+    val sy = ((y.toLong() * srcHeight) / dstHeight).toInt().coerceIn(0, srcHeight - 1)
+    val srcBase = sy * srcRowStride
+    val dstBase = y * dstRowStride
+    for (x in 0 until dstWidth) {
+      val sx = ((x.toLong() * srcWidth) / dstWidth).toInt().coerceIn(0, srcWidth - 1)
+      dst.put(dstBase + x * dstPixelStride, src.get(srcBase + sx * srcPixelStride))
+    }
+  }
+  true
+} catch (_: Throwable) {
+  false
+}
+
+private fun copyProxyToEncoderImage(proxy: ImageProxy, image: Image): Boolean {
+  if (proxy.planes.size < 3 || image.planes.size < 3) return false
+  val srcWidth = proxy.width
+  val srcHeight = proxy.height
+  val dstWidth = image.width
+  val dstHeight = image.height
+  val yOk = copyPlane(
+    proxy.planes[0].buffer, srcWidth, srcHeight, proxy.planes[0].rowStride, proxy.planes[0].pixelStride,
+    image.planes[0].buffer, dstWidth, dstHeight, image.planes[0].rowStride, image.planes[0].pixelStride,
+  )
+  if (!yOk) return false
+  val srcChromaWidth = (srcWidth + 1) / 2
+  val srcChromaHeight = (srcHeight + 1) / 2
+  val dstChromaWidth = (dstWidth + 1) / 2
+  val dstChromaHeight = (dstHeight + 1) / 2
+  val uOk = copyPlane(
+    proxy.planes[1].buffer, srcChromaWidth, srcChromaHeight, proxy.planes[1].rowStride, proxy.planes[1].pixelStride,
+    image.planes[1].buffer, dstChromaWidth, dstChromaHeight, image.planes[1].rowStride, image.planes[1].pixelStride,
+  )
+  if (!uOk) return false
+  return copyPlane(
+    proxy.planes[2].buffer, srcChromaWidth, srcChromaHeight, proxy.planes[2].rowStride, proxy.planes[2].pixelStride,
+    image.planes[2].buffer, dstChromaWidth, dstChromaHeight, image.planes[2].rowStride, image.planes[2].pixelStride,
+  )
+}
+
+private class PopopxLiveVideoEncoder(
+  private val codec: MediaCodec,
+  private val assembler: PopopxLiveSegmentAssembler,
+  initialBitrateBps: Int,
+) {
+  private var appliedBitrateBps = initialBitrateBps
+  private var latestPtsUs = 0L
+
+  fun feed(proxy: ImageProxy, ptsUs: Long): Boolean {
+    var queued = false
+    val inputIndex = runCatching { codec.dequeueInputBuffer(4_000L) }.getOrDefault(-1)
+    if (inputIndex >= 0) {
+      val image = runCatching { codec.getInputImage(inputIndex) }.getOrNull()
+      if (image != null && copyProxyToEncoderImage(proxy, image)) {
+        queued = runCatching {
+          codec.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0)
+          true
+        }.getOrDefault(false)
+      } else {
+        runCatching { codec.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0) }
+      }
+      if (queued) latestPtsUs = max(latestPtsUs, ptsUs)
+    }
+    drainCodecOutput(codec, assembler, TAG_VIDEO, TAG_VIDEO_CONFIG)
+    return queued
+  }
+
+  fun updateTargetBitrate(bitrateBps: Int) {
+    val clean = bitrateBps.coerceIn(200_000, 12_000_000)
+    if (clean == appliedBitrateBps) return
+    appliedBitrateBps = clean
+    runCatching {
+      val params = Bundle()
+      params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, clean)
+      params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+      codec.setParameters(params)
+    }
+  }
+
+  fun finish() {
+    runCatching {
+      val inputIndex = codec.dequeueInputBuffer(10_000L)
+      if (inputIndex >= 0) {
+        codec.queueInputBuffer(inputIndex, 0, 0, latestPtsUs + 1_000L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+      }
+    }
+    val deadline = SystemClock.elapsedRealtime() + 300L
+    while (SystemClock.elapsedRealtime() < deadline) {
+      if (drainCodecOutput(codec, assembler, TAG_VIDEO, TAG_VIDEO_CONFIG)) break
+      runCatching { Thread.sleep(2L) }
+    }
+    runCatching { codec.stop() }
+    runCatching { codec.release() }
+  }
+}
+
+private fun createLiveVideoEncoder(
+  preferred: PopopxVideoCodec,
+  width: Int,
+  height: Int,
+  bitrateBps: Int,
+  frameRate: Int,
+  assembler: PopopxLiveSegmentAssembler,
+): PopopxLiveVideoEncoder? {
+  val spec = PopopxHardwareEncodeSpec(
+    videoCodec = preferred,
+    audioCodec = PopopxAudioCodec.AAC_LC,
+    width = width,
+    height = height,
+    bitrateBps = bitrateBps.coerceIn(200_000, 12_000_000),
+    frameRate = frameRate.coerceIn(1, 30),
+    gopSeconds = LIVE_GOP_SECONDS,
+    audioBitrateBps = LIVE_AUDIO_BITRATE_BPS,
+    audioSampleRateHz = LIVE_AUDIO_SAMPLE_RATE,
+    audioChannelCount = LIVE_AUDIO_CHANNELS,
+  )
+  if (!spec.isValid()) return null
+  val codecOrder = if (preferred == PopopxVideoCodec.HEVC) {
+    listOf(PopopxVideoCodec.HEVC, PopopxVideoCodec.H264)
+  } else {
+    listOf(PopopxVideoCodec.H264, PopopxVideoCodec.HEVC)
+  }
+  val infos = codecInfos()
+  for (option in codecOrder) {
+    val matching = infos.filter { info ->
+      info.isEncoder && info.supportedTypes.any { it.equals(option.mimeType, ignoreCase = true) }
+    }
+    val ordered = matching.filter { isHardwareCodec(it) } + matching.filterNot { isHardwareCodec(it) }
+    for (info in ordered) {
+      val colorFormat = supportedYuvColorFormat(info, option.mimeType) ?: continue
+      val codec = runCatching { MediaCodec.createByCodecName(info.name) }.getOrNull() ?: continue
+      val started = runCatching {
+        val format = MediaFormat.createVideoFormat(option.mimeType, width, height).apply {
+          setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat)
+          setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrateBps)
+          setInteger(MediaFormat.KEY_FRAME_RATE, spec.frameRate)
+          setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, spec.gopSeconds)
+        }
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        true
+      }.getOrDefault(false)
+      if (started) return PopopxLiveVideoEncoder(codec, assembler, spec.bitrateBps)
+      runCatching { codec.release() }
+    }
+  }
+  // Last resort: let the platform choose an AVC encoder if the codec list probe was unavailable.
+  val fallback = runCatching {
+    val codec = MediaCodec.createEncoderByType(PopopxVideoCodec.H264.mimeType)
+    val format = MediaFormat.createVideoFormat(PopopxVideoCodec.H264.mimeType, width, height).apply {
+      setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+      setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrateBps)
+      setInteger(MediaFormat.KEY_FRAME_RATE, spec.frameRate)
+      setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, spec.gopSeconds)
+    }
+    codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+    codec.start()
+    PopopxLiveVideoEncoder(codec, assembler, spec.bitrateBps)
+  }.getOrNull()
+  return fallback
+}
+
+private fun createAacLcEncoder(): MediaCodec? {
+  val format = MediaFormat.createAudioFormat(
+    PopopxAudioCodec.AAC_LC.mimeType,
+    LIVE_AUDIO_SAMPLE_RATE,
+    LIVE_AUDIO_CHANNELS,
+  ).apply {
+    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+    setInteger(MediaFormat.KEY_BIT_RATE, LIVE_AUDIO_BITRATE_BPS)
+    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384)
+  }
+  val infos = codecInfos().filter { info ->
+    info.isEncoder && info.supportedTypes.any { it.equals(PopopxAudioCodec.AAC_LC.mimeType, ignoreCase = true) }
+  }
+  val ordered = infos.filter { isHardwareCodec(it) } + infos.filterNot { isHardwareCodec(it) }
+  for (info in ordered) {
+    val codec = runCatching { MediaCodec.createByCodecName(info.name) }.getOrNull() ?: continue
+    val started = runCatching {
+      codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+      codec.start()
+      true
+    }.getOrDefault(false)
+    if (started) return codec
+    runCatching { codec.release() }
+  }
+  return runCatching {
+    val codec = MediaCodec.createEncoderByType(PopopxAudioCodec.AAC_LC.mimeType)
+    codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+    codec.start()
+    codec
+  }.getOrNull()
+}
+
+private fun runAacCapture(assembler: PopopxLiveSegmentAssembler, active: () -> Boolean) {
+  val codec = createAacLcEncoder() ?: return
+  var recorder: AudioRecord? = null
+  try {
+    val minBuffer = AudioRecord.getMinBufferSize(
+      LIVE_AUDIO_SAMPLE_RATE,
+      AudioFormat.CHANNEL_IN_MONO,
+      AudioFormat.ENCODING_PCM_16BIT,
+    )
+    if (minBuffer <= 0) return
+    recorder = runCatching {
+      AudioRecord(
+        MediaRecorder.AudioSource.MIC,
+        LIVE_AUDIO_SAMPLE_RATE,
+        AudioFormat.CHANNEL_IN_MONO,
+        AudioFormat.ENCODING_PCM_16BIT,
+        max(minBuffer * 2, 8_192),
+      )
+    }.getOrNull() ?: return
+    val activeRecorder = recorder ?: return
+    if (activeRecorder.state != AudioRecord.STATE_INITIALIZED) return
+    activeRecorder.startRecording()
+    val pcm = ByteArray(4_096)
+    var totalBytes = 0L
+    while (active()) {
+      val read = activeRecorder.read(pcm, 0, pcm.size)
+      if (read <= 0) {
+        if (read < 0) break else continue
+      }
+      val ptsUs = totalBytes * 1_000_000L / (LIVE_AUDIO_SAMPLE_RATE * 2L)
+      totalBytes += read.toLong()
+      var queued = false
+      val inputIndex = runCatching { codec.dequeueInputBuffer(5_000L) }.getOrDefault(-1)
+      if (inputIndex >= 0) {
+        val input = runCatching { codec.getInputBuffer(inputIndex) }.getOrNull()
+        queued = if (input != null && input.capacity() >= read) {
+          runCatching {
+            input.clear()
+            input.put(pcm, 0, read)
+            codec.queueInputBuffer(inputIndex, 0, read, ptsUs, 0)
+            true
+          }.getOrDefault(false)
+        } else {
+          runCatching { codec.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0) }
+          false
+        }
+      }
+      if (!queued) {
+        // Drain output and retry once so a short input queue does not silently drop PCM chunks.
+        drainCodecOutput(codec, assembler, TAG_AUDIO, TAG_AUDIO_CONFIG)
+        val retry = runCatching { codec.dequeueInputBuffer(5_000L) }.getOrDefault(-1)
+        if (retry >= 0) {
+          val input = runCatching { codec.getInputBuffer(retry) }.getOrNull()
+          if (input != null && input.capacity() >= read) {
+            runCatching {
+              input.clear()
+              input.put(pcm, 0, read)
+              codec.queueInputBuffer(retry, 0, read, ptsUs, 0)
+            }
+          } else {
+            runCatching { codec.queueInputBuffer(retry, 0, 0, ptsUs, 0) }
+          }
+        }
+      }
+      drainCodecOutput(codec, assembler, TAG_AUDIO, TAG_AUDIO_CONFIG)
+    }
+    val eosPts = totalBytes * 1_000_000L / (LIVE_AUDIO_SAMPLE_RATE * 2L)
+    val eosIndex = runCatching { codec.dequeueInputBuffer(10_000L) }.getOrDefault(-1)
+    if (eosIndex >= 0) {
+      runCatching { codec.queueInputBuffer(eosIndex, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM) }
+    }
+    val deadline = SystemClock.elapsedRealtime() + 300L
+    while (SystemClock.elapsedRealtime() < deadline) {
+      if (drainCodecOutput(codec, assembler, TAG_AUDIO, TAG_AUDIO_CONFIG)) break
+      Thread.sleep(2L)
+    }
+  } catch (_: Throwable) {
+  } finally {
+    runCatching { recorder?.stop() }
+    runCatching { recorder?.release() }
+    runCatching { codec.stop() }
+    runCatching { codec.release() }
+  }
+}
+
+@Composable
+actual fun PopopxLiveCaptureSurface(
+  frontCamera: Boolean,
+  microphoneEnabled: Boolean,
+  qualityPreset: PopopxQualityPreset,
+  targetVideoBitrateBps: Int,
+  modifier: Modifier,
+  onSegment: (ByteArray) -> Unit,
+  onUplinkSample: (queueDelayMs: Long, packetLossRate: Double) -> Unit,
+) {
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
+  val latestOnSegment by rememberUpdatedState(onSegment)
+  val latestOnUplink by rememberUpdatedState(onUplinkSample)
+  val latestTargetBitrate by rememberUpdatedState(targetVideoBitrateBps)
+  val assembler = remember {
+    PopopxLiveSegmentAssembler(
+      onSegment = { bytes -> latestOnSegment(bytes) },
+      onUplinkSample = { delayMs, loss -> latestOnUplink(delayMs, loss) },
+    )
+  }
+  DisposableEffect(assembler) {
+    onDispose { assembler.close() }
+  }
+  var permissionsTick by remember { mutableStateOf(0) }
+  val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    permissionsTick++
+  }
+  LaunchedEffect(frontCamera, microphoneEnabled) {
+    val needed = buildList {
+      if (!granted(context, Manifest.permission.CAMERA)) add(Manifest.permission.CAMERA)
+      if (microphoneEnabled && !granted(context, Manifest.permission.RECORD_AUDIO)) add(Manifest.permission.RECORD_AUDIO)
+    }
+    if (needed.isNotEmpty()) runCatching { launcher.launch(needed.toTypedArray()) }
+  }
+  val hasCamera = granted(context, Manifest.permission.CAMERA)
+  val hasMic = granted(context, Manifest.permission.RECORD_AUDIO)
+  @Suppress("UNUSED_EXPRESSION") permissionsTick
+
+  if (!hasCamera) {
+    Box(modifier.fillMaxSize().background(Color(0xFF101219)), contentAlignment = Alignment.Center) {
+      Text("LIVE", color = Color.White.copy(alpha = 0.35f))
+    }
+    return
+  }
+
+  val previewView = remember { mutableStateOf<PreviewView?>(null) }
+  val providerFuture by produceState<com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider>?>(initialValue = null) {
+    value = runCatching { ProcessCameraProvider.getInstance(context) }.getOrNull()
+  }
+  val provider by produceState<ProcessCameraProvider?>(initialValue = null, providerFuture) {
+    val future = providerFuture ?: return@produceState
+    value = runCatching { future.get() }.getOrNull()
+  }
+  val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+  DisposableEffect(Unit) { onDispose { analysisExecutor.shutdown() } }
+  val videoEncoderRef = remember { AtomicReference<PopopxLiveVideoEncoder?>(null) }
+  LaunchedEffect(targetVideoBitrateBps) {
+    videoEncoderRef.get()?.updateTargetBitrate(targetVideoBitrateBps)
+  }
+
+  Box(modifier.fillMaxSize().background(Color(0xFF101219))) {
+    AndroidView(
+      factory = { ctx ->
+        PreviewView(ctx).apply {
+          scaleType = PreviewView.ScaleType.FILL_CENTER
+          implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+      },
+      modifier = Modifier.fillMaxSize(),
+      update = { previewView.value = it },
+    )
+    val preview = previewView.value
+    val cameraProvider = provider
+    if (preview != null && cameraProvider != null) {
+      LaunchedEffect(preview, cameraProvider, frontCamera, qualityPreset) {
+        val selector = CameraSelector.Builder()
+          .requireLensFacing(if (frontCamera) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK)
+          .build()
+        val analysis = ImageAnalysis.Builder()
+          .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+          .setImageQueueDepth(1)
+          .setTargetResolution(targetResolutionFor(qualityPreset))
+          .build()
+        val startUs = SystemClock.elapsedRealtimeNanos() / 1_000L
+        val frameRate = qualityPreset.frameRate.coerceIn(1, 30)
+        val minFrameIntervalUs = 1_000_000L / frameRate
+        var lastEncodedAtUs = Long.MIN_VALUE
+        var latestPtsUs = -1L
+        var localEncoder: PopopxLiveVideoEncoder? = null
+        analysis.setAnalyzer(analysisExecutor) { proxy ->
+          try {
+            if (proxy.format != ImageFormat.YUV_420_888) return@setAnalyzer
+            var encoder = localEncoder
+            if (encoder == null) {
+              val (width, height) = scaleToPreset(proxy.width, proxy.height, qualityPreset.shortEdge)
+              val bitrate = latestTargetBitrate.coerceIn(
+                200_000,
+                qualityPreset.targetBitrateBps.coerceAtLeast(200_000),
+              )
+              val created = createLiveVideoEncoder(
+                PopopxVideoCodec.H264,
+                width,
+                height,
+                bitrate,
+                frameRate,
+                assembler,
+              )
+              if (created != null) {
+                localEncoder = created
+                videoEncoderRef.set(created)
+                encoder = created
+              }
+            }
+            if (encoder != null) {
+              val nowUs = SystemClock.elapsedRealtimeNanos() / 1_000L - startUs
+              if (lastEncodedAtUs == Long.MIN_VALUE || nowUs - lastEncodedAtUs >= minFrameIntervalUs - 3_000L) {
+                val ptsUs = max(nowUs, latestPtsUs + 1L)
+                val queued = encoder.feed(proxy, ptsUs)
+                assembler.recordVideoFrame(queued)
+                if (queued) {
+                  latestPtsUs = ptsUs
+                  lastEncodedAtUs = nowUs
+                }
+              }
+            }
+          } catch (_: Throwable) {
+          } finally {
+            proxy.close()
+          }
+        }
+        val previewUseCase = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
+        try {
+          cameraProvider.bindToLifecycle(lifecycleOwner, selector, previewUseCase, analysis)
+        } catch (_: Throwable) {
+          runCatching { analysis.clearAnalyzer() }
+          return@LaunchedEffect
+        }
+        try {
+          awaitCancellation()
+        } finally {
+          runCatching { analysis.clearAnalyzer() }
+          runCatching { cameraProvider.unbind(previewUseCase, analysis) }
+          localEncoder?.let { encoder ->
+            if (videoEncoderRef.compareAndSet(encoder, null)) {
+              runCatching { encoder.finish() }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (microphoneEnabled && hasMic) {
+    LaunchedEffect(microphoneEnabled, hasMic, assembler) {
+      val job = launch(Dispatchers.IO) {
+        runCatching { runAacCapture(assembler) { isActive } }
+      }
+      try {
+        awaitCancellation()
+      } finally {
+        job.cancel()
+      }
+    }
+  }
+}

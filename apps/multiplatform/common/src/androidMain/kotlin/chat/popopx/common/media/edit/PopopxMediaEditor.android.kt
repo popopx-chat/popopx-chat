@@ -25,6 +25,9 @@ import chat.popopx.common.media.PopopxVideoSourceInfo
 import chat.popopx.common.media.popopxProbeVideoInfo
 import chat.popopx.common.media.popopxTranscodeVideo
 import chat.popopx.common.media.popopxVideoProfile
+import chat.popopx.common.media.pipeline.PopopxAudioCodec
+import chat.popopx.common.media.pipeline.PopopxQualityPreset
+import chat.popopx.common.media.pipeline.PopopxVideoCodec
 import chat.popopx.common.platform.androidAppContext
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -106,6 +109,42 @@ actual fun popopxSanitizeVideoFile(sourceUri: URI, durationMs: Long): File? {
     val info = popopxProbeVideoInfo(staged) ?: return null
     val profile = popopxVideoProfile(info) ?: return null
     val out = popopxNewMediaEditTempFile("clean", "mp4")
+    val failure = popopxTranscodeVideo(staged, out, profile)
+    if (failure == null && out.length() > 0L && PopopxMp4MetadataSanitizer.sanitizeFile(out)) {
+      out
+    } else {
+      out.delete()
+      null
+    }
+  } catch (e: Exception) {
+    null
+  } finally {
+    staged.delete()
+  }
+}
+
+actual fun popopxPrepareChannelVideoForPublish(
+  sourceUri: URI,
+  preset: PopopxQualityPreset,
+  preferHevc: Boolean,
+): File? {
+  val staged = stageSourceFile(sourceUri, "publish_stage", "mp4") ?: return null
+  return try {
+    val info = popopxProbeVideoInfo(staged) ?: return null
+    val baseProfile = preset.profileFor(info) ?: return null
+    val videoMime = if (preferHevc) PopopxVideoCodec.HEVC.mimeType else PopopxVideoCodec.H264.mimeType
+    val profile = PopopxVideoProfile(
+      width = baseProfile.width,
+      height = baseProfile.height,
+      bitrateBps = baseProfile.bitrateBps,
+      keyframeInterval = baseProfile.keyframeInterval,
+      rotationDegrees = baseProfile.rotationDegrees,
+      maximumDurationMs = baseProfile.maximumDurationMs,
+      frameRate = baseProfile.frameRate,
+      gopSeconds = baseProfile.gopSeconds,
+      videoCodecMime = videoMime,
+    )
+    val out = popopxNewMediaEditTempFile("publish", "mp4")
     val failure = popopxTranscodeVideo(staged, out, profile)
     if (failure == null && out.length() > 0L && PopopxMp4MetadataSanitizer.sanitizeFile(out)) {
       out

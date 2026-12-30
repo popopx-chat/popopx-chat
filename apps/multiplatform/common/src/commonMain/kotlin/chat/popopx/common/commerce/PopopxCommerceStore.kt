@@ -99,12 +99,19 @@ object PopopxCommerceKeys {
    */
   const val BTCPAY_ORDERS = "popopx.commerce.btcpay-orders"
 
+  /** Replay markers for live unlock, channel-video unlock and live tip spends. */
+  const val COMPUTE_SPENT_IDS = "popopx.commerce.compute-spent-ids"
+
+  /** Sealed unlock receipts, entitlements and live tip accounting. */
+  const val COMPUTE_STATE = "popopx.commerce.compute-state"
+
   /** Every slot, in the iOS declaration order, which is what [PopopxCommerceStore.wipeAll] iterates. */
   val ALL: List<String> = listOf(
     BADGE_RECORD, TRIAL_GUARD, VOUCHERS, WALLET, LEDGER, REPLAY_GUARD, SIGNING_KEY, PENDING_PACKETS,
     CHANNEL_TICKETS, PROFILE_RECEIPTS, RECEIVED_PAYMENT_TX_HASHES, COSMETICS, EPHEMERAL_CONNECTIONS,
     INSTALL_IDENTITY, MEMBERSHIP_FIRST_ENABLED, GRANTS, CREDIT_GRANTS, VOUCHER_NOTES, DISCOVER_SUBSCRIPTIONS, DISCOVER_NODE_BINDING,
-    DISCOVER_INBOX, SUBSCRIPTION_ENTITLEMENT, BTCPAY_ORDERS, MEMBERSHIP_EVER_ENTITLED,
+    DISCOVER_INBOX, SUBSCRIPTION_ENTITLEMENT, BTCPAY_ORDERS, MEMBERSHIP_EVER_ENTITLED, COMPUTE_SPENT_IDS,
+    COMPUTE_STATE,
   )
 
   /**
@@ -289,6 +296,32 @@ class PopopxCommerceStore(private val defaults: Settings = settings) {
     false
   }
 
+  // MARK: Sealed compute-point state (unlock receipts, entitlements, live tips)
+
+  fun readComputeState(): String? {
+    val raw = defaults.getStringOrNull(PopopxCommerceKeys.COMPUTE_STATE) ?: return null
+    return try {
+      val body = commerceParse(raw).jsonObject
+      if (body["v"]?.jsonPrimitive?.int != 2) return null
+      val data = base64Decode(body.getValue("data").jsonPrimitive.content) ?: return null
+      val iv = base64Decode(body.getValue("iv").jsonPrimitive.content) ?: return null
+      return cryptor.decryptData(data, iv, COMPUTE_STATE_SEAL_ALIAS)
+    } catch (e: Exception) {
+      null
+    }
+  }
+
+  fun writeComputeState(plain: String): Boolean = try {
+    val (data, iv) = cryptor.encryptText(plain, COMPUTE_STATE_SEAL_ALIAS)
+    defaults.putString(
+      PopopxCommerceKeys.COMPUTE_STATE,
+      "{\"v\":2,\"iv\":\"${base64Encode(iv)}\",\"data\":\"${base64Encode(data)}\"}",
+    )
+    true
+  } catch (e: Exception) {
+    false
+  }
+
   private fun <T> encodeRow(serializer: SerializationStrategy<T>, value: T): ByteArray =
     commerceJson.encodeToString(serializer, value).encodeToByteArray()
 
@@ -314,9 +347,14 @@ class PopopxCommerceStore(private val defaults: Settings = settings) {
       cryptor.deleteKey(LEDGER_SEAL_ALIAS)
     } catch (e: Exception) {
     }
+    try {
+      cryptor.deleteKey(COMPUTE_STATE_SEAL_ALIAS)
+    } catch (e: Exception) {
+    }
   }
 
   private companion object {
     const val LEDGER_SEAL_ALIAS = "popopx.commerce.ledger-seal"
+    const val COMPUTE_STATE_SEAL_ALIAS = "popopx.commerce.compute-state-seal"
   }
 }

@@ -36,6 +36,8 @@ sealed class AttachmentOption {
   object GiftCard: AttachmentOption()
   // Consumed by the chat view itself: it opens the credits gift-card sheet (iOS `PopopxPlusAction.creditsGiftCard`).
   object CreditsGiftCard: AttachmentOption()
+  // Consumed by the chat view itself: opens the encrypted live broadcast pre-start settings.
+  object LiveBroadcast: AttachmentOption()
 }
 
 /**

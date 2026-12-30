@@ -1,6 +1,7 @@
 package chat.popopx.common.media.edit
 
 import chat.popopx.common.media.PopopxMetadataSanitizer
+import chat.popopx.common.media.pipeline.PopopxQualityPreset
 import chat.popopx.common.platform.toFile
 import java.awt.BasicStroke
 import java.awt.Color
@@ -134,6 +135,12 @@ actual fun popopxSanitizeImageFile(sourceUri: URI): File? {
 }
 
 actual fun popopxSanitizeVideoFile(sourceUri: URI, durationMs: Long): File? = null
+
+actual fun popopxPrepareChannelVideoForPublish(
+  sourceUri: URI,
+  preset: PopopxQualityPreset,
+  preferHevc: Boolean,
+): File? = null
 
 private fun writeDesktopSanitized(source: ByteArray, extension: String): File? {
   val file = popopxNewMediaEditTempFile("clean", extension)

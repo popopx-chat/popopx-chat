@@ -59,6 +59,7 @@ import chat.popopx.common.meshtastic.PopopxMeshtasticRuntime
 import chat.popopx.common.hardware.PopopxHardwareRuntime
 import chat.popopx.common.views.hardware.rememberPopopxHardwareChatState
 import chat.popopx.common.platform.Log
+import chat.popopx.common.live.*
 import chat.popopx.common.model.*
 import chat.popopx.common.model.ChatModel.controller
 import chat.popopx.common.model.ChatModel.filesToDelete
@@ -1455,7 +1456,15 @@ fun ComposeView(
               files.add(file)
               popopxMediaSourceUris.add(upload.uri)
               if (upload is UploadContent.Video) {
-                msgs.add(MsgContent.MCVideo(if (preview.content.lastIndex == index) msgText else "", preview.images[index], upload.duration))
+                msgs.add(MsgContent.MCVideo(
+                  if (preview.content.lastIndex == index) msgText else "",
+                  preview.images[index],
+                  upload.duration,
+                  isLooping = upload.isLooping,
+                  requiredPoints = upload.requiredPoints,
+                  accessPolicy = upload.accessPolicy,
+                  qualityPreset = upload.qualityPreset,
+                ))
               } else {
                 msgs.add(MsgContent.MCImage(if (preview.content.lastIndex == index) msgText else "", preview.images[index]))
               }
@@ -1592,6 +1601,22 @@ fun ComposeView(
       }
     }
     return sent
+  }
+
+  // The `Live broadcast` entry: opens the encrypted live pre-start settings for the current chat.
+  LaunchedEffect(attachmentOption.value) {
+    if (attachmentOption.value != AttachmentOption.LiveBroadcast) return@LaunchedEffect
+    attachmentOption.value = null
+    val info = chat.chatInfo
+    val kind = when (info) {
+      is ChatInfo.Direct -> "direct"
+      is ChatInfo.Group -> if (info.groupInfo.groupProfile?.isChannel == true) "channel" else "group"
+      else -> "chat"
+    }
+    val targetId = info.id
+    ModalManager.fullscreen.showCustomModal { close ->
+      LiveBroadcastView(targetKind = kind, targetId = targetId, close = close)
+    }
   }
 
   // The `Schedule` entry in the attachment panel. The platform pickers deliberately do not consume
@@ -2827,6 +2852,7 @@ fun ComposeView(
   popopxPendingMediaPreview.value?.let { (pendingItems, pendingText) ->
     PopopxMediaPreviewDialog(
       initialItems = pendingItems,
+      channelPublish = (chat.chatInfo as? ChatInfo.Group)?.groupInfo?.groupProfile?.isChannel == true,
       onCancel = { popopxPendingMediaPreview.value = null },
       onSend = { chosen ->
         popopxPendingMediaPreview.value = null

@@ -38,6 +38,12 @@ actual fun ChooseAttachmentButtons(
     attachmentOption.value = AttachmentOption.File
     hide()
   }
+  if (!popopxMeshtastic) {
+    ActionButton(Modifier.fillMaxWidth(1f), null, stringResource(MR.strings.popopx_live_entry), icon = painterResource(MR.images.ic_videocam_filled)) {
+      attachmentOption.value = AttachmentOption.LiveBroadcast
+      hide()
+    }
+  }
   // Same filter as the iOS panel: the schedule receipt has one destination only.
   if (directChat && sendMsgEnabled && !popopxMeshtastic) {
     ActionButton(Modifier.fillMaxWidth(1f), null, stringResource(MR.strings.schedule_action), icon = painterResource(MR.images.ic_calendar)) {

@@ -4,6 +4,8 @@ import android.net.Uri
 import com.google.android.exoplayer2.C
 import com.google.android.exoplayer2.upstream.BaseDataSource
 import com.google.android.exoplayer2.upstream.DataSource
+import chat.popopx.common.commerce.ComputePointLedger
+import chat.popopx.common.media.pipeline.PopopxEncryptedVideoCache
 import com.google.android.exoplayer2.upstream.DataSpec
 import java.io.IOException
 
@@ -44,7 +46,18 @@ class PopopxShardDataSource : BaseDataSource(/* isNetwork = */ true) {
     val video = PopopxChannelsCatalog.video(videoId) ?: throw IOException("video not in the verified catalog")
     val shard = video.shards.getOrNull(index) ?: throw IOException("shard index out of range")
     val key = PopopxChannelsCatalog.nodeKey() ?: throw IOException("no pinned channel key")
-    when (val verdict = PopopxShardPipeline.fetchAndOpen(video, shard, key)) {
+    val contentKey = PopopxChannelVideoAccess.resolveContentKey(video, ComputePointLedger.shared)
+      ?: throw IOException("shard refused: ${PopopxShardRefusal.KEY}")
+    val cache = PopopxEncryptedVideoCache.shared()
+    when (
+      val verdict = PopopxShardPipeline.fetchAndOpen(
+        video,
+        shard,
+        key,
+        contentKeyOverride = contentKey,
+        cache = cache,
+      )
+    ) {
       is PopopxShardVerdict.Refused -> throw IOException("shard refused: ${verdict.reason}")
       is PopopxShardVerdict.Opened -> {
         if (dataSpec.position > verdict.plaintext.size) throw IOException("shard position out of range")

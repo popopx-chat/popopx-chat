@@ -5,6 +5,7 @@ import chat.popopx.common.crypto.aesGcmOpen
 import chat.popopx.common.crypto.base64UrlDecode
 import chat.popopx.common.crypto.ed25519Verify
 import chat.popopx.common.crypto.sha256Hex
+import chat.popopx.common.media.pipeline.PopopxEncryptedVideoCache
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -47,6 +48,7 @@ object PopopxShardPipeline {
     shard: PopopxChannelShard,
     ciphertext: ByteArray,
     nodeKey: ByteArray,
+    contentKeyOverride: ByteArray? = null,
   ): PopopxShardVerdict {
     if (ciphertext.isEmpty() || ciphertext.size.toLong() != shard.bytes) {
       return PopopxShardVerdict.Refused(PopopxShardRefusal.SIZE)
@@ -59,8 +61,10 @@ object PopopxShardPipeline {
     if (!ed25519Verify(nodeKey, PopopxChannelsWire.canonicalShardBody(shard), signature)) {
       return PopopxShardVerdict.Refused(PopopxShardRefusal.SIGNATURE)
     }
-    val key = PopopxChannelsWire.contentKeyBytes(video)
-      ?: return PopopxShardVerdict.Refused(PopopxShardRefusal.KEY)
+    val key = when {
+      contentKeyOverride != null -> contentKeyOverride.takeIf { it.size == 32 }
+      else -> PopopxChannelsWire.contentKeyBytes(video)
+    } ?: return PopopxShardVerdict.Refused(PopopxShardRefusal.KEY)
     val nonce = base64UrlDecode(shard.iv)
     if (nonce == null || nonce.size != AEAD_NONCE_BYTES) {
       return PopopxShardVerdict.Refused(PopopxShardRefusal.DECRYPT)
@@ -117,8 +121,22 @@ object PopopxShardPipeline {
   }
 
   /** Fetch + verify + decrypt one shard, the whole per-shard path a player needs. */
-  fun fetchAndOpen(video: PopopxChannelVideo, shard: PopopxChannelShard, nodeKey: ByteArray): PopopxShardVerdict {
+  fun fetchAndOpen(
+    video: PopopxChannelVideo,
+    shard: PopopxChannelShard,
+    nodeKey: ByteArray,
+    contentKeyOverride: ByteArray? = null,
+    cache: PopopxEncryptedVideoCache? = null,
+  ): PopopxShardVerdict {
+    val cacheKey = cache?.let { PopopxEncryptedVideoCache.shardKey(video.id, shard) }
+    if (cache != null && cacheKey != null) {
+      cache.get(cacheKey)?.let { return PopopxShardVerdict.Opened(it) }
+    }
     val ciphertext = fetch(shard.url, shard.bytes) ?: return PopopxShardVerdict.Refused(PopopxShardRefusal.SIZE)
-    return open(video, shard, ciphertext, nodeKey)
+    val verdict = open(video, shard, ciphertext, nodeKey, contentKeyOverride)
+    if (verdict is PopopxShardVerdict.Opened && cache != null && cacheKey != null) {
+      cache.put(cacheKey, verdict.plaintext)
+    }
+    return verdict
   }
 }

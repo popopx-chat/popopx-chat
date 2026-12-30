@@ -74,8 +74,16 @@ data class PopopxChannelVideo(
   val sha256: String,
   /** Unpadded base64url Ed25519 signature over that same body. */
   val signature: String,
+  /** Publisher loop policy; true means the channel player repeats by default. */
+  val isLooping: Boolean = true,
+  /** Compute points required before encrypted playback; 0 is free. */
+  val requiredPoints: Int = 0,
+  /** "public" or "paid" content access policy. */
+  val accessPolicy: String = if (requiredPoints > 0) "paid" else "public",
 ) {
   val locked: Boolean get() = contentKey.isEmpty()
+
+  val isPaid: Boolean get() = requiredPoints > 0 || accessPolicy == PopopxChannelVideoAccess.ACCESS_PAID
 
   internal fun stringField(key: String): String? = when (key) {
     "contentKey" -> contentKey
@@ -366,6 +374,23 @@ object PopopxChannelsWire {
     val sha256 = video.strictText("sha256") ?: return null
     val signature = video.strictText("signature") ?: return null
     if (sha256.length != 64 || signature.isEmpty()) return null
+    val isLooping = when (val value = video["isLooping"]) {
+      null -> true
+      is JsonPrimitive -> if (value.isString) return null else value.content.toBooleanStrictOrNull() ?: return null
+      else -> return null
+    }
+    val requiredPoints = when (val value = video["requiredPoints"]) {
+      null -> 0
+      is JsonPrimitive -> if (value.isString) return null else value.content.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+      else -> return null
+    }
+    val accessPolicy = when (val value = video["accessPolicy"]) {
+      null -> if (requiredPoints > 0) PopopxChannelVideoAccess.ACCESS_PAID else PopopxChannelVideoAccess.ACCESS_PUBLIC
+      is JsonPrimitive -> if (!value.isString) return null else value.content.also {
+        if (it != PopopxChannelVideoAccess.ACCESS_PUBLIC && it != PopopxChannelVideoAccess.ACCESS_PAID) return null
+      }
+      else -> return null
+    }
 
     val rawShards = video["shards"] as? JsonArray ?: return null
     if (rawShards.isEmpty() || rawShards.size > MAXIMUM_SHARDS_PER_VIDEO) return null
@@ -386,7 +411,7 @@ object PopopxChannelsWire {
       if (!isUnpaddedBase64URL(iv) || base64UrlDecode(iv)?.size != AEAD_NONCE_BYTES) return null
       shards.add(PopopxChannelShard(index, url, bytes, iv, shardSha, shardSig))
     }
-    return PopopxChannelVideo(id, title, creator, timestamp, durationSeconds, contentKey, shards, sha256, signature)
+    return PopopxChannelVideo(id, title, creator, timestamp, durationSeconds, contentKey, shards, sha256, signature, isLooping, requiredPoints, accessPolicy)
   }
 
   internal fun encodeVideo(video: PopopxChannelVideo): JsonObject {
@@ -399,6 +424,13 @@ object PopopxChannelsWire {
     row["contentKey"] = JsonPrimitive(video.contentKey)
     row["sha256"] = JsonPrimitive(video.sha256)
     row["signature"] = JsonPrimitive(video.signature)
+    row["isLooping"] = JsonPrimitive(video.isLooping)
+    row["requiredPoints"] = JsonPrimitive(video.requiredPoints)
+    row["accessPolicy"] = JsonPrimitive(
+      if (video.accessPolicy.isBlank()) {
+        if (video.requiredPoints > 0) PopopxChannelVideoAccess.ACCESS_PAID else PopopxChannelVideoAccess.ACCESS_PUBLIC
+      } else video.accessPolicy,
+    )
     row["shards"] = JsonArray(video.shards.map { shard ->
       val shardRow = LinkedHashMap<String, JsonElement>()
       shardRow["index"] = JsonPrimitive(shard.index)
