@@ -1179,6 +1179,12 @@ final class PopopxAIEventPipelineIsolationTests: XCTestCase {
 
     /// A two-second blocking turn; every main-actor hop during it must stay under 50 ms.
     func testTwoSecondEngineNeverBlocksTheMainActor() async throws {
+        // Hosted XCTest starts this suite shortly after launching the app, while
+        // the main thread is still draining startup work. Let that tail settle
+        // and prime MainActor before the generator and heartbeat window start.
+        try await Task.sleep(nanoseconds: 500_000_000)
+        await MainActor.run {}
+        await MainActor.run {}
         let staged = PopopxIsolationLog()
         let calls = PopopxIsolationLog()
         let coordinator = await makeCoordinator(
