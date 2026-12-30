@@ -1,9 +1,11 @@
 import AVFoundation
 import ImageIO
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import XCTest
 @testable import POPOPX
+@testable import POPOPXChat
 
 final class PopopxMediaPreSendEditTests: XCTestCase {
 
@@ -173,6 +175,20 @@ final class PopopxMediaPreSendEditTests: XCTestCase {
         ])
         XCTAssertEqual(merged.count, 2)
         XCTAssertTrue(merged.contains { $0.minX <= 0.8 && $0.maxX >= 0.98 })
+    }
+
+    // Vision returns the glyph box, not the badge. A real badge is a pill drawn around the glyphs, and the
+    // fixture measured on device overhangs the glyphs by ~55% of the text width on the trailing side, which
+    // left a dark sliver of the mark behind after "removal".
+    func testExpandedMarkRectCoversTheBadgePillAroundTheGlyphs() {
+        // On a 400x300 badge: pill x 250...390, y 220...280; glyphs x 265...345.
+        let pill = CGRect(x: 250 / 400.0, y: 220 / 300.0, width: 140 / 400.0, height: 60 / 300.0)
+        let glyphs = CGRect(x: 265 / 400.0, y: 232 / 300.0, width: 80 / 400.0, height: 36 / 300.0)
+        let expanded = PopopxAIMarkDetector.expandedMarkRect(glyphs)
+        XCTAssertLessThanOrEqual(expanded.minX, pill.minX, "Badge still visible on the left")
+        XCTAssertGreaterThanOrEqual(expanded.maxX, pill.maxX, "Badge still visible on the right")
+        XCTAssertLessThanOrEqual(expanded.minY, pill.minY, "Badge still visible on top")
+        XCTAssertGreaterThanOrEqual(expanded.maxY, pill.maxY, "Badge still visible on the bottom")
     }
 
     func testAIMarkRemovalReplacesMarkedRegionWithAdjacentPixels() throws {
@@ -804,6 +820,136 @@ final class PopopxMediaPreSendEditTests: XCTestCase {
                 tempFilesDirectory: missingDirectory
             ).isEmpty
         )
+    }
+
+    // MARK: - Image editor: tool row reachability
+
+    // The tool row used to be a horizontal ScrollView sharing its line with Full Image and Done, which
+    // clipped "Mosaic" and "AI Mark" off-screen on a 393pt iPhone with no way to scroll them into view.
+    @MainActor
+    func testImageEditorToolRowHidesNothingBehindScrolling() throws {
+        let image = makePatternImage(size: CGSize(width: 120, height: 90))
+        let item = PopopxMediaPreviewItem(
+            picked: PopopxPickedMedia(content: .simpleImage(image: image), isLivePhoto: false)
+        )
+        let windowScene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+            "No window scene is available to host the editor"
+        )
+        for width in [393.0, 320.0] {
+            let host = UIHostingController(
+                rootView: AnyView(
+                    MediaLightweightEditorView(
+                        item: item,
+                        fullImage: .constant(false),
+                        onCancel: {},
+                        onDone: { _ in }
+                    )
+                    .frame(width: width, height: 852)
+                )
+            )
+            let window = UIWindow(windowScene: windowScene)
+            window.overrideUserInterfaceStyle = .dark
+            window.rootViewController = host
+            window.frame = CGRect(x: 0, y: 0, width: width, height: 852)
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            host.view.layoutIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            XCTAssertGreaterThan(host.view.subviews.count, 0, "The editor produced no view tree to inspect")
+            XCTAssertTrue(
+                scrollViews(in: host.view).isEmpty,
+                "Tools must be laid out flat; a scroll view at width \(width)pt can hide tools"
+            )
+        }
+    }
+
+    // Positive control for the assertion above: the same traversal must see a scroll view when one exists,
+    // otherwise "no scroll views" would just mean the tree was never built.
+    @MainActor
+    func testScrollViewTraversalSeesAScrollableView() throws {
+        let windowScene = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        )
+        let host = UIHostingController(
+            rootView: AnyView(
+                ScrollView(.horizontal) {
+                    ForEach(0..<5, id: \.self) { _ in
+                        Color.red.frame(width: 80, height: 80)
+                    }
+                }
+            )
+        )
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = host
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 200)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        host.view.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertFalse(scrollViews(in: host.view).isEmpty, "Traversal cannot see a UIScrollView it should find")
+    }
+
+    @MainActor
+    func testEveryLocalizedToolLabelFitsItsColumn() throws {
+        // Mirrors bottomBar: 14pt horizontal padding, 4pt gaps across the five tools plus Done. The Done
+        // pill is fixedSize, so each locale must be measured with its own string — the tool columns are
+        // whatever is left over.
+        let narrowestWidth: CGFloat = 320
+        let doneFont = UIFont.systemFont(ofSize: 14, weight: .bold)
+        let smallestFont = UIFont.systemFont(ofSize: 10 * 0.7, weight: .medium)
+        let bundles = localisationBundles()
+        XCTAssertFalse(bundles.isEmpty, "No .lproj bundles in the app to measure tool labels against")
+        for bundle in bundles {
+            let locale = bundle.localizations.first ?? bundle.bundlePath
+            let doneLabel = bundle.localizedString(forKey: "Done", value: "Done", table: nil)
+            let doneWidth = ceil(
+                (doneLabel as NSString).size(withAttributes: [.font: doneFont]).width + 24
+            )
+            let column = (narrowestWidth - 28 - 4 * 5 - doneWidth) / 5
+            XCTAssertGreaterThan(column, 24, "\(locale): the Done pill (\"\(doneLabel)\") leaves no room for the tool columns")
+            for tool in PopopxImageEditTool.allCases {
+                let label = bundle.localizedString(forKey: tool.labelKey, value: tool.labelKey, table: nil)
+                let rect = (label as NSString).boundingRect(
+                    with: CGSize(width: column, height: 400),
+                    options: [.usesLineFragmentOrigin],
+                    attributes: [.font: smallestFont],
+                    context: nil
+                )
+                let lines = ceil(rect.height / smallestFont.lineHeight)
+                XCTAssertLessThanOrEqual(
+                    lines, 2,
+                    "\"\(label)\" (\(tool.rawValue), \(locale)) needs \(Int(lines)) lines in a \(Int(column))pt column"
+                )
+            }
+        }
+    }
+
+    private func localisationBundles() -> [Bundle] {
+        let contents = try? FileManager.default.contentsOfDirectory(
+            at: Bundle.main.bundleURL,
+            includingPropertiesForKeys: nil
+        )
+        return (contents ?? [])
+            .filter { $0.pathExtension == "lproj" }
+            .compactMap { Bundle(url: $0) }
+    }
+
+    private func scrollViews(in view: UIView) -> [UIScrollView] {
+        var found: [UIScrollView] = []
+        if let scroller = view as? UIScrollView {
+            found.append(scroller)
+        }
+        for subview in view.subviews {
+            found.append(contentsOf: scrollViews(in: subview))
+        }
+        return found
     }
 
     // MARK: - Fixtures & assertions

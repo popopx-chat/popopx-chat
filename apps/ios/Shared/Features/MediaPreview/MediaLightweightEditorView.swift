@@ -33,7 +33,6 @@ struct MediaLightweightEditorView: View {
             } else {
                 PopopxImageLightweightEditor(
                     item: item,
-                    fullImage: $fullImage,
                     onCancel: onCancel,
                     onDone: onDone
                 )
@@ -45,7 +44,7 @@ struct MediaLightweightEditorView: View {
 
 // MARK: - Image editor
 
-private enum PopopxImageEditTool: String, CaseIterable, Identifiable {
+enum PopopxImageEditTool: String, CaseIterable, Identifiable {
     case brush, text, crop, mosaic, aiMark
 
     var id: String { rawValue }
@@ -80,7 +79,6 @@ private enum PopopxAIMarkScanState: Equatable {
 
 private struct PopopxImageLightweightEditor: View {
     let item: PopopxMediaPreviewItem
-    @Binding var fullImage: Bool
     let onCancel: () -> Void
     let onDone: (PopopxMediaEditResult) -> Void
 
@@ -267,39 +265,24 @@ private struct PopopxImageLightweightEditor: View {
     private var bottomBar: some View {
         VStack(spacing: 8) {
             toolOptionsTray
-            HStack(spacing: 10) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 16) {
-                        ForEach(PopopxImageEditTool.allCases) { candidate in
-                            toolButton(candidate)
-                        }
-                    }
+            HStack(spacing: 4) {
+                ForEach(PopopxImageEditTool.allCases) { candidate in
+                    toolButton(candidate)
                 }
-                Spacer(minLength: 2)
-                Button {
-                    fullImage.toggle()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: fullImage ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(fullImage ? PopopxPalette.success : .white.opacity(0.75))
-                        Text("Full Image")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                }
-                .accessibilityIdentifier("popopx.mediaEditor.fullImageToggle")
-
                 Button(action: finishEditing) {
                     Text("Done")
                         .font(.system(size: 14, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .foregroundStyle(PopopxPalette.onSuccess)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 12)
                         .padding(.vertical, 9)
                         .background(PopopxPalette.success, in: Capsule())
+                        // The pill keeps its natural width; the five tool columns absorb the squeeze instead.
+                        .fixedSize(horizontal: true, vertical: false)
                 }
+                .buttonStyle(.plain)
+                .layoutPriority(1)
                 .accessibilityIdentifier("popopx.mediaEditor.done")
             }
             .padding(.horizontal, 14)
@@ -319,14 +302,20 @@ private struct PopopxImageLightweightEditor: View {
                 removeAIMark()
             }
         } label: {
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
                 Image(systemName: candidate.symbol)
                     .font(.system(size: 18, weight: .semibold))
+                // Two lines are reserved so a long localized label never pushes the icons out of alignment.
                 Text(NSLocalizedString(candidate.labelKey, comment: "media editor"))
                     .font(.system(size: 10, weight: .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .top)
             }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
             .foregroundStyle(tool == candidate ? PopopxPalette.success : .white.opacity(0.82))
-            .frame(minWidth: 44)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("popopx.mediaEditor.tool.\(candidate.rawValue)")

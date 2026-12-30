@@ -197,8 +197,11 @@ enum PopopxAIMarkDetector {
         let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
         let standardized = rect.standardized.intersection(unit)
         guard !standardized.isNull, standardized.width > 0, standardized.height > 0 else { return .zero }
-        let padX = max(0.024, standardized.width * 0.50)
-        let padY = max(0.020, standardized.height * 0.70)
+        // Vision reports the glyph box, but a badge is a pill drawn around it with its own padding, and
+        // measured badges overhang the glyphs by more than half the text width. Under-expanding leaves a
+        // dark sliver of the mark behind, which defeats the point of the tool.
+        let padX = max(0.030, standardized.width * 0.75)
+        let padY = max(0.024, standardized.height * 0.90)
         return standardized.insetBy(dx: -padX, dy: -padY).intersection(unit)
     }
 
