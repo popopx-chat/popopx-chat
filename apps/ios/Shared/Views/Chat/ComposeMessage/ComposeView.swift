@@ -379,6 +379,33 @@ struct ComposeState {
     }
 }
 
+/// Draft-cache transitions for the composer. Keeping them in one place makes the two rules
+/// testable without mounting a `ComposeView`: what gets cached is the committed body, and a
+/// successful send clears the cached draft for this chat atomically with clearing the composer.
+enum PopopxComposerDraftCache {
+    static func save(_ state: ComposeState, chatKey: String?, into model: ChatModel) {
+        guard let chatKey else { return }
+        model.draft = state
+        model.draftChatId = chatKey
+    }
+
+    static func clear(chatKey: String?, in model: ChatModel) {
+        guard let chatKey, model.draftChatId == chatKey else { return }
+        model.draft = nil
+        model.draftChatId = nil
+    }
+
+    static func draft(chatKey: String?, in model: ChatModel) -> ComposeState? {
+        guard let chatKey, model.draftChatId == chatKey else { return nil }
+        return model.draft
+    }
+
+    static func restore(chatKey: String?, forwarding: Bool, from model: ChatModel) -> ComposeState? {
+        guard !forwarding else { return nil }
+        return draft(chatKey: chatKey, in: model)
+    }
+}
+
 // Spec: spec/client/compose.md#chatItemPreview
 func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
     switch chatItem.content.msgContent {
@@ -1769,7 +1796,10 @@ struct ComposeView: View {
         switch send.dispatch {
         case let .routeViaMesh(message):
             guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
-            Task { await PopopxOptimisticOutbound.send(message) }
+            Task {
+                await PopopxOptimisticOutbound.send(message)
+                await MainActor.run { clearCurrentDraft() }
+            }
         case .hostShouldSend:
             guard PopopxMembershipGate.shared.allows(.sendMessage) else { return }
             popopxTTLSeconds = nil
@@ -2212,6 +2242,7 @@ struct ComposeView: View {
     ///    leaving a tier set would make the next ordinary message be mislabelled as top-secret, and that is worse than the other way round.
     private func popopxAfterSecureSend() {
         composeState.message = ""
+        clearCurrentDraft()
         resetLinkPreview()
         popopxSecureTTLSeconds = nil
         popopxTTLSeconds = nil
@@ -3066,11 +3097,15 @@ struct ComposeView: View {
         }
         await MainActor.run {
             let wasForwarding = composeState.forwarding
+            let forwardingDraft: ComposeState? = wasForwarding
+                ? PopopxComposerDraftCache.draft(
+                    chatKey: draftChatId(chat.chatInfo.id, chat.chatInfo.groupChatScope()),
+                    in: chatModel
+                )
+                : nil
             clearState(live: live)
-            if wasForwarding,
-               chatModel.draftChatId == draftChatId(chat.chatInfo.id, chat.chatInfo.groupChatScope()),
-               let draft = chatModel.draft {
-                composeState = draft
+            if let forwardingDraft {
+                composeState = forwardingDraft
             }
         }
         return sent
@@ -3457,6 +3492,7 @@ struct ComposeView: View {
         if live {
             composeState.inProgress = false
         } else {
+            clearCurrentDraft()
             composeState = ComposeState()
             resetLinkPreview()
         }
@@ -3474,16 +3510,19 @@ struct ComposeView: View {
 
     // Spec: spec/client/compose.md#saveCurrentDraft
     private func saveCurrentDraft() {
-        chatModel.draft = composeState
-        chatModel.draftChatId = draftChatId(chat.id, chat.chatInfo.groupChatScope())
+        PopopxComposerDraftCache.save(
+            composeState,
+            chatKey: draftChatId(chat.id, chat.chatInfo.groupChatScope()),
+            into: chatModel
+        )
     }
 
     // Spec: spec/client/compose.md#clearCurrentDraft
     private func clearCurrentDraft() {
-        if chatModel.draftChatId == draftChatId(chat.id, chat.chatInfo.groupChatScope()) {
-            chatModel.draft = nil
-            chatModel.draftChatId = nil
-        }
+        PopopxComposerDraftCache.clear(
+            chatKey: draftChatId(chat.id, chat.chatInfo.groupChatScope()),
+            in: chatModel
+        )
     }
 
     // Spec: spec/client/compose.md#showLinkPreview

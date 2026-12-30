@@ -1061,8 +1061,11 @@ struct ChatView: View {
             }
             updateAvailableContent()
         }
-        if chatModel.draftChatId == draftChatId(cInfo.id, cInfo.groupChatScope()) && !composeState.forwarding,
-           let draft = chatModel.draft {
+        if let draft = PopopxComposerDraftCache.restore(
+            chatKey: draftChatId(cInfo.id, cInfo.groupChatScope()),
+            forwarding: composeState.forwarding,
+            from: chatModel
+        ) {
             composeState = draft
         }
         if chat.chatStats.unreadChat {

@@ -669,6 +669,10 @@ final class PopopxHardwareNodeManager: ObservableObject {
     // MARK: - Provisioning (one-tap PPV1, sealed)
 
     private static let fallbackScanTimeout: TimeInterval = 8
+    /// A cached peripheral identifier goes stale after a device reset or BLE address rotation. A
+    /// reconnect must not sit on the full 12 s direct-connect timeout before scanning; the fallback
+    /// scan can rediscover the node and switch addresses within a few seconds.
+    static let reconnectDirectConnectTimeout: TimeInterval = 3.5
 
     static func liveActiveRelayConfig() async -> PopopxHardwareActiveRelayConfig {
         var smp: [String] = []
@@ -1121,8 +1125,14 @@ final class PopopxHardwareNodeManager: ObservableObject {
     ) async throws {
         lastScanTelemetry = nil
         let directStart = DispatchTime.now().uptimeNanoseconds
+        let directTimeout: TimeInterval
+        if phase == .reconnect, preferredPeripheralID != nil {
+            directTimeout = min(timeout, Self.reconnectDirectConnectTimeout)
+        } else {
+            directTimeout = timeout
+        }
         do {
-            try await link.connect(preferredPeripheralID: preferredPeripheralID, timeout: timeout)
+            try await link.connect(preferredPeripheralID: preferredPeripheralID, timeout: directTimeout)
             let filtered = link.lastScanReport?.filteredNonHardwareCount ?? 0
             recordScanTelemetry(phase: phase, startedAt: directStart, filtered: filtered)
             refreshPeripheralIdentifier(nodeID: nodeID, identifier: link.peripheralIdentifier)

@@ -68,7 +68,12 @@ struct NativeTextEditor: UIViewRepresentable {
             field.isUpdatingFromSwiftUI = false
             field.reconcileSelectionAfterSwiftUIUpdate()
         }
-        if field.markedTextRange == nil && field.text != text {
+        let committed = PopopxComposerMarkedText.committedText(
+            field.text ?? "",
+            markedRange: PopopxComposerMarkedText.markedRange(in: field)
+        )
+        if field.text != text && (field.markedTextRange == nil || committed != text) {
+            if field.markedTextRange != nil { field.unmarkText() }
             field.text = text
             field.textAlignment = alignment(text)
             field.updateFont()
@@ -242,34 +247,40 @@ class CustomUITextField: UITextView, UITextViewDelegate {
     }
 
     func textViewDidChange(_ textView: UITextView) {
+        guard !isUpdatingFromSwiftUI else { return }
         placeholderLabel.isHidden = !text.isEmpty
-        if textView.markedTextRange == nil {
-            var images: [UploadContent] = []
-            var rangeDiff = 0
-            let newAttributedText = NSMutableAttributedString(attributedString: textView.attributedText)
-            textView.attributedText.enumerateAttribute(
-                NSAttributedString.Key.attachment,
-                in: NSRange(location: 0, length: textView.attributedText.length),
-                options: [],
-                using: { value, range, _ in
-                    if let attachment = (value as? NSTextAttachment)?.fileWrapper?.regularFileContents {
-                        do {
-                            images.append(.animatedImage(image: try UIImage(gifData: attachment)))
-                        } catch {
-                            if let img = (value as? NSTextAttachment)?.image {
-                                images.append(.simpleImage(image: img))
-                            }
-                        }
-                        newAttributedText.replaceCharacters(in: NSMakeRange(range.location - rangeDiff, range.length), with: "")
-                        rangeDiff += range.length
-                    }
-                }
-            )
-            if textView.attributedText != newAttributedText {
-                textView.attributedText = newAttributedText
+        if let markedRange = PopopxComposerMarkedText.markedRange(in: textView) {
+            let committed = PopopxComposerMarkedText.committedText(textView.text ?? "", markedRange: markedRange)
+            if let parent, parent.text != committed {
+                onTextChanged(committed, [])
             }
-            onTextChanged(textView.text, images)
+            return
         }
+        var images: [UploadContent] = []
+        var rangeDiff = 0
+        let newAttributedText = NSMutableAttributedString(attributedString: textView.attributedText)
+        textView.attributedText.enumerateAttribute(
+            NSAttributedString.Key.attachment,
+            in: NSRange(location: 0, length: textView.attributedText.length),
+            options: [],
+            using: { value, range, _ in
+                if let attachment = (value as? NSTextAttachment)?.fileWrapper?.regularFileContents {
+                    do {
+                        images.append(.animatedImage(image: try UIImage(gifData: attachment)))
+                    } catch {
+                        if let img = (value as? NSTextAttachment)?.image {
+                            images.append(.simpleImage(image: img))
+                        }
+                    }
+                    newAttributedText.replaceCharacters(in: NSMakeRange(range.location - rangeDiff, range.length), with: "")
+                    rangeDiff += range.length
+                }
+            }
+        )
+        if textView.attributedText != newAttributedText {
+            textView.attributedText = newAttributedText
+        }
+        onTextChanged(textView.text, images)
     }
     
     func textViewDidBeginEditing(_ textView: UITextView) {
@@ -286,6 +297,24 @@ class CustomUITextField: UITextView, UITextViewDelegate {
         updateSelectedRange(textView)
     }
     
+    @discardableResult
+    override func resignFirstResponder() -> Bool {
+        if let markedRange = PopopxComposerMarkedText.markedRange(in: self) {
+            let committed = PopopxComposerMarkedText.committedText(text ?? "", markedRange: markedRange)
+            let wasUpdating = isUpdatingFromSwiftUI
+            isUpdatingFromSwiftUI = true
+            unmarkText()
+            if text != committed { text = committed }
+            isUpdatingFromSwiftUI = wasUpdating
+            updateHeight()
+            placeholderLabel.isHidden = !committed.isEmpty
+            if !wasUpdating, let parent, parent.text != committed {
+                onTextChanged(committed, [])
+            }
+        }
+        return super.resignFirstResponder()
+    }
+
     private func updateSelectedRange(_ textView: UITextView) {
         // UIKit delivers selection callbacks from inside SwiftUI's own update/layout pass too
         // (programmatic text or caret assignment), where writing the binding synchronously is

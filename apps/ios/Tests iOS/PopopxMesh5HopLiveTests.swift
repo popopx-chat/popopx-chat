@@ -115,13 +115,14 @@ final class PopopxMesh5HopLiveTests: XCTestCase {
     }
 
     /// Group / channel chats still mount the legacy composer: `SendMessageView` → `NativeTextEditor`
-    /// is a plain `UITextView` (`CustomUITextField`) with no accessibility id, so it only appears in
-    /// `app.textViews`. The identified `popopx.inputBar.textField` belongs to `PopopxInputBar`, which
-    /// mounts only for active 1:1 chats (`popopxBarEligible`).
+    /// is a plain `UITextView` (`CustomUITextField`) with no accessibility id. The identified
+    /// `popopx.inputBar.textField` (now also a `UITextView`) belongs to `PopopxInputBar`, which mounts
+    /// only for active 1:1 chats (`popopxBarEligible`).
     private func legacyComposerTextView() -> XCUIElement? {
         let h = app.windows.firstMatch.frame.height
         return app.textViews.allElementsBoundByIndex.first { el in
-            onScreen(el) && el.frame.width > 60 && el.frame.height >= 16 && el.frame.midY > h * 0.55
+            el.identifier != "popopx.inputBar.textField"
+                && onScreen(el) && el.frame.width > 60 && el.frame.height >= 16 && el.frame.midY > h * 0.55
         }
     }
 

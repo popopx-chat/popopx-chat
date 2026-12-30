@@ -684,6 +684,7 @@ private final class FakeHardwareNodeLink: PopopxHardwareBLELink {
     private var scanCountStorage = 0
     private var scanKnownIdentifiersStorage: [Set<String>] = []
     private var connectAttemptsStorage: [String] = []
+    private var connectTimeoutsStorage: [TimeInterval] = []
     private var lastScanReportStorage: PopopxHardwareScanReport?
 
     init(node: FakeHardwareNode, plan: FakeHardwareNodeLinkPlan) {
@@ -739,6 +740,12 @@ private final class FakeHardwareNodeLink: PopopxHardwareBLELink {
         return connectAttemptsStorage
     }
 
+    var connectTimeouts: [TimeInterval] {
+        lock.lock()
+        defer { lock.unlock() }
+        return connectTimeoutsStorage
+    }
+
     var lastScanReport: PopopxHardwareScanReport? {
         lock.lock()
         defer { lock.unlock() }
@@ -750,6 +757,7 @@ private final class FakeHardwareNodeLink: PopopxHardwareBLELink {
         lock.withLock {
             connectCountStorage += 1
             connectAttemptsStorage.append(preferred ?? "<direct>")
+            connectTimeoutsStorage.append(timeout)
         }
         let delay = plan.connectDelayNanoseconds
         if delay > 0 {
@@ -1938,6 +1946,7 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         XCTAssertEqual(link.scanCount, 1)
         XCTAssertEqual(link.scanKnownIdentifiers, [Set([oldID])])
         XCTAssertEqual(link.connectAttempts, [oldID, strongID])
+        XCTAssertEqual(link.connectTimeouts, [PopopxHardwareNodeManager.reconnectDirectConnectTimeout, 12])
         XCTAssertEqual(link.peripheralIdentifier, strongID)
         XCTAssertEqual(h.manager.connectionState, .connected(nodeID: "node-1"))
         XCTAssertEqual(h.manager.friend(forNodeID: "node-1")?.peripheralIdentifier, strongID)
@@ -1947,6 +1956,57 @@ final class PopopxHardwareNodeManagerTests: XCTestCase {
         XCTAssertEqual(messages.first?.envelope.body, "after reboot")
         let acks = await h.node.receivedAckIDs
         XCTAssertTrue(acks.isEmpty)
+    }
+
+    @MainActor
+    func testReconnectShortensCachedDirectTimeoutWhilePairKeepsFullTimeout() async throws {
+        let oldID = "11111111-1111-1111-1111-111111111111"
+        let newID = "33333333-3333-3333-3333-333333333333"
+        let plan = FakeHardwareNodeLinkPlan()
+        plan.directIdentifier = oldID
+        let h = try HardwareHarness(plan: plan)
+
+        _ = try await h.manager.pair(qr: h.qr, code: h.code)
+        let pairingLink = try XCTUnwrap(h.factory.lastLink)
+        XCTAssertEqual(pairingLink.connectTimeouts, [12])
+
+        pairingLink.emitDisconnected()
+        let droppedForRepair = await waitUntil { h.manager.connectionState == .disconnected }
+        XCTAssertTrue(droppedForRepair)
+
+        _ = try await h.manager.pair(qr: h.qr, code: h.code)
+        let repairLink = try XCTUnwrap(h.factory.lastLink)
+        XCTAssertTrue(repairLink !== pairingLink)
+        XCTAssertEqual(repairLink.connectAttempts, [oldID])
+        XCTAssertEqual(repairLink.connectTimeouts, [12], "pairing with a cached identifier keeps the full timeout")
+
+        repairLink.emitDisconnected()
+        let droppedForReconnect = await waitUntil { h.manager.connectionState == .disconnected }
+        XCTAssertTrue(droppedForReconnect)
+
+        plan.failPreferredIdentifiers = [oldID]
+        plan.scanResults = [
+            PopopxHardwareNearbyPeripheral(
+                identifier: newID,
+                name: "POPOPX-RELAY",
+                rssi: -40
+            )
+        ]
+        await h.node.setAutoAckBridged(false)
+        _ = try await h.manager.sendText(contactId: h.contactId, text: "fast reconnect")
+
+        let link = try XCTUnwrap(h.factory.lastLink)
+        XCTAssertTrue(link !== repairLink)
+        XCTAssertEqual(link.connectAttempts, [oldID, newID])
+        XCTAssertEqual(link.connectTimeouts, [3.5, 12])
+        XCTAssertEqual(link.scanCount, 1)
+        XCTAssertEqual(link.scanKnownIdentifiers, [Set([oldID])])
+        XCTAssertEqual(link.peripheralIdentifier, newID)
+        XCTAssertEqual(h.manager.friend(forNodeID: "node-1")?.peripheralIdentifier, newID)
+        XCTAssertEqual(decodeMeta(h.store.friendMeta)["node-1"]?.peripheralIdentifier, newID)
+        XCTAssertEqual(h.manager.connectionState, .connected(nodeID: "node-1"))
+        let messages = await h.node.bridgeMessages
+        XCTAssertEqual(messages.first?.envelope.body, "fast reconnect")
     }
 
     @MainActor

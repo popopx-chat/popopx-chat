@@ -956,10 +956,12 @@ final class PopopxChatRoomRegressionTests: XCTestCase {
         return app.buttons.allElementsBoundByIndex.first { inPreviewStrip($0) && $0.frame.height <= 80 }
     }
 
-    /// Probe for the legacy input bar: the UITextView near the bottom (`NativeTextEditor`) or its attachments button.
+    /// Probe for the legacy input bar: the unidentified UITextView near the bottom (`NativeTextEditor`) or its attachments button.
     private func legacyComposerProbe() -> String? {
         let h = app.windows.firstMatch.frame.height
-        if let tv = app.textViews.allElementsBoundByIndex.first(where: { onScreen($0) && $0.frame.midY > h * 0.6 }) {
+        if let tv = app.textViews.allElementsBoundByIndex.first(where: {
+            onScreen($0) && $0.identifier != "popopx.inputBar.textField" && $0.frame.midY > h * 0.6
+        }) {
             return "textView \(rect(tv.frame))"
         }
         for label in ["Attachements", "Attachments", "Attach"] where app.buttons[label].exists && onScreen(app.buttons[label]) {

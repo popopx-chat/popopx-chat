@@ -674,6 +674,247 @@ enum PopopxPlusAction: String, CaseIterable, Identifiable {
     }
 }
 
+// MARK: - Composer marked-text handling
+
+/// The composer's draft is the **committed** body only. While an IME composition is active, UIKit's
+/// `text` includes the temporary marked range; every read of the binding must strip it, so a send
+/// or a draft save never captures pinyin that has not been confirmed yet.
+enum PopopxComposerMarkedText {
+    static func markedRange(in textView: UITextView) -> NSRange? {
+        guard let marked = textView.markedTextRange else { return nil }
+        let start = textView.offset(from: textView.beginningOfDocument, to: marked.start)
+        let end = textView.offset(from: textView.beginningOfDocument, to: marked.end)
+        guard end >= start else { return nil }
+        return NSRange(location: start, length: end - start)
+    }
+
+    static func committedText(_ text: String, markedRange: NSRange?) -> String {
+        guard let markedRange,
+              markedRange.location != NSNotFound,
+              markedRange.length > 0 else { return text }
+        let ns = text as NSString
+        let (rawEnd, overflow) = markedRange.location.addingReportingOverflow(markedRange.length)
+        let start = max(0, min(markedRange.location, ns.length))
+        let end = max(start, min(overflow ? ns.length : rawEnd, ns.length))
+        guard start < end else { return text }
+        return ns.replacingCharacters(in: NSRange(location: start, length: end - start), with: "")
+    }
+}
+
+/// UIKit-backed composer field: the SwiftUI `TextField` binding carries the marked range too, and while
+/// marked it swallows an external clear; when focus then resigns the IME commits the pinyin back into the
+/// binding. Owning the `UITextView` lets us publish committed text only and drop marked composition when
+/// the binding clears externally or focus leaves.
+final class PopopxComposerUITextView: UITextView {
+    private let placeholderLabel = UILabel()
+    private var lastLayoutWidth: CGFloat = 0
+    var maxLines = 5
+    var isUpdatingFromSwiftUI = false
+
+    override init(frame: CGRect, textContainer: NSTextContainer?) {
+        super.init(frame: frame, textContainer: textContainer)
+        backgroundColor = .clear
+        isOpaque = false
+        isScrollEnabled = true
+        showsVerticalScrollIndicator = false
+        alwaysBounceVertical = false
+        textContainerInset = .zero
+        textContainer?.lineFragmentPadding = 0
+        font = UIFont.preferredFont(forTextStyle: .body)
+        adjustsFontForContentSizeCategory = true
+        autocapitalizationType = .sentences
+        returnKeyType = .send
+        accessibilityIdentifier = "popopx.inputBar.textField"
+        placeholderLabel.numberOfLines = 1
+        placeholderLabel.isAccessibilityElement = false
+        placeholderLabel.adjustsFontForContentSizeCategory = true
+        addSubview(placeholderLabel)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    var textValue: String { text ?? "" }
+
+    func applyColors(label: UIColor, hint: UIColor, tint: UIColor) {
+        textColor = label
+        tintColor = tint
+        placeholderLabel.textColor = hint
+    }
+
+    func setPlaceholder(_ value: String) {
+        placeholderLabel.text = value
+        placeholderLabel.font = font ?? UIFont.preferredFont(forTextStyle: .body)
+        accessibilityLabel = value
+        placeholderLabel.isHidden = !textValue.isEmpty
+        setNeedsLayout()
+    }
+
+    /// Mirrors the SwiftUI binding into the field; an external change (send clear, draft restore, emoji
+    /// tap) replaces any active marked composition instead of being swallowed by it.
+    func setTextFromBinding(_ value: String) {
+        replacingTextDiscardingMarked(value)
+    }
+
+    func discardMarkedComposition() {
+        guard let markedRange = PopopxComposerMarkedText.markedRange(in: self) else { return }
+        let committed = PopopxComposerMarkedText.committedText(textValue, markedRange: markedRange)
+        replacingTextDiscardingMarked(committed)
+    }
+
+    private func replacingTextDiscardingMarked(_ replacement: String) {
+        let wasUpdating = isUpdatingFromSwiftUI
+        isUpdatingFromSwiftUI = true
+        defer { isUpdatingFromSwiftUI = wasUpdating }
+        if markedTextRange != nil { unmarkText() }
+        if textValue != replacement { text = replacement }
+        let end = (replacement as NSString).length
+        if selectedRange != NSRange(location: end, length: 0) {
+            selectedRange = NSRange(location: end, length: 0)
+        }
+        refreshAfterTextMutation()
+    }
+
+    func refreshAfterTextMutation() {
+        placeholderLabel.isHidden = !textValue.isEmpty
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
+    }
+
+    func measuredHeight(forWidth width: CGFloat) -> CGFloat {
+        let lineHeight = (font ?? UIFont.preferredFont(forTextStyle: .body)).lineHeight
+        let maxHeight = ceil(lineHeight * CGFloat(max(1, maxLines)))
+        let fitting = sizeThatFits(CGSize(width: max(width, 1), height: CGFloat.greatestFiniteMagnitude)).height
+        return min(max(ceil(fitting), 1), maxHeight)
+    }
+
+    override var intrinsicContentSize: CGSize {
+        let lineHeight = ceil((font ?? UIFont.preferredFont(forTextStyle: .body)).lineHeight)
+        let width = bounds.width
+        return CGSize(width: UIView.noIntrinsicMetric, height: width > 0 ? measuredHeight(forWidth: width) : lineHeight)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let placeholderSize = placeholderLabel.sizeThatFits(CGSize(width: bounds.width, height: CGFloat.greatestFiniteMagnitude))
+        placeholderLabel.frame = CGRect(x: 0, y: 0, width: min(bounds.width, ceil(placeholderSize.width)), height: ceil(placeholderSize.height))
+        if lastLayoutWidth != bounds.width {
+            lastLayoutWidth = bounds.width
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    @discardableResult
+    override func resignFirstResponder() -> Bool {
+        discardMarkedComposition()
+        return super.resignFirstResponder()
+    }
+}
+
+private struct PopopxComposerTextEditor: UIViewRepresentable {
+    @Binding var text: String
+    let focus: FocusState<Bool>.Binding
+    let placeholder: String
+    let maxLines: Int
+    let colorScheme: ColorScheme
+    let onSubmit: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> PopopxComposerUITextView {
+        let field = PopopxComposerUITextView(frame: .zero, textContainer: nil)
+        field.delegate = context.coordinator
+        field.maxLines = maxLines
+        field.setTextFromBinding(text)
+        field.setPlaceholder(localizedPlaceholder)
+        field.applyColors(label: resolved(PopopxPalette.label), hint: resolved(PopopxPalette.labelHint), tint: resolved(PopopxPalette.brand))
+        return field
+    }
+
+    func updateUIView(_ field: PopopxComposerUITextView, context: Context) {
+        context.coordinator.parent = self
+        field.isUpdatingFromSwiftUI = true
+        defer { field.isUpdatingFromSwiftUI = false }
+
+        let committed = PopopxComposerMarkedText.committedText(
+            field.textValue,
+            markedRange: PopopxComposerMarkedText.markedRange(in: field)
+        )
+        let differs = field.textValue != text
+        if differs && (field.markedTextRange == nil || committed != text) {
+            field.setTextFromBinding(text)
+        }
+        field.maxLines = maxLines
+        field.setPlaceholder(localizedPlaceholder)
+        field.applyColors(label: resolved(PopopxPalette.label), hint: resolved(PopopxPalette.labelHint), tint: resolved(PopopxPalette.brand))
+
+        if focus.wrappedValue {
+            if !field.isFirstResponder { field.becomeFirstResponder() }
+        } else if field.isFirstResponder {
+            field.discardMarkedComposition()
+            field.resignFirstResponder()
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: PopopxComposerUITextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        return CGSize(width: width, height: uiView.measuredHeight(forWidth: width))
+    }
+
+    private var localizedPlaceholder: String {
+        NSLocalizedString(placeholder, comment: "composer placeholder")
+    }
+
+    private func resolved(_ color: Color) -> UIColor {
+        UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light))
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: PopopxComposerTextEditor
+
+        init(_ parent: PopopxComposerTextEditor) {
+            self.parent = parent
+        }
+
+        func textViewDidChange(_ textView: UITextView) {
+            guard let field = textView as? PopopxComposerUITextView else { return }
+            field.refreshAfterTextMutation()
+            guard !field.isUpdatingFromSwiftUI else { return }
+            let committed = PopopxComposerMarkedText.committedText(
+                field.textValue,
+                markedRange: PopopxComposerMarkedText.markedRange(in: field)
+            )
+            if parent.text != committed {
+                parent.text = committed
+            }
+        }
+
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            guard let field = textView as? PopopxComposerUITextView else { return }
+            if !field.isUpdatingFromSwiftUI && !parent.focus.wrappedValue {
+                parent.focus.wrappedValue = true
+            }
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) {
+            guard let field = textView as? PopopxComposerUITextView else { return }
+            if !field.isUpdatingFromSwiftUI && parent.focus.wrappedValue {
+                parent.focus.wrappedValue = false
+            }
+        }
+
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            guard text == "\n" else { return true }
+            if textView.markedTextRange != nil { return false }
+            parent.onSubmit()
+            return false
+        }
+    }
+}
+
 // MARK: - Input bar
 
 /// The conversation input bar on a frosted-glass base: voice key · self-growing text box · emoji · the "+" function panel (which contains view-once) · send key.
@@ -1005,18 +1246,15 @@ struct PopopxInputBar: View {
 
     private var composerField: some View {
         HStack(spacing: PopopxMetrics.space2XS) {
-            // `placeholder` is a `String` handed in by the host, so here it is explicitly looked up once as a key;
-            // the bare `String` overload of `TextField(_:text:axis:)` does not consult the table.
-            TextField(LocalizedStringKey(placeholder), text: $text, axis: .vertical)
-                .font(PopopxType.body)
-                .foregroundStyle(PopopxPalette.label)
-                .lineLimit(1...Self.maxComposerLines)
-                .focused(focus)
-                .submitLabel(.send)
-                .onSubmit(send)
-                .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget, alignment: .leading)
-                .accessibilityLabel(Text(LocalizedStringKey(placeholder)))
-                .accessibilityIdentifier("popopx.inputBar.textField")
+            PopopxComposerTextEditor(
+                text: $text,
+                focus: focus,
+                placeholder: placeholder,
+                maxLines: Self.maxComposerLines,
+                colorScheme: colorScheme,
+                onSubmit: send
+            )
+            .frame(maxWidth: .infinity, minHeight: PopopxMetrics.minHitTarget, alignment: .leading)
             if !text.isEmpty {
                 Button {
                     text = ""
