@@ -51,6 +51,20 @@ final class PopopxVoiceRecordingFlow {
         !cancelled && pressSeconds < tapMaxDuration
     }
 
+    /// `ChatModel.stopPreviousRecPlay` moves for two different reasons: a new capture points it at
+    /// the file it is about to record (to silence earlier playback), and any other audio source
+    /// claiming the session points it at something else. Only the second is another recorder taking
+    /// over, so only the second ends the take in progress; the capture's own assignment must not.
+    static func stopPreviousRecPlayEndsRecording(
+        url: URL?,
+        ownFileURL: URL?,
+        recording: Bool
+    ) -> Bool {
+        guard recording else { return false }
+        if let ownFileURL, url == ownFileURL { return false }
+        return true
+    }
+
     private(set) var phase: PopopxVoiceRecordingPhase = .idle
     private(set) var starting = false
 

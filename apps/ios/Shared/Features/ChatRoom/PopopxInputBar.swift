@@ -718,6 +718,11 @@ struct PopopxInputBar: View {
     /// (the gift card only holds in direct chats). Deliberately not built as "draw it, then show a hint when it is pressed": one cell fewer is just one entry point fewer,
     /// whereas a cell whose tap buys nothing but a "not possible here" is tricking the user into pressing it.
     private let plusActions: [PopopxPlusAction]
+    /// Live-message entry, present only while the host allows it (no live message yet, not editing
+    /// a reply, not in voice/media preview). It hangs off the send key's long-press menu when there
+    /// is a draft, and gets its own bolt key beside the mic while the draft is empty — the same
+    /// reach as the old chain. Never a context menu on the whole bar: that steals the mic's hold.
+    private let onLiveMessage: (() -> Void)?
     /// The assistant's read-only view of the thread, fed to `PopopxCopilotModel` in a task rather than in
     /// the view tree, because setting observed state while SwiftUI is computing a body is the one thing
     /// this file must not do.
@@ -726,6 +731,10 @@ struct PopopxInputBar: View {
     @State private var showsPlusPanel = false
     @State private var showsEmojiTray = false
     @State private var voicePressed = false
+    /// True for exactly as long as the mic's DragGesture is alive. SwiftUI resets it even when the
+    /// gesture is cancelled (a system alert taking the touch) instead of ending — the one way
+    /// `voicePressed` could otherwise stay true and swallow every later press.
+    @GestureState private var voiceGestureActive = false
     @State private var voiceCancelArmed = false
     /// Monotonic instant of the current press, so the release can tell a tap
     /// (keep recording under the control bar) from a hold (release sends).
@@ -758,6 +767,7 @@ struct PopopxInputBar: View {
         isAgentTaskRunning: Bool = false,
         onStopAgentTask: @escaping () -> Void = {},
         plusActions: [PopopxPlusAction] = PopopxPlusAction.allCases,
+        onLiveMessage: (() -> Void)? = nil,
         /// The thread's most recent messages, for a summon turn's five-message context window. The composer
         /// does not own the timeline, so the host hands them over when it has them; the default is empty,
         /// which is the `.off` observer's own answer and needs no special case anywhere downstream.
@@ -789,6 +799,7 @@ struct PopopxInputBar: View {
         self.isAgentTaskRunning = isAgentTaskRunning
         self.onStopAgentTask = onStopAgentTask
         self.plusActions = plusActions
+        self.onLiveMessage = onLiveMessage
     }
 
     var body: some View {
@@ -1092,14 +1103,27 @@ struct PopopxInputBar: View {
             .accessibilityIdentifier("popopx.inputBar.quickAttachmentButton")
 
             Spacer(minLength: 0)
+            if let onLiveMessage, draftIsEmpty && !isAgentTaskRunning {
+                PopopxBarKey(symbol: "bolt.fill", label: "Send live message", active: false) {
+                    onLiveMessage()
+                }
+                .accessibilityIdentifier("popopx.inputBar.liveMessageButton")
+            }
             primaryKey
         }
     }
 
+    /// What the primary key's two forms agree on for "nothing to send": the text is blank and no
+    /// attachment/preview is staged. The voice gesture forces the voice key on top of this, so the
+    /// key never swaps out from under a finger while the recording it started spins up.
+    private var draftIsEmpty: Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !context.hasAttachments
+    }
+
     @ViewBuilder private var primaryKey: some View {
-        if isAgentTaskRunning {
+        if !voicePressed && isAgentTaskRunning {
             stopKey
-        } else if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !context.hasAttachments {
+        } else if voicePressed || draftIsEmpty {
             voiceKey
         } else {
             sendKey
@@ -1153,6 +1177,7 @@ struct PopopxInputBar: View {
             .popopxAnimation(PopopxSpring.snappy, value: voicePressed, reduceMotion: reduceMotion)
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($voiceGestureActive) { _, active, _ in active = true }
                     .onChanged { value in
                         if !voicePressed {
                             voicePressed = true
@@ -1187,6 +1212,22 @@ struct PopopxInputBar: View {
                         onVoiceHoldEnd(cancelled, isTap)
                     }
             )
+            .onChange(of: voiceGestureActive) { _, active in
+                // Gesture cancelled without onEnded (system alert took the touch): treat the
+                // finger as lifted so the host and the key state stay in step.
+                if !active && voicePressed {
+                    let pressedFor = voicePressBeganAt
+                        .map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
+                    let cancelled = voiceCancelArmed
+                    voicePressed = false
+                    voiceCancelArmed = false
+                    voicePressBeganAt = nil
+                    onVoiceHoldEnd(
+                        cancelled,
+                        PopopxVoiceRecordingFlow.isTap(pressSeconds: pressedFor, cancelled: cancelled)
+                    )
+                }
+            }
             .accessibilityLabel(Text(armed
                 ? NSLocalizedString("Release to cancel recording", comment: "voice key armed")
                 : NSLocalizedString("Hold to record a voice message", comment: "voice key idle")))
@@ -1196,7 +1237,21 @@ struct PopopxInputBar: View {
 
     private static let voiceCancelThreshold: CGFloat = 56
 
-    private var sendKey: some View {
+    @ViewBuilder private var sendKey: some View {
+        if let onLiveMessage {
+            sendKeyButton.contextMenu {
+                Button {
+                    onLiveMessage()
+                } label: {
+                    Label("Send live message", systemImage: "bolt.fill")
+                }
+            }
+        } else {
+            sendKeyButton
+        }
+    }
+
+    private var sendKeyButton: some View {
         let blank = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let canFire = isSendEnabled && (!blank || context.hasAttachments)
         return Button(action: send) {

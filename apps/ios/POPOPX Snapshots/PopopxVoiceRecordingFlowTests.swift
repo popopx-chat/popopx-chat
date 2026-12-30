@@ -161,8 +161,32 @@ final class PopopxVoiceRecordingFlowTests: XCTestCase {
         _ = await startTask.value
 
         XCTAssertEqual(flow.phase, .idle)
+        XCTAssertEqual(probes.stopCount, 1)
         XCTAssertTrue(probes.delivered.isEmpty)
         XCTAssertFalse(exists(dir, "voice-test.m4a"))
+    }
+
+    /// `ChatModel.stopPreviousRecPlay` moves both when this capture starts (its own file) and when
+    /// another audio source claims the session. Only the other source may end the take in progress;
+    /// the capture's own assignment arriving after start used to finish the recording and break a
+    /// later hold release (already `.finished`, so nothing was delivered).
+    @MainActor
+    func testStopPreviousRecPlayEndsRecording() async {
+        let own = URL(fileURLWithPath: "/tmp/voice-test.m4a")
+        let other = URL(fileURLWithPath: "/tmp/other.m4a")
+        // Own file pointed at while recording: the capture announcing itself, not a takeover.
+        XCTAssertFalse(PopopxVoiceRecordingFlow.stopPreviousRecPlayEndsRecording(
+            url: own, ownFileURL: own, recording: true))
+        // Any other source while recording ends the take.
+        XCTAssertTrue(PopopxVoiceRecordingFlow.stopPreviousRecPlayEndsRecording(
+            url: other, ownFileURL: own, recording: true))
+        XCTAssertTrue(PopopxVoiceRecordingFlow.stopPreviousRecPlayEndsRecording(
+            url: nil, ownFileURL: own, recording: true))
+        // Not recording yet (the capture's assignment fires before the phase flips): never ends.
+        XCTAssertFalse(PopopxVoiceRecordingFlow.stopPreviousRecPlayEndsRecording(
+            url: own, ownFileURL: nil, recording: false))
+        XCTAssertFalse(PopopxVoiceRecordingFlow.stopPreviousRecPlayEndsRecording(
+            url: other, ownFileURL: nil, recording: false))
     }
 
     /// The interruption fallback (incoming call, backgrounding): stop, keep the take for the preview,

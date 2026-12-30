@@ -1043,13 +1043,15 @@ struct ComposeView: View {
             }
             chatModel.removeLiveDummy(animated: false)
         }
-        .onChange(of: chatModel.stopPreviousRecPlay) { _, _ in
-            if !startingRecording {
-                if composeState.voiceMessageRecordingState == .recording {
-                    finishVoiceMessageRecording()
-                }
-            } else {
-                startingRecording = false
+        .onChange(of: chatModel.stopPreviousRecPlay) { _, url in
+            let fileName = composeState.voiceMessageRecordingFileName ?? voiceFlow.currentFileName
+            let ownURL = fileName.map { getAppFilePath($0) }
+            if PopopxVoiceRecordingFlow.stopPreviousRecPlayEndsRecording(
+                url: url,
+                ownFileURL: ownURL,
+                recording: composeState.voiceMessageRecordingState == .recording
+            ) {
+                finishVoiceMessageRecording()
             }
         }
         .onChange(of: chat.chatInfo.featureEnabled(.voice)) { _, vmAllowed in
@@ -1670,7 +1672,8 @@ struct ComposeView: View {
                 onIncognitoChange: { incognitoDefault = $0 },
                 isAgentTaskRunning: popopxRunningAgentTask != nil,
                 onStopAgentTask: popopxStopRunningAgentTask,
-                plusActions: popopxPlusActions
+                plusActions: popopxPlusActions,
+                onLiveMessage: popopxLiveMessageAllowed ? { startPopopxLiveMessage() } : nil
             )
             if let disabledText {
                 Text(disabledText)
@@ -1689,11 +1692,7 @@ struct ComposeView: View {
         .onChange(of: keyboardDismissToken) { _, _ in
             popopxComposerFocused = false
         }
-        if popopxLiveMessageAllowed {
-            bar.contextMenu { popopxLiveMessageMenuItem() }
-        } else {
-            bar
-        }
+        bar
     }
 
     /// The send key's landing point: who owns the send was already decided by `PopopxComposerRouting.dispatch`; here only the two branches' side effects run.
@@ -2301,9 +2300,10 @@ struct ComposeView: View {
         }
     }
 
-    /// In the old chain the live message entry grew only on the send key's long-press menu (`SendMessageView.swift:194`-`:241`),
-    /// and the new bar has no send key to hang a menu on, so the whole composer attaches that same menu, whose content is only this one item:
-    /// view-once belongs to the "+" panel, the signing branch was commented out upstream, and it belongs only to groups / channels, so it is outside the reskin scope.
+    /// Same reach as the old chain: the send key's long-press menu when there is a draft, and
+    /// the bolt key beside the mic when the draft is empty (`SendMessageView.swift:194`-`:241`).
+    /// Never a context menu on the whole bar — that stole every long press in the composer
+    /// (including the mic's hold-to-record) and popped up over the "+" panel.
     private var popopxLiveMessageAllowed: Bool {
         composeState.liveMessage == nil
         && !composeState.editing
@@ -2311,14 +2311,6 @@ struct ComposeView: View {
         && !composeState.voicePreview
         && !composeState.manyMediaPreviews
         && chat.chatInfo.chatType != .local
-    }
-
-    @ViewBuilder private func popopxLiveMessageMenuItem() -> some View {
-        Button {
-            startPopopxLiveMessage()
-        } label: {
-            Label("Send live message", systemImage: "bolt.fill")
-        }
     }
 
     /// The same chain as `SendMessageView.startLiveMessage`: send one live message first, then `updateLiveMessage` on the same cadence.
@@ -3364,6 +3356,16 @@ struct ComposeView: View {
             onInterruption: popopxVoiceInterrupted
         )
         audioRecorder = recorder
+        // The stop seam must reach the instance that is actually recording. A cancel that lands
+        // while `recorder.start` still awaits the permission sheet clears the view's `audioRecorder`
+        // before the capture exists; the flow's discard-on-arrival then calls this seam, and a nil
+        // lookup would leave a live recorder (and its 100 Hz timer) running with the mic
+        // indicator on. Capture the concrete recorder instead.
+        voiceFlow.stopCapture = {
+            recorder.stop()
+            audioRecorder = nil
+            voiceCancelArmed = false
+        }
         if let recStartError = await recorder.start(fileName: fileName) {
             audioRecorder = nil
             switch recStartError {
