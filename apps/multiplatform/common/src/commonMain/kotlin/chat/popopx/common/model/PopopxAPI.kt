@@ -1410,7 +1410,16 @@ object ChatController {
   suspend fun apiGetChat(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, contentTag: MsgContentTag? = null, pagination: ChatPagination, search: String = ""): Pair<Chat, NavigationInfo>? {
     PopopxMeshCarrierStartupScrub.ensure(rh)
     val r = sendCmd(rh, CC.ApiGetChat(type, id, scope, contentTag, pagination, search))
-    if (r is API.Result && r.res is CR.ApiChat) return if (rh == null) r.res.chat to r.res.navInfo else r.res.chat.copy(remoteHostId = rh) to r.res.navInfo
+    if (r is API.Result && r.res is CR.ApiChat) {
+      val chat = if (rh == null) r.res.chat else r.res.chat.copy(remoteHostId = rh)
+      val (visibleItems, carrierIds) = PopopxLiveChannelInbound.partitionLoadedItems(chat.chatItems)
+      if (carrierIds.isNotEmpty()) {
+        Log.i(TAG, "carrier_history_filtered chat=${chat.chatInfo.apiId} items=${carrierIds.size}")
+        PopopxLiveChannelInbound.scrubLoadedCarriers(rh, chat.chatInfo, carrierIds)
+      }
+      val visibleChat = if (carrierIds.isEmpty()) chat else chat.copy(chatItems = visibleItems)
+      return visibleChat to r.res.navInfo
+    }
     Log.e(TAG, "apiGetChat bad response: ${r.responseType} ${r.details}")
     val e = (r as? API.Error)?.err
     if (pagination is ChatPagination.Around && e is ChatError.ChatErrorStore && e.storeError is StoreError.ChatItemNotFound) {

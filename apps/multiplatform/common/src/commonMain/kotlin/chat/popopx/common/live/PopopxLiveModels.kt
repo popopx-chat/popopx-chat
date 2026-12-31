@@ -95,6 +95,10 @@ data class PopopxLiveSessionConfig(
   val chatPolicy: String = PopopxLiveChatPolicy.EVERYONE,
   val actions: List<PopopxLiveAction> = PopopxLiveActionCatalog.defaults(),
   val createdAtMs: Long = 0L,
+  /** Numeric group bound to a group-scoped live/stage room (0 when not started inside a group). */
+  val groupId: Long = 0L,
+  /** Blank keeps the room default (group rooms default to the free online meeting mode). */
+  val stageMode: String = "",
 ) {
   val resolvedQuality: PopopxQualityPreset get() = PopopxQualityPreset.fromWire(qualityPreset) ?: PopopxQualityPreset.default
   val resolvedActions: List<PopopxLiveAction> get() = PopopxLiveActionCatalog.normalize(actions)
@@ -102,6 +106,10 @@ data class PopopxLiveSessionConfig(
   val entranceCost: Int get() = if (paidEntrance) entrancePoints else 0
   val resolvedChatPolicy: String
     get() = if (chatPolicy == PopopxLiveChatPolicy.PAID_ONLY) PopopxLiveChatPolicy.PAID_ONLY else PopopxLiveChatPolicy.EVERYONE
+  val resolvedStageMode: PopopxStageMode
+    get() = PopopxStageMode.fromWire(stageMode) ?: PopopxStageMode.MEETING
+  val groupScoped: Boolean
+    get() = targetKind == "group" || groupId > 0L
 
   fun validate(): List<String> {
     val errors = ArrayList<String>()
@@ -110,6 +118,8 @@ data class PopopxLiveSessionConfig(
     if (hostId.isBlank()) errors.add("host id blank")
     if (entrancePoints < 0) errors.add("entrance points negative")
     if (requiresPoints && entrancePoints <= 0) errors.add("paid live requires positive entrance points")
+    if (groupId < 0L) errors.add("group id negative")
+    if (stageMode.isNotBlank() && PopopxStageMode.fromWire(stageMode) == null) errors.add("unknown stage mode")
     errors.addAll(PopopxLiveActionCatalog.validate(resolvedActions))
     return errors
   }
@@ -318,6 +328,8 @@ data class PopopxLiveActionTipPayload(
   val createdAtMs: Long = 0L,
   val transactionId: String = "",
   val signature: String = "",
+  /** Optional co-speaker/guest receiving this action tip; blank targets the host/main stage. */
+  val targetSpeakerId: String = "",
 ) {
   fun canonical(): ByteArray = buildString {
     append("popopx.live.action_tip.v1|")
@@ -332,6 +344,7 @@ data class PopopxLiveActionTipPayload(
     append(message).append('|')
     append(createdAtMs).append('|')
     append(transactionId)
+    if (targetSpeakerId.isNotBlank()) append('|').append(targetSpeakerId)
   }.encodeToByteArray()
 
   fun validate(): Boolean =
@@ -342,7 +355,8 @@ data class PopopxLiveActionTipPayload(
       actionId.isNotBlank() &&
       actionTitle.isNotBlank() &&
       amount > 0 &&
-      message.length <= 120
+      message.length <= 120 &&
+      targetSpeakerId.length <= 64
 }
 
 @Serializable

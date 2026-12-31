@@ -14,11 +14,15 @@ import chat.popopx.common.media.pipeline.PopopxQualityPreset
 actual fun PopopxLiveCaptureSurface(
   frontCamera: Boolean,
   microphoneEnabled: Boolean,
+  cameraEnabled: Boolean,
   qualityPreset: PopopxQualityPreset,
   targetVideoBitrateBps: Int,
+  audioBitrateBps: Int,
+  shortEdgeOverride: Int?,
   modifier: Modifier,
   onSegment: (ByteArray) -> Unit,
   onUplinkSample: (queueDelayMs: Long, packetLossRate: Double) -> Unit,
+  onAudioEnergyDbfs: (Double) -> Unit,
 ) {
   Box(modifier.fillMaxSize().background(Color(0xFF101219)), contentAlignment = Alignment.Center) {
     Text("LIVE", color = Color.White.copy(alpha = 0.35f))

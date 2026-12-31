@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.*
 import chat.popopx.common.eco.PopopxEcoStore
 import chat.popopx.common.mesh.PopopxBridgeIncomingStatus
 import chat.popopx.common.live.PopopxLiveChatStrip
+import chat.popopx.common.live.LiveBroadcastView
+import chat.popopx.common.live.PopopxStageMode
 import chat.popopx.common.eco.popopxEcoSuppressesItem
 import chat.popopx.common.views.eco.PopopxEcoMenuBar
 import chat.popopx.common.views.eco.renderableEcoMenu
@@ -366,7 +368,6 @@ fun ChatView(
                   }
                   PopopxMeshtasticChatStrip(chatInfo)
                   PopopxHardwareChatStrip(chatInfo)
-                  PopopxLiveChatStrip(chatInfo)
                   ComposeView(
                     rhId = remoteHostId.value, chatModel, chatsCtx, Chat(remoteHostId = chatRh, chatInfo = chatInfo, chatItems = emptyList()), composeState, showCommandsMenu, attachmentOption, popopxBurnSeconds, popopxSecureSeconds,
                     showChooseAttachment = { scope.launch { attachmentBottomSheetState.show() } },
@@ -1112,6 +1113,7 @@ fun ChatLayout(
               preview.content.all { PopopxSecureRoute.isImage(it) }
           },
           popopxMeshtastic = popopxMeshtasticChat.active || popopxHardwareChat.active,
+          groupChat = chat.value?.chatInfo is ChatInfo.Group,
         )
       },
       sheetState = attachmentBottomSheetState,
@@ -1159,6 +1161,13 @@ fun ChatLayout(
                   setReaction, showItemDetails, markItemsRead, markChatRead, closeSearch, remember { { onComposed(it) } }, developerTools, showViaProxy, contentFilter,
                   popopxMeshBound = popopxMeshBound,
                 )
+              }
+              if (!appPlatform.isAndroid) {
+                chatInfo?.let { info ->
+                  Box(Modifier.align(Alignment.TopCenter)) {
+                    PopopxLiveChatStrip(info)
+                  }
+                }
               }
               }
               if (chatInfo is ChatInfo.Group && composeState.value.message.text.isNotEmpty()) {
@@ -1258,11 +1267,19 @@ fun ChatLayout(
         // chat bar it shares ChatLayout with. Android-only by construction — the desktop tree and its
         // baselines never compose it.
         if (appPlatform.isAndroid) {
-          PopopxChatConnectivityStrip(
+          Column(
             Modifier
               .align(Alignment.TopCenter)
-              .padding(top = topPaddingToContent(chatView = true))
-          )
+              .padding(top = topPaddingToContent(chatView = true)),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            PopopxChatConnectivityStrip()
+            chatInfo?.let { info ->
+              Box(Modifier.widthIn(max = PopopxContentMaxWidth).fillMaxWidth()) {
+                PopopxLiveChatStrip(info)
+              }
+            }
+          }
         }
         val reportsCount = reportsCount(chatInfo?.id)
         val supportUnreadCount = supportUnreadCount(chatInfo?.id)
@@ -1458,6 +1475,28 @@ fun BoxScope.ChatInfoToolbar(
       }
     }
     is ChatInfo.Group -> {
+      // Group-scoped encrypted live/meeting entry in the top bar.
+      val channel = chatInfo.groupInfo.groupProfile?.isChannel == true
+      barButtons.add {
+        IconButton({
+          showMenu.value = false
+          ModalManager.fullscreen.showCustomModal { close ->
+            LiveBroadcastView(
+              targetKind = if (channel) "channel" else "group",
+              targetId = chatInfo.id,
+              groupId = if (channel) 0L else chatInfo.groupInfo.groupId,
+              defaultStageMode = if (channel) PopopxStageMode.MULTI_SPEAKER_LIVE else PopopxStageMode.MEETING,
+              close = close,
+            )
+          }
+        }) {
+          Icon(
+            painterResource(MR.images.ic_group_filled),
+            stringResource(MR.strings.popopx_stage_conference_entry),
+            tint = MaterialTheme.colors.primary
+          )
+        }
+      }
       // Add members / group link moved to menu
       if (chatInfo.groupInfo.canAddMembers) {
         if (!chatInfo.incognito && !chatInfo.groupInfo.useRelays) {

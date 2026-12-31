@@ -1,6 +1,14 @@
 package chat.popopx.app.live
 
 import chat.popopx.common.commerce.ComputePointLedger
+import chat.popopx.common.model.CIContent
+import chat.popopx.common.model.CIDirection
+import chat.popopx.common.model.CIMeta
+import chat.popopx.common.model.CIStatus
+import chat.popopx.common.model.ChatItem
+import chat.popopx.common.model.MsgContent
+import chat.popopx.common.transport.PopopxLiveChannelInbound
+import kotlinx.datetime.Instant
 import chat.popopx.common.commerce.PopopxBandwidthRebateResult
 import chat.popopx.common.commerce.PopopxCommerceSignature
 import chat.popopx.common.commerce.PopopxCommerceStore
@@ -28,6 +36,8 @@ import chat.popopx.common.live.PopopxPeerRanking
 import chat.popopx.common.live.PopopxPeerServeReceipt
 import chat.popopx.common.live.PopopxSeedQuotaAction
 import chat.popopx.common.live.PopopxSeedQuotaController
+import chat.popopx.common.live.PopopxStageMode
+import chat.popopx.common.live.PopopxStageTrackCrypto
 import chat.popopx.common.media.pipeline.PopopxInteractionAggregator
 import chat.popopx.common.media.pipeline.PopopxQualityPreset
 import chat.popopx.common.media.pipeline.PopopxSegmentOpenResult
@@ -119,6 +129,8 @@ class PopopxLiveDistributionFeatureTest {
       downloadAtCalls += 1
       return network.objects[address]?.copyOf()
     }
+
+    override fun hasSegmentAt(address: String): Boolean = network.objects.containsKey(address)
   }
 
   private fun config(
@@ -388,8 +400,8 @@ class PopopxLiveDistributionFeatureTest {
   }
 
   @Test
-  fun p2pFetchReturnsFirstValidPeerAndTimesOutAtFourHundredMs() = runBlocking {
-    assertEquals(400L, PopopxLiveP2PFetch.PEER_TIMEOUT_MS)
+  fun p2pFetchReturnsFirstValidPeerAndUsesRelayTolerantTimeout() = runBlocking {
+    assertEquals(65_000L, PopopxLiveP2PFetch.PEER_TIMEOUT_MS)
     assertEquals(3, PopopxLiveP2PFetch.MAX_PARALLEL_PEERS)
     val good = "good-envelope".encodeToByteArray()
     val called = Collections.synchronizedList(mutableListOf<String>())
@@ -447,9 +459,19 @@ class PopopxLiveDistributionFeatureTest {
       }
     }
     val started = System.nanoTime()
-    assertNull(PopopxLiveP2PFetch.fetchFirstValid(slow, listOf(candidate("slow")), "s", 0, "addr") { true })
+    assertNull(
+      PopopxLiveP2PFetch.fetchFirstValid(slow, listOf(candidate("slow")), "s", 0, "addr", timeoutMs = 300L) { true },
+    )
     val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-    assertTrue(elapsedMs >= 300L && elapsedMs < 2_500L, "expected ~400ms peer timeout, took ${elapsedMs}ms")
+    assertTrue(elapsedMs >= 200L && elapsedMs < 2_500L, "expected ~300ms peer timeout, took ${elapsedMs}ms")
+
+    val allMiss = object : PopopxLivePeerTransport {
+      override suspend fun fetchSegment(peerId: String, sessionId: String, seq: Int, address: String): ByteArray? = null
+    }
+    val missStarted = System.nanoTime()
+    assertNull(PopopxLiveP2PFetch.fetchFirstValid(allMiss, listOf(candidate("m1"), candidate("m2")), "s", 0, "addr") { true })
+    val missElapsedMs = (System.nanoTime() - missStarted) / 1_000_000L
+    assertTrue(missElapsedMs < 2_000L, "expected immediate all-miss return, took ${missElapsedMs}ms")
   }
 
   @Test
@@ -619,6 +641,180 @@ class PopopxLiveDistributionFeatureTest {
   }
 
   @Test
+  fun hostPeerAdvertAndClockAlignedStagePullResolveThroughLocatorWindow() = runBlocking {
+    val network = SegmentNetwork()
+    val hostTransport = DeterministicFakeTransport(network)
+    val viewerTransport = DeterministicFakeTransport(network)
+    var now = 200_000L
+    val contentKey = ByteArray(32) { 5 }
+    val host = PopopxLiveRoomHub(
+      nowMs = { now },
+      transport = hostTransport,
+      localPeerId = "host-peer",
+      deviceStatus = { status() },
+    )
+    val viewer = PopopxLiveRoomHub(
+      nowMs = { now },
+      transport = viewerTransport,
+      localPeerId = "viewer-peer",
+      deviceStatus = { status() },
+    )
+    val session = "live-stage-clock"
+    val cfg = config(session).copy(
+      targetKind = "group",
+      targetId = "#1",
+      groupId = 1L,
+      hostId = "host-stage",
+      stageMode = PopopxStageMode.MEETING.wireValue,
+      createdAtMs = now,
+    )
+    assertNotNull(host.startLive(cfg, contentKey))
+    val announce = assertNotNull(hostTransport.frames.firstOrNull { it.op == "announce" })
+    val announcement = assertNotNull(PopopxLiveTransportWire.decodeAnnouncement(announce))
+    val root = assertNotNull(base64UrlDecode(announcement.segmentRootKey))
+    val hostPeerFrame = assertNotNull(hostTransport.frames.firstOrNull { it.op == "peer" })
+    val hostAdvert = assertNotNull(PopopxLiveTransportWire.openPeer(contentKey, session, hostPeerFrame.payload))
+    assertEquals("host-peer", hostAdvert.peerId)
+    assertEquals("host-stage", hostAdvert.viewerId)
+    assertEquals("wifi", hostAdvert.nodeKind)
+    assertTrue(hostAdvert.canServe)
+    assertTrue(hostAdvert.sameGroupFriend)
+
+    viewer.onTransportFrame(announce)
+    viewer.onTransportFrame(hostPeerFrame)
+    assertNotNull(viewer.joinLive(session, "viewer-b", "Bob"))
+    val join = assertNotNull(viewerTransport.frames.firstOrNull { it.op == "join" })
+    host.onTransportFrame(join)
+    assertTrue(hostTransport.frames.count { it.op == "peer" } >= 2)
+    hostTransport.frames.filter { it.op == "state" || it.op == "peer" }.forEach { viewer.onTransportFrame(it) }
+    assertTrue(assertNotNull(viewer.roomSnapshot(session)).selectedSeedPeerIds.contains("host-peer"))
+
+    val timestamp = now + 4_000L
+    assertTrue(host.publishStageSpeakerSegment(session, "host-stage", "stage-frame-two".encodeToByteArray(), timestamp))
+    val addressTwo = assertNotNull(
+      PopopxStageTrackCrypto.deriveTrackAddress(root, session, "host-stage", 2),
+    )
+    assertTrue(awaitUpload(network, addressTwo).isNotEmpty())
+    assertTrue(viewer.hasStageSegmentLocator(session, "host-stage", 2))
+    assertFalse(viewer.hasStageSegmentLocator(session, "host-stage", 1))
+    assertEquals(2, viewer.readyStageSegmentSeq(session, "host-stage", latest = 5, minExclusive = 0, lookback = 8))
+    val opened = assertIs<PopopxSegmentOpenResult.Opened>(
+      viewer.openStageSpeakerSegmentSuspend(session, "viewer-b", "host-stage", 2),
+    )
+    assertEquals("stage-frame-two", opened.plaintext.decodeToString())
+  }
+
+  @Test
+  fun smpP2PCarrierBudgetAdmitsOnlyLowBitrateLanes() {
+    assertEquals(61_000L, PopopxLiveP2PFetch.estimatedSegmentBytes(220_000, 24_000))
+    assertEquals(166_000L, PopopxLiveP2PFetch.estimatedSegmentBytes(600_000, 64_000))
+    assertEquals(6_000L, PopopxLiveP2PFetch.estimatedSegmentBytes(0, 24_000))
+    assertFalse(PopopxLiveP2PFetch.fitsSmpCarrier(600_000, 64_000))
+    assertFalse(PopopxLiveP2PFetch.fitsSmpCarrier(600_000, 32_000))
+    assertFalse(PopopxLiveP2PFetch.fitsSmpCarrier(1_500_000, 64_000))
+    assertFalse(PopopxLiveP2PFetch.fitsSmpCarrier(1_500_000, 32_000))
+    assertTrue(PopopxLiveP2PFetch.fitsSmpCarrier(220_000, 24_000))
+    assertTrue(PopopxLiveP2PFetch.fitsSmpCarrier(220_000, 32_000))
+    assertTrue(PopopxLiveP2PFetch.fitsSmpCarrier(0, 24_000))
+    assertTrue(PopopxLiveP2PFetch.fitsSmpCarrier(220_000, 64_000))
+  }
+
+  @Test
+  fun defaultSmpBudgetSkipsHighBitrateMainP2PButAllowsAudioOnlyStageP2P() = runBlocking {
+    val network = SegmentNetwork()
+    val hostTransport = DeterministicFakeTransport(network)
+    val viewerTransport = DeterministicFakeTransport(network)
+    var now = 500_000L
+    val contentKey = ByteArray(32) { 7 }
+    val mainPeerCalls = Collections.synchronizedList(mutableListOf<String>())
+    val stagePeerCalls = Collections.synchronizedList(mutableListOf<String>())
+    val host = PopopxLiveRoomHub(
+      nowMs = { now },
+      transport = hostTransport,
+      localPeerId = "host-peer",
+      deviceStatus = { status() },
+    )
+    val viewer = PopopxLiveRoomHub(
+      nowMs = { now },
+      transport = viewerTransport,
+      peerTransport = object : PopopxLivePeerTransport {
+        override suspend fun fetchSegment(peerId: String, sessionId: String, seq: Int, address: String): ByteArray? {
+          mainPeerCalls.add("$peerId|$seq")
+          return network.objects[address]?.copyOf()
+        }
+
+        override suspend fun fetchStageSegment(
+          peerId: String,
+          sessionId: String,
+          speakerId: String,
+          seq: Int,
+          address: String,
+        ): ByteArray? {
+          stagePeerCalls.add("$peerId|$speakerId|$seq")
+          return network.objects[address]?.copyOf()
+        }
+      },
+      localPeerId = "viewer-peer",
+      deviceStatus = { status() },
+    )
+    val session = "live-budget"
+    val cfg = config(session, quality = "720p").copy(
+      targetKind = "group",
+      targetId = "#1",
+      groupId = 1L,
+      hostId = "host-budget",
+      stageMode = PopopxStageMode.MEETING.wireValue,
+      createdAtMs = now,
+    )
+    assertNotNull(host.startLive(cfg, contentKey))
+    val announce = assertNotNull(hostTransport.frames.firstOrNull { it.op == "announce" })
+    val hostPeerFrame = assertNotNull(hostTransport.frames.firstOrNull { it.op == "peer" })
+    val announcement = assertNotNull(PopopxLiveTransportWire.decodeAnnouncement(announce))
+    val root = assertNotNull(base64UrlDecode(announcement.segmentRootKey))
+    viewer.onTransportFrame(announce)
+    viewer.onTransportFrame(hostPeerFrame)
+    assertNotNull(viewer.joinLive(session, "viewer-b", "Bob"))
+    viewerTransport.frames.filter { it.op == "join" || it.op == "peer" }.forEach { host.onTransportFrame(it) }
+    hostTransport.frames.filter { it.op == "state" || it.op == "peer" }.forEach { viewer.onTransportFrame(it) }
+    assertTrue(assertNotNull(viewer.roomSnapshot(session)).selectedSeedPeerIds.contains("host-peer"))
+
+    val address0 = assertNotNull(PopopxLiveSegmentCrypto.deriveSegmentAddress(root, announcement.liveId, 0))
+    assertNull(host.publishHostSegment(session, "main-frame-0".encodeToByteArray(), now))
+    val envelope0 = awaitUpload(network, address0)
+    assertEquals("main-frame-0", assertNotNull(PopopxLiveSegmentCrypto.open(root, announcement.liveId, 0, envelope0)).decodeToString())
+    val openedMain = assertIs<PopopxSegmentOpenResult.Opened>(
+      viewer.openViewerSegmentSuspend(session, "viewer-b", 0),
+    )
+    assertEquals("main-frame-0", openedMain.plaintext.decodeToString())
+    assertTrue(mainPeerCalls.isEmpty(), "720p main track should skip SMP P2P on throughput budget")
+    assertEquals(1, viewerTransport.downloadAtCalls)
+    val afterMain = assertNotNull(viewer.roomSnapshot(session))
+    assertEquals(0, afterMain.p2pHits)
+    assertEquals(0, afterMain.p2pMisses)
+
+    assertNotNull(host.setStageCameraEnabled(session, "host-budget", false, now + 100L))
+    hostTransport.frames.filter { it.op == "state" || it.op == "peer" || it.op == "stage" }.forEach { viewer.onTransportFrame(it) }
+    val hostSeat = assertNotNull(viewer.stageSnapshot(session)).seats.first { it.speakerId == "host-budget" }
+    assertFalse(hostSeat.effectiveProfile.cameraEnabled)
+    assertEquals(0, hostSeat.effectiveProfile.videoBitrateBps)
+    assertEquals(24_000, hostSeat.effectiveProfile.audioBitrateBps)
+
+    assertTrue(host.publishStageSpeakerSegment(session, "host-budget", "audio-frame-0".encodeToByteArray(), now + 200L))
+    val trackAddress = assertNotNull(PopopxStageTrackCrypto.deriveTrackAddress(root, session, "host-budget", 0))
+    val stageEnvelope = awaitUpload(network, trackAddress)
+    val openedStage = assertIs<PopopxSegmentOpenResult.Opened>(
+      viewer.openStageSpeakerSegmentSuspend(session, "viewer-b", "host-budget", 0),
+    )
+    assertEquals("audio-frame-0", openedStage.plaintext.decodeToString())
+    assertEquals(listOf("host-peer|host-budget|0"), stagePeerCalls)
+    assertEquals(1, viewerTransport.downloadAtCalls)
+    val afterStage = assertNotNull(viewer.roomSnapshot(session))
+    assertEquals(1, afterStage.p2pHits)
+    assertEquals(0, afterStage.p2pMisses)
+    assertEquals(stageEnvelope.size.toLong(), afterStage.p2pSavedXftpBytes)
+  }
+
+  @Test
   fun hostQualityDowngradesOnUplinkCongestionAndRecoversAfterHold() {
     val fixture = LedgerFixture()
     var now = 2_000_000L
@@ -685,18 +881,22 @@ class PopopxLiveDistributionFeatureTest {
       },
       localPeerId = "viewer2-peer",
       deviceStatus = { viewerTwoStatus },
+      p2pCarrierBudgetCheck = { _, _ -> true },
     )
+    val viewerThreePeerCalls = Collections.synchronizedList(mutableListOf<String>())
     val viewerThree = PopopxLiveRoomHub(
       ledger = viewerThreeFixture.ledger,
       nowMs = { viewerNow },
       transport = viewerThreeTransport,
       peerTransport = object : PopopxLivePeerTransport {
         override suspend fun fetchSegment(peerId: String, sessionId: String, seq: Int, address: String): ByteArray? {
+          viewerThreePeerCalls.add("$peerId|$seq")
           return if (peerId == "bad-peer") "corrupted-peer-bytes".encodeToByteArray() else null
         }
       },
       localPeerId = "viewer3-peer",
       deviceStatus = { viewerThreeStatus },
+      p2pCarrierBudgetCheck = { _, _ -> true },
     )
 
     assertNotNull(host.startLive(config("live-dist", quality = "720p"), contentKey))
@@ -787,7 +987,8 @@ class PopopxLiveDistributionFeatureTest {
     )
     val fallbackElapsedMs = (System.nanoTime() - startedFallback) / 1_000_000L
     assertEquals("frame-1", openedByFallback.plaintext.decodeToString())
-    assertTrue(fallbackElapsedMs >= 300L, "expected peer timeout before XFTP fallback, took ${fallbackElapsedMs}ms")
+    assertTrue(viewerThreePeerCalls.contains("bad-peer|1"), "expected P2P peer attempt before XFTP fallback")
+    assertTrue(fallbackElapsedMs < 2_000L, "expected prompt XFTP fallback after bad peer data, took ${fallbackElapsedMs}ms")
     assertEquals(1, viewerThreeTransport.downloadAtCalls)
     assertTrue(assertNotNull(viewerThree.segmentForPeer("live-dist", 1)).contentEquals(envelope1))
     val viewerThreeAfterMiss = assertNotNull(viewerThree.roomSnapshot("live-dist"))
@@ -886,5 +1087,44 @@ class PopopxLiveDistributionFeatureTest {
     )
     assertEquals("cellular", cellularAdvert.nodeKind)
     assertFalse(cellularAdvert.canServe)
+  }
+
+  @Test
+  fun partitionLoadedItemsDropsLiveAndChannelCarrierHistory() {
+    val now = Instant.parse("2026-12-31T12:00:00Z")
+    fun row(id: Long, text: String): ChatItem = ChatItem(
+      chatDir = CIDirection.GroupSnd(),
+      meta = CIMeta(
+        itemId = id,
+        itemTs = now,
+        itemText = text,
+        itemStatus = CIStatus.SndNew(),
+        sentViaProxy = null,
+        createdAt = now,
+        updatedAt = now,
+        itemForwarded = null,
+        itemDeleted = null,
+        itemEdited = false,
+        itemTimed = null,
+        itemLive = null,
+        userMention = false,
+        deletable = true,
+        editable = true,
+        showGroupAsSender = false,
+      ),
+      content = CIContent.SndMsgContent(MsgContent.MCText(text)),
+      reactions = emptyList(),
+    )
+    val items = listOf(
+      row(1, "hello"),
+      row(2, "PPXLV1:live_segment_frame"),
+      row(3, "PPXCH1:channel_carrier"),
+      row(4, "world"),
+      row(5, "PPXLV1B:[{\"op\":\"p2p_resp\"}]"),
+    )
+    val (visible, carriers) = PopopxLiveChannelInbound.partitionLoadedItems(items)
+    assertEquals(listOf(1L, 4L), visible.map { it.id })
+    assertEquals(listOf(2L, 3L, 5L), carriers)
+    assertEquals(emptyList(), PopopxLiveChannelInbound.partitionLoadedItems(visible).second)
   }
 }

@@ -101,6 +101,35 @@ class PopopxLiveLocaleStringsTest {
     "popopx_live_unlock_offer",
     "popopx_live_unlock_title",
     "popopx_live_viewers",
+    "popopx_live_scale_hint",
+    "popopx_live_p2p_toggle",
+    "popopx_live_p2p_saved_line",
+    "popopx_live_seed_quota_line",
+    "popopx_live_p2p_status_on",
+    "popopx_live_p2p_status_off",
+    "popopx_live_p2p_status_cellular",
+    "popopx_live_p2p_status_low_battery",
+    "popopx_stage_conference_entry",
+    "popopx_stage_mode_title",
+    "popopx_stage_mode_meeting",
+    "popopx_stage_mode_multi_live",
+    "popopx_stage_raise_hand",
+    "popopx_stage_waiting_approval",
+    "popopx_stage_leave_seat",
+    "popopx_stage_camera_on",
+    "popopx_stage_camera_off",
+    "popopx_stage_raised_hands",
+    "popopx_stage_approve",
+    "popopx_stage_decline",
+    "popopx_stage_remove",
+    "popopx_stage_online_members",
+    "popopx_stage_invite",
+    "popopx_stage_profile_video",
+    "popopx_stage_profile_audio",
+    "popopx_stage_pinned_entrance",
+    "popopx_stage_target_speaker",
+    "popopx_stage_focus_hint",
+    "popopx_stage_join",
   )
 
   private fun entries(xml: String): Map<String, List<String>> {
@@ -123,7 +152,7 @@ class PopopxLiveLocaleStringsTest {
       ?.sortedBy { it.name }
       .orEmpty()
     assertEquals(41, locales.size, "expected all supported moko-resources locales")
-    assertEquals(82, newKeys.size)
+    assertEquals(111, newKeys.size)
     assertEquals(newKeys.size, newKeys.toSet().size)
 
     val base = entries(File(root, "base/strings.xml").readText())
@@ -169,6 +198,13 @@ class PopopxLiveLocaleStringsTest {
       "popopx_channel_loop_playback" to "自动循环播放",
       "popopx_channel_paid_unlock" to "付费算力点观看",
       "popopx_live_quality_hd" to "高清均衡（720p · ~1.5 Mbps）",
+      "popopx_live_seed_quota_line" to "种子 %1\$d · 画质 %2\$s",
+      "popopx_stage_conference_entry" to "群内开启直播 / 多人连麦会议",
+      "popopx_stage_mode_meeting" to "群组会议",
+      "popopx_stage_mode_multi_live" to "多人连麦直播",
+      "popopx_stage_profile_video" to "%1\$dp · %2\$d kbps",
+      "popopx_stage_profile_audio" to "仅音频 · %1\$d kbps",
+      "popopx_stage_join" to "点击加入",
     )
     for ((key, value) in expectedZhCn) {
       assertEquals(value, zhCn[key]?.single(), "zh-rCN $key")
@@ -176,5 +212,14 @@ class PopopxLiveLocaleStringsTest {
     assertTrue(zhTw.getValue("popopx_live_settings_title").single().any { it.code > 0x2E00 })
     assertTrue(zhTw.getValue("popopx_channel_loop_playback").single().any { it.code > 0x2E00 })
     assertTrue(zhTw.getValue("popopx_live_entry").single() != zhCn.getValue("popopx_live_entry").single())
+    for (key in listOf(
+      "popopx_live_seed_quota_line",
+      "popopx_stage_mode_meeting",
+      "popopx_stage_profile_audio",
+      "popopx_stage_join",
+    )) {
+      assertTrue(zhTw.getValue(key).single().any { it.code > 0x2E00 }, "zh-rTW $key should be localized")
+      assertTrue(zhTw.getValue(key).single() != zhCn.getValue(key).single(), "zh-rTW $key should differ from zh-rCN")
+    }
   }
 }

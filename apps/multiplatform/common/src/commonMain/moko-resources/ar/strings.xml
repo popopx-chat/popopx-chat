@@ -5841,4 +5841,25 @@
   <string name="popopx_live_unlock_title">فتح هذا البث المباشر</string>
   <string name="popopx_live_viewers">المشاهدون %1$d</string>
   <string name="popopx_live_entry">مباشر مشفر</string>
+  <string name="popopx_stage_conference_entry">بث مباشر جماعي / اجتماع</string>
+  <string name="popopx_stage_mode_title">وضع الجلسة</string>
+  <string name="popopx_stage_mode_meeting">اجتماع جماعي</string>
+  <string name="popopx_stage_mode_multi_live">بث مباشر متعدد المتحدثين</string>
+  <string name="popopx_stage_raise_hand">ارفع يدك</string>
+  <string name="popopx_stage_waiting_approval">بانتظار موافقة المضيف</string>
+  <string name="popopx_stage_leave_seat">مغادرة المنصة</string>
+  <string name="popopx_stage_camera_on">الكاميرا مفعّلة</string>
+  <string name="popopx_stage_camera_off">الكاميرا متوقفة</string>
+  <string name="popopx_stage_raised_hands">الأيدي المرفوعة</string>
+  <string name="popopx_stage_approve">موافقة</string>
+  <string name="popopx_stage_decline">رفض</string>
+  <string name="popopx_stage_remove">إزالة من المنصة</string>
+  <string name="popopx_stage_online_members">الأعضاء المتصلون</string>
+  <string name="popopx_stage_invite">دعوة</string>
+  <string name="popopx_stage_profile_video">%1$dp · %2$d kbps</string>
+  <string name="popopx_stage_profile_audio">صوت فقط · %1$d kbps</string>
+  <string name="popopx_stage_pinned_entrance">الدخول · %1$d نقطة</string>
+  <string name="popopx_stage_target_speaker">أرسل إكرامية لمتحدث</string>
+  <string name="popopx_stage_focus_hint">اضغط على مربع للتركيز</string>
+  <string name="popopx_stage_join">انضم</string>
 </resources>

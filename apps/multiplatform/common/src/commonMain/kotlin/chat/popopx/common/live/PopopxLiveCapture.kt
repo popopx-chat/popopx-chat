@@ -13,9 +13,13 @@ import chat.popopx.common.media.pipeline.PopopxQualityPreset
 expect fun PopopxLiveCaptureSurface(
   frontCamera: Boolean,
   microphoneEnabled: Boolean,
+  cameraEnabled: Boolean = true,
   qualityPreset: PopopxQualityPreset,
   targetVideoBitrateBps: Int,
+  audioBitrateBps: Int = 64_000,
+  shortEdgeOverride: Int? = null,
   modifier: Modifier,
   onSegment: (ByteArray) -> Unit,
   onUplinkSample: (queueDelayMs: Long, packetLossRate: Double) -> Unit,
+  onAudioEnergyDbfs: (Double) -> Unit = {},
 )

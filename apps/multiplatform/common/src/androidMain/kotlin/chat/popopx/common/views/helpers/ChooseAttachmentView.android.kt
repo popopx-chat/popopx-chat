@@ -93,6 +93,7 @@ actual fun ChooseAttachmentButtons(
   secureRefusal: PopopxSecureRouteRefusal?,
   carriesImage: Boolean,
   popopxMeshtastic: Boolean,
+  groupChat: Boolean,
 ) {
   // iOS `popopxPlusActions` (ComposeView.swift:1730-1743): the receipts of the red packet, both gift
   // cards and the schedule have exactly one destination, so their cells exist only in a direct chat
@@ -109,6 +110,7 @@ actual fun ChooseAttachmentButtons(
     PlusCell(stringResource(MR.strings.plus_panel_secure), MR.images.ic_secure_shield_lock, AttachmentOption.Secure),
     PlusCell(stringResource(MR.strings.plus_panel_profile), MR.images.ic_id_card, AttachmentOption.PersonalProfile),
     if (!popopxMeshtastic) PlusCell(stringResource(MR.strings.popopx_live_entry), MR.images.ic_videocam_filled, AttachmentOption.LiveBroadcast) else null,
+    if (!popopxMeshtastic && groupChat) PlusCell(stringResource(MR.strings.popopx_stage_conference_entry), MR.images.ic_group_filled, AttachmentOption.GroupConference) else null,
     if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_red_packet), MR.images.ic_redeem, AttachmentOption.RedPacket) else null,
     if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_gift_card), MR.images.ic_card_giftcard, AttachmentOption.GiftCard) else null,
     if (commerceCells) PlusCell(stringResource(MR.strings.plus_panel_credits_gift_card), MR.images.ic_card_giftcard_outline, AttachmentOption.CreditsGiftCard) else null,

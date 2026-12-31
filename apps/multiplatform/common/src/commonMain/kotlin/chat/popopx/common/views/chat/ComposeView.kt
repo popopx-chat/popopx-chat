@@ -1617,9 +1617,12 @@ fun ComposeView(
     return sent
   }
 
-  // The `Live broadcast` entry: opens the encrypted live pre-start settings for the current chat.
+  // The `Live broadcast` / `Group conference` entries: open encrypted live/stage pre-start settings.
   LaunchedEffect(attachmentOption.value) {
-    if (attachmentOption.value != AttachmentOption.LiveBroadcast) return@LaunchedEffect
+    if (attachmentOption.value != AttachmentOption.LiveBroadcast &&
+      attachmentOption.value != AttachmentOption.GroupConference
+    ) return@LaunchedEffect
+    val conference = attachmentOption.value == AttachmentOption.GroupConference
     attachmentOption.value = null
     val info = chat.chatInfo
     val kind = when (info) {
@@ -1627,9 +1630,16 @@ fun ComposeView(
       is ChatInfo.Group -> if (info.groupInfo.groupProfile?.isChannel == true) "channel" else "group"
       else -> "chat"
     }
+    val groupId = if (kind == "group") (info as? ChatInfo.Group)?.groupInfo?.groupId ?: 0L else 0L
     val targetId = info.id
     ModalManager.fullscreen.showCustomModal { close ->
-      LiveBroadcastView(targetKind = kind, targetId = targetId, close = close)
+      LiveBroadcastView(
+        targetKind = kind,
+        targetId = targetId,
+        groupId = groupId,
+        defaultStageMode = if (kind == "group") PopopxStageMode.MEETING else PopopxStageMode.MULTI_SPEAKER_LIVE,
+        close = close,
+      )
     }
   }
 

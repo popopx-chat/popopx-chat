@@ -5841,4 +5841,25 @@
   <string name="popopx_live_unlock_title">Desbloquear esta transmissão ao vivo</string>
   <string name="popopx_live_viewers">Espectadores %1$d</string>
   <string name="popopx_live_entry">Ao vivo criptografado</string>
+  <string name="popopx_stage_conference_entry">Ao vivo em grupo / reunião</string>
+  <string name="popopx_stage_mode_title">Modo da sessão</string>
+  <string name="popopx_stage_mode_meeting">Reunião em grupo</string>
+  <string name="popopx_stage_mode_multi_live">Ao vivo com vários oradores</string>
+  <string name="popopx_stage_raise_hand">Levantar a mão</string>
+  <string name="popopx_stage_waiting_approval">Aguardando aprovação do anfitrião</string>
+  <string name="popopx_stage_leave_seat">Sair do palco</string>
+  <string name="popopx_stage_camera_on">Câmera ligada</string>
+  <string name="popopx_stage_camera_off">Câmera desligada</string>
+  <string name="popopx_stage_raised_hands">Mãos levantadas</string>
+  <string name="popopx_stage_approve">Aprovar</string>
+  <string name="popopx_stage_decline">Recusar</string>
+  <string name="popopx_stage_remove">Remover do palco</string>
+  <string name="popopx_stage_online_members">Membros online</string>
+  <string name="popopx_stage_invite">Convidar</string>
+  <string name="popopx_stage_profile_video">%1$dp · %2$d kbps</string>
+  <string name="popopx_stage_profile_audio">Somente áudio · %1$d kbps</string>
+  <string name="popopx_stage_pinned_entrance">Entrada · %1$d pontos</string>
+  <string name="popopx_stage_target_speaker">Dar gorjeta ao orador</string>
+  <string name="popopx_stage_focus_hint">Toque em um bloco para focar</string>
+  <string name="popopx_stage_join">Entrar</string>
 </resources>

@@ -3,7 +3,9 @@ package chat.popopx.common.transport
 import chat.popopx.common.channels.PopopxChannelPublishCarrier
 import chat.popopx.common.channels.PopopxChannelPhoneWire
 import chat.popopx.common.channels.PopopxChannelsCatalog
+import chat.popopx.common.live.PopopxDeterministicSegmentTransport
 import chat.popopx.common.live.PopopxLiveLocalIdentity
+import chat.popopx.common.live.PopopxLivePeerTransport
 import chat.popopx.common.live.PopopxLiveRoomHub
 import chat.popopx.common.live.PopopxLiveTransport
 import chat.popopx.common.live.PopopxLiveTransportFrame
@@ -13,6 +15,7 @@ import chat.popopx.common.model.AChatItem
 import chat.popopx.common.model.Chat
 import chat.popopx.common.model.ChatController
 import chat.popopx.common.model.ChatInfo
+import chat.popopx.common.model.ChatItem
 import chat.popopx.common.model.ChatModel
 import chat.popopx.common.model.ChatType
 import chat.popopx.common.model.ComposedMessage
@@ -29,45 +32,71 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
 /** SMP + XFTP transport for live rooms and phone channel catalogs. */
-object PopopxLivePlatformTransport : PopopxLiveTransport {
+object PopopxLivePlatformTransport : PopopxLiveTransport, PopopxDeterministicSegmentTransport, PopopxLivePeerTransport, chat.popopx.common.live.PopopxDeterministicLocatorSink {
   private const val TAG = "POPOPX_LIVE"
   private val sendExecutor = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "popopx-live-send").apply { isDaemon = true }
   }
   private val scope = CoroutineScope(SupervisorJob() + sendExecutor.asCoroutineDispatcher())
 
-  override fun sendFrame(frame: PopopxLiveTransportFrame, targetKind: String, targetId: String) {
-    if (!ChatController.hasChatCtrl()) return
-    scope.launch {
-      try {
-        val origin = frame.origin.ifBlank { PopopxLiveLocalIdentity.origin() }
-        val outgoing = frame.copy(origin = origin, frameId = frame.frameId.ifBlank { "f.${System.currentTimeMillis()}" })
-        val text = PopopxLiveTransportWire.encodeFrame(outgoing)
-        val attempts = if (frame.op == "announce" || frame.op == "state") 2 else 6
-        val sent = broadcastCarrier(text, targetKind, targetId, attempts)
-        if (sent.first == 0) {
-          Log.w(TAG, "live_frame_send_failed op=${frame.op} session=${frame.sessionId}")
-        } else {
-          Log.i(TAG, "live_frame_sent op=${frame.op} session=${frame.sessionId} targets=${sent.first} sent=${if (sent.second != null) 1 else 0}")
-        }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Throwable) {
-        Log.w(TAG, "live_frame_send_error op=${frame.op} reason=${e::class.simpleName}")
-      }
-    }
+  private val core by lazy {
+    PopopxLivePlatformTransportCore(
+      sender = { text, targetKind, targetId, attempts ->
+        broadcastCarrier(text, targetKind, targetId, attempts).first > 0
+      },
+      localPeerId = { PopopxLiveLocalIdentity.origin() },
+      batchP2pResponses = true,
+      scope = scope,
+    )
   }
 
+  override fun sendFrame(frame: PopopxLiveTransportFrame, targetKind: String, targetId: String) =
+    core.sendFrame(frame, targetKind, targetId)
+
   override suspend fun uploadSegment(segmentId: String, ciphertext: ByteArray): String? =
-    PopopxXftpTransferRuntime.uploadBytes(ciphertext, "seg").first
+    core.uploadSegment(segmentId, ciphertext)
 
-  override suspend fun downloadSegment(locator: String): ByteArray? =
-    PopopxXftpTransferRuntime.downloadBytes(locator)
+  override suspend fun downloadSegment(locator: String): ByteArray? = core.downloadSegment(locator)
 
-  suspend fun sendChannelCarrier(text: String, channelChat: Chat?): AChatItem? =
-    broadcastCarrier(text, targetKind = "channel-direct", targetId = "", attempts = 8, includeGroupTarget = false).second
+  override suspend fun uploadSegmentAt(address: String, ciphertext: ByteArray): String? =
+    core.uploadSegmentAt(address, ciphertext)
+
+  override suspend fun downloadSegmentAt(address: String): ByteArray? = core.downloadSegmentAt(address)
+
+  override fun hasSegmentAt(address: String): Boolean = core.hasSegmentAt(address)
+
+  override suspend fun fetchSegment(peerId: String, sessionId: String, seq: Int, address: String): ByteArray? =
+    core.fetchSegment(peerId, sessionId, seq, address)
+
+  override fun registerDeterministicLocator(address: String, locator: String) =
+    core.registerDeterministicLocator(address, locator)
+
+  override suspend fun fetchStageSegment(
+    peerId: String,
+    sessionId: String,
+    speakerId: String,
+    seq: Int,
+    address: String,
+  ): ByteArray? = core.fetchStageSegment(peerId, sessionId, speakerId, seq, address)
+
+  suspend fun handlePeerFrame(frame: PopopxLiveTransportFrame): Boolean = core.handlePeerFrame(frame)
+
+  suspend fun sendChannelCarrier(text: String, channelChat: Chat?): AChatItem? {
+    if (channelChat != null) return sendToChat(channelChat, text, 8)
+    return broadcastCarrier(text, targetKind = "channel-direct", targetId = "", attempts = 8, includeGroupTarget = false).second
+  }
 
   private data class SendTarget(val chat: Chat)
+
+  private fun groupMatchesTarget(info: ChatInfo.Group, targetId: String): Boolean {
+    if (targetId.isBlank()) return false
+    val groupId = info.groupInfo.groupId
+    return info.id == targetId ||
+      info.apiId.toString() == targetId ||
+      groupId.toString() == targetId ||
+      "#$groupId" == targetId ||
+      "#${info.apiId}" == targetId
+  }
 
   private suspend fun broadcastCarrier(
     text: String,
@@ -79,23 +108,30 @@ object PopopxLivePlatformTransport : PopopxLiveTransport {
     if (!ChatController.hasChatCtrl()) return 0 to null
     val chats = ChatModel.chats.value
     val targets = LinkedHashMap<String, SendTarget>()
-    if (includeGroupTarget && (targetKind == "group" || targetKind == "channel")) {
-      chats.firstOrNull { it.chatInfo.id == targetId }?.let { targets[it.id] = SendTarget(it) }
-    }
-    for (chat in chats) {
-      when (val info = chat.chatInfo) {
-        is ChatInfo.Direct -> {
-          if (info.contact.sndReady && info.contact.contactId > 0L) {
-            targets[chat.id] = SendTarget(chat)
+    val scopedGroup = includeGroupTarget && (targetKind == "group" || targetKind == "channel")
+    if (scopedGroup) {
+      chats.firstOrNull { chat ->
+        val info = chat.chatInfo
+        info is ChatInfo.Group &&
+          groupMatchesTarget(info, targetId) &&
+          (targetKind == "channel" || !info.groupInfo.isChannel)
+      }?.let { targets[it.id] = SendTarget(it) }
+    } else {
+      for (chat in chats) {
+        when (val info = chat.chatInfo) {
+          is ChatInfo.Direct -> {
+            if (info.contact.sndReady && info.contact.contactId > 0L) {
+              targets[chat.id] = SendTarget(chat)
+            }
           }
-        }
-        is ChatInfo.Group -> {
-          val matchesTarget = targetId.isNotBlank() && info.id == targetId
-          if (includeGroupTarget && matchesTarget && !info.groupInfo.isChannel) {
-            targets[chat.id] = SendTarget(chat)
+          is ChatInfo.Group -> {
+            val matchesTarget = includeGroupTarget && groupMatchesTarget(info, targetId)
+            if (matchesTarget && !info.groupInfo.isChannel) {
+              targets[chat.id] = SendTarget(chat)
+            }
           }
+          else -> Unit
         }
-        else -> Unit
       }
     }
     var sentCount = 0
@@ -152,7 +188,21 @@ object PopopxLivePlatformTransport : PopopxLiveTransport {
         null
       }
       when (outcome) {
-        is PopopxSendOutcome.Sent -> return outcome.chatItems.firstOrNull()
+        is PopopxSendOutcome.Sent -> {
+          for (sentItem in outcome.chatItems) {
+            val discarded = PopopxMeshBridgeProductionDelivery.discardInternalItem(
+              chat.remoteHostId,
+              sentItem.chatInfo,
+              sentItem.chatItem.id,
+            )
+            Log.i(
+              TAG,
+              "carrier_outgoing_discarded chat=${chat.id} item=${sentItem.chatItem.id} " +
+                "discarded=${if (discarded) 1 else 0}",
+            )
+          }
+          return outcome.chatItems.firstOrNull()
+        }
         is PopopxSendOutcome.Failed -> {
           lastFailure = outcome
           if (outcome.contactNotReady && currentAttempt < totalAttempts - 1) {
@@ -183,9 +233,36 @@ object PopopxLivePlatformTransport : PopopxLiveTransport {
 /** Entry point for the API receiver: decode a live/channel carrier, apply it, then delete the transient row. */
 object PopopxLiveChannelInbound {
   private const val TAG = "POPOPX_LIVE"
+  private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
   fun isCarrier(text: String): Boolean =
     PopopxLiveTransportWire.isCarrier(text) || PopopxChannelPhoneWire.isCarrier(text)
+
+  /** Splits durable history into visible rows and transient live/channel carrier rows to scrub. */
+  fun partitionLoadedItems(items: List<ChatItem>): Pair<List<ChatItem>, List<Long>> {
+    val visible = ArrayList<ChatItem>(items.size)
+    val carriers = ArrayList<Long>()
+    for (item in items) {
+      val raw = (item.content.msgContent as? MsgContent.MCText)?.text
+      if (raw != null && isCarrier(raw)) {
+        carriers.add(item.id)
+      } else {
+        visible.add(item)
+      }
+    }
+    return visible to carriers
+  }
+
+  fun scrubLoadedCarriers(rhId: Long?, chatInfo: ChatInfo, itemIds: List<Long>) {
+    if (itemIds.isEmpty()) return
+    cleanupScope.launch {
+      val discarded = PopopxMeshBridgeProductionDelivery.discardInternalItems(rhId, chatInfo, itemIds)
+      Log.i(
+        TAG,
+        "carrier_history_scrubbed chat=${chatInfo.apiId} items=${itemIds.size} discarded=$discarded",
+      )
+    }
+  }
 
   suspend fun handleInbound(
     rhId: Long?,
@@ -195,31 +272,46 @@ object PopopxLiveChannelInbound {
     sent: Boolean,
   ): Boolean {
     val text = rawText.trim()
-    if (!sent) {
-      if (PopopxLiveTransportWire.isCarrier(text)) {
-        val frame = PopopxLiveTransportWire.decodeFrame(text)
-        if (frame != null) {
-          val local = PopopxLiveLocalIdentity.origin()
-          if (frame.origin != local) {
+    if (PopopxLiveTransportWire.isCarrier(text)) {
+      val frames = PopopxLiveTransportWire.decodeFrames(text)
+      if (frames.isEmpty()) {
+        if (!sent) Log.w(TAG, "live_frame_rejected chat=${chatInfo.apiId} item=$itemId")
+      } else {
+        val local = PopopxLiveLocalIdentity.origin()
+        if (frames.size > 1) {
+          Log.i(
+            TAG,
+            "carrier_batch_seen chat=${chatInfo.apiId} item=$itemId sent=${if (sent) 1 else 0} frames=${frames.size}",
+          )
+        }
+        for (frame in frames) {
+          Log.i(
+            TAG,
+            "carrier_row_seen chat=${chatInfo.apiId} item=$itemId sent=${if (sent) 1 else 0} " +
+              "op=${frame.op} same=${if (frame.origin == local) 1 else 0} frame=${frame.frameId}",
+          )
+          if (!sent && frame.origin != local) {
             try {
-              PopopxLiveRoomHub.shared.onTransportFrame(frame)
+              if (PopopxLivePlatformTransport.handlePeerFrame(frame)) {
+                // Peer segment request/response frames are consumed by the transport data plane.
+              } else {
+                PopopxLiveRoomHub.shared.onTransportFrame(frame)
+              }
             } catch (e: CancellationException) {
               throw e
             } catch (e: Throwable) {
               Log.w(TAG, "live_frame_ingest_error op=${frame.op} reason=${e::class.simpleName}")
             }
           }
-        } else {
-          Log.w(TAG, "live_frame_rejected chat=${chatInfo.apiId} item=$itemId")
         }
-      } else if (PopopxChannelPhoneWire.isCarrier(text)) {
-        val decoded = PopopxChannelPhoneWire.decodeCarrier(text)
-        if (decoded != null) {
-          val added = PopopxChannelsCatalog.addPhoneVideo(decoded.first, decoded.second.publisherPublicKey)
-          Log.i(TAG, "phone_channel_item video=${decoded.first.id} accepted=${if (added) 1 else 0}")
-        } else {
-          Log.w(TAG, "phone_channel_item_rejected chat=${chatInfo.apiId} item=$itemId")
-        }
+      }
+    } else if (!sent && PopopxChannelPhoneWire.isCarrier(text)) {
+      val decoded = PopopxChannelPhoneWire.decodeCarrier(text)
+      if (decoded != null) {
+        val added = PopopxChannelsCatalog.addPhoneVideo(decoded.first, decoded.second.publisherPublicKey)
+        Log.i(TAG, "phone_channel_item video=${decoded.first.id} accepted=${if (added) 1 else 0}")
+      } else {
+        Log.w(TAG, "phone_channel_item_rejected chat=${chatInfo.apiId} item=$itemId")
       }
     }
     val discarded = PopopxMeshBridgeProductionDelivery.discardInternalItem(rhId, chatInfo, itemId)

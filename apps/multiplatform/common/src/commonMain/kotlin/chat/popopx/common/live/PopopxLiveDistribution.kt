@@ -27,11 +27,28 @@ import kotlinx.serialization.Serializable
 interface PopopxDeterministicSegmentTransport {
   suspend fun uploadSegmentAt(address: String, ciphertext: ByteArray): String?
   suspend fun downloadSegmentAt(address: String): ByteArray?
+
+  /** True when the address->locator binding is already known and the ciphertext can be fetched immediately. */
+  fun hasSegmentAt(address: String): Boolean = false
 }
 
 /** Data-plane seam for fetching one encrypted segment from another viewer (or a desktop supernode). */
 interface PopopxLivePeerTransport {
   suspend fun fetchSegment(peerId: String, sessionId: String, seq: Int, address: String): ByteArray?
+
+  /** Multi-speaker stage track fetch: same ciphertext tube, scoped by [speakerId]'s own deterministic track. */
+  suspend fun fetchStageSegment(
+    peerId: String,
+    sessionId: String,
+    speakerId: String,
+    seq: Int,
+    address: String,
+  ): ByteArray? = fetchSegment(peerId, sessionId, seq, address)
+}
+
+/** Transport seam that accepts address->opaque-XFTP-locator hints carried inside sealed room state sync. */
+interface PopopxDeterministicLocatorSink {
+  fun registerDeterministicLocator(address: String, locator: String)
 }
 
 /**
@@ -364,8 +381,35 @@ data class PopopxLiveP2PGuard(
 
 /** Validated data plane for openViewerSegmentSuspend -> P2P peers first, then XFTP fallback. */
 object PopopxLiveP2PFetch {
-  const val PEER_TIMEOUT_MS = 400L
+  const val PEER_TIMEOUT_MS = 65_000L
   const val MAX_PARALLEL_PEERS = 3
+  const val MAX_SMP_RESPONSE_BYTES = 96_000L
+  private const val SMP_CARRIER_OVERHEAD_PERCENT = 135L
+
+  fun estimatedSegmentBytes(
+    videoBitrateBps: Int,
+    audioBitrateBps: Int,
+    segmentMs: Long = PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS,
+  ): Long {
+    val totalBps = videoBitrateBps.coerceAtLeast(0).toLong() + audioBitrateBps.coerceAtLeast(0).toLong()
+    return (totalBps * segmentMs + 7_999L) / 8_000L
+  }
+
+  /**
+   * SMP group carrier delivers one message every couple of seconds, so only small lanes (240p stage PiP, 24 kbps
+   * voice) can complete within the P2P fetch window; larger lanes skip P2P and pull deterministic XFTP directly.
+   */
+  fun fitsSmpCarrier(videoBitrateBps: Int, audioBitrateBps: Int): Boolean =
+    fitsSmpCarrier(videoBitrateBps, audioBitrateBps, PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS)
+
+  fun fitsSmpCarrier(
+    videoBitrateBps: Int,
+    audioBitrateBps: Int,
+    segmentMs: Long,
+  ): Boolean {
+    val estimate = estimatedSegmentBytes(videoBitrateBps, audioBitrateBps, segmentMs)
+    return estimate * SMP_CARRIER_OVERHEAD_PERCENT / 100L <= MAX_SMP_RESPONSE_BYTES
+  }
 
   suspend fun fetchFirstValid(
     peerTransport: PopopxLivePeerTransport,
@@ -373,28 +417,61 @@ object PopopxLiveP2PFetch {
     sessionId: String,
     seq: Int,
     address: String,
+    timeoutMs: Long = PEER_TIMEOUT_MS,
     validate: (ByteArray) -> Boolean,
+  ): ByteArray? = fetchFirstValidWith(peers, validate, timeoutMs) { peerId ->
+    peerTransport.fetchSegment(peerId, sessionId, seq, address)
+  }
+
+  /** Multi-speaker stage variant: requests the speaker's own deterministic track from parallel peers. */
+  suspend fun fetchFirstValidStage(
+    peerTransport: PopopxLivePeerTransport,
+    peers: List<PopopxPeerCandidate>,
+    sessionId: String,
+    speakerId: String,
+    seq: Int,
+    address: String,
+    timeoutMs: Long = PEER_TIMEOUT_MS,
+    validate: (ByteArray) -> Boolean,
+  ): ByteArray? = fetchFirstValidWith(peers, validate, timeoutMs) { peerId ->
+    peerTransport.fetchStageSegment(peerId, sessionId, speakerId, seq, address)
+  }
+
+  private suspend fun fetchFirstValidWith(
+    peers: List<PopopxPeerCandidate>,
+    validate: (ByteArray) -> Boolean,
+    timeoutMs: Long,
+    fetch: suspend (peerId: String) -> ByteArray?,
   ): ByteArray? {
     if (peers.isEmpty()) return null
     val candidates = peers.take(MAX_PARALLEL_PEERS)
     return try {
-      withTimeoutOrNull(PEER_TIMEOUT_MS) {
+      withTimeoutOrNull(timeoutMs) {
         coroutineScope {
-          val channel = Channel<ByteArray>(Channel.UNLIMITED)
+          val results = Channel<ByteArray?>(Channel.UNLIMITED)
           val jobs = candidates.map { peer ->
             launch {
               val bytes = try {
-                peerTransport.fetchSegment(peer.peerId, sessionId, seq, address)
+                fetch(peer.peerId)
               } catch (e: CancellationException) {
                 throw e
               } catch (_: Throwable) {
                 null
               }
-              if (bytes != null && validate(bytes)) channel.send(bytes)
+              results.send(bytes?.takeIf { runCatching { validate(it) }.getOrDefault(false) })
             }
           }
-          val first = channel.receive()
-          jobs.forEach { it.cancel() }
+          var received = 0
+          var first: ByteArray? = null
+          while (received < candidates.size) {
+            val candidate = results.receive()
+            received += 1
+            if (candidate != null) {
+              first = candidate
+              break
+            }
+          }
+          if (first != null) jobs.forEach { it.cancel() }
           first
         }
       }

@@ -6186,4 +6186,25 @@
   <string name="popopx_live_unlock_title">Unlock this live</string>
   <string name="popopx_live_viewers">Viewers %1$d</string>
   <string name="popopx_live_entry">Encrypted live</string>
+  <string name="popopx_stage_conference_entry">Group live / meeting</string>
+  <string name="popopx_stage_mode_title">Session mode</string>
+  <string name="popopx_stage_mode_meeting">Group meeting</string>
+  <string name="popopx_stage_mode_multi_live">Multi-speaker live</string>
+  <string name="popopx_stage_raise_hand">Raise hand</string>
+  <string name="popopx_stage_waiting_approval">Waiting for host approval</string>
+  <string name="popopx_stage_leave_seat">Leave stage</string>
+  <string name="popopx_stage_camera_on">Camera on</string>
+  <string name="popopx_stage_camera_off">Camera off</string>
+  <string name="popopx_stage_raised_hands">Raised hands</string>
+  <string name="popopx_stage_approve">Approve</string>
+  <string name="popopx_stage_decline">Decline</string>
+  <string name="popopx_stage_remove">Remove from stage</string>
+  <string name="popopx_stage_online_members">Online members</string>
+  <string name="popopx_stage_invite">Invite</string>
+  <string name="popopx_stage_profile_video">%1$dp · %2$d kbps</string>
+  <string name="popopx_stage_profile_audio">Audio only · %1$d kbps</string>
+  <string name="popopx_stage_pinned_entrance">Entry · %1$d points</string>
+  <string name="popopx_stage_target_speaker">Tip speaker</string>
+  <string name="popopx_stage_focus_hint">Tap a tile to focus</string>
+  <string name="popopx_stage_join">Join</string>
 </resources>

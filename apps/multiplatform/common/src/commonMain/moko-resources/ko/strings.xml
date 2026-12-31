@@ -5841,4 +5841,25 @@
   <string name="popopx_live_unlock_title">이 라이브 잠금 해제</string>
   <string name="popopx_live_viewers">시청자 %1$d</string>
   <string name="popopx_live_entry">암호화 라이브</string>
+  <string name="popopx_stage_conference_entry">그룹 라이브 / 회의</string>
+  <string name="popopx_stage_mode_title">세션 모드</string>
+  <string name="popopx_stage_mode_meeting">그룹 회의</string>
+  <string name="popopx_stage_mode_multi_live">다중 스피커 라이브</string>
+  <string name="popopx_stage_raise_hand">손 들기</string>
+  <string name="popopx_stage_waiting_approval">호스트 승인 대기 중</string>
+  <string name="popopx_stage_leave_seat">무대 나가기</string>
+  <string name="popopx_stage_camera_on">카메라 켜짐</string>
+  <string name="popopx_stage_camera_off">카메라 꺼짐</string>
+  <string name="popopx_stage_raised_hands">손 든 멤버</string>
+  <string name="popopx_stage_approve">승인</string>
+  <string name="popopx_stage_decline">거절</string>
+  <string name="popopx_stage_remove">무대에서 내보내기</string>
+  <string name="popopx_stage_online_members">온라인 멤버</string>
+  <string name="popopx_stage_invite">초대</string>
+  <string name="popopx_stage_profile_video">%1$dp · %2$d kbps</string>
+  <string name="popopx_stage_profile_audio">오디오 전용 · %1$d kbps</string>
+  <string name="popopx_stage_pinned_entrance">입장 · %1$d 포인트</string>
+  <string name="popopx_stage_target_speaker">스피커에게 팁 보내기</string>
+  <string name="popopx_stage_focus_hint">타일을 탭하여 포커스</string>
+  <string name="popopx_stage_join">참여</string>
 </resources>

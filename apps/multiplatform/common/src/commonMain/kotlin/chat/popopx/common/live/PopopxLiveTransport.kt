@@ -7,6 +7,7 @@ import chat.popopx.common.crypto.ed25519Sign
 import chat.popopx.common.crypto.ed25519Verify
 import chat.popopx.common.media.pipeline.PopopxSegmentIndex
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -68,6 +69,19 @@ data class PopopxLiveAnnouncement(
 }
 
 @Serializable
+data class PopopxDeterministicLocatorHint(
+  val address: String,
+  val locator: String,
+  val atMs: Long = 0L,
+  val trackId: String = "",
+)
+
+@Serializable
+data class PopopxLiveHintBatch(
+  val hints: List<PopopxDeterministicLocatorHint> = emptyList(),
+)
+
+@Serializable
 data class PopopxLiveStateSync(
   val active: Boolean,
   val viewerCount: Int,
@@ -82,6 +96,9 @@ data class PopopxLiveStateSync(
   val latestActionTip: PopopxLiveActionTipPayload? = null,
   val endedAtMs: Long? = null,
   val effectiveQualityWire: String = "",
+  val stage: PopopxStageSnapshot? = null,
+  /** Tiny address->opaque XFTP locator bindings piggybacked on heartbeats (never per-segment index frames). */
+  val locatorHints: List<PopopxDeterministicLocatorHint> = emptyList(),
 )
 
 @Serializable
@@ -92,24 +109,56 @@ data class PopopxLivePresenceFrame(
 
 object PopopxLiveTransportWire {
   const val PREFIX = "PPXLV1:"
+  const val BATCH_PREFIX = "PPXLV1B:"
   private const val SEAL_AAD_PREFIX = "popopx.live.transport.v1"
   internal val json = Json {
     ignoreUnknownKeys = true
     encodeDefaults = true
   }
 
-  fun isCarrier(text: String): Boolean = text.trim().startsWith(PREFIX)
+  fun isCarrier(text: String): Boolean {
+    val trimmed = text.trim()
+    return trimmed.startsWith(PREFIX) || trimmed.startsWith(BATCH_PREFIX)
+  }
 
   fun encodeFrame(frame: PopopxLiveTransportFrame): String =
-    PREFIX + base64UrlEncode(json.encodeToString(frame).encodeToByteArray())
+    PREFIX + json.encodeToString(frame)
 
-  fun decodeFrame(text: String): PopopxLiveTransportFrame? {
+  fun encodeFrameBatch(frames: List<PopopxLiveTransportFrame>): String =
+    BATCH_PREFIX + json.encodeToString(ListSerializer(PopopxLiveTransportFrame.serializer()), frames)
+
+  fun decodeFrames(text: String): List<PopopxLiveTransportFrame> {
     val trimmed = text.trim()
-    if (!trimmed.startsWith(PREFIX)) return null
-    val raw = base64UrlDecode(trimmed.removePrefix(PREFIX)) ?: return null
-    return runCatching {
-      json.decodeFromString(PopopxLiveTransportFrame.serializer(), raw.decodeToString())
-    }.getOrNull()?.takeIf { it.op.isNotBlank() && it.sessionId.isNotBlank() }
+    return when {
+      trimmed.startsWith(BATCH_PREFIX) -> {
+        val body = trimmed.removePrefix(BATCH_PREFIX)
+        runCatching {
+          json.decodeFromString(ListSerializer(PopopxLiveTransportFrame.serializer()), body)
+        }.getOrNull()?.filter { it.op.isNotBlank() && it.sessionId.isNotBlank() } ?: emptyList()
+      }
+      trimmed.startsWith(PREFIX) -> {
+        val frame = decodeFrameBody(trimmed.removePrefix(PREFIX))
+        if (frame != null) listOf(frame) else emptyList()
+      }
+      else -> emptyList()
+    }
+  }
+
+  fun decodeFrame(text: String): PopopxLiveTransportFrame? = decodeFrames(text).singleOrNull()
+
+  private fun decodeFrameBody(body: String): PopopxLiveTransportFrame? {
+    val trimmed = body.trim()
+    val frame = if (trimmed.startsWith("{")) {
+      runCatching {
+        json.decodeFromString(PopopxLiveTransportFrame.serializer(), trimmed)
+      }.getOrNull()
+    } else {
+      val raw = base64UrlDecode(trimmed) ?: return null
+      runCatching {
+        json.decodeFromString(PopopxLiveTransportFrame.serializer(), raw.decodeToString())
+      }.getOrNull()
+    }
+    return frame?.takeIf { it.op.isNotBlank() && it.sessionId.isNotBlank() }
   }
 
   fun sealPayload(contentKey: ByteArray, sessionId: String, op: String, plaintext: ByteArray): String? =
@@ -182,6 +231,16 @@ object PopopxLiveTransportWire {
     }.getOrNull()?.takeIf { it.sessionId == sessionId }
   }
 
+  fun sealHints(contentKey: ByteArray, sessionId: String, batch: PopopxLiveHintBatch): String? =
+    sealPayload(contentKey, sessionId, "hint", json.encodeToString(PopopxLiveHintBatch.serializer(), batch).encodeToByteArray())
+
+  fun openHints(contentKey: ByteArray, sessionId: String, payload: String): PopopxLiveHintBatch? {
+    val raw = openPayload(contentKey, sessionId, "hint", payload) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxLiveHintBatch.serializer(), raw.decodeToString())
+    }.getOrNull()
+  }
+
   fun sealPresence(contentKey: ByteArray, sessionId: String, op: String, presence: PopopxLivePresenceFrame): String? =
     sealPayload(contentKey, sessionId, op, json.encodeToString(PopopxLivePresenceFrame.serializer(), presence).encodeToByteArray())
 
@@ -228,6 +287,16 @@ object PopopxLiveTransportWire {
     return runCatching {
       json.decodeFromString(PopopxLivePeerAdvert.serializer(), raw.decodeToString())
     }.getOrNull()?.takeIf { it.peerId.isNotBlank() }
+  }
+
+  fun sealStageAction(contentKey: ByteArray, sessionId: String, action: PopopxStageAction): String? =
+    sealPayload(contentKey, sessionId, "stage", json.encodeToString(PopopxStageAction.serializer(), action).encodeToByteArray())
+
+  fun openStageAction(contentKey: ByteArray, sessionId: String, payload: String): PopopxStageAction? {
+    val raw = openPayload(contentKey, sessionId, "stage", payload) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxStageAction.serializer(), raw.decodeToString())
+    }.getOrNull()?.takeIf { it.action.isNotBlank() && it.actorId.isNotBlank() }
   }
 
   fun sealTipBundle(contentKey: ByteArray, sessionId: String, tipEncoded: String, cueEncoded: String?): String? {

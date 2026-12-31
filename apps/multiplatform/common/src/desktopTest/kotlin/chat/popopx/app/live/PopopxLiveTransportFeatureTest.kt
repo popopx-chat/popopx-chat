@@ -136,6 +136,38 @@ class PopopxLiveTransportFeatureTest {
   }
 
   @Test
+  fun wireEncodesRawJsonLegacyBase64AndBatchFrames() {
+    val first = PopopxLiveTransportFrame(
+      op = "p2p_resp",
+      sessionId = "live-wire",
+      origin = "peer-a",
+      payload = "alpha",
+      frameId = "f1",
+      sentAtMs = 1L,
+    )
+    val second = first.copy(op = "p2p_req", origin = "peer-b", payload = "beta", frameId = "f2", sentAtMs = 2L)
+    val single = PopopxLiveTransportWire.encodeFrame(first)
+    assertTrue(single.startsWith(PopopxLiveTransportWire.PREFIX))
+    val body = single.removePrefix(PopopxLiveTransportWire.PREFIX)
+    assertTrue(body.startsWith("{"))
+    assertEquals(first, PopopxLiveTransportWire.decodeFrame(single))
+    assertEquals(listOf(first), PopopxLiveTransportWire.decodeFrames(single))
+
+    val legacyBody = base64UrlEncode(PopopxLiveTransportWire.json.encodeToString(PopopxLiveTransportFrame.serializer(), first).encodeToByteArray())
+    val legacy = PopopxLiveTransportWire.PREFIX + legacyBody
+    assertFalse(legacyBody.startsWith("{"))
+    assertEquals(first, PopopxLiveTransportWire.decodeFrame(legacy))
+
+    val batch = PopopxLiveTransportWire.encodeFrameBatch(listOf(first, second))
+    assertTrue(batch.startsWith(PopopxLiveTransportWire.BATCH_PREFIX))
+    assertTrue(PopopxLiveTransportWire.isCarrier(batch))
+    assertEquals(listOf(first, second), PopopxLiveTransportWire.decodeFrames(batch))
+    assertNull(PopopxLiveTransportWire.decodeFrame(batch))
+    assertTrue(PopopxLiveTransportWire.decodeFrames(PopopxLiveTransportWire.BATCH_PREFIX + "not-json").isEmpty())
+    assertNull(PopopxLiveTransportWire.decodeFrame(PopopxLiveTransportWire.PREFIX + "not-json"))
+  }
+
+  @Test
   fun hostAndViewerSyncLiveAnnouncementSegmentsChatLikesTipAndCue() = runBlocking {
     val network = FakeNetwork()
     val hostTransport = FakeTransport(network)
@@ -230,6 +262,35 @@ class PopopxLiveTransportFeatureTest {
     viewer.onTransportFrame(completedCarrier)
     assertNull(viewer.roomSnapshot("live-net")?.activeCue)
     assertEquals(10, viewer.roomSnapshot("live-net")?.totalTips)
+  }
+
+  @Test
+  fun lateJoinAfterHostEndDoesNotRebroadcastOrResurrectRoom() {
+    val network = FakeNetwork()
+    val hostTransport = FakeTransport(network)
+    val viewerTransport = FakeTransport(network)
+    val host = PopopxLiveRoomHub(
+      ledger = LedgerFixture().ledger,
+      nowMs = { 1_000L },
+      transport = hostTransport,
+    )
+    val viewer = PopopxLiveRoomHub(
+      ledger = LedgerFixture().ledger,
+      nowMs = { 1_000L },
+      transport = viewerTransport,
+    )
+    assertNotNull(host.startLive(config()))
+    viewer.onTransportFrame(assertNotNull(hostTransport.frames.firstOrNull { it.op == "announce" }))
+    assertNotNull(viewer.joinLive("live-net", "viewer-b", "Bob"))
+    val join = assertNotNull(viewerTransport.frames.firstOrNull { it.op == "join" })
+
+    assertNotNull(host.endLive("live-net", 1_500L))
+    assertNotNull(hostTransport.frames.firstOrNull { it.op == "end" })
+    hostTransport.frames.clear()
+
+    host.onTransportFrame(join)
+    assertTrue(hostTransport.frames.isEmpty())
+    assertFalse(assertNotNull(host.roomSnapshot("live-net")).active)
   }
 
   private fun mintPhoneVideo(

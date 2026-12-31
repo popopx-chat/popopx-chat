@@ -5841,4 +5841,25 @@
   <string name="popopx_live_unlock_title">解锁观看直播</string>
   <string name="popopx_live_viewers">观众 %1$d</string>
   <string name="popopx_live_entry">加密直播</string>
+  <string name="popopx_stage_conference_entry">群内开启直播 / 多人连麦会议</string>
+  <string name="popopx_stage_mode_title">会话模式</string>
+  <string name="popopx_stage_mode_meeting">群组会议</string>
+  <string name="popopx_stage_mode_multi_live">多人连麦直播</string>
+  <string name="popopx_stage_raise_hand">举手申请上麦</string>
+  <string name="popopx_stage_waiting_approval">等待主持人批准</string>
+  <string name="popopx_stage_leave_seat">下麦</string>
+  <string name="popopx_stage_camera_on">摄像头已开启</string>
+  <string name="popopx_stage_camera_off">摄像头已关闭</string>
+  <string name="popopx_stage_raised_hands">举手列表</string>
+  <string name="popopx_stage_approve">同意</string>
+  <string name="popopx_stage_decline">拒绝</string>
+  <string name="popopx_stage_remove">请下麦</string>
+  <string name="popopx_stage_online_members">在线成员</string>
+  <string name="popopx_stage_invite">邀请上麦</string>
+  <string name="popopx_stage_profile_video">%1$dp · %2$d kbps</string>
+  <string name="popopx_stage_profile_audio">仅音频 · %1$d kbps</string>
+  <string name="popopx_stage_pinned_entrance">入场 · %1$d 算力点</string>
+  <string name="popopx_stage_target_speaker">向连麦嘉宾打赏</string>
+  <string name="popopx_stage_focus_hint">点击画面切换焦点</string>
+  <string name="popopx_stage_join">点击加入</string>
 </resources>

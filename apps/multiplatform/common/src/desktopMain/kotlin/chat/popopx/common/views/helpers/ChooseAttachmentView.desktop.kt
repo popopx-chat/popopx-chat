@@ -21,6 +21,7 @@ actual fun ChooseAttachmentButtons(
   secureRefusal: PopopxSecureRouteRefusal?,
   carriesImage: Boolean,
   popopxMeshtastic: Boolean,
+  groupChat: Boolean,
 ) {
   // Fractions of the Row's remaining width, tuned to four equal slots (1/4, 1/3, 1/2, all).
   ActionButton(Modifier.fillMaxWidth(0.25f), null, stringResource(MR.strings.gallery_image_button), icon = painterResource(MR.images.ic_add_photo), disabled = popopxMeshtastic) {
@@ -41,6 +42,12 @@ actual fun ChooseAttachmentButtons(
   if (!popopxMeshtastic) {
     ActionButton(Modifier.fillMaxWidth(1f), null, stringResource(MR.strings.popopx_live_entry), icon = painterResource(MR.images.ic_videocam_filled)) {
       attachmentOption.value = AttachmentOption.LiveBroadcast
+      hide()
+    }
+  }
+  if (!popopxMeshtastic && groupChat) {
+    ActionButton(Modifier.fillMaxWidth(1f), null, stringResource(MR.strings.popopx_stage_conference_entry), icon = painterResource(MR.images.ic_group_filled)) {
+      attachmentOption.value = AttachmentOption.GroupConference
       hide()
     }
   }

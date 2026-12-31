@@ -35,6 +35,44 @@ object PopopxXftpTransferRuntime {
 
   private val lock = Any()
   private val pending = HashMap<Long, CompletableDeferred<XftpEvent>>()
+  private val deterministicLocators = LinkedHashMap<String, String>()
+
+  private const val MAX_LOCATOR_BINDINGS = 2048
+
+  /**
+   * Binds an HMAC-derived segment address to the opaque XFTP locator the server assigned at upload time. The binding
+   * itself is tiny and propagates sealed inside the room's periodic state sync; XFTP still stores the ciphertext.
+   */
+  fun registerDeterministicLocator(address: String, locator: String) {
+    if (address.length != 64 || locator.isBlank()) return
+    synchronized(lock) {
+      deterministicLocators.remove(address)
+      deterministicLocators[address] = locator
+      while (deterministicLocators.size > MAX_LOCATOR_BINDINGS) {
+        val oldest = deterministicLocators.keys.firstOrNull() ?: break
+        deterministicLocators.remove(oldest)
+      }
+    }
+  }
+
+  fun deterministicLocator(address: String): String? = synchronized(lock) { deterministicLocators[address] }
+
+  fun clearDeterministicLocators() {
+    synchronized(lock) { deterministicLocators.clear() }
+  }
+
+  /** Uploads ciphertext for a derived address and records the address->locator binding. */
+  suspend fun uploadBytesAt(address: String, bytes: ByteArray, prefix: String = "seg"): String? {
+    val locator = uploadBytes(bytes, prefix).first ?: return null
+    registerDeterministicLocator(address, locator)
+    return locator
+  }
+
+  /** Resolves the address binding learned from state sync and downloads that opaque object from XFTP. */
+  suspend fun downloadBytesAt(address: String): ByteArray? {
+    val locator = deterministicLocator(address) ?: return null
+    return downloadBytes(locator)
+  }
 
   private fun deferred(fileId: Long): CompletableDeferred<XftpEvent> =
     synchronized(lock) { pending.getOrPut(fileId) { CompletableDeferred() } }

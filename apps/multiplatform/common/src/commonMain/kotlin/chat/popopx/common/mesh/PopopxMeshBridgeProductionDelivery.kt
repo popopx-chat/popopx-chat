@@ -606,6 +606,27 @@ class PopopxMeshBridgeProductionDelivery(
       return deletions != null
     }
 
+    suspend fun discardInternalItems(rhId: Long?, chatInfo: ChatInfo, itemIds: List<Long>): Int {
+      val valid = itemIds.filter { it > 0L }.distinct()
+      if (valid.isEmpty()) return 0
+      val deletions = try {
+        ChatModel.controller.apiDeleteChatItemsQuiet(
+          rh = rhId,
+          type = chatInfo.chatType,
+          id = chatInfo.apiId,
+          scope = chatInfo.groupChatScope(),
+          itemIds = valid,
+          mode = CIDeleteMode.cidmInternal,
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        Log.w("POPOPX_MESH", "internal_items_delete_error count=${valid.size} reason=${e::class.simpleName}")
+        return 0
+      }
+      return if (deletions != null) valid.size else 0
+    }
+
     /** Verified `.cidmInternal` removal of a carrier row that must never remain or show in history. */
     suspend fun discardInboundCarrier(rhId: Long?, chatInfo: ChatInfo, itemId: Long): Boolean {
       val verified = PopopxMeshCarrierStore.production.deleteCarrierItem(rhId, itemId)

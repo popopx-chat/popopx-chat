@@ -38,6 +38,8 @@ sealed class AttachmentOption {
   object CreditsGiftCard: AttachmentOption()
   // Consumed by the chat view itself: opens the encrypted live broadcast pre-start settings.
   object LiveBroadcast: AttachmentOption()
+  // Consumed by the chat view itself: opens a group-scoped multi-speaker meeting/live stage.
+  object GroupConference: AttachmentOption()
 }
 
 /**
@@ -67,6 +69,7 @@ fun ChooseAttachmentView(
   secureRefusal: PopopxSecureRouteRefusal? = null,
   carriesImage: Boolean = false,
   popopxMeshtastic: Boolean = false,
+  groupChat: Boolean = false,
 ) {
   Box(
     modifier = Modifier
@@ -97,6 +100,7 @@ fun ChooseAttachmentView(
         secureRefusal = secureRefusal,
         carriesImage = carriesImage,
         popopxMeshtastic = popopxMeshtastic,
+        groupChat = groupChat,
       )
     }
   }
@@ -113,4 +117,5 @@ expect fun ChooseAttachmentButtons(
   secureRefusal: PopopxSecureRouteRefusal?,
   carriesImage: Boolean,
   popopxMeshtastic: Boolean,
+  groupChat: Boolean,
 )
