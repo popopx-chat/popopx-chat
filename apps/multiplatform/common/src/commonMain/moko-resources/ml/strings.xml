@@ -654,6 +654,15 @@
   <string name="popopx_live_actions_invalid">ഓരോന്നിനും ശീർഷകവും പോസിറ്റീവ് പോയിന്റുകളുമുള്ള 3–4 സാധുവായ പ്രവർത്തനങ്ങൾ കോൺഫിഗർ ചെയ്യുക</string>
   <string name="popopx_live_actions_title">ടിപ്പ് പ്രവർത്തനങ്ങൾ</string>
   <string name="popopx_live_active_rooms">ഇപ്പോൾ ലൈവ്</string>
+  <string name="popopx_live_beauty">സൗന്ദര്യം</string>
+  <string name="popopx_live_beauty_title">സൗന്ദര്യ ക്രമീകരണങ്ങൾ</string>
+  <string name="popopx_live_beauty_off">ഓഫ്</string>
+  <string name="popopx_live_beauty_natural">സ്വാഭാവികം</string>
+  <string name="popopx_live_beauty_refined">നേർത്തത്</string>
+  <string name="popopx_live_beauty_rosy">ഗുലാബ്</string>
+  <string name="popopx_live_beauty_smooth">മിനുക്കം</string>
+  <string name="popopx_live_beauty_whiten">തെളിച്ചം</string>
+  <string name="popopx_live_beauty_rosy_level">ഗുലാബ് നിറം</string>
   <string name="popopx_live_camera_back">പിൻ ക്യാമറ</string>
   <string name="popopx_live_camera_front">മുൻ ക്യാമറ</string>
   <string name="popopx_live_chat_hint">എന്തെങ്കിലും പറയുക (120 പ്രതീകങ്ങൾ വരെ)</string>

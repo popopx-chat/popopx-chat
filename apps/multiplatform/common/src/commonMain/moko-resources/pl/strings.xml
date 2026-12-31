@@ -2948,6 +2948,15 @@
   <string name="popopx_live_actions_invalid">Skonfiguruj 3–4 prawidłowe akcje, każda z tytułem i dodatnimi punktami</string>
   <string name="popopx_live_actions_title">Akcje napiwkowe</string>
   <string name="popopx_live_active_rooms">Teraz na żywo</string>
+  <string name="popopx_live_beauty">Uroda</string>
+  <string name="popopx_live_beauty_title">Ustawienia urody</string>
+  <string name="popopx_live_beauty_off">Wył.</string>
+  <string name="popopx_live_beauty_natural">Naturalny</string>
+  <string name="popopx_live_beauty_refined">Wyrafinowany</string>
+  <string name="popopx_live_beauty_rosy">Różany</string>
+  <string name="popopx_live_beauty_smooth">Wygładzanie</string>
+  <string name="popopx_live_beauty_whiten">Rozjaśnianie</string>
+  <string name="popopx_live_beauty_rosy_level">Różowy odcień</string>
   <string name="popopx_live_camera_back">Tylny aparat</string>
   <string name="popopx_live_camera_front">Przedni aparat</string>
   <string name="popopx_live_chat_hint">Napisz coś (do 120 znaków)</string>

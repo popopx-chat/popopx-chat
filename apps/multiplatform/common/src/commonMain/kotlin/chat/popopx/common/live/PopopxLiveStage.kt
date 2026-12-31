@@ -68,6 +68,18 @@ data class PopopxStageMediaProfile(
   }
 }
 
+/**
+ * On-device measurements showed 800 ms 480p/600 kbps keyframe segments of 65-116 KB, which split into two XFTP
+ * chunks and repeatedly timed out; capping live egress keeps keyframe segments within a single 64 KiB chunk.
+ */
+object PopopxLiveEgressPolicy {
+  const val MIN_VIDEO_BITRATE_BPS = 200_000
+  const val MAX_VIDEO_BITRATE_BPS = 280_000
+
+  fun capVideoBitrate(requestedBps: Int): Int =
+    requestedBps.coerceAtLeast(MIN_VIDEO_BITRATE_BPS).coerceAtMost(MAX_VIDEO_BITRATE_BPS)
+}
+
 object PopopxStageQualityPolicy {
   const val MAX_SPEAKERS = 6
   const val MIN_SPEAKERS = 4

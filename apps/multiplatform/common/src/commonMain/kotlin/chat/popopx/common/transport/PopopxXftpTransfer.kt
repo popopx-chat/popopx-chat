@@ -1,6 +1,7 @@
 package chat.popopx.common.transport
 
 import chat.popopx.common.model.API
+import chat.popopx.common.model.CC
 import chat.popopx.common.model.CR
 import chat.popopx.common.model.ChatController
 import chat.popopx.common.model.ChatModel
@@ -9,8 +10,10 @@ import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.appFilesDir
 import chat.popopx.common.platform.tmpDir
 import chat.popopx.common.views.migration.MigrationFileLinkData
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -26,6 +29,9 @@ object PopopxXftpTransferRuntime {
   private const val TAG = "POPOPX_LIVE"
   private const val UPLOAD_TIMEOUT_MS = 120_000L
   private const val DOWNLOAD_TIMEOUT_MS = 180_000L
+  // Live segments must fail fast and retry on a later segment instead of stalling the pipeline for minutes.
+  const val LIVE_UPLOAD_TIMEOUT_MS = 6_000L
+  const val LIVE_DOWNLOAD_TIMEOUT_MS = 10_000L
 
   private sealed class XftpEvent {
     data class UploadDone(val uris: List<String>) : XftpEvent()
@@ -35,9 +41,11 @@ object PopopxXftpTransferRuntime {
 
   private val lock = Any()
   private val pending = HashMap<Long, CompletableDeferred<XftpEvent>>()
+  private val orphanEvents = LinkedHashMap<Long, XftpEvent>()
   private val deterministicLocators = LinkedHashMap<String, String>()
 
   private const val MAX_LOCATOR_BINDINGS = 2048
+  private const val MAX_ORPHAN_EVENTS = 32
 
   /**
    * Binds an HMAC-derived segment address to the opaque XFTP locator the server assigned at upload time. The binding
@@ -62,20 +70,38 @@ object PopopxXftpTransferRuntime {
   }
 
   /** Uploads ciphertext for a derived address and records the address->locator binding. */
-  suspend fun uploadBytesAt(address: String, bytes: ByteArray, prefix: String = "seg"): String? {
-    val locator = uploadBytes(bytes, prefix).first ?: return null
+  suspend fun uploadBytesAt(
+    address: String,
+    bytes: ByteArray,
+    prefix: String = "seg",
+    timeoutMs: Long = LIVE_UPLOAD_TIMEOUT_MS,
+  ): String? {
+    val locator = uploadBytes(bytes, prefix, timeoutMs).first ?: return null
     registerDeterministicLocator(address, locator)
     return locator
   }
 
   /** Resolves the address binding learned from state sync and downloads that opaque object from XFTP. */
-  suspend fun downloadBytesAt(address: String): ByteArray? {
+  suspend fun downloadBytesAt(address: String, timeoutMs: Long = LIVE_DOWNLOAD_TIMEOUT_MS): ByteArray? {
     val locator = deterministicLocator(address) ?: return null
-    return downloadBytes(locator)
+    return downloadBytes(locator, timeoutMs)
   }
 
-  private fun deferred(fileId: Long): CompletableDeferred<XftpEvent> =
-    synchronized(lock) { pending.getOrPut(fileId) { CompletableDeferred() } }
+  private fun completeEvent(fileId: Long, event: XftpEvent) {
+    val waiter = synchronized(lock) {
+      val existing = pending.remove(fileId)
+      if (existing == null) {
+        orphanEvents.remove(fileId)
+        orphanEvents[fileId] = event
+        while (orphanEvents.size > MAX_ORPHAN_EVENTS) {
+          val oldest = orphanEvents.keys.firstOrNull() ?: break
+          orphanEvents.remove(oldest)
+        }
+      }
+      existing
+    }
+    waiter?.complete(event)
+  }
 
   /** Called by the API receiver before the regular response branches; only standalone file events are claimed. */
   fun onApiMessage(msg: API) {
@@ -83,19 +109,19 @@ object PopopxXftpTransferRuntime {
     when (r) {
       is CR.SndStandaloneFileComplete -> {
         Log.w(TAG, "xftp_event upload_complete file=${r.fileTransferMeta.fileId} uris=${r.rcvURIs.size}")
-        deferred(r.fileTransferMeta.fileId).complete(XftpEvent.UploadDone(r.rcvURIs))
+        completeEvent(r.fileTransferMeta.fileId, XftpEvent.UploadDone(r.rcvURIs))
       }
       is CR.RcvStandaloneFileComplete -> {
         Log.w(TAG, "xftp_event download_complete file=${r.rcvFileTransfer.fileId}")
-        deferred(r.rcvFileTransfer.fileId).complete(XftpEvent.DownloadDone(r.targetPath))
+        completeEvent(r.rcvFileTransfer.fileId, XftpEvent.DownloadDone(r.targetPath))
       }
       is CR.SndFileError -> {
         Log.w(TAG, "xftp_event upload_error file=${r.fileTransferMeta.fileId}")
-        deferred(r.fileTransferMeta.fileId).complete(XftpEvent.Failed("upload failed"))
+        completeEvent(r.fileTransferMeta.fileId, XftpEvent.Failed("upload failed"))
       }
       is CR.RcvFileError -> {
         Log.w(TAG, "xftp_event download_error file=${r.rcvFileTransfer.fileId}")
-        deferred(r.rcvFileTransfer.fileId).complete(XftpEvent.Failed("download failed"))
+        completeEvent(r.rcvFileTransfer.fileId, XftpEvent.Failed("download failed"))
       }
       is CR.SndFileProgressXFTP -> if (r.chatItem_ == null) Log.i(TAG, "xftp_progress file=${r.fileTransferMeta.fileId} sent=${r.sentSize}/${r.totalSize}")
       is CR.RcvFileProgressXFTP -> if (r.chatItem_ == null) Log.i(TAG, "xftp_progress file=${r.rcvFileTransfer.fileId} received=${r.receivedSize}/${r.totalSize}")
@@ -104,10 +130,34 @@ object PopopxXftpTransferRuntime {
   }
 
   private suspend fun awaitEvent(fileId: Long, timeoutMs: Long): XftpEvent? {
-    val deferred = deferred(fileId)
-    val event = withTimeoutOrNull(timeoutMs) { deferred.await() }
-    synchronized(lock) { pending.remove(fileId) }
-    return event
+    val deferred = CompletableDeferred<XftpEvent>()
+    synchronized(lock) {
+      val orphan = orphanEvents.remove(fileId)
+      if (orphan != null) {
+        deferred.complete(orphan)
+      } else {
+        pending[fileId] = deferred
+      }
+    }
+    return try {
+      withTimeoutOrNull(timeoutMs) { deferred.await() }
+    } finally {
+      synchronized(lock) {
+        if (pending[fileId] === deferred) pending.remove(fileId)
+      }
+    }
+  }
+
+  private suspend fun cancelTransfer(fileId: Long) {
+    withContext(NonCancellable) {
+      val ok = runCatching {
+        withTimeoutOrNull(2_000L) {
+          val r = ChatController.sendCmd(null, CC.CancelFile(fileId), ChatController.getChatCtrl(), log = false)
+          r is API.Result && (r.res is CR.SndFileCancelled || r.res is CR.RcvFileCancelled)
+        } ?: false
+      }.getOrDefault(false)
+      Log.w(TAG, "xftp_cancel file=$fileId ok=$ok")
+    }
   }
 
   private fun linkWithNetworkData(raw: String): String {
@@ -131,13 +181,19 @@ object PopopxXftpTransferRuntime {
     }
   }
 
-  suspend fun uploadBytes(bytes: ByteArray, prefix: String = "live"): Pair<String?, String?> = withContext(Dispatchers.IO) {
+  suspend fun uploadBytes(
+    bytes: ByteArray,
+    prefix: String = "live",
+    timeoutMs: Long = UPLOAD_TIMEOUT_MS,
+  ): Pair<String?, String?> = withContext(Dispatchers.IO) {
     if (!ChatController.hasChatCtrl()) return@withContext null to "controller not ready"
     val user = ChatModel.currentUser.value ?: return@withContext null to "no active user"
     val dir = appFilesDir
     if (!dir.isDirectory) dir.mkdirs()
     val name = "ppx_${prefix}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.bin"
     val file = File(dir, name)
+    var fileId: Long? = null
+    var settled = false
     try {
       file.writeBytes(bytes)
       val (meta, error) = ChatController.uploadStandaloneFile(
@@ -149,8 +205,11 @@ object PopopxXftpTransferRuntime {
         Log.w(TAG, "xftp_upload_start_failed prefix=$prefix error=${error?.take(80) ?: "none"}")
         return@withContext null to (error ?: "upload start failed")
       }
+      fileId = meta.fileId
       Log.w(TAG, "xftp_upload_started prefix=$prefix file=${meta.fileId} bytes=${bytes.size}")
-      when (val event = awaitEvent(meta.fileId, UPLOAD_TIMEOUT_MS)) {
+      val event = awaitEvent(meta.fileId, timeoutMs)
+      settled = event != null
+      when (event) {
         is XftpEvent.UploadDone -> {
           val raw = event.uris.firstOrNull()
           if (raw.isNullOrBlank()) {
@@ -167,19 +226,25 @@ object PopopxXftpTransferRuntime {
           null to event.reason
         }
         is XftpEvent.DownloadDone, null -> {
-          Log.w(TAG, "xftp_upload_timeout file=${meta.fileId}")
+          Log.w(TAG, "xftp_upload_timeout file=${meta.fileId} timeout_ms=$timeoutMs")
           null to "upload timed out"
         }
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Throwable) {
       Log.w(TAG, "xftp_upload_error reason=${e::class.simpleName}")
       null to (e::class.simpleName ?: "upload error")
     } finally {
+      if (!settled) fileId?.let { cancelTransfer(it) }
       runCatching { file.delete() }
     }
   }
 
-  suspend fun downloadBytes(locator: String): ByteArray? = withContext(Dispatchers.IO) {
+  suspend fun downloadBytes(
+    locator: String,
+    timeoutMs: Long = DOWNLOAD_TIMEOUT_MS,
+  ): ByteArray? = withContext(Dispatchers.IO) {
     if (!ChatController.hasChatCtrl()) return@withContext null
     val user = ChatModel.currentUser.value ?: return@withContext null
     val link = locator.removePrefix(LINK_PREFIX)
@@ -187,6 +252,8 @@ object PopopxXftpTransferRuntime {
     val dir = File(tmpDir, "popopx_live_transfer")
     if (!dir.isDirectory) dir.mkdirs()
     val target = File(dir, "dl_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.bin")
+    var fileId: Long? = null
+    var settled = false
     try {
       val (transfer, error) = ChatController.downloadStandaloneFile(
         user,
@@ -198,7 +265,9 @@ object PopopxXftpTransferRuntime {
         Log.w(TAG, "xftp_download_start_failed error=${error?.take(80) ?: "none"}")
         return@withContext null
       }
-      val event = awaitEvent(transfer.fileId, DOWNLOAD_TIMEOUT_MS)
+      fileId = transfer.fileId
+      val event = awaitEvent(transfer.fileId, timeoutMs)
+      settled = event != null
       if (event is XftpEvent.DownloadDone) {
         val path = event.targetPath.ifBlank { target.absolutePath }
         val downloaded = File(if (File(path).isAbsolute) path else File(appFilesDir, path).absolutePath)
@@ -212,13 +281,16 @@ object PopopxXftpTransferRuntime {
           null
         }
       } else {
-        Log.w(TAG, "xftp_download_failed file=${transfer.fileId} event=${event?.let { it::class.simpleName } ?: "timeout"}")
+        Log.w(TAG, "xftp_download_failed file=${transfer.fileId} event=${event?.let { it::class.simpleName } ?: "timeout"} timeout_ms=$timeoutMs")
         null
       }
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Throwable) {
       Log.w(TAG, "xftp_download_error reason=${e::class.simpleName}")
       null
     } finally {
+      if (!settled) fileId?.let { cancelTransfer(it) }
       runCatching { target.delete() }
     }
   }

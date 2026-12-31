@@ -1339,6 +1339,15 @@
   <string name="popopx_live_actions_invalid">3–4 çalakiyên derbasdar saz bike, her yek bi sernav û xalên erênî</string>
   <string name="popopx_live_actions_title">Çalakiyên bahşîşê</string>
   <string name="popopx_live_active_rooms">Niha zindî</string>
+  <string name="popopx_live_beauty">Bedewî</string>
+  <string name="popopx_live_beauty_title">Mîhengên bedewiyê</string>
+  <string name="popopx_live_beauty_off">Girtî</string>
+  <string name="popopx_live_beauty_natural">Sirûştî</string>
+  <string name="popopx_live_beauty_refined">Nazik</string>
+  <string name="popopx_live_beauty_rosy">Pembe</string>
+  <string name="popopx_live_beauty_smooth">Nermkirin</string>
+  <string name="popopx_live_beauty_whiten">Ronîkirin</string>
+  <string name="popopx_live_beauty_rosy_level">Rengê pembe</string>
   <string name="popopx_live_camera_back">Kameraya paş</string>
   <string name="popopx_live_camera_front">Kameraya pêş</string>
   <string name="popopx_live_chat_hint">Tiştek bibêje (heta 120 tîpan)</string>

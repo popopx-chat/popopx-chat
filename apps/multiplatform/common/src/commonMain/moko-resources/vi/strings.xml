@@ -2931,6 +2931,15 @@
   <string name="popopx_live_actions_invalid">Cấu hình 3–4 hành động hợp lệ, mỗi hành động có tiêu đề và điểm dương</string>
   <string name="popopx_live_actions_title">Hành động tiền tip</string>
   <string name="popopx_live_active_rooms">Đang phát trực tiếp</string>
+  <string name="popopx_live_beauty">Làm đẹp</string>
+  <string name="popopx_live_beauty_title">Cài đặt làm đẹp</string>
+  <string name="popopx_live_beauty_off">Tắt</string>
+  <string name="popopx_live_beauty_natural">Tự nhiên</string>
+  <string name="popopx_live_beauty_refined">Tinh tế</string>
+  <string name="popopx_live_beauty_rosy">Hồng hào</string>
+  <string name="popopx_live_beauty_smooth">Làm mịn</string>
+  <string name="popopx_live_beauty_whiten">Làm sáng</string>
+  <string name="popopx_live_beauty_rosy_level">Sắc hồng</string>
   <string name="popopx_live_camera_back">Camera sau</string>
   <string name="popopx_live_camera_front">Camera trước</string>
   <string name="popopx_live_chat_hint">Nói gì đó (tối đa 120 ký tự)</string>

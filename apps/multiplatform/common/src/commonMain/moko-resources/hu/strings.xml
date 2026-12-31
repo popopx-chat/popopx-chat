@@ -3320,6 +3320,15 @@
   <string name="popopx_live_actions_invalid">Állíts be 3–4 érvényes műveletet, mindegyiket címmel és pozitív pontokkal</string>
   <string name="popopx_live_actions_title">Borravaló-műveletek</string>
   <string name="popopx_live_active_rooms">Most élőben</string>
+  <string name="popopx_live_beauty">Szépség</string>
+  <string name="popopx_live_beauty_title">Szépségbeállítások</string>
+  <string name="popopx_live_beauty_off">Ki</string>
+  <string name="popopx_live_beauty_natural">Természetes</string>
+  <string name="popopx_live_beauty_refined">Finom</string>
+  <string name="popopx_live_beauty_rosy">Rózsás</string>
+  <string name="popopx_live_beauty_smooth">Simítás</string>
+  <string name="popopx_live_beauty_whiten">Világosítás</string>
+  <string name="popopx_live_beauty_rosy_level">Rózsás árnyalat</string>
   <string name="popopx_live_camera_back">Hátsó kamera</string>
   <string name="popopx_live_camera_front">Elülső kamera</string>
   <string name="popopx_live_chat_hint">Írj valamit (legfeljebb 120 karakter)</string>

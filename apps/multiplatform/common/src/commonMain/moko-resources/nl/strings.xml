@@ -2827,6 +2827,15 @@
   <string name="popopx_live_actions_invalid">Configureer 3–4 geldige acties, elk met een titel en positieve punten</string>
   <string name="popopx_live_actions_title">Fooi-acties</string>
   <string name="popopx_live_active_rooms">Nu live</string>
+  <string name="popopx_live_beauty">Schoonheid</string>
+  <string name="popopx_live_beauty_title">Schoonheidsinstellingen</string>
+  <string name="popopx_live_beauty_off">Uit</string>
+  <string name="popopx_live_beauty_natural">Natuurlijk</string>
+  <string name="popopx_live_beauty_refined">Verfijnd</string>
+  <string name="popopx_live_beauty_rosy">Rozig</string>
+  <string name="popopx_live_beauty_smooth">Verzachten</string>
+  <string name="popopx_live_beauty_whiten">Verhelderen</string>
+  <string name="popopx_live_beauty_rosy_level">Rozige tint</string>
   <string name="popopx_live_camera_back">Achtercamera</string>
   <string name="popopx_live_camera_front">Frontcamera</string>
   <string name="popopx_live_chat_hint">Zeg iets (max. 120 tekens)</string>

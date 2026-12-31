@@ -728,6 +728,11 @@ class PopopxLiveDistributionFeatureTest {
     val announce = assertNotNull(hostTransport.frames.firstOrNull { it.op == "announce" })
     val announcement = assertNotNull(PopopxLiveTransportWire.decodeAnnouncement(announce))
     val root = assertNotNull(base64UrlDecode(announcement.segmentRootKey))
+    assertTrue(hostTransport.frames.none { it.op == "peer" || it.op == "state" })
+    viewer.onTransportFrame(announce)
+    assertNotNull(viewer.joinLive(session, "viewer-b", "Bob"))
+    val join = assertNotNull(viewerTransport.frames.firstOrNull { it.op == "join" })
+    host.onTransportFrame(join)
     val hostPeerFrame = assertNotNull(hostTransport.frames.firstOrNull { it.op == "peer" })
     val hostAdvert = assertNotNull(PopopxLiveTransportWire.openPeer(contentKey, session, hostPeerFrame.payload))
     assertEquals("host-peer", hostAdvert.peerId)
@@ -735,13 +740,7 @@ class PopopxLiveDistributionFeatureTest {
     assertEquals("wifi", hostAdvert.nodeKind)
     assertTrue(hostAdvert.canServe)
     assertTrue(hostAdvert.sameGroupFriend)
-
-    viewer.onTransportFrame(announce)
-    viewer.onTransportFrame(hostPeerFrame)
-    assertNotNull(viewer.joinLive(session, "viewer-b", "Bob"))
-    val join = assertNotNull(viewerTransport.frames.firstOrNull { it.op == "join" })
-    host.onTransportFrame(join)
-    assertTrue(hostTransport.frames.count { it.op == "peer" } >= 2)
+    assertEquals(1, hostTransport.frames.count { it.op == "peer" })
     hostTransport.frames.filter { it.op == "state" || it.op == "peer" }.forEach { viewer.onTransportFrame(it) }
     assertTrue(assertNotNull(viewer.roomSnapshot(session)).selectedSeedPeerIds.contains("host-peer"))
 
@@ -824,11 +823,9 @@ class PopopxLiveDistributionFeatureTest {
     )
     assertNotNull(host.startLive(cfg, contentKey))
     val announce = assertNotNull(hostTransport.frames.firstOrNull { it.op == "announce" })
-    val hostPeerFrame = assertNotNull(hostTransport.frames.firstOrNull { it.op == "peer" })
     val announcement = assertNotNull(PopopxLiveTransportWire.decodeAnnouncement(announce))
     val root = assertNotNull(base64UrlDecode(announcement.segmentRootKey))
     viewer.onTransportFrame(announce)
-    viewer.onTransportFrame(hostPeerFrame)
     assertNotNull(viewer.joinLive(session, "viewer-b", "Bob"))
     viewerTransport.frames.filter { it.op == "join" || it.op == "peer" }.forEach { host.onTransportFrame(it) }
     hostTransport.frames.filter { it.op == "state" || it.op == "peer" }.forEach { viewer.onTransportFrame(it) }

@@ -1538,6 +1538,15 @@
   <string name="popopx_live_actions_invalid">ตั้งค่าการกระทำที่ถูกต้อง 3–4 รายการ แต่ละรายการมีชื่อและคะแนนบวก</string>
   <string name="popopx_live_actions_title">การกระทำทิป</string>
   <string name="popopx_live_active_rooms">ไลฟ์ตอนนี้</string>
+  <string name="popopx_live_beauty">ความงาม</string>
+  <string name="popopx_live_beauty_title">ตั้งค่าความงาม</string>
+  <string name="popopx_live_beauty_off">ปิด</string>
+  <string name="popopx_live_beauty_natural">เป็นธรรมชาติ</string>
+  <string name="popopx_live_beauty_refined">ประณีต</string>
+  <string name="popopx_live_beauty_rosy">แก้มชมพู</string>
+  <string name="popopx_live_beauty_smooth">ปรับผิวเนียน</string>
+  <string name="popopx_live_beauty_whiten">ปรับสว่าง</string>
+  <string name="popopx_live_beauty_rosy_level">โทนชมพู</string>
   <string name="popopx_live_camera_back">กล้องหลัง</string>
   <string name="popopx_live_camera_front">กล้องหน้า</string>
   <string name="popopx_live_chat_hint">พิมพ์ข้อความ (ไม่เกิน 120 ตัวอักษร)</string>

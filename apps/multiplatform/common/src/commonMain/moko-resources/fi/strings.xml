@@ -1705,6 +1705,15 @@
   <string name="popopx_live_actions_invalid">Määritä 3–4 kelvollista toimintoa, jokaisessa otsikko ja positiiviset pisteet</string>
   <string name="popopx_live_actions_title">Tippitoiminnot</string>
   <string name="popopx_live_active_rooms">Live nyt</string>
+  <string name="popopx_live_beauty">Kauneus</string>
+  <string name="popopx_live_beauty_title">Kauneusasetukset</string>
+  <string name="popopx_live_beauty_off">Pois</string>
+  <string name="popopx_live_beauty_natural">Luonnollinen</string>
+  <string name="popopx_live_beauty_refined">Hienostunut</string>
+  <string name="popopx_live_beauty_rosy">Ruusuinen</string>
+  <string name="popopx_live_beauty_smooth">Tasoitus</string>
+  <string name="popopx_live_beauty_whiten">Kirkastus</string>
+  <string name="popopx_live_beauty_rosy_level">Ruusuinen sävy</string>
   <string name="popopx_live_camera_back">Takakamera</string>
   <string name="popopx_live_camera_front">Etukamera</string>
   <string name="popopx_live_chat_hint">Sano jotain (enintään 120 merkkiä)</string>

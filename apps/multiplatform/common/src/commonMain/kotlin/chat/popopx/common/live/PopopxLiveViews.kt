@@ -313,11 +313,15 @@ private fun LiveSettingsBody(
   groupScoped: Boolean,
   stageMode: PopopxStageMode,
   onStageMode: (PopopxStageMode) -> Unit,
+  beautySettings: PopopxLiveBeautySettings,
+  beautyPreset: PopopxLiveBeautyPreset?,
+  onBeautyChange: (PopopxLiveBeautySettings, PopopxLiveBeautyPreset?) -> Unit,
   startLabel: String,
   onStart: () -> Unit,
   startEnabled: Boolean,
   errorMessage: String?,
 ) {
+  var beautyExpanded by remember { mutableStateOf(false) }
   Column(
     Modifier
       .fillMaxSize()
@@ -355,8 +359,22 @@ private fun LiveSettingsBody(
             selected = microphoneEnabled,
             onClick = { onMicrophone(!microphoneEnabled) },
           )
+          LiveBeautyButton(
+            settings = beautySettings,
+            expanded = beautyExpanded,
+            onClick = { beautyExpanded = !beautyExpanded },
+          )
         }
       }
+    }
+
+    if (beautyExpanded) {
+      LiveBeautyPanel(
+        settings = beautySettings,
+        preset = beautyPreset,
+        onChange = onBeautyChange,
+        onClose = { beautyExpanded = false },
+      )
     }
 
     if (groupScoped) {
@@ -807,6 +825,18 @@ fun LiveBroadcastView(
   var errorMessage by remember { mutableStateOf<String?>(null) }
   var sessionId by remember { mutableStateOf(hub.activeHostSession(targetKind, targetId, hostId)) }
   var showActionEditor by remember { mutableStateOf(false) }
+  val beautyPrefs = remember { PopopxLiveBeautyPreferences() }
+  val initialBeauty = remember { beautyPrefs.read() }
+  var beautySettings by remember { mutableStateOf(initialBeauty) }
+  var beautyPreset by remember {
+    mutableStateOf(beautyPrefs.readPreset() ?: PopopxLiveBeautyPreset.forSettings(initialBeauty))
+  }
+  var showBeautyPanel by remember { mutableStateOf(false) }
+  val updateBeauty: (PopopxLiveBeautySettings, PopopxLiveBeautyPreset?) -> Unit = { next, preset ->
+    beautySettings = next
+    beautyPreset = preset ?: PopopxLiveBeautyPreset.forSettings(next)
+    beautyPrefs.write(next, preset ?: PopopxLiveBeautyPreset.forSettings(next))
+  }
   val announcer = rememberPopopxLiveAnnouncer()
   val scope = rememberCoroutineScope()
 
@@ -845,6 +875,9 @@ fun LiveBroadcastView(
           groupScoped = groupScoped,
           stageMode = stageMode,
           onStageMode = { stageMode = it },
+          beautySettings = beautySettings,
+          beautyPreset = beautyPreset,
+          onBeautyChange = updateBeauty,
           startLabel = stringResource(MR.strings.popopx_live_start),
           onStart = {
             val cleanTitle = title.trim().ifEmpty { generalGetString(MR.strings.popopx_live_title_default) }
@@ -994,11 +1027,13 @@ fun LiveBroadcastView(
       stageHostProfile.width >= PopopxQualityPreset.HD_720P.shortEdge -> PopopxQualityPreset.HD_720P
       else -> PopopxQualityPreset.SMOOTH_480P
     }
-    val hostCaptureBitrate = if (stageHostProfile != null && stageHostProfile.cameraEnabled) {
-      stageHostProfile.videoBitrateBps.coerceAtLeast(200_000)
-    } else {
-      broadcastBitrate
-    }
+    val hostCaptureBitrate = PopopxLiveEgressPolicy.capVideoBitrate(
+      if (stageHostProfile != null && stageHostProfile.cameraEnabled) {
+        stageHostProfile.videoBitrateBps
+      } else {
+        broadcastBitrate
+      },
+    )
     PopopxLiveCaptureSurface(
       frontCamera = frontCamera,
       microphoneEnabled = microphoneEnabled && hostSeat?.micMuted != true,
@@ -1007,6 +1042,7 @@ fun LiveBroadcastView(
       targetVideoBitrateBps = hostCaptureBitrate,
       audioBitrateBps = hostProfile?.audioBitrateBps ?: 32_000,
       shortEdgeOverride = stageHostProfile?.takeIf { it.cameraEnabled && it.width > 0 }?.width,
+      beautySettings = beautySettings,
       modifier = Modifier.fillMaxSize(),
       onSegment = { bytes ->
         if (stageRoom) {
@@ -1206,6 +1242,12 @@ fun LiveBroadcastView(
             }
           },
         )
+        LiveBeautyButton(
+          settings = beautySettings,
+          expanded = showBeautyPanel,
+          onClick = { showBeautyPanel = !showBeautyPanel },
+          compact = true,
+        )
       }
       Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -1244,6 +1286,9 @@ fun LiveBroadcastView(
           playbackSeq = hostStageSeqs,
           canPlay = true,
           onlineViewerIds = snapshot?.onlineViewerIds.orEmpty(),
+          beautySettings = beautySettings,
+          beautyPreset = beautyPreset,
+          onBeautyChange = updateBeauty,
           modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
       } else {
@@ -1273,6 +1318,16 @@ fun LiveBroadcastView(
         Text(chatError ?: "", color = Color(0xFFFFB4AB), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 14.dp))
       }
       Spacer(Modifier.height(8.dp))
+    }
+    if (showBeautyPanel) {
+      LiveBeautyPanel(
+        settings = beautySettings,
+        preset = beautyPreset,
+        onChange = updateBeauty,
+        onClose = { showBeautyPanel = false },
+        compact = true,
+        modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 8.dp),
+      )
     }
     LiveEffectBanner(latestActionTip, Modifier.align(Alignment.TopCenter).padding(top = 150.dp))
   }
@@ -1305,6 +1360,17 @@ fun LiveViewerSheet(
   val stageSeqs = remember(sessionId) { mutableStateMapOf<String, Int>() }
   val stageNextSeq = remember(sessionId) { mutableStateMapOf<String, Int>() }
   var selectedSpeakerId by remember(sessionId) { mutableStateOf<String?>(null) }
+  val beautyPrefs = remember { PopopxLiveBeautyPreferences() }
+  val initialBeauty = remember { beautyPrefs.read() }
+  var beautySettings by remember { mutableStateOf(initialBeauty) }
+  var beautyPreset by remember {
+    mutableStateOf(beautyPrefs.readPreset() ?: PopopxLiveBeautyPreset.forSettings(initialBeauty))
+  }
+  val updateBeauty: (PopopxLiveBeautySettings, PopopxLiveBeautyPreset?) -> Unit = { next, preset ->
+    beautySettings = next
+    beautyPreset = preset ?: PopopxLiveBeautyPreset.forSettings(next)
+    beautyPrefs.write(next, preset ?: PopopxLiveBeautyPreset.forSettings(next))
+  }
 
   val snapshotFlow: StateFlow<PopopxLiveRoomSnapshot?> = remember(sessionId) {
     hub.roomState(sessionId) ?: MutableStateFlow(hub.roomSnapshot(sessionId))
@@ -1554,9 +1620,10 @@ fun LiveViewerSheet(
         microphoneEnabled = captureSeat.micMuted != true,
         cameraEnabled = captureSeat.cameraEnabled,
         qualityPreset = capturePreset,
-        targetVideoBitrateBps = seatProfile.videoBitrateBps.coerceAtLeast(200_000),
+        targetVideoBitrateBps = PopopxLiveEgressPolicy.capVideoBitrate(seatProfile.videoBitrateBps),
         audioBitrateBps = seatProfile.audioBitrateBps,
         shortEdgeOverride = seatProfile.width.takeIf { it > 0 },
+        beautySettings = beautySettings,
         modifier = Modifier.size(1.dp).align(Alignment.BottomEnd),
         onSegment = { bytes -> hub.publishStageSpeakerSegment(sessionId, viewerId, bytes) },
         onUplinkSample = { delayMs, loss -> hub.reportUplinkSample(sessionId, delayMs, loss) },
@@ -1655,6 +1722,9 @@ fun LiveViewerSheet(
             playbackSegments = stageSegments,
             playbackSeq = stageSeqs,
             canPlay = canPlay,
+            beautySettings = beautySettings,
+            beautyPreset = beautyPreset,
+            onBeautyChange = updateBeauty,
           )
         } else {
           Box(

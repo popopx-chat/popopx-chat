@@ -2991,6 +2991,15 @@
   <string name="popopx_live_actions_invalid">タイトルと正のポイントを持つ有効なアクションを3〜4個設定してください</string>
   <string name="popopx_live_actions_title">チップアクション</string>
   <string name="popopx_live_active_rooms">ライブ中</string>
+  <string name="popopx_live_beauty">美顔</string>
+  <string name="popopx_live_beauty_title">美顔設定</string>
+  <string name="popopx_live_beauty_off">オフ</string>
+  <string name="popopx_live_beauty_natural">ナチュラル</string>
+  <string name="popopx_live_beauty_refined">洗練</string>
+  <string name="popopx_live_beauty_rosy">ローズ</string>
+  <string name="popopx_live_beauty_smooth">スムーズ</string>
+  <string name="popopx_live_beauty_whiten">明るさ</string>
+  <string name="popopx_live_beauty_rosy_level">ローズ感</string>
   <string name="popopx_live_camera_back">背面カメラ</string>
   <string name="popopx_live_camera_front">前面カメラ</string>
   <string name="popopx_live_chat_hint">何か入力してください（最大120文字）</string>

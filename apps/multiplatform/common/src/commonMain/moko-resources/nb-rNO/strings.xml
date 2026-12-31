@@ -467,6 +467,15 @@
   <string name="popopx_live_actions_invalid">Konfigurer 3–4 gyldige handlinger, hver med en tittel og positive poeng</string>
   <string name="popopx_live_actions_title">Drikkepengehandlinger</string>
   <string name="popopx_live_active_rooms">Live nå</string>
+  <string name="popopx_live_beauty">Skjønnhet</string>
+  <string name="popopx_live_beauty_title">Skjønnhetsinnstillinger</string>
+  <string name="popopx_live_beauty_off">Av</string>
+  <string name="popopx_live_beauty_natural">Naturlig</string>
+  <string name="popopx_live_beauty_refined">Raffinert</string>
+  <string name="popopx_live_beauty_rosy">Rosenrød</string>
+  <string name="popopx_live_beauty_smooth">Utjevning</string>
+  <string name="popopx_live_beauty_whiten">Lysne</string>
+  <string name="popopx_live_beauty_rosy_level">Rosenrød tone</string>
   <string name="popopx_live_camera_back">Bakkamera</string>
   <string name="popopx_live_camera_front">Frontkamera</string>
   <string name="popopx_live_chat_hint">Si noe (opptil 120 tegn)</string>

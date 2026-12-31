@@ -1965,6 +1965,15 @@
   <string name="popopx_live_actions_invalid">Nustatykite 3–4 galiojančius veiksmus, kiekvieną su pavadinimu ir teigiamais taškais</string>
   <string name="popopx_live_actions_title">Arbatpinigių veiksmai</string>
   <string name="popopx_live_active_rooms">Dabar tiesiogiai</string>
+  <string name="popopx_live_beauty">Grožis</string>
+  <string name="popopx_live_beauty_title">Grožio nustatymai</string>
+  <string name="popopx_live_beauty_off">Išjungta</string>
+  <string name="popopx_live_beauty_natural">Natūralus</string>
+  <string name="popopx_live_beauty_refined">Rofinuotas</string>
+  <string name="popopx_live_beauty_rosy">Rausvas</string>
+  <string name="popopx_live_beauty_smooth">Glotninimas</string>
+  <string name="popopx_live_beauty_whiten">Šviesinimas</string>
+  <string name="popopx_live_beauty_rosy_level">Rausvas atspalvis</string>
   <string name="popopx_live_camera_back">Galinė kamera</string>
   <string name="popopx_live_camera_front">Priekinė kamera</string>
   <string name="popopx_live_chat_hint">Parašykite ką nors (iki 120 simbolių)</string>

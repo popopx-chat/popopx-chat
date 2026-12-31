@@ -2941,6 +2941,15 @@
   <string name="popopx_live_actions_invalid">Nakonfigurujte 3–4 platné akce, každou s názvem a kladnými body</string>
   <string name="popopx_live_actions_title">Akce pro spropitné</string>
   <string name="popopx_live_active_rooms">Právě živě</string>
+  <string name="popopx_live_beauty">Krása</string>
+  <string name="popopx_live_beauty_title">Nastavení krásy</string>
+  <string name="popopx_live_beauty_off">Vypnuto</string>
+  <string name="popopx_live_beauty_natural">Přirozený</string>
+  <string name="popopx_live_beauty_refined">Jemný</string>
+  <string name="popopx_live_beauty_rosy">Růžový</string>
+  <string name="popopx_live_beauty_smooth">Vyhlazení</string>
+  <string name="popopx_live_beauty_whiten">Rozjasnění</string>
+  <string name="popopx_live_beauty_rosy_level">Růžový tón</string>
   <string name="popopx_live_camera_back">Zadní kamera</string>
   <string name="popopx_live_camera_front">Přední kamera</string>
   <string name="popopx_live_chat_hint">Napište něco (max. 120 znaků)</string>

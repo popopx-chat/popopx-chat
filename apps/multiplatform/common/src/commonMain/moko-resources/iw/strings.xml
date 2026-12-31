@@ -2336,6 +2336,15 @@
   <string name="popopx_live_actions_invalid">הגדר 3–4 פעולות תקפות, כל אחת עם כותרת ונקודות חיוביות</string>
   <string name="popopx_live_actions_title">פעולות טיפ</string>
   <string name="popopx_live_active_rooms">עכשיו בשידור חי</string>
+  <string name="popopx_live_beauty">יופי</string>
+  <string name="popopx_live_beauty_title">הגדרות יופי</string>
+  <string name="popopx_live_beauty_off">כבוי</string>
+  <string name="popopx_live_beauty_natural">טבעי</string>
+  <string name="popopx_live_beauty_refined">מעודן</string>
+  <string name="popopx_live_beauty_rosy">ורוד</string>
+  <string name="popopx_live_beauty_smooth">החלקה</string>
+  <string name="popopx_live_beauty_whiten">הבהרה</string>
+  <string name="popopx_live_beauty_rosy_level">גוון ורוד</string>
   <string name="popopx_live_camera_back">מצלמה אחורית</string>
   <string name="popopx_live_camera_front">מצלמה קדמית</string>
   <string name="popopx_live_chat_hint">כתוב משהו (עד 120 תווים)</string>

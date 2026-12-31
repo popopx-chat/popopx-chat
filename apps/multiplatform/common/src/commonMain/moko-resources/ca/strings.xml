@@ -2924,6 +2924,15 @@
   <string name="popopx_live_actions_invalid">Configura 3–4 accions vàlides, cadascuna amb un títol i punts positius</string>
   <string name="popopx_live_actions_title">Accions de propina</string>
   <string name="popopx_live_active_rooms">Ara en directe</string>
+  <string name="popopx_live_beauty">Bellesa</string>
+  <string name="popopx_live_beauty_title">Configuració de bellesa</string>
+  <string name="popopx_live_beauty_off">Desactivat</string>
+  <string name="popopx_live_beauty_natural">Natural</string>
+  <string name="popopx_live_beauty_refined">Refinat</string>
+  <string name="popopx_live_beauty_rosy">Rosat</string>
+  <string name="popopx_live_beauty_smooth">Suavitzar</string>
+  <string name="popopx_live_beauty_whiten">Aclarir</string>
+  <string name="popopx_live_beauty_rosy_level">To rosat</string>
   <string name="popopx_live_camera_back">Càmera posterior</string>
   <string name="popopx_live_camera_front">Càmera frontal</string>
   <string name="popopx_live_chat_hint">Digues alguna cosa (fins a 120 caràcters)</string>

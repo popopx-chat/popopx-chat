@@ -72,10 +72,14 @@ class PopopxLivePlatformTransportCore(
     PopopxXftpTransferRuntime.downloadBytesAt(address)
   },
   private val legacyUploader: suspend (segmentId: String, ciphertext: ByteArray) -> String? = { _, bytes ->
-    PopopxXftpTransferRuntime.uploadBytes(bytes, "seg").first
+    PopopxXftpTransferRuntime.uploadBytes(
+      bytes,
+      "seg",
+      PopopxXftpTransferRuntime.LIVE_UPLOAD_TIMEOUT_MS,
+    ).first
   },
   private val legacyDownloader: suspend (locator: String) -> ByteArray? = { locator ->
-    PopopxXftpTransferRuntime.downloadBytes(locator)
+    PopopxXftpTransferRuntime.downloadBytes(locator, PopopxXftpTransferRuntime.LIVE_DOWNLOAD_TIMEOUT_MS)
   },
   private val segmentSource: (sessionId: String, speakerId: String, seq: Int, address: String) -> ByteArray? =
     { sessionId, speakerId, seq, address ->

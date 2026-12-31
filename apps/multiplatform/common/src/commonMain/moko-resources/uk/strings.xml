@@ -3072,6 +3072,15 @@
   <string name="popopx_live_actions_invalid">Налаштуйте 3–4 дійсні дії, кожна з назвою та додатними балами</string>
   <string name="popopx_live_actions_title">Дії за чайові</string>
   <string name="popopx_live_active_rooms">Зараз у прямому ефірі</string>
+  <string name="popopx_live_beauty">Краса</string>
+  <string name="popopx_live_beauty_title">Налаштування краси</string>
+  <string name="popopx_live_beauty_off">Вимк.</string>
+  <string name="popopx_live_beauty_natural">Природний</string>
+  <string name="popopx_live_beauty_refined">Витончений</string>
+  <string name="popopx_live_beauty_rosy">Рум'яний</string>
+  <string name="popopx_live_beauty_smooth">Згладжування</string>
+  <string name="popopx_live_beauty_whiten">Освітлення</string>
+  <string name="popopx_live_beauty_rosy_level">Рум'янець</string>
   <string name="popopx_live_camera_back">Задня камера</string>
   <string name="popopx_live_camera_front">Передня камера</string>
   <string name="popopx_live_chat_hint">Напишіть щось (до 120 символів)</string>

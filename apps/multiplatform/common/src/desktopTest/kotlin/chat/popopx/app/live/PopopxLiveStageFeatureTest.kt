@@ -67,7 +67,7 @@ class PopopxLiveStageFeatureTest {
     override suspend fun downloadSegment(locator: String): ByteArray? = null
 
     override suspend fun uploadSegmentAt(address: String, ciphertext: ByteArray): String {
-      val locator = "popopx-xftp:" + "x".repeat(900) + "?n=$uploads"
+      val locator = "popopx-xftp:" + "x".repeat(200) + "?n=$uploads"
       uploads += 1
       return locator
     }
@@ -118,6 +118,7 @@ class PopopxLiveStageFeatureTest {
     for (i in 1..5) {
       assertNotNull(hub.inviteStageSpeaker(config.sessionId, "guest-$i", "Guest $i", now))
     }
+    assertNotNull(hub.joinLive(config.sessionId, "viewer-1", "Viewer One", now))
     hub.publishHostSegment(config.sessionId, "main-segment".encodeToByteArray(), now)
     assertTrue(hub.publishStageSpeakerSegment(config.sessionId, "host-1", "host-segment".encodeToByteArray(), now))
     for (i in 1..5) {
@@ -140,28 +141,20 @@ class PopopxLiveStageFeatureTest {
     val finalState = assertNotNull(
       PopopxLiveTransportWire.openState(contentKey, config.sessionId, stateFrames.last().payload),
     )
-    assertTrue(finalState.locatorHints.isEmpty())
     assertTrue(finalState.messages.isNotEmpty())
     assertTrue(finalState.stage?.seats?.size == 6)
 
-    val hintFrames = frames.filter { it.op == "hint" }
-    assertTrue(hintFrames.isNotEmpty())
-    assertTrue(hintFrames.size <= PopopxLiveRoomHub.MAX_HINT_FRAMES_PER_HEARTBEAT)
-    assertTrue(
-      hintFrames.all {
-        PopopxLiveTransportWire.encodeFrame(it).length <= PopopxLiveRoomHub.HINT_FRAME_CHAR_BUDGET
-      },
-    )
-    val hints = hintFrames.flatMap { frame ->
-      assertNotNull(PopopxLiveTransportWire.openHints(contentKey, config.sessionId, frame.payload)).hints
-    }
+    assertTrue(frames.none { it.op == "hint" })
+    val hints = finalState.locatorHints
+    assertTrue(hints.isNotEmpty())
+    assertTrue(hints.size <= PopopxLiveRoomHub.MAX_HINTS_PER_STATE)
     assertTrue(hints.any { it.trackId == "main" })
     val trackIds = hints.map { it.trackId }.toSet()
     for (i in 1..5) {
       assertTrue("stage:guest-$i" in trackIds)
     }
     assertTrue("stage:host-1" in trackIds)
-    assertTrue(hints.all { it.address.length == 64 && it.locator.startsWith("popopx-xftp:") && it.locator.length > 900 })
+    assertTrue(hints.all { it.address.length == 64 && it.locator.startsWith("popopx-xftp:") && it.locator.length > 200 })
     assertEquals(hints.size, hints.map { it.address }.toSet().size)
   }
 
@@ -710,6 +703,44 @@ class PopopxLiveStageFeatureTest {
       groupId = 42L,
     )
     assertEquals(listOf("group-live-1", "group-live-2"), cards.map { it.sessionId })
+  }
+
+  @Test
+  fun pinnedCardMatchesInboundSessionEvenWhenLocalGroupIdsDiffer() {
+    val config = PopopxLiveSessionConfig(
+      sessionId = "remote-group-live",
+      title = "Remote Live",
+      hostId = "host-1",
+      hostName = "Host One",
+      targetKind = "group",
+      targetId = "#3",
+      groupId = 3L,
+      stageMode = PopopxStageMode.MEETING.wireValue,
+    )
+    val active = PopopxLiveRoomSnapshot(config = config, active = true)
+    assertTrue(
+      PopopxLivePinnedCardModel.cardsFor(
+        rooms = listOf(active),
+        targetIds = setOf("#9"),
+        groupId = 9L,
+        sessionIds = setOf("remote-group-live"),
+      ).map { it.sessionId } == listOf("remote-group-live"),
+    )
+    assertTrue(
+      PopopxLivePinnedCardModel.cardsFor(
+        rooms = listOf(active),
+        targetIds = setOf("#9"),
+        groupId = 9L,
+      ).isEmpty(),
+    )
+
+    val hub = PopopxLiveRoomHub(nowMs = { 10_000L })
+    assertTrue(hub.sessionIdsForChat("#9").isEmpty())
+    hub.noteSessionChat("remote-group-live", "#9")
+    hub.noteSessionChat("", "#9")
+    hub.noteSessionChat("remote-group-live", "")
+    assertEquals(setOf("remote-group-live"), hub.sessionIdsForChat("#9"))
+    assertTrue(hub.sessionIdsForChat("#8").isEmpty())
   }
 
   @Test

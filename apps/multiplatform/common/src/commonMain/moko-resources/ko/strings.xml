@@ -5776,6 +5776,15 @@
   <string name="popopx_live_actions_invalid">제목과 양수 포인트가 있는 유효한 액션 3–4개를 설정하세요</string>
   <string name="popopx_live_actions_title">팁 액션</string>
   <string name="popopx_live_active_rooms">지금 라이브</string>
+  <string name="popopx_live_beauty">뷰티</string>
+  <string name="popopx_live_beauty_title">뷰티 설정</string>
+  <string name="popopx_live_beauty_off">끄기</string>
+  <string name="popopx_live_beauty_natural">자연</string>
+  <string name="popopx_live_beauty_refined">정교</string>
+  <string name="popopx_live_beauty_rosy">장밋빛</string>
+  <string name="popopx_live_beauty_smooth">매끄럽게</string>
+  <string name="popopx_live_beauty_whiten">밝게</string>
+  <string name="popopx_live_beauty_rosy_level">장밋빛 톤</string>
   <string name="popopx_live_camera_back">후면 카메라</string>
   <string name="popopx_live_camera_front">전면 카메라</string>
   <string name="popopx_live_chat_hint">메시지 입력 (최대 120자)</string>

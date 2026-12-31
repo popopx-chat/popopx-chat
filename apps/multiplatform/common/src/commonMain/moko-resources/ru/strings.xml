@@ -3350,6 +3350,15 @@
   <string name="popopx_live_actions_invalid">Настройте 3–4 допустимых действия, каждое с названием и положительными баллами</string>
   <string name="popopx_live_actions_title">Действия за чаевые</string>
   <string name="popopx_live_active_rooms">Сейчас в эфире</string>
+  <string name="popopx_live_beauty">Красота</string>
+  <string name="popopx_live_beauty_title">Настройки красоты</string>
+  <string name="popopx_live_beauty_off">Выкл.</string>
+  <string name="popopx_live_beauty_natural">Естественный</string>
+  <string name="popopx_live_beauty_refined">Деликатный</string>
+  <string name="popopx_live_beauty_rosy">Румяный</string>
+  <string name="popopx_live_beauty_smooth">Сглаживание</string>
+  <string name="popopx_live_beauty_whiten">Осветление</string>
+  <string name="popopx_live_beauty_rosy_level">Румянец</string>
   <string name="popopx_live_camera_back">Задняя камера</string>
   <string name="popopx_live_camera_front">Передняя камера</string>
   <string name="popopx_live_chat_hint">Напишите что-нибудь (до 120 символов)</string>

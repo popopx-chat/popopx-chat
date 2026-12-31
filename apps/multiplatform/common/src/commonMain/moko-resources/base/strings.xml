@@ -6121,6 +6121,15 @@
   <string name="popopx_live_actions_invalid">Configure 3–4 valid actions, each with a title and positive points</string>
   <string name="popopx_live_actions_title">Tip actions</string>
   <string name="popopx_live_active_rooms">Live now</string>
+  <string name="popopx_live_beauty">Beauty</string>
+  <string name="popopx_live_beauty_title">Beauty settings</string>
+  <string name="popopx_live_beauty_off">Off</string>
+  <string name="popopx_live_beauty_natural">Natural</string>
+  <string name="popopx_live_beauty_refined">Refined</string>
+  <string name="popopx_live_beauty_rosy">Rosy</string>
+  <string name="popopx_live_beauty_smooth">Smooth</string>
+  <string name="popopx_live_beauty_whiten">Brighten</string>
+  <string name="popopx_live_beauty_rosy_level">Rosy tone</string>
   <string name="popopx_live_camera_back">Back camera</string>
   <string name="popopx_live_camera_front">Front camera</string>
   <string name="popopx_live_chat_hint">Say something (up to 120 characters)</string>

@@ -2686,6 +2686,15 @@
   <string name="popopx_live_actions_invalid">Конфигурирайте 3–4 валидни действия, всяко със заглавие и положителни точки</string>
   <string name="popopx_live_actions_title">Действия за бакшиш</string>
   <string name="popopx_live_active_rooms">На живо сега</string>
+  <string name="popopx_live_beauty">Красота</string>
+  <string name="popopx_live_beauty_title">Настройки за красота</string>
+  <string name="popopx_live_beauty_off">Изкл.</string>
+  <string name="popopx_live_beauty_natural">Естествен</string>
+  <string name="popopx_live_beauty_refined">Изтънчен</string>
+  <string name="popopx_live_beauty_rosy">Розов</string>
+  <string name="popopx_live_beauty_smooth">Изглаждане</string>
+  <string name="popopx_live_beauty_whiten">Осветляване</string>
+  <string name="popopx_live_beauty_rosy_level">Розов тон</string>
   <string name="popopx_live_camera_back">Задна камера</string>
   <string name="popopx_live_camera_front">Предна камера</string>
   <string name="popopx_live_chat_hint">Напишете нещо (до 120 знака)</string>

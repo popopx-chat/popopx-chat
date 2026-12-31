@@ -295,6 +295,15 @@
   <string name="popopx_live_actions_invalid">3–4টি বৈধ অ্যাকশন কনফিগার করুন, প্রতিটিতে শিরোনাম ও ধনাত্মক পয়েন্ট থাকবে</string>
   <string name="popopx_live_actions_title">টিপ অ্যাকশন</string>
   <string name="popopx_live_active_rooms">এখন লাইভ</string>
+  <string name="popopx_live_beauty">সৌন্দর্য</string>
+  <string name="popopx_live_beauty_title">সৌন্দর্য সেটিংস</string>
+  <string name="popopx_live_beauty_off">বন্ধ</string>
+  <string name="popopx_live_beauty_natural">প্রাকৃতিক</string>
+  <string name="popopx_live_beauty_refined">পরিশীলিত</string>
+  <string name="popopx_live_beauty_rosy">গোলাপি</string>
+  <string name="popopx_live_beauty_smooth">মসৃণতা</string>
+  <string name="popopx_live_beauty_whiten">উজ্জ্বলতা</string>
+  <string name="popopx_live_beauty_rosy_level">গোলাপি আভা</string>
   <string name="popopx_live_camera_back">পেছনের ক্যামেরা</string>
   <string name="popopx_live_camera_front">সামনের ক্যামেরা</string>
   <string name="popopx_live_chat_hint">কিছু লিখুন (সর্বোচ্চ ১২০ অক্ষর)</string>

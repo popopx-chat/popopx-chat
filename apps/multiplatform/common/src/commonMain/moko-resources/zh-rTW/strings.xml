@@ -3807,6 +3807,15 @@
   <string name="popopx_live_actions_invalid">請設定 3–4 個有效動作，每個動作需填寫名稱和正數算力點</string>
   <string name="popopx_live_actions_title">打賞動作清單</string>
   <string name="popopx_live_active_rooms">正在直播</string>
+  <string name="popopx_live_beauty">美顏</string>
+  <string name="popopx_live_beauty_title">美顏調節</string>
+  <string name="popopx_live_beauty_off">關閉</string>
+  <string name="popopx_live_beauty_natural">自然</string>
+  <string name="popopx_live_beauty_refined">精緻</string>
+  <string name="popopx_live_beauty_rosy">紅潤</string>
+  <string name="popopx_live_beauty_smooth">磨皮</string>
+  <string name="popopx_live_beauty_whiten">美白</string>
+  <string name="popopx_live_beauty_rosy_level">紅潤度</string>
   <string name="popopx_live_camera_back">後置鏡頭</string>
   <string name="popopx_live_camera_front">前置鏡頭</string>
   <string name="popopx_live_chat_hint">說點什麼（最多 120 字）</string>

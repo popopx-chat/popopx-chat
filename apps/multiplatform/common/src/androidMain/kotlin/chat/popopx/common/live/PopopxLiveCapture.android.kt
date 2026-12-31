@@ -19,6 +19,7 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Range
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,7 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -50,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.util.Consumer
 import chat.popopx.common.media.pipeline.PopopxAudioCodec
 import chat.popopx.common.media.pipeline.PopopxHardwareEncodeSpec
 import chat.popopx.common.media.pipeline.PopopxQualityPreset
@@ -67,18 +70,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private const val LIVE_SEGMENT_DURATION_MS = PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS
-private const val LIVE_GOP_SECONDS = 1
-private const val LIVE_VIDEO_FRAME_RATE = 30
-private const val LIVE_AUDIO_SAMPLE_RATE = 48_000
-private const val LIVE_AUDIO_CHANNELS = 1
-private const val LIVE_AUDIO_BITRATE_BPS = 64_000
-private const val LIVE_AUDIO_MIN_BITRATE_BPS = 24_000
+internal const val LIVE_SEGMENT_DURATION_MS = PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS
+internal const val LIVE_GOP_SECONDS = 2
+internal const val LIVE_VIDEO_FRAME_RATE = 30
+internal const val LIVE_AUDIO_SAMPLE_RATE = 48_000
+internal const val LIVE_AUDIO_CHANNELS = 1
+internal const val LIVE_AUDIO_BITRATE_BPS = 64_000
+internal const val LIVE_AUDIO_MIN_BITRATE_BPS = 24_000
 
-private const val TAG_VIDEO = 1
-private const val TAG_AUDIO = 2
-private const val TAG_VIDEO_CONFIG = 3
-private const val TAG_AUDIO_CONFIG = 4
+internal const val TAG_VIDEO = 1
+internal const val TAG_AUDIO = 2
+internal const val TAG_VIDEO_CONFIG = 3
+internal const val TAG_AUDIO_CONFIG = 4
 
 private val SEGMENT_MAGIC = byteArrayOf(0x50, 0x58, 0x4C, 0x31) // "PXL1"
 
@@ -95,7 +98,7 @@ internal class PopopxLiveSegmentAssembler(
   private val onSegment: (ByteArray) -> Unit,
   private val onUplinkSample: (queueDelayMs: Long, packetLossRate: Double) -> Unit,
 ) {
-  private class Emitted(val bytes: ByteArray, val lateMs: Long, val lossRate: Double)
+  private class Emitted(val bytes: ByteArray, val lateMs: Long, val lossRate: Double, val spanMs: Long = 0L)
 
   private val lock = Any()
   private var buffer = ByteArrayOutputStream()
@@ -104,6 +107,7 @@ internal class PopopxLiveSegmentAssembler(
   private var segmentHasVideo = false
   private var lastVideoPacketAtMs = 0L
   private var deadlineMs = 0L
+  private var segmentStartedAtMs = 0L
   private var videoConfig = emptyList<ByteArray>()
   private var audioConfig = emptyList<ByteArray>()
   private var videoConfigInSegment = false
@@ -188,6 +192,7 @@ internal class PopopxLiveSegmentAssembler(
 
   private fun emit(emitted: Emitted) {
     if (emitted.bytes.isEmpty()) return
+    Log.i("POPOPX_LIVE", "live_segment_emitted bytes=${emitted.bytes.size} span_ms=${emitted.spanMs} late_ms=${emitted.lateMs} loss=${emitted.lossRate}")
     runCatching { onSegment(emitted.bytes) }
     runCatching { onUplinkSample(emitted.lateMs, emitted.lossRate) }
   }
@@ -198,6 +203,7 @@ internal class PopopxLiveSegmentAssembler(
     segmentHasVideo = false
     lastVideoPacketAtMs = 0L
     deadlineMs = nowMs + durationMs
+    segmentStartedAtMs = nowMs
     videoConfigInSegment = false
     audioConfigInSegment = false
     buffer = ByteArrayOutputStream()
@@ -210,17 +216,19 @@ internal class PopopxLiveSegmentAssembler(
     val total = receivedFrames + droppedFrames
     val loss = if (total > 0) droppedFrames.toDouble() / total.toDouble() else 0.0
     val bytes = buffer.toByteArray()
+    val spanMs = if (segmentStartedAtMs > 0L) (nowMs - segmentStartedAtMs).coerceAtLeast(0L) else 0L
     buffer = ByteArrayOutputStream()
     segmentStarted = false
     segmentHasMedia = false
     segmentHasVideo = false
     lastVideoPacketAtMs = 0L
     deadlineMs = 0L
+    segmentStartedAtMs = 0L
     videoConfigInSegment = false
     audioConfigInSegment = false
     receivedFrames = 0
     droppedFrames = 0
-    return Emitted(bytes, lateMs, loss.coerceIn(0.0, 1.0))
+    return Emitted(bytes, lateMs, loss.coerceIn(0.0, 1.0), spanMs)
   }
 
   private fun writePendingConfigsLocked() {
@@ -259,7 +267,7 @@ internal class PopopxLiveSegmentAssembler(
   }
 }
 
-private fun codecInfos(): List<MediaCodecInfo> =
+internal fun codecInfos(): List<MediaCodecInfo> =
   runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.toList() }.getOrDefault(emptyList())
 
 private fun isSoftwareCodecName(name: String): Boolean {
@@ -267,7 +275,7 @@ private fun isSoftwareCodecName(name: String): Boolean {
   return lower.startsWith("omx.google.") || lower.startsWith("c2.android.") || lower.startsWith("omx.android.")
 }
 
-private fun isHardwareCodec(info: MediaCodecInfo): Boolean =
+internal fun isHardwareCodec(info: MediaCodecInfo): Boolean =
   if (Build.VERSION.SDK_INT >= 29) runCatching { info.isHardwareAccelerated }.getOrDefault(false)
   else !isSoftwareCodecName(info.name)
 
@@ -297,7 +305,7 @@ private fun configsFromFormat(format: MediaFormat): List<ByteArray> =
   )
 
 /** Drains all currently available output buffers; returns true when end-of-stream was seen. */
-private fun drainCodecOutput(
+internal fun drainCodecOutput(
   codec: MediaCodec,
   assembler: PopopxLiveSegmentAssembler,
   tag: Int,
@@ -341,12 +349,12 @@ private fun drainCodecOutput(
   }
 }
 
-private fun evenDimension(value: Int): Int {
+internal fun evenDimension(value: Int): Int {
   val clamped = max(16, value)
   return clamped - clamped % 2
 }
 
-private fun scaleToPreset(width: Int, height: Int, shortEdge: Int): Pair<Int, Int> {
+internal fun scaleToPreset(width: Int, height: Int, shortEdge: Int): Pair<Int, Int> {
   val shortSide = min(width, height).coerceAtLeast(1)
   val scale = min(1.0, shortEdge.toDouble() / shortSide.toDouble())
   val scaledWidth = evenDimension((width * scale).roundToInt())
@@ -354,7 +362,7 @@ private fun scaleToPreset(width: Int, height: Int, shortEdge: Int): Pair<Int, In
   return scaledWidth to scaledHeight
 }
 
-private fun targetResolutionFor(shortEdge: Int): Size {
+internal fun targetResolutionFor(shortEdge: Int): Size {
   val edge = evenDimension(shortEdge)
   val longEdge = evenDimension((edge.toLong() * 16L / 9L).toInt())
   return Size(longEdge, edge)
@@ -830,6 +838,9 @@ private fun createLiveVideoEncoder(
       val caps = runCatching { info.getCapabilitiesForType(option.mimeType) }.getOrNull()
       val formats = caps?.colorFormats?.toList() ?: emptyList()
       val colorFormat = supportedYuvColorFormat(info, option.mimeType)
+      val cbrSupported = runCatching {
+        caps?.encoderCapabilities?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true
+      }.getOrDefault(false)
       if (colorFormat == null) {
         Log.w("POPOPX_LIVE", "video_encoder_no_yuv name=${info.name} mime=${option.mimeType} colorFormats=$formats")
         continue
@@ -840,16 +851,23 @@ private fun createLiveVideoEncoder(
           setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat)
           setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrateBps)
           setInteger(MediaFormat.KEY_FRAME_RATE, spec.frameRate)
-          // Fallback IDR interval is 1 s; segment boundaries request sync frames every 800 ms explicitly.
+          // Fallback IDR interval is 2 s; segment boundaries request sync frames every 800 ms explicitly.
           setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, spec.gopSeconds)
           setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+          if (cbrSupported) {
+            setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+          }
         }
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
         true
       }.getOrDefault(false)
       if (started) {
-        Log.w("POPOPX_LIVE", "video_encoder_selected name=${info.name} mime=${option.mimeType} color=$colorFormat size=${width}x$height")
+        Log.w(
+          "POPOPX_LIVE",
+          "video_encoder_selected name=${info.name} mime=${option.mimeType} color=$colorFormat " +
+            "size=${width}x$height bitrate=${spec.bitrateBps} fps=${spec.frameRate} cbr=${if (cbrSupported) 1 else 0}",
+        )
         return PopopxLiveVideoEncoder(codec, assembler, spec.bitrateBps, colorFormat, width, height)
       }
       Log.w("POPOPX_LIVE", "video_encoder_start_failed name=${info.name} color=$colorFormat")
@@ -1062,6 +1080,7 @@ actual fun PopopxLiveCaptureSurface(
   targetVideoBitrateBps: Int,
   audioBitrateBps: Int,
   shortEdgeOverride: Int?,
+  beautySettings: PopopxLiveBeautySettings,
   modifier: Modifier,
   onSegment: (ByteArray) -> Unit,
   onUplinkSample: (queueDelayMs: Long, packetLossRate: Double) -> Unit,
@@ -1073,6 +1092,7 @@ actual fun PopopxLiveCaptureSurface(
   val latestOnUplink by rememberUpdatedState(onUplinkSample)
   val latestOnAudioEnergy by rememberUpdatedState(onAudioEnergyDbfs)
   val latestTargetBitrate by rememberUpdatedState(targetVideoBitrateBps)
+  val latestBeautySettings by rememberUpdatedState(beautySettings)
   val activeShortEdge = (shortEdgeOverride ?: qualityPreset.shortEdge).coerceAtLeast(144)
   val captureWallOffsetUs = remember { System.currentTimeMillis() * 1_000L - SystemClock.elapsedRealtimeNanos() / 1_000L }
   val assembler = remember {
@@ -1107,11 +1127,12 @@ actual fun PopopxLiveCaptureSurface(
     val future = providerFuture ?: return@produceState
     value = runCatching { future.get() }.getOrNull()
   }
-  val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
-  DisposableEffect(Unit) { onDispose { analysisExecutor.shutdown() } }
-  val videoEncoderRef = remember { AtomicReference<PopopxLiveVideoEncoder?>(null) }
+  val processorRef = remember { AtomicReference<LiveBeautyProcessor?>(null) }
+  LaunchedEffect(beautySettings) {
+    processorRef.get()?.setBeautySettings(beautySettings)
+  }
   LaunchedEffect(targetVideoBitrateBps) {
-    videoEncoderRef.get()?.updateTargetBitrate(targetVideoBitrateBps)
+    processorRef.get()?.updateTargetBitrate(targetVideoBitrateBps)
   }
 
   val cameraActive = cameraEnabled && hasCamera
@@ -1139,123 +1160,75 @@ actual fun PopopxLiveCaptureSurface(
       val cameraProvider = provider
       if (preview != null && cameraProvider != null) {
         LaunchedEffect(preview, cameraProvider, frontCamera, qualityPreset, activeShortEdge) {
-        val preferredLens = if (frontCamera) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-        val fallbackLens = if (frontCamera) CameraSelector.LENS_FACING_BACK else CameraSelector.LENS_FACING_FRONT
-        val analysis = ImageAnalysis.Builder()
-          .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-          .setImageQueueDepth(1)
-          .setResolutionSelector(
-            ResolutionSelector.Builder()
-              .setResolutionStrategy(
-                ResolutionStrategy(
-                  targetResolutionFor(activeShortEdge),
-                  ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-                )
-              )
-              .build()
+          val preferredLens = if (frontCamera) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+          val fallbackLens = if (frontCamera) CameraSelector.LENS_FACING_BACK else CameraSelector.LENS_FACING_FRONT
+          val processor = LiveBeautyProcessor(
+            initialSettings = latestBeautySettings,
+            initialBitrateBps = latestTargetBitrate,
+            preferredCodec = PopopxVideoCodec.H264,
+            frameRate = qualityPreset.frameRate,
+            shortEdge = activeShortEdge,
+            assembler = assembler,
+            captureWallOffsetUs = captureWallOffsetUs,
           )
-          .build()
-        val frameRate = qualityPreset.frameRate.coerceIn(1, 30)
-        val minFrameIntervalUs = 1_000_000L / frameRate
-        var lastEncodedAtUs = Long.MIN_VALUE
-        var latestPtsUs = -1L
-        var localEncoder: PopopxLiveVideoEncoder? = null
-        var loggedFirstFrame = false
-        var loggedFormat = false
-        val sessionActive = java.util.concurrent.atomic.AtomicBoolean(true)
-        val analyzerLock = Any()
-        fun handleFrame(proxy: ImageProxy) {
-          if (!loggedFirstFrame) {
-            loggedFirstFrame = true
-            Log.w("POPOPX_LIVE", "analyzer_first_frame format=${proxy.format} size=${proxy.width}x${proxy.height}")
-          }
-          if (proxy.format != ImageFormat.YUV_420_888) {
-            if (!loggedFormat) {
-              loggedFormat = true
-              Log.w("POPOPX_LIVE", "analyzer_non_yuv format=${proxy.format}")
-            }
-            return
-          }
-          var encoder = localEncoder
-          if (encoder == null) {
-            val (width, height) = scaleToPreset(proxy.width, proxy.height, activeShortEdge)
-            val bitrate = latestTargetBitrate.coerceIn(
-              200_000,
-              qualityPreset.targetBitrateBps.coerceAtLeast(200_000),
+          processorRef.set(processor)
+          val effect = LiveBeautyCameraEffect(
+            executor = processor.executor,
+            processor = processor,
+            errorListener = Consumer { error ->
+              Log.w("POPOPX_LIVE", "beauty_effect_error error=${error::class.simpleName} message=${error.message}")
+            },
+          )
+          val previewBuilder = Preview.Builder()
+            .setResolutionSelector(
+              ResolutionSelector.Builder()
+                .setResolutionStrategy(
+                  ResolutionStrategy(
+                    targetResolutionFor(activeShortEdge),
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                  )
+                )
+                .build()
             )
-            val created = createLiveVideoEncoder(
-              PopopxVideoCodec.H264,
-              width,
-              height,
-              bitrate,
-              frameRate,
-              assembler,
-            )
-            if (created != null) {
-              localEncoder = created
-              videoEncoderRef.set(created)
-              encoder = created
+          val targetFps = qualityPreset.frameRate.coerceIn(1, LIVE_VIDEO_FRAME_RATE)
+          runCatching { previewBuilder.setTargetFrameRate(Range(targetFps, targetFps)) }
+          val previewUseCase = previewBuilder
+            .build()
+            .also { it.setSurfaceProvider(preview.surfaceProvider) }
+          val useCaseGroup = UseCaseGroup.Builder()
+            .addUseCase(previewUseCase)
+            .addEffect(effect)
+            .build()
+          var boundLens: Int? = null
+          var lastBindError: String? = null
+          for (lens in listOf(preferredLens, fallbackLens)) {
+            val selector = CameraSelector.Builder().requireLensFacing(lens).build()
+            try {
+              cameraProvider.bindToLifecycle(lifecycleOwner, selector, useCaseGroup)
+              boundLens = lens
+              break
+            } catch (e: Throwable) {
+              lastBindError = e::class.simpleName
             }
           }
-          if (encoder != null) {
-            val nowUs = captureWallOffsetUs + SystemClock.elapsedRealtimeNanos() / 1_000L
-            if (lastEncodedAtUs == Long.MIN_VALUE || nowUs - lastEncodedAtUs >= minFrameIntervalUs - 3_000L) {
-              val ptsUs = max(nowUs, latestPtsUs + 1L)
-              val queued = encoder.feed(proxy, ptsUs)
-              assembler.recordVideoFrame(queued)
-              if (queued) {
-                latestPtsUs = ptsUs
-                lastEncodedAtUs = nowUs
-              }
-            }
+          if (boundLens == null) {
+            Log.w("POPOPX_LIVE", "camera_bind_failed reason=${lastBindError ?: "unknown"}")
+            processorRef.compareAndSet(processor, null)
+            runCatching { processor.release() }
+            return@LaunchedEffect
           }
-        }
-        analysis.setAnalyzer(analysisExecutor) { proxy ->
+          Log.w(
+            "POPOPX_LIVE",
+            "camera_bind_ok lens=${if (boundLens == CameraSelector.LENS_FACING_FRONT) "front" else "back"} " +
+              "requested=${if (frontCamera) "front" else "back"} size=$activeShortEdge beauty_gpu=1",
+          )
           try {
-            synchronized(analyzerLock) {
-              if (sessionActive.get()) handleFrame(proxy)
-            }
-          } catch (_: Throwable) {
+            awaitCancellation()
           } finally {
-            runCatching { proxy.close() }
+            runCatching { cameraProvider.unbind(previewUseCase) }
+            processorRef.compareAndSet(processor, null)
+            runCatching { processor.release() }
           }
-        }
-        val previewUseCase = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
-        var boundLens: Int? = null
-        var lastBindError: String? = null
-        for (lens in listOf(preferredLens, fallbackLens)) {
-          val selector = CameraSelector.Builder().requireLensFacing(lens).build()
-          try {
-            cameraProvider.bindToLifecycle(lifecycleOwner, selector, previewUseCase, analysis)
-            boundLens = lens
-            break
-          } catch (e: Throwable) {
-            lastBindError = e::class.simpleName
-          }
-        }
-        if (boundLens == null) {
-          Log.w("POPOPX_LIVE", "camera_bind_failed reason=${lastBindError ?: "unknown"}")
-          runCatching { analysis.clearAnalyzer() }
-          return@LaunchedEffect
-        }
-        Log.w(
-          "POPOPX_LIVE",
-          "camera_bind_ok lens=${if (boundLens == CameraSelector.LENS_FACING_FRONT) "front" else "back"} " +
-            "requested=${if (frontCamera) "front" else "back"} size=$activeShortEdge",
-        )
-        try {
-          awaitCancellation()
-        } finally {
-          sessionActive.set(false)
-          synchronized(analyzerLock) {}
-          runCatching { analysis.clearAnalyzer() }
-          runCatching { cameraProvider.unbind(previewUseCase, analysis) }
-          localEncoder?.let { encoder ->
-            if (videoEncoderRef.compareAndSet(encoder, null)) {
-              runCatching { encoder.finish() }
-            }
-          }
-        }
         }
       }
     }

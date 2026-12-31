@@ -2918,6 +2918,15 @@
   <string name="popopx_live_actions_invalid">۳–۴ کنش معتبر پیکربندی کنید، هر کدام با عنوان و امتیاز مثبت</string>
   <string name="popopx_live_actions_title">کنش‌های انعام</string>
   <string name="popopx_live_active_rooms">اکنون زنده</string>
+  <string name="popopx_live_beauty">زیبایی</string>
+  <string name="popopx_live_beauty_title">تنظیمات زیبایی</string>
+  <string name="popopx_live_beauty_off">خاموش</string>
+  <string name="popopx_live_beauty_natural">طبیعی</string>
+  <string name="popopx_live_beauty_refined">ظریف</string>
+  <string name="popopx_live_beauty_rosy">گلگون</string>
+  <string name="popopx_live_beauty_smooth">صافکننده</string>
+  <string name="popopx_live_beauty_whiten">روشنکننده</string>
+  <string name="popopx_live_beauty_rosy_level">تن گلگون</string>
   <string name="popopx_live_camera_back">دوربین عقب</string>
   <string name="popopx_live_camera_front">دوربین جلو</string>
   <string name="popopx_live_chat_hint">چیزی بگویید (حداکثر ۱۲۰ نویسه)</string>

@@ -37,7 +37,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -151,6 +150,7 @@ class PopopxLiveRoomHub(
     val stageNextSeq = HashMap<String, Int>()
     val segments = ArrayList<PopopxSegmentIndex>()
     val online = LinkedHashSet<String>()
+    val viewerLastSeenMs = HashMap<String, Long>()
     val remoteTips = LinkedHashMap<String, PopopxLiveActionTipPayload>()
     val seenLikeEvents = HashSet<String>()
     val peerAdverts = LinkedHashMap<String, PopopxLivePeerAdvert>()
@@ -164,9 +164,6 @@ class PopopxLiveRoomHub(
     var active: Boolean = true
     var lastHeartbeatMs: Long = 0L
     var lastAnnounceMs: Long = 0L
-    var lastHintSignature: String = ""
-    var lastHintsSentAtMs: Long = 0L
-    val lastSentHintByTrack = HashMap<String, String>()
     var nextSegmentSeq: Int = 0
     var p2pSharingEnabled: Boolean = true
     var p2pBackoffUntilMs: Long = 0L
@@ -206,6 +203,7 @@ class PopopxLiveRoomHub(
     var endedAtMs: Long? = null
     var active: Boolean = true
     var lastSeenMs: Long = 0L
+    var lastViewerPresenceMs: Long = 0L
     var stateTotalTips: Int? = null
     var stateLeaderboard: List<PopopxTipLeaderboardEntry>? = null
     var stateViewerCount: Int = 0
@@ -228,6 +226,7 @@ class PopopxLiveRoomHub(
 
   private val rooms = LinkedHashMap<String, HostRoom>()
   private val remoteRooms = LinkedHashMap<String, RemoteRoom>()
+  private val sessionChats = HashMap<String, String>()
   private val viewers = LinkedHashMap<String, ViewerEntry>()
   private val viewerMountTokens = HashMap<String, MutableSet<Any>>()
   private val stageSpeechSentAt = HashMap<String, Long>()
@@ -237,7 +236,6 @@ class PopopxLiveRoomHub(
   private val segmentUploadChains = HashMap<String, Job>()
   private val uploadJobs = HashMap<String, MutableSet<Job>>()
   private val uploadSemaphore = Semaphore(MAX_CONCURRENT_UPLOADS)
-  private val hintFlushJobs = HashMap<String, Job>()
   private val inFlightOpens = HashMap<String, CompletableDeferred<PopopxSegmentOpenResult>>()
 
   private fun previousUploadFor(sessionId: String): Job? = synchronized(this) {
@@ -273,25 +271,8 @@ class PopopxLiveRoomHub(
 
   private fun cancelSessionJobsLocked(sessionId: String) {
     uploadJobs.remove(sessionId)?.forEach { it.cancel() }
-    hintFlushJobs.remove(sessionId)?.cancel()
     segmentUploadChains.remove(sessionId)?.cancel()
     inFlightOpens.keys.removeIf { it.contains("|$sessionId|") }
-  }
-
-  private fun scheduleHintFlushLocked(sessionId: String) {
-    if (transport == null) return
-    if (hintFlushJobs[sessionId]?.isActive == true) return
-    val job = ioScope.launch {
-      delay(HINT_PUSH_DEBOUNCE_MS)
-      synchronized(this@PopopxLiveRoomHub) {
-        val room = rooms[sessionId]?.takeIf { it.active } ?: return@synchronized
-        sendLocatorHints(room, nowMs(), force = false)
-      }
-    }
-    hintFlushJobs[sessionId] = job
-    job.invokeOnCompletion {
-      synchronized(this) { if (hintFlushJobs[sessionId] === job) hintFlushJobs.remove(sessionId) }
-    }
   }
 
   private val localOrigin: String get() = "local"
@@ -366,8 +347,6 @@ class PopopxLiveRoomHub(
     if (transport != null) {
       room.lastHeartbeatMs = now
       sendAnnouncement(room, now)
-      sendStateSync(room, now)
-      sendHostPeerAdvert(room, now)
     }
     return initial
   }
@@ -380,6 +359,7 @@ class PopopxLiveRoomHub(
       room.active = false
       room.endedAtMs = endAtMs
       room.online.clear()
+      room.viewerLastSeenMs.clear()
       viewers.entries.removeIf { it.key.startsWith("$sessionId|") }
       cancelSessionJobsLocked(sessionId)
       publishState(room)
@@ -419,6 +399,22 @@ class PopopxLiveRoomHub(
     val hostRooms = rooms.values.filter { it.active }.map { it.state.value }
     val remote = remoteRooms.values.filter { it.active && now - it.lastSeenMs <= REMOTE_ROOM_STALE_MS }.map { it.state.value }
     return hostRooms + remote
+  }
+
+  /** Binds an inbound session to the local chat that carried it; local chat ids differ per device. */
+  @Synchronized
+  fun noteSessionChat(sessionId: String, chatId: String) {
+    if (sessionId.isBlank() || chatId.isBlank()) return
+    sessionChats[sessionId] = chatId
+    if (sessionChats.size > 256) {
+      sessionChats.keys.retainAll { it in rooms || it in remoteRooms }
+    }
+  }
+
+  @Synchronized
+  fun sessionIdsForChat(chatId: String): Set<String> {
+    if (chatId.isBlank()) return emptySet()
+    return sessionChats.filterValues { it == chatId }.keys.toSet()
   }
 
   @Synchronized
@@ -473,6 +469,7 @@ class PopopxLiveRoomHub(
     viewers[key]?.let { existing ->
       remote.online.add(viewerId)
       remote.lastSeenMs = joinAtMs
+      remote.lastViewerPresenceMs = joinAtMs
       publishRemoteState(remote, joinAtMs)
       sendPeerAdvert(remote, viewerId, joinAtMs)
       return existing.handle
@@ -498,6 +495,7 @@ class PopopxLiveRoomHub(
     remote.online.add(viewerId)
     remote.interactions.recordPresence(viewerId, joinAtMs)
     remote.lastSeenMs = joinAtMs
+    remote.lastViewerPresenceMs = joinAtMs
     publishRemoteState(remote, joinAtMs)
     sendViewerPresence(remote, "join", viewerId, cleanName, joinAtMs)
     sendPeerAdvert(remote, viewerId, joinAtMs)
@@ -561,16 +559,25 @@ class PopopxLiveRoomHub(
       val expired = room.cues.expireOverdue(nowMs)
       if (expired.isNotEmpty()) publishState(room)
       if (transport != null && room.active) {
-        if (nowMs - room.lastHeartbeatMs >= HEARTBEAT_INTERVAL_MS) {
+        val staleViewers = room.viewerLastSeenMs.filterValues { nowMs - it > VIEWER_PRESENCE_TTL_MS }.keys
+        if (staleViewers.isNotEmpty()) {
+          var changed = false
+          for (viewerId in staleViewers) {
+            room.viewerLastSeenMs.remove(viewerId)
+            if (room.online.remove(viewerId)) changed = true
+          }
+          if (changed) publishState(room)
+        }
+        val hasViewers = room.online.isNotEmpty() || room.viewerLastSeenMs.isNotEmpty()
+        if (hasViewers && nowMs - room.lastHeartbeatMs >= HEARTBEAT_INTERVAL_MS) {
           room.lastHeartbeatMs = nowMs
           if (nowMs - room.lastAnnounceMs >= ANNOUNCE_INTERVAL_MS) {
             sendAnnouncement(room, nowMs)
           }
           sendStateSync(room, nowMs)
+        } else if (!hasViewers && nowMs - room.lastAnnounceMs >= ANNOUNCE_INTERVAL_MS) {
+          sendAnnouncement(room, nowMs)
         }
-        // Newly uploaded deterministic locators are flushed promptly by the debounce job; tick also retries
-        // missed rebroadcasts and covers hosts whose UI loop runs without uploads.
-        sendLocatorHints(room, nowMs)
       }
       val refreshed = snapshot(room, nowMs)
       if (refreshed != room.state.value) room.state.value = refreshed
@@ -584,6 +591,13 @@ class PopopxLiveRoomHub(
     }
     for (entry in viewers.values) {
       if (entry.handle.sessionId == sessionId) entry.handle.gate.tick(nowMs)
+    }
+    if (remote.active && transport != null) {
+      val localViewer = viewers.values.firstOrNull { it.handle.sessionId == sessionId }?.handle
+      if (localViewer != null && nowMs - remote.lastViewerPresenceMs >= VIEWER_PRESENCE_HEARTBEAT_MS) {
+        remote.lastViewerPresenceMs = nowMs
+        sendViewerPresence(remote, "sync", localViewer.viewerId, localViewer.viewerName, nowMs)
+      }
     }
     val expired = remote.cues.expireOverdue(nowMs)
     if (expired.isNotEmpty()) publishRemoteState(remote, nowMs)
@@ -2154,7 +2168,6 @@ class PopopxLiveRoomHub(
     if (room.locatorHints.any { it.address == address && it.locator == locator }) return
     room.locatorHints.addLast(PopopxDeterministicLocatorHint(address, locator, atMs, trackId))
     while (room.locatorHints.size > MAX_LOCATOR_HINTS) room.locatorHints.removeFirst()
-    scheduleHintFlushLocked(room.config.sessionId)
   }
 
   suspend fun openStageSpeakerSegmentSuspend(
@@ -2659,11 +2672,28 @@ class PopopxLiveRoomHub(
     val online: Int,
   )
 
+  private fun prioritizedLocatorHints(room: HostRoom): List<PopopxDeterministicLocatorHint> {
+    if (room.locatorHints.isEmpty()) return emptyList()
+    val activeTrack = "stage:${room.stage.activeSpeakerId}"
+    val perTrack = LinkedHashMap<String, ArrayList<PopopxDeterministicLocatorHint>>()
+    for (hint in room.locatorHints.asReversed()) {
+      val track = hint.trackId.ifBlank { "main" }
+      val list = perTrack.getOrPut(track) { ArrayList() }
+      if (list.size < HINTS_PER_TRACK_PER_STATE) list.add(hint)
+    }
+    val ordered = ArrayList<PopopxDeterministicLocatorHint>()
+    perTrack.remove(activeTrack)?.let { ordered.addAll(it) }
+    perTrack.remove("main")?.let { ordered.addAll(it) }
+    for (list in perTrack.values) list.firstOrNull()?.let { ordered.add(it) }
+    return ordered.take(MAX_HINTS_PER_STATE)
+  }
+
   private fun sendStateSync(room: HostRoom, atMs: Long) {
     val activeTransport = transport ?: return
     val snap = snapshot(room, atMs)
     val stageSnap = room.stage.snapshot(atMs)
     val online = snap.onlineViewerIds.toList().sorted()
+    val allHints = prioritizedLocatorHints(room)
     val tiers = listOf(
       StateContentTier(messages = 12, leaderboard = 8, cues = 4, online = 24),
       StateContentTier(messages = 8, leaderboard = 4, cues = 2, online = 16),
@@ -2672,151 +2702,84 @@ class PopopxLiveRoomHub(
     )
     var frame: PopopxLiveTransportFrame? = null
     for (tier in tiers) {
-      val state = PopopxLiveStateSync(
-        active = snap.active,
-        viewerCount = snap.viewerCount,
-        onlineViewerIds = if (tier.online == 0) emptySet() else online.take(tier.online).toSet(),
-        messages = snap.messages.takeLast(tier.messages),
-        segments = emptyList(),
-        totalLikes = snap.totalLikes,
-        totalTips = snap.totalTips,
-        leaderboard = snap.leaderboard.take(tier.leaderboard),
-        cues = snap.cues.takeLast(tier.cues),
-        activeCue = if (tier.cues > 0) snap.activeCue else null,
-        latestActionTip = if (tier.messages > 0) snap.latestActionTip else null,
-        endedAtMs = snap.endedAtMs,
-        effectiveQualityWire = snap.effectiveQualityPreset.wireValue,
-        stage = stageSnap,
-        locatorHints = emptyList(),
-      )
-      val payload = PopopxLiveTransportWire.sealState(room.contentKey, room.config.sessionId, state) ?: return
-      val candidate = PopopxLiveTransportFrame(
-        op = "state",
-        sessionId = room.config.sessionId,
-        payload = payload,
-        frameId = "state.$atMs",
-        sentAtMs = atMs,
-      )
-      if (PopopxLiveTransportWire.encodeFrame(candidate).length <= STATE_FRAME_CHAR_BUDGET) {
-        frame = candidate
-        break
-      }
-    }
-    val chosen = frame ?: run {
-      val fallback = PopopxLiveStateSync(
-        active = snap.active,
-        viewerCount = snap.viewerCount,
-        onlineViewerIds = emptySet(),
-        messages = emptyList(),
-        segments = emptyList(),
-        totalLikes = snap.totalLikes,
-        totalTips = snap.totalTips,
-        leaderboard = emptyList(),
-        cues = emptyList(),
-        activeCue = null,
-        latestActionTip = null,
-        endedAtMs = snap.endedAtMs,
-        effectiveQualityWire = snap.effectiveQualityPreset.wireValue,
-        stage = stageSnap.copy(
-          seats = stageSnap.seats.take(6),
-          raisedHands = stageSnap.raisedHands.take(6),
-        ),
-        locatorHints = emptyList(),
-      )
-      val payload = PopopxLiveTransportWire.sealState(room.contentKey, room.config.sessionId, fallback) ?: return
-      PopopxLiveTransportFrame(
-        op = "state",
-        sessionId = room.config.sessionId,
-        payload = payload,
-        frameId = "state.$atMs",
-        sentAtMs = atMs,
-      )
-    }
-    activeTransport.sendFrame(chosen, room.config.targetKind, room.config.targetId)
-  }
-
-  private fun sendLocatorHints(room: HostRoom, atMs: Long, force: Boolean = false) {
-    val activeTransport = transport ?: return
-    if (room.locatorHints.isEmpty()) return
-    val latest = LinkedHashMap<String, PopopxDeterministicLocatorHint>()
-    val previous = LinkedHashMap<String, PopopxDeterministicLocatorHint>()
-    for (hint in room.locatorHints.asReversed()) {
-      val track = hint.trackId.ifBlank { "main" }
-      when {
-        !latest.containsKey(track) -> latest[track] = hint
-        !previous.containsKey(track) -> previous[track] = hint
-      }
-    }
-    val ordered = ArrayList<PopopxDeterministicLocatorHint>(latest.size + previous.size)
-    ordered.addAll(latest.values)
-    ordered.addAll(previous.values)
-    val pendingNew = latest.values.filter { hint ->
-      val track = hint.trackId.ifBlank { "main" }
-      room.lastSentHintByTrack[track] != hint.address
-    }
-    val selection: List<PopopxDeterministicLocatorHint> = when {
-      force -> ordered
-      pendingNew.isNotEmpty() -> pendingNew
-      atMs - room.lastHintsSentAtMs >= HINT_REBROADCAST_MS -> ordered
-      else -> return
-    }
-    if (selection.isEmpty()) return
-    val signature = ordered.joinToString("|") { "${it.trackId.ifBlank { "main" }}:${it.address}" }
-    var sentAny = false
-    var cursor = 0
-    var batchIndex = 0
-    while (cursor < selection.size && batchIndex < MAX_HINT_FRAMES_PER_HEARTBEAT) {
-      val batch = ArrayList<PopopxDeterministicLocatorHint>()
-      var sealed: String? = null
-      var nextCursor = cursor
-      while (nextCursor < selection.size) {
-        val candidate = batch + selection[nextCursor]
-        val payload = PopopxLiveTransportWire.sealHints(
-          room.contentKey,
-          room.config.sessionId,
-          PopopxLiveHintBatch(candidate),
-        ) ?: break
-        val frame = PopopxLiveTransportFrame(
-          op = "hint",
+      var hintCount = allHints.size
+      while (hintCount >= 0) {
+        val state = PopopxLiveStateSync(
+          active = snap.active,
+          viewerCount = snap.viewerCount,
+          onlineViewerIds = if (tier.online == 0) emptySet() else online.take(tier.online).toSet(),
+          messages = snap.messages.takeLast(tier.messages),
+          segments = emptyList(),
+          totalLikes = snap.totalLikes,
+          totalTips = snap.totalTips,
+          leaderboard = snap.leaderboard.take(tier.leaderboard),
+          cues = snap.cues.takeLast(tier.cues),
+          activeCue = if (tier.cues > 0) snap.activeCue else null,
+          latestActionTip = if (tier.messages > 0) snap.latestActionTip else null,
+          endedAtMs = snap.endedAtMs,
+          effectiveQualityWire = snap.effectiveQualityPreset.wireValue,
+          stage = stageSnap,
+          locatorHints = if (hintCount == 0) emptyList() else allHints.take(hintCount),
+        )
+        val payload = PopopxLiveTransportWire.sealState(room.contentKey, room.config.sessionId, state) ?: return
+        val candidate = PopopxLiveTransportFrame(
+          op = "state",
           sessionId = room.config.sessionId,
           payload = payload,
-          frameId = "hint.$atMs.$batchIndex",
+          frameId = "state.$atMs",
           sentAtMs = atMs,
         )
-        if (PopopxLiveTransportWire.encodeFrame(frame).length > HINT_FRAME_CHAR_BUDGET) break
-        batch.add(selection[nextCursor])
-        sealed = payload
-        nextCursor += 1
-      }
-      if (sealed == null || batch.isEmpty()) {
-        cursor += 1
-        continue
-      }
-      activeTransport.sendFrame(
-        PopopxLiveTransportFrame(
-          op = "hint",
-          sessionId = room.config.sessionId,
-          payload = sealed,
-          frameId = "hint.$atMs.$batchIndex",
-          sentAtMs = atMs,
-        ),
-        room.config.targetKind,
-        room.config.targetId,
-      )
-      for (hint in batch) {
-        val track = hint.trackId.ifBlank { "main" }
-        if (latest[track]?.address == hint.address) {
-          room.lastSentHintByTrack[track] = hint.address
+        if (PopopxLiveTransportWire.encodeFrame(candidate).length <= STATE_FRAME_CHAR_BUDGET) {
+          frame = candidate
+          break
         }
+        if (hintCount == 0) break
+        hintCount -= 1
       }
-      cursor = nextCursor
-      batchIndex += 1
-      sentAny = true
+      if (frame != null) break
     }
-    if (sentAny) {
-      room.lastHintSignature = signature
-      room.lastHintsSentAtMs = atMs
+    val chosen = frame ?: run {
+      val trimmedStage = stageSnap.copy(
+        seats = stageSnap.seats.take(6),
+        raisedHands = stageSnap.raisedHands.take(6),
+      )
+      var hintCount = allHints.size
+      var fallbackFrame: PopopxLiveTransportFrame? = null
+      while (hintCount >= 0) {
+        val fallback = PopopxLiveStateSync(
+          active = snap.active,
+          viewerCount = snap.viewerCount,
+          onlineViewerIds = emptySet(),
+          messages = emptyList(),
+          segments = emptyList(),
+          totalLikes = snap.totalLikes,
+          totalTips = snap.totalTips,
+          leaderboard = emptyList(),
+          cues = emptyList(),
+          activeCue = null,
+          latestActionTip = null,
+          endedAtMs = snap.endedAtMs,
+          effectiveQualityWire = snap.effectiveQualityPreset.wireValue,
+          stage = trimmedStage,
+          locatorHints = if (hintCount == 0) emptyList() else allHints.take(hintCount),
+        )
+        val payload = PopopxLiveTransportWire.sealState(room.contentKey, room.config.sessionId, fallback) ?: return
+        val candidate = PopopxLiveTransportFrame(
+          op = "state",
+          sessionId = room.config.sessionId,
+          payload = payload,
+          frameId = "state.$atMs",
+          sentAtMs = atMs,
+        )
+        if (PopopxLiveTransportWire.encodeFrame(candidate).length <= STATE_FRAME_CHAR_BUDGET || hintCount == 0) {
+          fallbackFrame = candidate
+          break
+        }
+        hintCount -= 1
+      }
+      fallbackFrame ?: return
     }
+    activeTransport.sendFrame(chosen, room.config.targetKind, room.config.targetId)
   }
 
   private fun sendIndexFrame(activeTransport: PopopxLiveTransport, room: HostRoom, index: PopopxSegmentIndex) {
@@ -3312,23 +3275,24 @@ class PopopxLiveRoomHub(
       }
       "join", "sync" -> {
         if (host != null) {
-          if (frame.op == "join") {
-            PopopxLiveTransportWire.openPresence(host.contentKey, sessionId, "join", frame.payload)?.let { presence ->
-              host.online.add(presence.viewerId)
-              host.interactions.recordPresence(presence.viewerId, now)
+          val presence = PopopxLiveTransportWire.openPresence(host.contentKey, sessionId, frame.op, frame.payload)
+          if (presence != null) {
+            val wasKnown = host.viewerLastSeenMs[presence.viewerId] != null
+            host.viewerLastSeenMs[presence.viewerId] = now
+            host.online.add(presence.viewerId)
+            host.interactions.recordPresence(presence.viewerId, now)
+            if (frame.op == "join" || !wasKnown) {
               chat.popopx.common.platform.Log.i(
                 "POPOPX_LIVE",
-                "host_join_seen session=$sessionId viewer=${presence.viewerId}",
+                "host_join_seen session=$sessionId viewer=${presence.viewerId} op=${frame.op}",
               )
               publishState(host)
+              sendStateSync(host, now)
+              sendHostPeerAdvert(host, now)
+              if (transport !is PopopxDeterministicSegmentTransport) {
+                transport?.let { active -> host.segments.takeLast(4).forEach { sendIndexFrame(active, host, it) } }
+              }
             }
-          }
-          sendAnnouncement(host, now)
-          sendStateSync(host, now)
-          sendLocatorHints(host, now, force = true)
-          sendHostPeerAdvert(host, now)
-          if (transport !is PopopxDeterministicSegmentTransport) {
-            transport?.let { active -> host.segments.takeLast(4).forEach { sendIndexFrame(active, host, it) } }
           }
         }
       }
@@ -3336,6 +3300,7 @@ class PopopxLiveRoomHub(
         if (host != null) {
           PopopxLiveTransportWire.openPresence(host.contentKey, sessionId, "leave", frame.payload)?.let { presence ->
             host.online.remove(presence.viewerId)
+            host.viewerLastSeenMs.remove(presence.viewerId)
             publishState(host)
           }
         }
@@ -3408,9 +3373,12 @@ class PopopxLiveRoomHub(
     const val MAX_SEGMENTS = 300
     const val WINDOW_MS = PopopxInteractionAggregator.DEFAULT_WINDOW_MS
     const val MAX_ENTRANCE_POINTS = 100_000
-    const val HEARTBEAT_INTERVAL_MS = 8_000L
+    const val HEARTBEAT_INTERVAL_MS = 2_800L
     const val ANNOUNCE_INTERVAL_MS = 30_000L
-    const val HINT_REBROADCAST_MS = 30_000L
+    const val VIEWER_PRESENCE_HEARTBEAT_MS = 30_000L
+    const val VIEWER_PRESENCE_TTL_MS = 75_000L
+    const val HINTS_PER_TRACK_PER_STATE = 4
+    const val MAX_HINTS_PER_STATE = 8
     const val MAIN_TRACK_POOL_ENTRIES = 48
     const val MAIN_TRACK_POOL_MAX_BYTES = 16L * 1024L * 1024L
     const val P2P_MISS_BACKOFF_MS = 6_000L
@@ -3421,11 +3389,8 @@ class PopopxLiveRoomHub(
     const val MAX_CACHED_STAGE_SEGMENTS = 24
     const val P2P_WINDOW_SAMPLES = 20
     const val MAX_LOCATOR_HINTS = 48
-    const val STATE_FRAME_CHAR_BUDGET = 5_800
-    const val HINT_FRAME_CHAR_BUDGET = 5_800
-    const val MAX_HINT_FRAMES_PER_HEARTBEAT = 8
-    const val HINT_PUSH_DEBOUNCE_MS = 120L
-    const val MAX_CONCURRENT_UPLOADS = 6
+    const val STATE_FRAME_CHAR_BUDGET = 10_500
+    const val MAX_CONCURRENT_UPLOADS = 1
     const val LOW_LATENCY_PEER_TIMEOUT_MS = 1_500L
     private const val MAIN_TRACK_AUDIO_BITRATE_BPS = 64_000
 

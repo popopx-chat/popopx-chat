@@ -18,6 +18,7 @@ expect fun PopopxLiveCaptureSurface(
   targetVideoBitrateBps: Int,
   audioBitrateBps: Int = 64_000,
   shortEdgeOverride: Int? = null,
+  beautySettings: PopopxLiveBeautySettings = PopopxLiveBeautySettings.OFF,
   modifier: Modifier,
   onSegment: (ByteArray) -> Unit,
   onUplinkSample: (queueDelayMs: Long, packetLossRate: Double) -> Unit,

@@ -2683,6 +2683,15 @@
   <string name="popopx_live_actions_invalid">Διαμορφώστε 3–4 έγκυρες ενέργειες, καθεμία με τίτλο και θετικούς πόντους</string>
   <string name="popopx_live_actions_title">Ενέργειες φιλοδωρήματος</string>
   <string name="popopx_live_active_rooms">Ζωντανά τώρα</string>
+  <string name="popopx_live_beauty">Ομορφιά</string>
+  <string name="popopx_live_beauty_title">Ρυθμίσεις ομορφιάς</string>
+  <string name="popopx_live_beauty_off">Ανενεργό</string>
+  <string name="popopx_live_beauty_natural">Φυσικό</string>
+  <string name="popopx_live_beauty_refined">Εκλεπτυσμένο</string>
+  <string name="popopx_live_beauty_rosy">Ροδακινί</string>
+  <string name="popopx_live_beauty_smooth">Λείανση</string>
+  <string name="popopx_live_beauty_whiten">Φωτισμός</string>
+  <string name="popopx_live_beauty_rosy_level">Ροδακινί τόνος</string>
   <string name="popopx_live_camera_back">Πίσω κάμερα</string>
   <string name="popopx_live_camera_front">Μπροστινή κάμερα</string>
   <string name="popopx_live_chat_hint">Πείτε κάτι (έως 120 χαρακτήρες)</string>

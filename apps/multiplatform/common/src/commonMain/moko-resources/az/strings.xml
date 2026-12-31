@@ -252,6 +252,15 @@
   <string name="popopx_live_actions_invalid">Hər biri başlıqlı və müsbət xallı 3–4 etibarlı fəaliyyət konfiqurasiya edin</string>
   <string name="popopx_live_actions_title">Bahşiş fəaliyyətləri</string>
   <string name="popopx_live_active_rooms">İndi canlı</string>
+  <string name="popopx_live_beauty">Gözəllik</string>
+  <string name="popopx_live_beauty_title">Gözəllik ayarları</string>
+  <string name="popopx_live_beauty_off">Söndürmə</string>
+  <string name="popopx_live_beauty_natural">Təbii</string>
+  <string name="popopx_live_beauty_refined">Zərif</string>
+  <string name="popopx_live_beauty_rosy">Çəhrayı</string>
+  <string name="popopx_live_beauty_smooth">Yumşaltma</string>
+  <string name="popopx_live_beauty_whiten">Işıqlandırma</string>
+  <string name="popopx_live_beauty_rosy_level">Çəhrayı çalar</string>
   <string name="popopx_live_camera_back">Arxa kamera</string>
   <string name="popopx_live_camera_front">Ön kamera</string>
   <string name="popopx_live_chat_hint">Bir şey yaz (120 simvola qədər)</string>

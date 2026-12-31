@@ -3277,6 +3277,15 @@
   <string name="popopx_live_actions_invalid">Configura 3–4 acciones válidas, cada una con un título y puntos positivos</string>
   <string name="popopx_live_actions_title">Acciones de propina</string>
   <string name="popopx_live_active_rooms">En vivo ahora</string>
+  <string name="popopx_live_beauty">Belleza</string>
+  <string name="popopx_live_beauty_title">Ajustes de belleza</string>
+  <string name="popopx_live_beauty_off">Desactivado</string>
+  <string name="popopx_live_beauty_natural">Natural</string>
+  <string name="popopx_live_beauty_refined">Refinado</string>
+  <string name="popopx_live_beauty_rosy">Rosado</string>
+  <string name="popopx_live_beauty_smooth">Suavizar</string>
+  <string name="popopx_live_beauty_whiten">Aclarar</string>
+  <string name="popopx_live_beauty_rosy_level">Tono rosado</string>
   <string name="popopx_live_camera_back">Cámara trasera</string>
   <string name="popopx_live_camera_front">Cámara frontal</string>
   <string name="popopx_live_chat_hint">Di algo (hasta 120 caracteres)</string>

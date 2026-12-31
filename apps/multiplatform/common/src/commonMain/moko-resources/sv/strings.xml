@@ -252,6 +252,15 @@
   <string name="popopx_live_actions_invalid">Konfigurera 3–4 giltiga åtgärder, var och en med en titel och positiva poäng</string>
   <string name="popopx_live_actions_title">Dricksåtgärder</string>
   <string name="popopx_live_active_rooms">Live nu</string>
+  <string name="popopx_live_beauty">Skönhet</string>
+  <string name="popopx_live_beauty_title">Skönhetsinställningar</string>
+  <string name="popopx_live_beauty_off">Av</string>
+  <string name="popopx_live_beauty_natural">Naturlig</string>
+  <string name="popopx_live_beauty_refined">Förfinad</string>
+  <string name="popopx_live_beauty_rosy">Rosig</string>
+  <string name="popopx_live_beauty_smooth">Släta ut</string>
+  <string name="popopx_live_beauty_whiten">Ljusa upp</string>
+  <string name="popopx_live_beauty_rosy_level">Rosig ton</string>
   <string name="popopx_live_camera_back">Bakre kamera</string>
   <string name="popopx_live_camera_front">Främre kamera</string>
   <string name="popopx_live_chat_hint">Säg något (upp till 120 tecken)</string>

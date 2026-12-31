@@ -549,6 +549,15 @@
   <string name="popopx_live_actions_invalid">3–4 मान्य क्रियाएँ कॉन्फ़िगर करें, प्रत्येक में शीर्षक और सकारात्मक अंक हों</string>
   <string name="popopx_live_actions_title">टिप क्रियाएँ</string>
   <string name="popopx_live_active_rooms">अभी लाइव</string>
+  <string name="popopx_live_beauty">सौंदर्य</string>
+  <string name="popopx_live_beauty_title">सौंदर्य सेटिंग्स</string>
+  <string name="popopx_live_beauty_off">बंद</string>
+  <string name="popopx_live_beauty_natural">प्राकृतिक</string>
+  <string name="popopx_live_beauty_refined">परिष्कृत</string>
+  <string name="popopx_live_beauty_rosy">गुलाबी</string>
+  <string name="popopx_live_beauty_smooth">चिकनाई</string>
+  <string name="popopx_live_beauty_whiten">चमक</string>
+  <string name="popopx_live_beauty_rosy_level">गुलाबी रंगत</string>
   <string name="popopx_live_camera_back">पिछला कैमरा</string>
   <string name="popopx_live_camera_front">अगला कैमरा</string>
   <string name="popopx_live_chat_hint">कुछ कहें (120 वर्णों तक)</string>

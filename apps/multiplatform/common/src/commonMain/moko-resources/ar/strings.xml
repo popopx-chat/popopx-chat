@@ -5776,6 +5776,15 @@
   <string name="popopx_live_actions_invalid">اضبط 3–4 إجراءات صالحة، كل منها بعنوان ونقاط موجبة</string>
   <string name="popopx_live_actions_title">إجراءات الإكرامية</string>
   <string name="popopx_live_active_rooms">مباشر الآن</string>
+  <string name="popopx_live_beauty">الجمال</string>
+  <string name="popopx_live_beauty_title">إعدادات الجمال</string>
+  <string name="popopx_live_beauty_off">إيقاف</string>
+  <string name="popopx_live_beauty_natural">طبيعي</string>
+  <string name="popopx_live_beauty_refined">ناعم</string>
+  <string name="popopx_live_beauty_rosy">وردي</string>
+  <string name="popopx_live_beauty_smooth">تنعيم</string>
+  <string name="popopx_live_beauty_whiten">تفتيح</string>
+  <string name="popopx_live_beauty_rosy_level">لمسة وردية</string>
   <string name="popopx_live_camera_back">الكاميرا الخلفية</string>
   <string name="popopx_live_camera_front">الكاميرا الأمامية</string>
   <string name="popopx_live_chat_hint">اكتب شيئًا (حتى 120 حرفًا)</string>

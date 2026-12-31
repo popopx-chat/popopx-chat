@@ -96,8 +96,9 @@ object PopopxLivePinnedCardModel {
     rooms: List<PopopxLiveRoomSnapshot>,
     targetIds: Set<String>,
     groupId: Long = 0L,
+    sessionIds: Set<String> = emptySet(),
   ): List<PopopxLivePinnedCard> = rooms
-    .filter { matches(it.config, targetIds, groupId) }
+    .filter { it.config.sessionId in sessionIds || matches(it.config, targetIds, groupId) }
     .mapNotNull { from(it) }
 }
 
@@ -129,7 +130,8 @@ fun PopopxLiveChatStrip(chatInfo: ChatInfo) {
   }
   val cards = remember(tick, chatInfo) {
     val targetIds = setOf(chatInfo.id, chatInfo.apiId.toString(), "#$groupId")
-    PopopxLivePinnedCardModel.cardsFor(hub.activeRooms(), targetIds, groupId)
+    val sessionIds = hub.sessionIdsForChat(chatInfo.id)
+    PopopxLivePinnedCardModel.cardsFor(hub.activeRooms(), targetIds, groupId, sessionIds)
   }
   if (cards.isEmpty()) return
   Column(

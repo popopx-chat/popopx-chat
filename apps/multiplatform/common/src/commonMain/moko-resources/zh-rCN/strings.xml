@@ -5776,6 +5776,15 @@
   <string name="popopx_live_actions_invalid">请配置 3–4 个有效动作，每个动作需填写名称和正数算力点</string>
   <string name="popopx_live_actions_title">打赏动作列表</string>
   <string name="popopx_live_active_rooms">正在直播</string>
+  <string name="popopx_live_beauty">美颜</string>
+  <string name="popopx_live_beauty_title">美颜调节</string>
+  <string name="popopx_live_beauty_off">关闭</string>
+  <string name="popopx_live_beauty_natural">自然</string>
+  <string name="popopx_live_beauty_refined">精致</string>
+  <string name="popopx_live_beauty_rosy">红润</string>
+  <string name="popopx_live_beauty_smooth">磨皮</string>
+  <string name="popopx_live_beauty_whiten">美白</string>
+  <string name="popopx_live_beauty_rosy_level">红润度</string>
   <string name="popopx_live_camera_back">后置摄像头</string>
   <string name="popopx_live_camera_front">前置摄像头</string>
   <string name="popopx_live_chat_hint">说点什么（最多 120 字）</string>

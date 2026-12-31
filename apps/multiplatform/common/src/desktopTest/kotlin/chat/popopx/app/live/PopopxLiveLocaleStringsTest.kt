@@ -44,6 +44,15 @@ class PopopxLiveLocaleStringsTest {
     "popopx_live_actions_invalid",
     "popopx_live_actions_title",
     "popopx_live_active_rooms",
+    "popopx_live_beauty",
+    "popopx_live_beauty_title",
+    "popopx_live_beauty_off",
+    "popopx_live_beauty_natural",
+    "popopx_live_beauty_refined",
+    "popopx_live_beauty_rosy",
+    "popopx_live_beauty_smooth",
+    "popopx_live_beauty_whiten",
+    "popopx_live_beauty_rosy_level",
     "popopx_live_camera_back",
     "popopx_live_camera_front",
     "popopx_live_chat_hint",
@@ -152,7 +161,7 @@ class PopopxLiveLocaleStringsTest {
       ?.sortedBy { it.name }
       .orEmpty()
     assertEquals(41, locales.size, "expected all supported moko-resources locales")
-    assertEquals(111, newKeys.size)
+    assertEquals(120, newKeys.size)
     assertEquals(newKeys.size, newKeys.toSet().size)
 
     val base = entries(File(root, "base/strings.xml").readText())
@@ -205,6 +214,15 @@ class PopopxLiveLocaleStringsTest {
       "popopx_stage_profile_video" to "%1\$dp · %2\$d kbps",
       "popopx_stage_profile_audio" to "仅音频 · %1\$d kbps",
       "popopx_stage_join" to "点击加入",
+      "popopx_live_beauty" to "美颜",
+      "popopx_live_beauty_title" to "美颜调节",
+      "popopx_live_beauty_off" to "关闭",
+      "popopx_live_beauty_natural" to "自然",
+      "popopx_live_beauty_refined" to "精致",
+      "popopx_live_beauty_rosy" to "红润",
+      "popopx_live_beauty_smooth" to "磨皮",
+      "popopx_live_beauty_whiten" to "美白",
+      "popopx_live_beauty_rosy_level" to "红润度",
     )
     for ((key, value) in expectedZhCn) {
       assertEquals(value, zhCn[key]?.single(), "zh-rCN $key")
@@ -217,6 +235,10 @@ class PopopxLiveLocaleStringsTest {
       "popopx_stage_mode_meeting",
       "popopx_stage_profile_audio",
       "popopx_stage_join",
+      "popopx_live_beauty",
+      "popopx_live_beauty_title",
+      "popopx_live_beauty_off",
+      "popopx_live_beauty_rosy_level",
     )) {
       assertTrue(zhTw.getValue(key).single().any { it.code > 0x2E00 }, "zh-rTW $key should be localized")
       assertTrue(zhTw.getValue(key).single() != zhCn.getValue(key).single(), "zh-rTW $key should differ from zh-rCN")

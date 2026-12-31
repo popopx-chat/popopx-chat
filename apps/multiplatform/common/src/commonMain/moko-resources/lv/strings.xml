@@ -2884,6 +2884,15 @@
   <string name="popopx_live_actions_invalid">Konfigurējiet 3–4 derīgas darbības, katrai nosaukumu un pozitīvus punktus</string>
   <string name="popopx_live_actions_title">Dzeramnaudas darbības</string>
   <string name="popopx_live_active_rooms">Tagad tiešraidē</string>
+  <string name="popopx_live_beauty">Skaistums</string>
+  <string name="popopx_live_beauty_title">Skaistuma iestatījumi</string>
+  <string name="popopx_live_beauty_off">Izslēgts</string>
+  <string name="popopx_live_beauty_natural">Dabīgs</string>
+  <string name="popopx_live_beauty_refined">Rafinēts</string>
+  <string name="popopx_live_beauty_rosy">Rozā</string>
+  <string name="popopx_live_beauty_smooth">Izlīdzināšana</string>
+  <string name="popopx_live_beauty_whiten">Gaišošana</string>
+  <string name="popopx_live_beauty_rosy_level">Rozā tonis</string>
   <string name="popopx_live_camera_back">Aizmugurējā kamera</string>
   <string name="popopx_live_camera_front">Priekšējā kamera</string>
   <string name="popopx_live_chat_hint">Uzrakstiet kaut ko (līdz 120 zīmēm)</string>

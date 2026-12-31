@@ -290,6 +290,7 @@ object PopopxLiveChannelInbound {
             "carrier_row_seen chat=${chatInfo.apiId} item=$itemId sent=${if (sent) 1 else 0} " +
               "op=${frame.op} same=${if (frame.origin == local) 1 else 0} frame=${frame.frameId}",
           )
+          PopopxLiveRoomHub.shared.noteSessionChat(frame.sessionId, chatInfo.id)
           if (!sent && frame.origin != local) {
             try {
               if (PopopxLivePlatformTransport.handlePeerFrame(frame)) {

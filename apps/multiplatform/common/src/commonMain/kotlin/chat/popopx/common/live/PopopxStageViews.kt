@@ -23,6 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -386,9 +390,13 @@ fun PopopxStagePanel(
   playbackSeq: Map<String, Int>,
   canPlay: Boolean,
   onlineViewerIds: Set<String> = emptySet(),
+  beautySettings: PopopxLiveBeautySettings = PopopxLiveBeautySettings.OFF,
+  beautyPreset: PopopxLiveBeautyPreset? = PopopxLiveBeautyPreset.forSettings(beautySettings),
+  onBeautyChange: (PopopxLiveBeautySettings, PopopxLiveBeautyPreset?) -> Unit = { _, _ -> },
   modifier: Modifier = Modifier,
 ) {
   val hub = PopopxLiveRoomHub.shared
+  var beautyExpanded by remember { mutableStateOf(false) }
   val localSeat = snapshot.seats.firstOrNull { it.speakerId == localSpeakerId }
   val waiting = snapshot.raisedHands.any { it.viewerId == localSpeakerId }
   val focusedSeat = snapshot.seats.firstOrNull { it.speakerId == (snapshot.focusedSpeakerId.ifBlank { snapshot.activeSpeakerId }) }
@@ -477,6 +485,12 @@ fun PopopxStagePanel(
             selected = false,
             onClick = { hub.leaveStageSeat(sessionId, localSpeakerId, now) },
           )
+          LiveBeautyButton(
+            settings = beautySettings,
+            expanded = beautyExpanded,
+            onClick = { beautyExpanded = !beautyExpanded },
+            compact = true,
+          )
         } else {
           StageChip(
             stringResource(if (waiting) MR.strings.popopx_stage_waiting_approval else MR.strings.popopx_stage_raise_hand),
@@ -485,6 +499,15 @@ fun PopopxStagePanel(
             onClick = { hub.requestStage(sessionId, localSpeakerId, localDisplayName, now) },
           )
         }
+      }
+      if (beautyExpanded && localSeat != null) {
+        LiveBeautyPanel(
+          settings = beautySettings,
+          preset = beautyPreset,
+          onChange = onBeautyChange,
+          onClose = { beautyExpanded = false },
+          compact = true,
+        )
       }
       if (isHost && focusedSeat != null && focusedSeat.speakerId != localSpeakerId) {
         Row(

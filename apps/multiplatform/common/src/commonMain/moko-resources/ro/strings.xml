@@ -2945,6 +2945,15 @@
   <string name="popopx_live_actions_invalid">Configurează 3–4 acțiuni valide, fiecare cu titlu și puncte pozitive</string>
   <string name="popopx_live_actions_title">Acțiuni de bacșiș</string>
   <string name="popopx_live_active_rooms">Acum în direct</string>
+  <string name="popopx_live_beauty">Frumusețe</string>
+  <string name="popopx_live_beauty_title">Setări frumusețe</string>
+  <string name="popopx_live_beauty_off">Oprit</string>
+  <string name="popopx_live_beauty_natural">Natural</string>
+  <string name="popopx_live_beauty_refined">Rafinat</string>
+  <string name="popopx_live_beauty_rosy">Roz</string>
+  <string name="popopx_live_beauty_smooth">Netezire</string>
+  <string name="popopx_live_beauty_whiten">Luminare</string>
+  <string name="popopx_live_beauty_rosy_level">Ton roz</string>
   <string name="popopx_live_camera_back">Camera din spate</string>
   <string name="popopx_live_camera_front">Camera din față</string>
   <string name="popopx_live_chat_hint">Spune ceva (până la 120 de caractere)</string>

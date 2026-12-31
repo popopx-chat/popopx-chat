@@ -3238,6 +3238,15 @@
   <string name="popopx_live_actions_invalid">Her biri başlıklı ve pozitif puanlı 3–4 geçerli eylem yapılandırın</string>
   <string name="popopx_live_actions_title">Bahşiş eylemleri</string>
   <string name="popopx_live_active_rooms">Şimdi canlı</string>
+  <string name="popopx_live_beauty">Güzellik</string>
+  <string name="popopx_live_beauty_title">Güzellik ayarları</string>
+  <string name="popopx_live_beauty_off">Kapalı</string>
+  <string name="popopx_live_beauty_natural">Doğal</string>
+  <string name="popopx_live_beauty_refined">Zarif</string>
+  <string name="popopx_live_beauty_rosy">Pembe</string>
+  <string name="popopx_live_beauty_smooth">Pürüzsüzleştir</string>
+  <string name="popopx_live_beauty_whiten">Parlat</string>
+  <string name="popopx_live_beauty_rosy_level">Pembe ton</string>
   <string name="popopx_live_camera_back">Arka kamera</string>
   <string name="popopx_live_camera_front">Ön kamera</string>
   <string name="popopx_live_chat_hint">Bir şey yaz (en fazla 120 karakter)</string>
