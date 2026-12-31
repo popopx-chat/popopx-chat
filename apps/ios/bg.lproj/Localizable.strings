@@ -8301,3 +8301,20 @@ server test failure */
 "Encrypting configuration…" = "Криптиране на конфигурацията…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Криптираната настройка е завършена · Докоснете за повторно синхронизиране";
 "Configuration failed. Please try again." = "Настройването не бе успешно. Опитайте отново.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Изпраща се заявка за покупка…";
+"Verifying the receipt…" = "Проверява се разписката…";
+"Verifying the voucher…" = "Проверява се ваучерът…";
+"Unsealing the red packet…" = "Отваря се червената кесия…";
+"Creating the gift cards…" = "Създават се подаръчните карти…";
+"Lighting up the badge…" = "Активира се значката…";
+"Redeem a Compute Credits gift card" = "Използвай подаръчна карта с изчислителни точки";
+"Create a Compute Credits gift card" = "Създай подаръчна карта с изчислителни точки";
+"Send a Compute Credits gift card" = "Изпрати подаръчна карта с изчислителни точки";
+"Create a gift badge voucher" = "Създай ваучер за подаръчна значка";
+"Open a Compute Credits red packet" = "Отвори червена кесия с изчислителни точки";
+"This red packet has already been claimed." = "Тази червена кесия вече е получена.";
+"This red packet has expired." = "Тази червена кесия е изтекла.";
+"Created %lld gift vouchers" = "Създадени %lld подаръчни ваучера";
+"Sent in this chat." = "Изпратено в този чат.";

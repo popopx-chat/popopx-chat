@@ -112,6 +112,8 @@ struct PopopxCreditsStoreView: View {
     /// The result of the last credit action (top-up or cosmetic unlock), one sentence only. It is not called a "toast" and it does not auto-dismiss: this page is a ledger page,
     /// the user needs to see "those 150 credits really were booked" and "the 500 credits just bought really did arrive", and a sentence that removes itself equals no sentence at all.
     @State private var spendNote: String?
+    @State private var tracker = ComputePointOperationTracker()
+    @State private var retryAction: (() -> Void)?
 
     /// The explicit init exists for one line of behaviour: coming in from a conversation, the segment the user lands on is the one they came for.
     /// `@State` stays the right storage for it — the page owns the choice afterwards, and tapping back to `Recharge` mid-gift is legitimate.
@@ -158,6 +160,17 @@ struct PopopxCreditsStoreView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceM) {
                 balanceCard
+
+                if tracker.state != .idle {
+                    ComputePointOperationStatusView(
+                        tracker: tracker,
+                        onRetry: tracker.failure?.retryable == true ? { retryAction?() } : nil,
+                        onClose: {
+                            tracker.reset()
+                            retryAction = nil
+                        }
+                    )
+                }
 
                 if credits.wallet.needsReconcile {
                     reconcileNote
@@ -289,7 +302,7 @@ struct PopopxCreditsStoreView: View {
                 .foregroundStyle(PopopxPalette.brand)
                 .frame(minHeight: PopopxMetrics.minHitTarget)
             }
-            .disabled(!canPurchase || busySkuId != nil)
+            .disabled(!canPurchase || busySkuId != nil || tracker.isInProgress)
             .opacity(canPurchase ? 1 : 0.5)
             .accessibilityLabel(Text(verbatim: pack.title))
             .accessibilityValue(Text(verbatim: store.priceText(for: pack.sku, periodSuffix: false)))
@@ -305,6 +318,8 @@ struct PopopxCreditsStoreView: View {
     /// leaves the user seeing "money paid, balance unchanged, nothing at all", and one level down there is no second party who will come and make it up.
     private func buy(_ pack: PopopxCreditPack) async {
         guard busySkuId == nil else { return }
+        guard tracker.begin(.topUp, stage: ComputePointOperationCopy.requestingPurchase) else { return }
+        retryAction = { Task { await buy(pack) } }
         busySkuId = pack.sku.productId
         defer { busySkuId = nil }
         let before = credits.balance
@@ -312,23 +327,56 @@ struct PopopxCreditsStoreView: View {
         let result = await store.purchase(pack.sku)
         switch result {
         case let .success(.purchased(receipt)):
+            tracker.updateStage(ComputePointOperationCopy.verifyingReceipt)
             await credits.apply(storeReceipt: receipt)
             if credits.balance != before {
+                let granted = credits.balance - before
+                let summary = String(format: PopopxCommerceCopy.creditsTopUpGrantedFormat, pack.amount)
+                tracker.succeed(
+                    ComputePointReceipt(
+                        kind: .topUp,
+                        delta: granted,
+                        balanceAfter: credits.balance,
+                        summary: summary,
+                        detail: String(format: PopopxCommerceCopy.creditsAmountFormat, pack.amount)
+                    )
+                )
                 PopopxHaptics.notice(.success)
-                spendNote = String(format: PopopxCommerceCopy.creditsTopUpGrantedFormat, pack.amount)
+                spendNote = summary
             } else {
                 // Payment succeeded but nothing was written on this device (Keychain write failed, or the balance was already at the cap and got blocked).
                 // This must be said out loud rather than left silent: the transaction was not finished, and the next re-delivery will add the credits.
+                tracker.fail(
+                    ComputePointFailure(
+                        kind: .topUp,
+                        reason: .paymentNotCredited,
+                        message: PopopxCommerceCopy.creditsTopUpNotCredited
+                    )
+                )
                 PopopxHaptics.notice(.error)
                 spendNote = PopopxCommerceCopy.creditsTopUpNotCredited
             }
         case .success(.pending):
             // Ask to Buy / family approval: no money has been taken. Saying "credited" is a lie, and saying "failed" is a lie too.
+            tracker.fail(
+                ComputePointFailure(
+                    kind: .topUp,
+                    reason: .storePending,
+                    message: PopopxCommerceCopy.creditsTopUpPending
+                )
+            )
             spendNote = PopopxCommerceCopy.creditsTopUpPending
         case .success(.cancelled):
-            // Cancellation is not an error: no haptic, no red, and no "failed" sentence left on the ledger page.
-            break
+            tracker.fail(
+                ComputePointFailure(
+                    kind: .topUp,
+                    reason: .storeCancelled,
+                    message: PopopxCommerceCopy.errorPurchaseCancelled
+                )
+            )
+            spendNote = PopopxCommerceCopy.errorPurchaseCancelled
         case let .failure(error):
+            tracker.fail(ComputePointFailure(kind: .topUp, error: error))
             PopopxHaptics.notice(.error)
             // The truth is said as it is (the `PopopxBadgeCreditsError` sentence already was localised and already carries the shortfall).
             spendNote = error.errorDescription ?? PopopxCommerceCopy.errorStoreUnavailable
@@ -441,7 +489,7 @@ struct PopopxCreditsStoreView: View {
             }
             // Refusing by disabling, not by an error sentence: the shortfall is already readable in the balance line above,
             // and a button that only ever answers "not enough credits" is the same anti-pattern as the already-owned cosmetic row.
-            .disabled(credits.balance < cost || exchanging)
+            .disabled(credits.balance < cost || exchanging || tracker.isInProgress)
             .opacity(credits.balance < cost ? 0.5 : 1)
             .accessibilityLabel(Text(verbatim: tier.title))
             .accessibilityValue(Text(verbatim: PopopxCommerceCopy.creditsGiftFromBalance(giftQuantity, tier.amount, cost)))
@@ -454,26 +502,52 @@ struct PopopxCreditsStoreView: View {
     /// and then hands the minted rows to `attachNoteAndOpen`, so a batch bought here with credits behaves like the Apple one:
     /// message stored for every card in it, and the first card face-up on the screen.
     /// A thrown error is passed on as its own sentence — `insufficientCredits` already carries both numbers, so nothing is appended here.
-    private func exchange(_ tier: PopopxCreditGiftTier) async {
+    private func exchange(_ tier: PopopxCreditGiftTier, quantity: Int? = nil) async {
         guard exchanging == false else { return }
+        guard tracker.begin(.createCreditGiftCard, stage: ComputePointOperationCopy.creatingGiftCards) else { return }
+        let count = quantity ?? giftQuantity
+        retryAction = { Task { await exchange(tier, quantity: count) } }
         exchanging = true
         defer { exchanging = false }
         let before = giftCards.count
+        let balanceBefore = credits.balance
         do {
-            let minted = try await credits.exchangeCreditsForCreditVoucher(amount: tier.amount, quantity: giftQuantity)
+            let minted = try await credits.exchangeCreditsForCreditVoucher(amount: tier.amount, quantity: count)
             await loadGiftCards()
             if giftCards.count > before {
+                let summary = PopopxCommerceCopy.creditsGiftFromBalanceCreated(count, tier.amount)
+                tracker.succeed(
+                    ComputePointReceipt(
+                        kind: .createCreditGiftCard,
+                        delta: credits.balance - balanceBefore,
+                        balanceAfter: credits.balance,
+                        summary: summary,
+                        detail: String(format: PopopxCommerceCopy.creditsAmountFormat, tier.amount)
+                    )
+                )
                 PopopxHaptics.notice(.success)
-                spendNote = PopopxCommerceCopy.creditsGiftFromBalanceCreated(giftQuantity, tier.amount)
+                spendNote = summary
                 await attachNoteAndOpen(minted)
             } else {
                 // The balance moved and no card appeared. Same class of incident as `creditsGiftNotCreated`, and it must be said out loud.
+                tracker.fail(
+                    ComputePointFailure(
+                        kind: .createCreditGiftCard,
+                        reason: .paymentNotCredited,
+                        message: PopopxCommerceCopy.creditsGiftFromBalanceNotCreated
+                    )
+                )
                 PopopxHaptics.notice(.error)
                 spendNote = PopopxCommerceCopy.creditsGiftFromBalanceNotCreated
             }
-        } catch {
+        } catch let error as PopopxBadgeCreditsError {
+            tracker.fail(ComputePointFailure(kind: .createCreditGiftCard, error: error))
             PopopxHaptics.notice(.error)
             spendNote = error.localizedDescription
+        } catch {
+            tracker.fail(ComputePointFailure(kind: .createCreditGiftCard, error: .keychainUnavailable))
+            PopopxHaptics.notice(.error)
+            spendNote = PopopxBadgeCreditsError.keychainUnavailable.localizedDescription
         }
     }
 
@@ -574,6 +648,7 @@ struct PopopxCreditsStoreView: View {
                                    amount: "\(cosmetic.cost)")
                         }
                         .buttonStyle(.plain)
+                        .disabled(tracker.isInProgress)
                         .accessibilityHint(Text(verbatim: Copy.unlockHint(cosmetic)))
                     }
                 }
@@ -599,14 +674,32 @@ struct PopopxCreditsStoreView: View {
     /// and the ledger row plus the uses-table row turning to "unlocked" already express everything "it took effect" means.
     private func purchase(_ cosmetic: PopopxCosmetic) {
         pendingCosmetic = nil
+        guard tracker.begin(.unlockCosmetic, stage: ComputePointOperationCopy.unlocking) else { return }
+        retryAction = { purchase(cosmetic) }
+        let before = credits.balance
         do {
             try credits.purchase(cosmetic)
+            let summary = Copy.unlockDone(cosmetic)
+            tracker.succeed(
+                ComputePointReceipt(
+                    kind: .unlockCosmetic,
+                    delta: credits.balance - before,
+                    balanceAfter: credits.balance,
+                    summary: summary,
+                    detail: cosmetic.effectNote
+                )
+            )
             PopopxHaptics.notice(.success)
-            spendNote = Copy.unlockDone(cosmetic)
-        } catch {
+            spendNote = summary
+        } catch let error as PopopxBadgeCreditsError {
+            tracker.fail(ComputePointFailure(kind: .unlockCosmetic, error: error))
             PopopxHaptics.notice(.error)
             // The insufficient-credits sentence comes from `PopopxBadgeCreditsError.errorDescription` (it carries the shortfall in the sentence),
             // so no balance is appended here: when two sentences each state a number, the user does not know which one to trust.
+            spendNote = Copy.unlockFailed(error.localizedDescription)
+        } catch {
+            tracker.fail(ComputePointFailure(kind: .unlockCosmetic, error: .keychainUnavailable))
+            PopopxHaptics.notice(.error)
             spendNote = Copy.unlockFailed(error.localizedDescription)
         }
     }

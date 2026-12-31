@@ -5958,3 +5958,20 @@
 "Encrypting configuration…" = "설정 암호화 중…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ 암호화 설정 완료 · 탭하여 다시 동기화";
 "Configuration failed. Please try again." = "설정하지 못했습니다. 다시 시도하세요.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "구매 요청 중…";
+"Verifying the receipt…" = "영수증 확인 중…";
+"Verifying the voucher…" = "바우처 확인 중…";
+"Unsealing the red packet…" = "빨간 봉투를 여는 중…";
+"Creating the gift cards…" = "기프트 카드 만드는 중…";
+"Lighting up the badge…" = "배지 밝히는 중…";
+"Redeem a Compute Credits gift card" = "컴퓨트 크레딧 기프트 카드 교환";
+"Create a Compute Credits gift card" = "컴퓨트 크레딧 기프트 카드 만들기";
+"Send a Compute Credits gift card" = "컴퓨트 크레딧 기프트 카드 보내기";
+"Create a gift badge voucher" = "배지 기프트 바우처 만들기";
+"Open a Compute Credits red packet" = "컴퓨트 크레딧 빨간 봉투 열기";
+"This red packet has already been claimed." = "이 빨간 봉투는 이미 받았어요.";
+"This red packet has expired." = "이 빨간 봉투는 만료되었어요.";
+"Created %lld gift vouchers" = "기프트 바우처 %lld개 생성됨";
+"Sent in this chat." = "이 채팅에서 보냈어요.";

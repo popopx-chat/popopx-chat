@@ -41,7 +41,8 @@ struct PopopxBadgeCreditExchangeSheet: View {
 
     @State private var period: PopopxNodeBadgePeriod = .monthly
     @State private var busy = false
-    @State private var result: PopopxCreditExchangeResult?
+    @State private var tracker = ComputePointOperationTracker()
+    @State private var retryAction: (() -> Void)?
     /// The paywall this mounts for itself when the points are not enough; see the comment on the `Copy.topUp` branch in the footer for the reason.
     @State private var showsPaywall = false
     /// Set by the main button, consumed by Confirm: the debit cannot run before this dialog is answered.
@@ -93,8 +94,15 @@ struct PopopxBadgeCreditExchangeSheet: View {
                     }
                 }
 
-                if let result {
-                    resultCard(result)
+                if tracker.state != .idle {
+                    ComputePointOperationStatusView(
+                        tracker: tracker,
+                        onRetry: tracker.failure?.retryable == true ? { retryAction?() } : nil,
+                        onClose: {
+                            tracker.reset()
+                            retryAction = nil
+                        }
+                    )
                 }
 
                 if badge.phase.isLit, let remaining = badge.remainingDescription {
@@ -135,30 +143,6 @@ struct PopopxBadgeCreditExchangeSheet: View {
         .background(PopopxPalette.cardHigh, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
     }
 
-    private func resultCard(_ result: PopopxCreditExchangeResult) -> some View {
-        VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
-            HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceXS) {
-                Image(systemName: result.success ? "checkmark.seal" : "exclamationmark.circle")
-                    .font(PopopxType.secondary)
-                    .foregroundStyle(result.success ? PopopxPalette.successInk : PopopxPalette.dangerInk)
-                Text(verbatim: result.headline)
-                    .font(PopopxType.emphasis)
-                    .foregroundStyle(result.success ? PopopxPalette.successInk : PopopxPalette.dangerInk)
-            }
-            Text(verbatim: result.detail)
-                .font(PopopxType.caption)
-                .foregroundStyle(PopopxPalette.labelSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(PopopxMetrics.spaceM)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PopopxPalette.card, in: .rect(cornerRadius: PopopxMetrics.radiusCard))
-        .overlay(
-            RoundedRectangle(cornerRadius: PopopxMetrics.radiusCard)
-                .strokeBorder(PopopxPalette.hairlineInner, lineWidth: PopopxMetrics.hairline)
-        )
-    }
-
     private var boundaries: some View {
         PopopxSectionCard(Copy.boundariesTitle, footnote: Copy.boundariesFootnote) {
             VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
@@ -186,10 +170,11 @@ struct PopopxBadgeCreditExchangeSheet: View {
         VStack(spacing: PopopxMetrics.spaceXS) {
             PopopxButton(Copy.exchange(period: period, cost: period.creditsCost),
                          systemImage: "sparkles",
-                         isLoading: busy) {
+                         isLoading: busy || tracker.isInProgress,
+                         loadingTitle: ComputePointOperationCopy.lightingUpBadge) {
                 requestExchange()
             }
-            .disabled(busy)
+            .disabled(busy || tracker.isInProgress)
 
             if !affordable, let shortfall {
                 PopopxButton(Copy.topUp(shortfall), systemImage: "plus.circle", role: .ghost) {
@@ -227,56 +212,60 @@ struct PopopxBadgeCreditExchangeSheet: View {
     // MARK: Actions
 
     private func choose(_ next: PopopxNodeBadgePeriod) {
-        guard next != period else { return }
+        guard next != period, !tracker.isInProgress else { return }
         period = next
-        result = nil
+        tracker.reset()
+        retryAction = nil
         PopopxHaptics.selection()
     }
 
     /// What the main button does: record the tier and open the dialog. No debit happens here.
     private func requestExchange() {
-        guard !busy else { return }
+        guard !busy, !tracker.isInProgress else { return }
         confirmation.request(period)
     }
 
     private func exchange(_ period: PopopxNodeBadgePeriod) async {
         guard !busy else { return }
+        guard tracker.begin(.exchangeBadge, stage: ComputePointOperationCopy.lightingUpBadge) else { return }
+        retryAction = { Task { await exchange(period) } }
         busy = true
         defer { busy = false }
+        await Task.yield()
+        let balanceBefore = credits.balance
         do {
             try credits.exchangeCreditsForBadge(period: period)
-            PopopxHaptics.notice(.success)
             // The expiry time takes the post-exchange value rather than "today + N days": with existing remainder the two differ.
-            result = PopopxCreditExchangeResult(
-                success: true,
-                headline: Copy.exchanged(period),
-                detail: badge.remainingDescription ?? Copy.exchangedDetail(period)
+            tracker.succeed(
+                ComputePointReceipt(
+                    kind: .exchangeBadge,
+                    delta: credits.balance - balanceBefore,
+                    balanceAfter: credits.balance,
+                    summary: Copy.exchanged(period),
+                    detail: badge.remainingDescription ?? Copy.exchangedDetail(period)
+                )
             )
+            PopopxHaptics.notice(.success)
         } catch let error as PopopxBadgeCreditsError {
-            PopopxHaptics.notice(.error)
-            result = PopopxCreditExchangeResult(
-                success: false,
-                headline: error.errorDescription ?? Copy.genericFailure,
-                detail: Copy.reversedDetail(period)
+            tracker.fail(
+                ComputePointFailure(
+                    kind: .exchangeBadge,
+                    error: error,
+                    detail: Copy.reversedDetail(period)
+                )
             )
+            PopopxHaptics.notice(.error)
         } catch {
-            PopopxHaptics.notice(.error)
-            result = PopopxCreditExchangeResult(
-                success: false,
-                headline: PopopxBadgeCreditsError.keychainUnavailable.errorDescription ?? Copy.genericFailure,
-                detail: Copy.reversedDetail(period)
+            tracker.fail(
+                ComputePointFailure(
+                    kind: .exchangeBadge,
+                    error: .keychainUnavailable,
+                    detail: Copy.reversedDetail(period)
+                )
             )
+            PopopxHaptics.notice(.error)
         }
     }
-}
-
-// MARK: - Result
-
-/// The one-sentence result of an exchange. `detail` is the second sentence, "what happens next" — never a bare "failed".
-struct PopopxCreditExchangeResult: Hashable {
-    let success: Bool
-    let headline: String
-    let detail: String
 }
 
 // MARK: - Copy

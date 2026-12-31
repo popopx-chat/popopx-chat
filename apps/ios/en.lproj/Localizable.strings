@@ -552,3 +552,20 @@
 "Encrypting configuration…" = "Encrypting configuration…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Encrypted setup complete · Tap to resync";
 "Configuration failed. Please try again." = "Configuration failed. Please try again.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Requesting purchase…";
+"Verifying the receipt…" = "Verifying the receipt…";
+"Verifying the voucher…" = "Verifying the voucher…";
+"Unsealing the red packet…" = "Unsealing the red packet…";
+"Creating the gift cards…" = "Creating the gift cards…";
+"Lighting up the badge…" = "Lighting up the badge…";
+"Redeem a Compute Credits gift card" = "Redeem a Compute Credits gift card";
+"Create a Compute Credits gift card" = "Create a Compute Credits gift card";
+"Send a Compute Credits gift card" = "Send a Compute Credits gift card";
+"Create a gift badge voucher" = "Create a gift badge voucher";
+"Open a Compute Credits red packet" = "Open a Compute Credits red packet";
+"This red packet has already been claimed." = "This red packet has already been claimed.";
+"This red packet has expired." = "This red packet has expired.";
+"Created %lld gift vouchers" = "Created %lld gift vouchers";
+"Sent in this chat." = "Sent in this chat.";

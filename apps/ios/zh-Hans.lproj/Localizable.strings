@@ -11367,3 +11367,20 @@ alert title */
 "Encrypting configuration…" = "正在加密配置…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ 已完成加密配置 · 点击重新同步";
 "Configuration failed. Please try again." = "配置失败，请重试。";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "正在请求购买…";
+"Verifying the receipt…" = "正在验证收据…";
+"Verifying the voucher…" = "正在验证凭证…";
+"Unsealing the red packet…" = "正在拆开红包…";
+"Creating the gift cards…" = "正在生成礼品卡…";
+"Lighting up the badge…" = "正在点亮徽章…";
+"Redeem a Compute Credits gift card" = "兑换算力点礼品卡";
+"Create a Compute Credits gift card" = "创建算力点礼品卡";
+"Send a Compute Credits gift card" = "发送算力点礼品卡";
+"Create a gift badge voucher" = "创建徽章礼品券";
+"Open a Compute Credits red packet" = "拆开算力点红包";
+"This red packet has already been claimed." = "该红包已被领取。";
+"This red packet has expired." = "该红包已过期。";
+"Created %lld gift vouchers" = "已创建 %lld 张礼品券";
+"Sent in this chat." = "已在此聊天中发送。";

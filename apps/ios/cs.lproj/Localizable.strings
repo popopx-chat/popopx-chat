@@ -7642,3 +7642,20 @@ server test failure */
 "Encrypting configuration…" = "Šifrování konfigurace…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Šifrovaná konfigurace dokončena · Klepnutím znovu synchronizujete";
 "Configuration failed. Please try again." = "Konfigurace se nezdařila. Zkuste to znovu.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Žádost o nákup…";
+"Verifying the receipt…" = "Ověřování účtenky…";
+"Verifying the voucher…" = "Ověřování voucheru…";
+"Unsealing the red packet…" = "Otevírání červené obálky…";
+"Creating the gift cards…" = "Vytváření dárkových karet…";
+"Lighting up the badge…" = "Aktivace odznaku…";
+"Redeem a Compute Credits gift card" = "Uplatnit dárkovou kartu na výpočetní body";
+"Create a Compute Credits gift card" = "Vytvořit dárkovou kartu na výpočetní body";
+"Send a Compute Credits gift card" = "Odeslat dárkovou kartu na výpočetní body";
+"Create a gift badge voucher" = "Vytvořit dárkový voucher na odznak";
+"Open a Compute Credits red packet" = "Otevřít červenou obálku výpočetních bodů";
+"This red packet has already been claimed." = "Tato červená obálka již byla vyzvednuta.";
+"This red packet has expired." = "Platnost této červené obálky vypršela.";
+"Created %lld gift vouchers" = "Vytvořeno %lld dárkových voucherů";
+"Sent in this chat." = "Odesláno v tomto chatu.";

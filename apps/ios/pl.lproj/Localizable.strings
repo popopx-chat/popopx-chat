@@ -10242,3 +10242,20 @@ alert title */
 "Encrypting configuration…" = "Szyfrowanie konfiguracji…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Zakończono szyfrowaną konfigurację · Dotknij, aby zsynchronizować ponownie";
 "Configuration failed. Please try again." = "Konfiguracja nie powiodła się. Spróbuj ponownie.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Żądanie zakupu…";
+"Verifying the receipt…" = "Weryfikowanie paragonu…";
+"Verifying the voucher…" = "Weryfikowanie bonu…";
+"Unsealing the red packet…" = "Otwieranie czerwonej koperty…";
+"Creating the gift cards…" = "Tworzenie kart podarunkowych…";
+"Lighting up the badge…" = "Aktywowanie odznaki…";
+"Redeem a Compute Credits gift card" = "Zrealizuj kartę podarunkową punktów obliczeniowych";
+"Create a Compute Credits gift card" = "Utwórz kartę podarunkową punktów obliczeniowych";
+"Send a Compute Credits gift card" = "Wyślij kartę podarunkową punktów obliczeniowych";
+"Create a gift badge voucher" = "Utwórz bon podarunkowy odznaki";
+"Open a Compute Credits red packet" = "Otwórz czerwoną kopertę punktów obliczeniowych";
+"This red packet has already been claimed." = "Ta czerwona koperta została już odebrana.";
+"This red packet has expired." = "Ta czerwona koperta wygasła.";
+"Created %lld gift vouchers" = "Utworzono %lld bonów podarunkowych";
+"Sent in this chat." = "Wysłano na tym czacie.";

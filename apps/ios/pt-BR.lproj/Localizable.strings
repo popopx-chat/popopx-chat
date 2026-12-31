@@ -5958,3 +5958,20 @@
 "Encrypting configuration…" = "Criptografando a configuração…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Configuração criptografada concluída · Toque para sincronizar novamente";
 "Configuration failed. Please try again." = "Falha na configuração. Tente novamente.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Solicitando compra…";
+"Verifying the receipt…" = "Verificando o recibo…";
+"Verifying the voucher…" = "Verificando o voucher…";
+"Unsealing the red packet…" = "Abrindo o envelope vermelho…";
+"Creating the gift cards…" = "Criando os vales-presente…";
+"Lighting up the badge…" = "Acendendo o selo…";
+"Redeem a Compute Credits gift card" = "Resgatar um vale-presente de Créditos de Computação";
+"Create a Compute Credits gift card" = "Criar um vale-presente de Créditos de Computação";
+"Send a Compute Credits gift card" = "Enviar um vale-presente de Créditos de Computação";
+"Create a gift badge voucher" = "Criar um voucher de selo de presente";
+"Open a Compute Credits red packet" = "Abrir um envelope vermelho de Créditos de Computação";
+"This red packet has already been claimed." = "Este envelope vermelho já foi resgatado.";
+"This red packet has expired." = "Este envelope vermelho expirou.";
+"Created %lld gift vouchers" = "%lld vouchers de presente criados";
+"Sent in this chat." = "Enviado neste chat.";

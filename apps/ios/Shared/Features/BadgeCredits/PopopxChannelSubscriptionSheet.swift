@@ -60,6 +60,8 @@ struct PopopxChannelSubscriptionSheet: View {
     /// Read once when loading, and replaced with the new ticket after a successful subscription. Not queried every frame: `ticket(forChannelId:)` needs `loadIfNeeded` each time.
     @State private var ticket: PopopxChannelSubscriptionTicket?
     @State private var stage: PopopxSubscriptionStage = .idle
+    @State private var tracker = ComputePointOperationTracker()
+    @State private var retryAction: (() -> Void)?
     /// Opened by the subscribe button, consumed by Confirm: `subscribeToChannel` cannot run before this dialog is answered.
     @State private var confirmation = PopopxExplicitConfirmation<Int>()
 
@@ -175,6 +177,23 @@ struct PopopxChannelSubscriptionSheet: View {
     }
 
     @ViewBuilder private var statusCard: some View {
+        if tracker.state != .idle {
+            ComputePointOperationStatusView(
+                tracker: tracker,
+                onRetry: tracker.failure?.retryable == true ? { retryAction?() } : nil,
+                onClose: {
+                    tracker.reset()
+                    retryAction = nil
+                    if case .subscribed = stage { stage = .idle }
+                    if case .refused = stage { stage = .idle }
+                }
+            )
+        } else {
+            legacyStatusCard
+        }
+    }
+
+    @ViewBuilder private var legacyStatusCard: some View {
         switch stage {
         case .idle, .busy:
             boundariesCard
@@ -246,8 +265,8 @@ struct PopopxChannelSubscriptionSheet: View {
         VStack(spacing: PopopxMetrics.spaceXS) {
             if price > 0 {
                 PopopxButton(Copy.subscribe(price), systemImage: "checkmark.seal",
-                             isLoading: stage == .busy,
-                             loadingTitle: NSLocalizedString("Signing and sending…", comment: "channel subscribe in-flight")) {
+                             isLoading: stage == .busy || tracker.isInProgress,
+                             loadingTitle: ComputePointOperationCopy.signingAndSending) {
                     requestSubscribe()
                 }
                 .disabled(!canSubscribe)
@@ -264,7 +283,7 @@ struct PopopxChannelSubscriptionSheet: View {
     // MARK: Actions
 
     private var canSubscribe: Bool {
-        price > 0 && stage != .busy && credits.balance >= price
+        price > 0 && stage != .busy && !tracker.isInProgress && credits.balance >= price
     }
 
     /// On/off state derives only from `confirmation.pending`, so the dialog and the recorded price cannot disagree.
@@ -283,13 +302,26 @@ struct PopopxChannelSubscriptionSheet: View {
 
     private func subscribe() async {
         guard canSubscribe else { return }
+        guard tracker.begin(.subscribeChannel, stage: ComputePointOperationCopy.signingAndSending) else { return }
+        retryAction = { Task { await subscribe() } }
         stage = .busy
+        await Task.yield()
+        let balanceBefore = credits.balance
         do {
             let issued = try credits.subscribeToChannel(
                 channelId: channelId, channelTitle: channelTitle, price: price,
                 issuerPublicKeyBase64URL: issuerPublicKeyBase64URL
             )
             ticket = issued
+            tracker.succeed(
+                ComputePointReceipt(
+                    kind: .subscribeChannel,
+                    delta: credits.balance - balanceBefore,
+                    balanceAfter: credits.balance,
+                    summary: channelTitle,
+                    detail: Copy.subscribedUntil(PopopxCommerceFormat.date(issued.expiresAtMs))
+                )
+            )
             stage = .subscribed(issued)
             PopopxHaptics.notice(.success)
             // The receipt is scheduled after the ticket: the points are already deducted and the credential already written into the keychain, so whether this line gets sent no longer changes the outcome.
@@ -301,9 +333,17 @@ struct PopopxChannelSubscriptionSheet: View {
                 )
             }
         } catch let error as PopopxBadgeCreditsError {
+            tracker.fail(ComputePointFailure(kind: .subscribeChannel, error: error, messageOverride: gloss(error)))
             stage = .refused(error)
             PopopxHaptics.notice(.error)
         } catch {
+            tracker.fail(
+                ComputePointFailure(
+                    kind: .subscribeChannel,
+                    error: .keychainUnavailable,
+                    messageOverride: Copy.glossKeychain
+                )
+            )
             stage = .refused(.keychainUnavailable)
             PopopxHaptics.notice(.error)
         }

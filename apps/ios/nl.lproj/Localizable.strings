@@ -9957,3 +9957,20 @@ server test failure */
 "Encrypting configuration…" = "Configuratie versleutelen…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Versleutelde installatie voltooid · Tik om opnieuw te synchroniseren";
 "Configuration failed. Please try again." = "Instellen mislukt. Probeer het opnieuw.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Aankoop aanvragen…";
+"Verifying the receipt…" = "De bon verifiëren…";
+"Verifying the voucher…" = "De voucher verifiëren…";
+"Unsealing the red packet…" = "De rode envelop openen…";
+"Creating the gift cards…" = "De cadeaubonnen maken…";
+"Lighting up the badge…" = "De badge activeren…";
+"Redeem a Compute Credits gift card" = "Cadeaubon met rekenpunten inwisselen";
+"Create a Compute Credits gift card" = "Cadeaubon met rekenpunten maken";
+"Send a Compute Credits gift card" = "Cadeaubon met rekenpunten verzenden";
+"Create a gift badge voucher" = "Een badge-cadeaubon maken";
+"Open a Compute Credits red packet" = "Rode envelop met rekenpunten openen";
+"This red packet has already been claimed." = "Deze rode envelop is al geclaimd.";
+"This red packet has expired." = "Deze rode envelop is verlopen.";
+"Created %lld gift vouchers" = "%lld cadeaubonnen gemaakt";
+"Sent in this chat." = "In deze chat verzonden.";

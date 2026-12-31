@@ -11048,3 +11048,20 @@ alert title */
 "Encrypting configuration…" = "Konfiguráció titkosítása…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Titkosított beállítás kész · Koppintson az újraszinkronizáláshoz";
 "Configuration failed. Please try again." = "A beállítás nem sikerült. Próbálja újra.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Vásárlás kérése…";
+"Verifying the receipt…" = "Nyugta ellenőrzése…";
+"Verifying the voucher…" = "Utalvány ellenőrzése…";
+"Unsealing the red packet…" = "Piros boríték kinyitása…";
+"Creating the gift cards…" = "Ajándékutalványok létrehozása…";
+"Lighting up the badge…" = "Jelvény aktiválása…";
+"Redeem a Compute Credits gift card" = "Számítási kredit ajándékutalvány beváltása";
+"Create a Compute Credits gift card" = "Számítási kredit ajándékutalvány létrehozása";
+"Send a Compute Credits gift card" = "Számítási kredit ajándékutalvány küldése";
+"Create a gift badge voucher" = "Ajándék jelvényutalvány létrehozása";
+"Open a Compute Credits red packet" = "Számítási kredit piros boríték kinyitása";
+"This red packet has already been claimed." = "Ezt a piros borítékot már igényelték.";
+"This red packet has expired." = "Ennek a piros borítéknak lejárt az ideje.";
+"Created %lld gift vouchers" = "%lld ajándékutalvány létrehozva";
+"Sent in this chat." = "Ebben a beszélgetésben elküldve.";

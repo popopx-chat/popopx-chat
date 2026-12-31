@@ -42,6 +42,10 @@ struct PopopxVoucherRedeemSheet: View {
 
     @State private var router = PopopxSilentSignalingRouter.shared
     @State private var badge = PopopxBadgeManager.shared
+    @State private var credits = PopopxCreditsManager.shared
+    @State private var tracker = ComputePointOperationTracker()
+    @State private var retryAction: (() -> Void)?
+    @State private var handledOutcome: PopopxRedemptionOutcome?
     @State private var codeText = ""
     @State private var showsScanner = false
     @State private var stage: PopopxRedeemStage = .idle
@@ -73,8 +77,18 @@ struct PopopxVoucherRedeemSheet: View {
         }
         // The final state is written asynchronously by the router: here we only follow it, never infer it.
         .onChange(of: router.lastOutcome) { _, outcome in
-            if let outcome { stage = .initiated(outcome) }
+            if let outcome { handle(outcome) }
         }
+        .onChange(of: codeText) { _, _ in
+            guard !tracker.isInProgress else { return }
+            if tracker.state != .idle {
+                tracker.reset()
+                retryAction = nil
+                stage = .idle
+                handledOutcome = nil
+            }
+        }
+        .task { credits.loadIfNeeded() }
     }
 
     // // MARK: Layout
@@ -112,6 +126,22 @@ struct PopopxVoucherRedeemSheet: View {
     }
 
     @ViewBuilder private var statusCard: some View {
+        if tracker.state != .idle {
+            ComputePointOperationStatusView(
+                tracker: tracker,
+                onRetry: tracker.failure?.retryable == true ? { retryAction?() } : nil,
+                onClose: {
+                    tracker.reset()
+                    retryAction = nil
+                    stage = .idle
+                }
+            )
+        } else {
+            legacyStatusCard
+        }
+    }
+
+    @ViewBuilder private var legacyStatusCard: some View {
         switch stage {
         case .idle, .busy:
             PopopxSectionCard(Copy.howTitle) {
@@ -204,10 +234,11 @@ struct PopopxVoucherRedeemSheet: View {
 
     private var footer: some View {
         VStack(spacing: PopopxMetrics.spaceXS) {
-            PopopxButton(Copy.redeem, systemImage: "sparkles", isLoading: stage == .busy || submitting) {
+            PopopxButton(Copy.redeem, systemImage: "sparkles",
+                         isLoading: stage == .busy || submitting || tracker.isInProgress) {
                 requestRedeem()
             }
-            .disabled(!stage.canSubmit || !hasCode)
+            .disabled(!stage.canSubmit || !hasCode || tracker.isInProgress)
             PopopxButton(Copy.close, role: .ghost) {
                 dismiss()
             }
@@ -228,7 +259,7 @@ struct PopopxVoucherRedeemSheet: View {
     /// A redeem tap opens the confirmation only when the text really decodes as one of the two voucher families;
     /// anything else falls through to `submit`, which owns the local "not a code" notes and the eco-link intercept.
     private func requestRedeem(text: String? = nil) {
-        guard stage != .busy, !submitting else { return }
+        guard stage != .busy, !submitting, !tracker.isInProgress else { return }
         let code = PopopxRedeemCode.normalized(text ?? codeText)
         guard !code.isEmpty else { return }
         if PopopxRedeemCode.decode(code) != nil || PopopxRedeemCode.decodeCredit(code) != nil {
@@ -239,7 +270,7 @@ struct PopopxVoucherRedeemSheet: View {
     }
 
     private func submit() async {
-        guard !submitting else { return }
+        guard !submitting, !tracker.isInProgress else { return }
         submitting = true
         defer { submitting = false }
         // Normalising here is load-bearing, not cosmetic: `decode` normalises internally, so a lowercase `ppxc1-` used to reach the badge leg
@@ -253,33 +284,75 @@ struct PopopxVoucherRedeemSheet: View {
             codeText = ""
             return
         }
+        guard tracker.begin(.redeemCode, stage: ComputePointOperationCopy.verifyingVoucher) else { return }
+        retryAction = { Task { await submit() } }
+        handledOutcome = nil
         // A code this device already redeemed must not open a second exchange: the gifter's voucher is
         // spent by then, so their device refuses silently and this panel would sit at "waiting for the
         // other side" forever. The local grant tables are the only truthful answer available without a server.
         if let envelope = PopopxRedeemCode.decode(code),
            await PopopxP2PVoucherVault.shared.grant(voucherId: envelope.voucherId) != nil {
-            stage = .localNote(Copy.alreadyRedeemed)
+            tracker.fail(ComputePointFailure(kind: .redeemCode, error: .voucherAlreadyRedeemed))
+            PopopxHaptics.notice(.error)
+            stage = .localNote(PopopxCommerceCopy.errorVoucherAlreadyRedeemed)
             return
         }
         if let envelope = PopopxRedeemCode.decodeCredit(code),
            await PopopxP2PVoucherVault.shared.creditGrant(voucherId: envelope.voucherId) != nil {
-            stage = .localNote(Copy.alreadyRedeemed)
+            tracker.fail(ComputePointFailure(kind: .redeemCode, error: .voucherAlreadyRedeemed))
+            PopopxHaptics.notice(.error)
+            stage = .localNote(PopopxCommerceCopy.errorVoucherAlreadyRedeemed)
             return
         }
         // The old sheet kept the keyboard up through the whole redeem: it shrank the scroll port so the
         // result card landed exactly under the pinned footer.
         hideKeyboard()
+        tracker.updateStage(ComputePointOperationCopy.signingAndSending)
         stage = .busy
         // The prefix picks the leg, and only the leg: `decodeCredit` rejects a badge body and `decode` rejects a credit one,
         // so a code of the wrong family is refused outright instead of being redeemed as the other kind.
         let outcome = PopopxRedeemCode.prefix(of: code) == PopopxRedeemCode.creditPrefix
             ? await router.startExternalCreditRedeem(code: code)
             : await router.startExternalRedeem(code: code)
-        stage = .initiated(outcome)
+        handle(outcome)
+    }
+
+    private func handle(_ outcome: PopopxRedemptionOutcome) {
+        guard handledOutcome != outcome else { return }
+        handledOutcome = outcome
         switch outcome {
-        case .failed: PopopxHaptics.notice(.error)
-        case .redeemed, .redeemedCredits: PopopxHaptics.notice(.success)
-        case .initiated: break
+        case .initiated:
+            if tracker.isInProgress {
+                tracker.updateStage(ComputePointOperationCopy.waitingForOtherSide)
+            }
+            stage = .initiated(outcome)
+        case .redeemed:
+            // Badge vouchers carry no credit delta; the legacy result card states the badge days.
+            tracker.reset()
+            retryAction = nil
+            stage = .initiated(outcome)
+            PopopxHaptics.notice(.success)
+        case let .redeemedCredits(amount, _):
+            let receipt = ComputePointReceipt(
+                kind: .redeemCode,
+                delta: amount,
+                balanceAfter: credits.balance,
+                summary: String(format: PopopxCommerceCopy.creditsAmountFormat, amount),
+                detail: Copy.glossRedeemedCredits(amount)
+            )
+            if !tracker.isInProgress {
+                tracker.begin(.redeemCode, stage: ComputePointOperationCopy.verifyingVoucher)
+            }
+            tracker.succeed(receipt)
+            stage = .initiated(outcome)
+            PopopxHaptics.notice(.success)
+        case let .failed(error):
+            if !tracker.isInProgress {
+                tracker.begin(.redeemCode, stage: ComputePointOperationCopy.verifyingVoucher)
+            }
+            tracker.fail(ComputePointFailure(kind: .redeemCode, error: error, messageOverride: Copy.glossFailure(error)))
+            stage = .initiated(outcome)
+            PopopxHaptics.notice(.error)
         }
     }
 
@@ -625,7 +698,6 @@ private extension PopopxVoucherRedeemSheet {
             }
         }
         static let clipboardEmpty = NSLocalizedString("The clipboard is empty.", comment: "")
-        static let alreadyRedeemed = NSLocalizedString("This gift code has already been redeemed on this device. Each code can only be used once.", comment: "voucher redeem local refusal")
         static let clipboardNotCode = NSLocalizedString("The clipboard text does not look like a redemption code (it must start with PPX1- or PPXC1-). It has been placed in the field — check it, then tap Redeem again.", comment: "")
     }
 }

@@ -10958,3 +10958,20 @@ alert title */
 "Encrypting configuration…" = "Шифрование настроек…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Зашифрованная настройка завершена · Нажмите для повторной синхронизации";
 "Configuration failed. Please try again." = "Не удалось настроить. Повторите попытку.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Запрос покупки…";
+"Verifying the receipt…" = "Проверка квитанции…";
+"Verifying the voucher…" = "Проверка ваучера…";
+"Unsealing the red packet…" = "Открытие красного конверта…";
+"Creating the gift cards…" = "Создание подарочных карт…";
+"Lighting up the badge…" = "Активация значка…";
+"Redeem a Compute Credits gift card" = "Активировать подарочную карту с вычислительными баллами";
+"Create a Compute Credits gift card" = "Создать подарочную карту с вычислительными баллами";
+"Send a Compute Credits gift card" = "Отправить подарочную карту с вычислительными баллами";
+"Create a gift badge voucher" = "Создать подарочный ваучер на значок";
+"Open a Compute Credits red packet" = "Открыть красный конверт с вычислительными баллами";
+"This red packet has already been claimed." = "Этот красный конверт уже был получен.";
+"This red packet has expired." = "Срок действия этого красного конверта истёк.";
+"Created %lld gift vouchers" = "Создано %lld подарочных ваучеров";
+"Sent in this chat." = "Отправлено в этом чате.";

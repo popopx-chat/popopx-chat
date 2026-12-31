@@ -5960,3 +5960,20 @@
 "Encrypting configuration…" = "جارٍ تشفير الإعدادات…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ اكتمل الإعداد المشفّر · اضغط لإعادة المزامنة";
 "Configuration failed. Please try again." = "فشل الإعداد. يُرجى المحاولة مرة أخرى.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "جارٍ طلب الشراء…";
+"Verifying the receipt…" = "جارٍ التحقق من الإيصال…";
+"Verifying the voucher…" = "جارٍ التحقق من القسيمة…";
+"Unsealing the red packet…" = "جارٍ فتح الظرف الأحمر…";
+"Creating the gift cards…" = "جارٍ إنشاء بطاقات الهدايا…";
+"Lighting up the badge…" = "جارٍ إضاءة الشارة…";
+"Redeem a Compute Credits gift card" = "استرداد بطاقة هدية أرصدة الحوسبة";
+"Create a Compute Credits gift card" = "إنشاء بطاقة هدية أرصدة الحوسبة";
+"Send a Compute Credits gift card" = "إرسال بطاقة هدية أرصدة الحوسبة";
+"Create a gift badge voucher" = "إنشاء قسيمة شارة هدية";
+"Open a Compute Credits red packet" = "فتح المظروف الأحمر لأرصدة الحوسبة";
+"This red packet has already been claimed." = "تمت المطالبة بهذا المظروف الأحمر بالفعل.";
+"This red packet has expired." = "انتهت صلاحية هذا المظروف الأحمر.";
+"Created %lld gift vouchers" = "تم إنشاء %lld من قسائم الهدايا";
+"Sent in this chat." = "تم الإرسال في هذه المحادثة.";

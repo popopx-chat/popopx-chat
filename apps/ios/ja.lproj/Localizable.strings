@@ -7557,3 +7557,20 @@ server test failure */
 "Encrypting configuration…" = "設定を暗号化中…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ 暗号化設定が完了しました · タップして再同期";
 "Configuration failed. Please try again." = "設定に失敗しました。もう一度お試しください。";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "購入をリクエストしています…";
+"Verifying the receipt…" = "レシートを確認しています…";
+"Verifying the voucher…" = "引換券を確認しています…";
+"Unsealing the red packet…" = "紅包を開けています…";
+"Creating the gift cards…" = "ギフトカードを作成しています…";
+"Lighting up the badge…" = "バッジを点灯しています…";
+"Redeem a Compute Credits gift card" = "計算クレジットのギフトカードを引き換える";
+"Create a Compute Credits gift card" = "計算クレジットのギフトカードを作成";
+"Send a Compute Credits gift card" = "計算クレジットのギフトカードを送る";
+"Create a gift badge voucher" = "バッジのギフト引換券を作成";
+"Open a Compute Credits red packet" = "計算クレジットの紅包を開く";
+"This red packet has already been claimed." = "この紅包はすでに受け取られています。";
+"This red packet has expired." = "この紅包は有効期限が切れています。";
+"Created %lld gift vouchers" = "ギフト引換券を %lld 枚作成しました";
+"Sent in this chat." = "このチャットで送信しました。";

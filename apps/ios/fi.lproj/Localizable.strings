@@ -7290,3 +7290,20 @@ server test failure */
 "Encrypting configuration…" = "Salataan kokoonpanoa…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Salattu määritys valmis · Napauta synkronoidaksesi uudelleen";
 "Configuration failed. Please try again." = "Määritys epäonnistui. Yritä uudelleen.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Pyydetään ostoa…";
+"Verifying the receipt…" = "Vahvistetaan kuittia…";
+"Verifying the voucher…" = "Vahvistetaan kuponkia…";
+"Unsealing the red packet…" = "Avataan punaista kirjekuorta…";
+"Creating the gift cards…" = "Luodaan lahjakortteja…";
+"Lighting up the badge…" = "Aktivoidaan merkkiä…";
+"Redeem a Compute Credits gift card" = "Lunasta laskentapisteiden lahjakortti";
+"Create a Compute Credits gift card" = "Luo laskentapisteiden lahjakortti";
+"Send a Compute Credits gift card" = "Lähetä laskentapisteiden lahjakortti";
+"Create a gift badge voucher" = "Luo lahjamerkin kuponki";
+"Open a Compute Credits red packet" = "Avaa laskentapisteiden punainen kirjekuori";
+"This red packet has already been claimed." = "Tämä punainen kirjekuori on jo lunastettu.";
+"This red packet has expired." = "Tämä punainen kirjekuori on vanhentunut.";
+"Created %lld gift vouchers" = "Luotu %lld lahjakuittia";
+"Sent in this chat." = "Lähetetty tässä keskustelussa.";

@@ -10986,3 +10986,20 @@ alert title */
 "Encrypting configuration…" = "正在加密設定…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ 已完成加密設定 · 點擊重新同步";
 "Configuration failed. Please try again." = "設定失敗，請重試。";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "正在請求購買…";
+"Verifying the receipt…" = "正在驗證收據…";
+"Verifying the voucher…" = "正在驗證憑證…";
+"Unsealing the red packet…" = "正在拆開紅包…";
+"Creating the gift cards…" = "正在建立禮品卡…";
+"Lighting up the badge…" = "正在點亮徽章…";
+"Redeem a Compute Credits gift card" = "兌換算力點禮品卡";
+"Create a Compute Credits gift card" = "建立算力點禮品卡";
+"Send a Compute Credits gift card" = "傳送算力點禮品卡";
+"Create a gift badge voucher" = "建立徽章禮品券";
+"Open a Compute Credits red packet" = "拆開算力點紅包";
+"This red packet has already been claimed." = "該紅包已被領取。";
+"This red packet has expired." = "該紅包已過期。";
+"Created %lld gift vouchers" = "已建立 %lld 張禮品券";
+"Sent in this chat." = "已在此聊天中傳送。";

@@ -10180,3 +10180,20 @@ alert title */
 "Encrypting configuration…" = "Yapılandırma şifreleniyor…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Şifreli yapılandırma tamamlandı · Yeniden eşitlemek için dokunun";
 "Configuration failed. Please try again." = "Yapılandırma başarısız oldu. Lütfen tekrar deneyin.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Satın alma isteniyor…";
+"Verifying the receipt…" = "Makbuz doğrulanıyor…";
+"Verifying the voucher…" = "Kupon doğrulanıyor…";
+"Unsealing the red packet…" = "Kırmızı zarf açılıyor…";
+"Creating the gift cards…" = "Hediye kartları oluşturuluyor…";
+"Lighting up the badge…" = "Rozet etkinleştiriliyor…";
+"Redeem a Compute Credits gift card" = "Hesaplama kredisi hediye kartını kullan";
+"Create a Compute Credits gift card" = "Hesaplama kredisi hediye kartı oluştur";
+"Send a Compute Credits gift card" = "Hesaplama kredisi hediye kartı gönder";
+"Create a gift badge voucher" = "Hediye rozet çeki oluştur";
+"Open a Compute Credits red packet" = "Hesaplama kredisi kırmızı zarfını aç";
+"This red packet has already been claimed." = "Bu kırmızı zarf zaten alındı.";
+"This red packet has expired." = "Bu kırmızı zarfın süresi doldu.";
+"Created %lld gift vouchers" = "%lld hediye çeki oluşturuldu";
+"Sent in this chat." = "Bu sohbette gönderildi.";

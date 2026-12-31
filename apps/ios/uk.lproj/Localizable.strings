@@ -10189,3 +10189,20 @@ alert title */
 "Encrypting configuration…" = "Шифрування налаштувань…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Зашифроване налаштування завершено · Натисніть для повторної синхронізації";
 "Configuration failed. Please try again." = "Не вдалося налаштувати. Спробуйте ще раз.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Запит на покупку…";
+"Verifying the receipt…" = "Перевірка квитанції…";
+"Verifying the voucher…" = "Перевірка ваучера…";
+"Unsealing the red packet…" = "Відкриття червоного конверта…";
+"Creating the gift cards…" = "Створення подарункових карток…";
+"Lighting up the badge…" = "Активація значка…";
+"Redeem a Compute Credits gift card" = "Активувати подарункову картку з обчислювальними балами";
+"Create a Compute Credits gift card" = "Створити подарункову картку з обчислювальними балами";
+"Send a Compute Credits gift card" = "Надіслати подарункову картку з обчислювальними балами";
+"Create a gift badge voucher" = "Створити подарунковий ваучер на значок";
+"Open a Compute Credits red packet" = "Відкрити червоний конверт з обчислювальними балами";
+"This red packet has already been claimed." = "Цей червоний конверт уже отримано.";
+"This red packet has expired." = "Термін дії цього червоного конверта минув.";
+"Created %lld gift vouchers" = "Створено %lld подарункових ваучерів";
+"Sent in this chat." = "Надіслано в цьому чаті.";

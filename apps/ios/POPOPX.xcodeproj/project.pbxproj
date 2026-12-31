@@ -258,6 +258,8 @@
 		8B2E25BA30AEF54F00D91FDC /* PopopxStoreKit.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 8B2E25B930AEF54F00D91FDC /* PopopxStoreKit.storekit */; };
 		8B2E872D30AD6A7700670E4A /* PopopxTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B2E872C30AD6A7700670E4A /* PopopxTheme.swift */; };
 		8B34642F30AEF48D00F92867 /* PopopxBadgeCapsuleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B34641D30AEF48D00F92867 /* PopopxBadgeCapsuleView.swift */; };
+		8BCC0C0231310000000000B2 /* ComputePointOperationTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BCC0C0131310000000000B1 /* ComputePointOperationTracker.swift */; };
+		8BCC0C0431310000000000B4 /* PopopxComputePointOperationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BCC0C0331310000000000B3 /* PopopxComputePointOperationTests.swift */; };
 		8B34643030AEF48D00F92867 /* PopopxGiftBadgeCardSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B34642730AEF48D00F92867 /* PopopxGiftBadgeCardSheet.swift */; };
 		8B34643130AEF48D00F92867 /* PopopxBadgeCreditExchangeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B34641E30AEF48D00F92867 /* PopopxBadgeCreditExchangeSheet.swift */; };
 		8B34643230AEF48D00F92867 /* PopopxBadgeDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B34642030AEF48D00F92867 /* PopopxBadgeDetailSheet.swift */; };
@@ -871,6 +873,8 @@
 		8B2E25B930AEF54F00D91FDC /* PopopxStoreKit.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = PopopxStoreKit.storekit; sourceTree = "<group>"; };
 		8B2E872C30AD6A7700670E4A /* PopopxTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxTheme.swift; sourceTree = "<group>"; };
 		8B34641D30AEF48D00F92867 /* PopopxBadgeCapsuleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBadgeCapsuleView.swift; sourceTree = "<group>"; };
+		8BCC0C0131310000000000B1 /* ComputePointOperationTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputePointOperationTracker.swift; sourceTree = "<group>"; };
+		8BCC0C0331310000000000B3 /* PopopxComputePointOperationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxComputePointOperationTests.swift; sourceTree = "<group>"; };
 		8B34641E30AEF48D00F92867 /* PopopxBadgeCreditExchangeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBadgeCreditExchangeSheet.swift; sourceTree = "<group>"; };
 		8B34641F30AEF48D00F92867 /* PopopxBadgeCreditsModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBadgeCreditsModels.swift; sourceTree = "<group>"; };
 		8B34642030AEF48D00F92867 /* PopopxBadgeDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopopxBadgeDetailSheet.swift; sourceTree = "<group>"; };
@@ -1773,6 +1777,7 @@
 		8B34642E30AEF48D00F92867 /* BadgeCredits */ = {
 			isa = PBXGroup;
 			children = (
+				8BCC0C0131310000000000B1 /* ComputePointOperationTracker.swift */,
 				8B34641D30AEF48D00F92867 /* PopopxBadgeCapsuleView.swift */,
 				8B34641E30AEF48D00F92867 /* PopopxBadgeCreditExchangeSheet.swift */,
 				8B34641F30AEF48D00F92867 /* PopopxBadgeCreditsModels.swift */,
@@ -2137,6 +2142,7 @@
 				8BD7F5E031310000000001F3 /* PopopxMembershipEntitlementTests.swift */,
 				8BD7F5E031310000000001F5 /* PopopxPaywallAndRelayPrivacyTests.swift */,
 				8BEC0C0031310000000000A6 /* PopopxBadgeRedemptionSilenceTests.swift */,
+				8BCC0C0331310000000000B3 /* PopopxComputePointOperationTests.swift */,
 				8BDEC0DE2F9C0001002706B8 /* CoordinationTests.swift */,
 				8BDEC0DE2F9C0001002706D4 /* PopopxPersonalMemoryStoreTests.swift */,
 				8BD0C0DE30C0000000020002 /* PopopxDeviceSyncWireTests.swift */,
@@ -2720,6 +2726,7 @@
 				5C2E261227A30FEA00F70299 /* TerminalView.swift in Sources */,
 				5C9FD96E27A5D6ED0075386C /* SendMessageView.swift in Sources */,
 				8B34642F30AEF48D00F92867 /* PopopxBadgeCapsuleView.swift in Sources */,
+				8BCC0C0231310000000000B2 /* ComputePointOperationTracker.swift in Sources */,
 				8B34643030AEF48D00F92867 /* PopopxGiftBadgeCardSheet.swift in Sources */,
 				8B34643130AEF48D00F92867 /* PopopxBadgeCreditExchangeSheet.swift in Sources */,
 				8B34643230AEF48D00F92867 /* PopopxBadgeDetailSheet.swift in Sources */,
@@ -2988,6 +2995,7 @@
 				8BD7F5E031310000000000F3 /* PopopxMembershipEntitlementTests.swift in Sources */,
 				8BD7F5E031310000000000F5 /* PopopxPaywallAndRelayPrivacyTests.swift in Sources */,
 				8BEC0C0031310000000000A5 /* PopopxBadgeRedemptionSilenceTests.swift in Sources */,
+				8BCC0C0431310000000000B4 /* PopopxComputePointOperationTests.swift in Sources */,
 				8BDEC0DE2F9C0001002706B7 /* CoordinationTests.swift in Sources */,
 				8BDEC0DE2F9C0001002706D3 /* PopopxPersonalMemoryStoreTests.swift in Sources */,
 				8BD0C0DE30C0000000020001 /* PopopxDeviceSyncWireTests.swift in Sources */,

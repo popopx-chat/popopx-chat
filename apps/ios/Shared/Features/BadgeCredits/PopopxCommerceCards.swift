@@ -293,8 +293,12 @@ struct PopopxCreditGiftBubble: View {
     @State private var router = PopopxSilentSignalingRouter.shared
     @State private var opening = false
     @State private var immediate: PopopxRedemptionOutcome?
+    @State private var handledOutcome: PopopxRedemptionOutcome?
     /// Set by the redeem button, consumed by Confirm: `redeemCreditInChat` cannot start the one-time exchange before this dialog is answered.
     @State private var confirmRedeem = false
+    @State private var tracker = ComputePointOperationTracker()
+    @State private var retryAction: (() -> Void)?
+    @State private var showsResult = false
 
     var body: some View {
         PopopxCommerceCardSurface {
@@ -315,6 +319,30 @@ struct PopopxCreditGiftBubble: View {
             Button(Copy.cancelAction, role: .cancel) {}
         } message: {
             Text(verbatim: Copy.confirmBody)
+        }
+        .onChange(of: resolvedOutcome) { _, outcome in
+            guard let outcome else { return }
+            // Retrying clears `immediate` while the router still holds the old failure; ignore that echo until this attempt has reported back.
+            if tracker.isInProgress && handledOutcome == nil { return }
+            handle(outcome)
+        }
+        .sheet(isPresented: $showsResult, onDismiss: {
+            if !tracker.isInProgress {
+                tracker.reset()
+                retryAction = nil
+            }
+        }) {
+            ComputePointResultSheet(
+                tracker: tracker,
+                onRetry: tracker.failure?.retryable == true ? { retryAction?() } : nil,
+                onClose: {
+                    showsResult = false
+                    guard !tracker.isInProgress else { return }
+                    tracker.reset()
+                    retryAction = nil
+                }
+            )
+            .interactiveDismissDisabled(tracker.isInProgress)
         }
         .onAppear { credits.loadIfNeeded() }
     }
@@ -350,22 +378,29 @@ struct PopopxCreditGiftBubble: View {
     }
 
     @ViewBuilder private var awaitingOrAction: some View {
-        switch resolvedOutcome {
-        case .some(.redeemedCredits(let amount, _)):
-            PopopxCommerceCardNote(systemImage: "checkmark.seal.fill",
-                                   text: Copy.creditRedeemed(amount),
-                                   ink: PopopxPalette.successInk)
-        case let .some(.failed(error)):
-            PopopxCommerceCardNote(systemImage: "xmark.seal", text: gloss(error), ink: PopopxPalette.dangerInk)
-        // A badge outcome on a credit card is the same impossible pairing as the reverse case in `PopopxGiftCardBubble`: the button stays,
-        // and the vault remains the only thing that decides whether a second redemption can happen.
-        case .some(.redeemed), .some(.initiated), .none:
-            PopopxButton(opening ? Copy.sending : Copy.redeem,
-                         systemImage: opening ? nil : "key.fill",
-                         role: .secondary,
-                         fullWidth: true,
-                         isLoading: opening) {
-                confirmRedeem = true
+        if tracker.isInProgress {
+            ComputePointProgressBanner(
+                kind: .redeemGiftCard,
+                stageMessage: tracker.stageMessage ?? ComputePointOperationCopy.waitingForOtherSide
+            )
+        } else {
+            switch resolvedOutcome {
+            case .some(.redeemedCredits(let amount, _)):
+                PopopxCommerceCardNote(systemImage: "checkmark.seal.fill",
+                                       text: Copy.creditRedeemed(amount),
+                                       ink: PopopxPalette.successInk)
+            case let .some(.failed(error)):
+                PopopxCommerceCardNote(systemImage: "xmark.seal", text: gloss(error), ink: PopopxPalette.dangerInk)
+            // A badge outcome on a credit card is the same impossible pairing as the reverse case in `PopopxGiftCardBubble`: the button stays,
+            // and the vault remains the only thing that decides whether a second redemption can happen.
+            case .some(.redeemed), .some(.initiated), .none:
+                PopopxButton(opening ? Copy.sending : Copy.redeem,
+                             systemImage: opening ? nil : "key.fill",
+                             role: .secondary,
+                             fullWidth: true,
+                             isLoading: opening) {
+                    confirmRedeem = true
+                }
             }
         }
     }
@@ -377,18 +412,71 @@ struct PopopxCreditGiftBubble: View {
     private func redeem() async {
         // Same single-entry rule as the badge card above: the consent dialog may be answered
         // twice while the first request is suspended, and only one REQ may leave.
-        guard !opening else { return }
+        guard !opening, !tracker.isInProgress else { return }
         guard case let .contact(contactId) = context.target else { return }
+        guard tracker.begin(.redeemGiftCard, stage: ComputePointOperationCopy.verifyingVoucher) else { return }
+        retryAction = { Task { await redeem() } }
         opening = true
         immediate = nil
+        handledOutcome = nil
+        showsResult = true
         let outcome = await router.redeemCreditInChat(payload, contactId: contactId, incoming: context.incoming)
-        if case .initiated = outcome {
-            PopopxHaptics.notice(.warning)
-        } else {
+        handle(outcome)
+        opening = false
+    }
+
+    private func handle(_ outcome: PopopxRedemptionOutcome) {
+        guard handledOutcome != outcome else { return }
+        handledOutcome = outcome
+        switch outcome {
+        case .initiated:
+            if tracker.isInProgress {
+                tracker.updateStage(ComputePointOperationCopy.waitingForOtherSide)
+                PopopxHaptics.notice(.warning)
+            }
+        case .redeemed:
+            if tracker.isInProgress {
+                tracker.fail(
+                    ComputePointFailure(
+                        kind: .redeemGiftCard,
+                        reason: .unknown,
+                        message: Copy.glossGeneric
+                    )
+                )
+            }
+            showsResult = true
+        case let .redeemedCredits(amount, _):
             immediate = outcome
+            if !tracker.isInProgress {
+                tracker.begin(.redeemGiftCard, stage: ComputePointOperationCopy.verifyingVoucher)
+            }
+            tracker.succeed(
+                ComputePointReceipt(
+                    kind: .redeemGiftCard,
+                    delta: amount,
+                    balanceAfter: credits.balance,
+                    summary: String(format: PopopxCommerceCopy.creditsAmountFormat, amount),
+                    detail: String(format: PopopxCommerceCopy.creditsGiftReceivedFormat, amount),
+                    counterparty: context.chatTitle.isEmpty ? nil : context.chatTitle
+                )
+            )
+            showsResult = true
+            PopopxHaptics.notice(.success)
+        case let .failed(error):
+            immediate = outcome
+            if !tracker.isInProgress {
+                tracker.begin(.redeemGiftCard, stage: ComputePointOperationCopy.verifyingVoucher)
+            }
+            tracker.fail(
+                ComputePointFailure(
+                    kind: .redeemGiftCard,
+                    error: error,
+                    messageOverride: gloss(error)
+                )
+            )
+            showsResult = true
             PopopxHaptics.notice(.error)
         }
-        opening = false
     }
 
     private func gloss(_ error: PopopxBadgeCreditsError) -> String {
@@ -413,6 +501,9 @@ struct PopopxRedPacketBubble: View {
     @State private var router = PopopxSilentSignalingRouter.shared
     @State private var opening = false
     @State private var receiptStuck = false
+    @State private var tracker = ComputePointOperationTracker()
+    @State private var retryAction: (() -> Void)?
+    @State private var showsResult = false
 
     var body: some View {
         PopopxCommerceCardSurface {
@@ -427,6 +518,24 @@ struct PopopxRedPacketBubble: View {
             amountLine
             Divider().overlay(PopopxPalette.separator)
             state
+        }
+        .sheet(isPresented: $showsResult, onDismiss: {
+            if !tracker.isInProgress {
+                tracker.reset()
+                retryAction = nil
+            }
+        }) {
+            ComputePointResultSheet(
+                tracker: tracker,
+                onRetry: tracker.failure?.retryable == true ? { retryAction?() } : nil,
+                onClose: {
+                    showsResult = false
+                    guard !tracker.isInProgress else { return }
+                    tracker.reset()
+                    retryAction = nil
+                }
+            )
+            .interactiveDismissDisabled(tracker.isInProgress)
         }
         .onAppear { credits.loadIfNeeded() }
     }
@@ -451,6 +560,11 @@ struct PopopxRedPacketBubble: View {
             || payload.amountPerRecipient == nil
             || (!context.incoming && !payload.isSelfSignatureValid) {
             PopopxCommerceCardNote(systemImage: "xmark.seal", text: Copy.rejected, ink: PopopxPalette.dangerInk)
+        } else if tracker.isInProgress {
+            ComputePointProgressBanner(
+                kind: .openRedPacket,
+                stageMessage: tracker.stageMessage ?? ComputePointOperationCopy.unsealingRedPacket
+            )
         } else if credits.hasClaimed(packetId: payload.packetId) {
             claimedRow
         } else if !context.incoming {
@@ -498,29 +612,69 @@ struct PopopxRedPacketBubble: View {
     // MARK: Actions
 
     private func open() async {
-        guard !opening else { return }
+        guard !opening, !tracker.isInProgress else { return }
         guard let share = payload.amountPerRecipient else {
             opening = false
             return
         }
+        guard tracker.begin(.openRedPacket, stage: ComputePointOperationCopy.unsealingRedPacket) else { return }
+        retryAction = { Task { await open() } }
         opening = true
+        showsResult = true
+        defer { opening = false }
         do {
             // Credit first, then send the receipt: that share of credits belongs to the opener, and the receipt only affects how much the sender is refunded; it must not in turn decide whether this credit lands.
             let credited = try credits.claimRedPacket(
                 packetId: payload.packetId, amountPerRecipient: share, note: payload.note
             )
             if credited {
+                tracker.succeed(
+                    ComputePointReceipt(
+                        kind: .openRedPacket,
+                        delta: share,
+                        balanceAfter: credits.balance,
+                        summary: String(format: PopopxCommerceCopy.creditsAmountFormat, share),
+                        detail: Copy.claimed(share),
+                        counterparty: context.chatTitle.isEmpty ? nil : context.chatTitle
+                    )
+                )
                 PopopxHaptics.notice(.success)
                 let delivered = await sendReceipt()
                 receiptStuck = !delivered
             } else {
                 // Blocked by replay protection (the same packetId was already credited): show it as opened and do not send the receipt again.
+                tracker.fail(
+                    ComputePointFailure(
+                        kind: .openRedPacket,
+                        reason: .alreadyClaimed,
+                        message: ComputePointOperationCopy.redPacketAlreadyClaimed
+                    )
+                )
                 PopopxHaptics.notice(.warning)
             }
+        } catch let error as PopopxBadgeCreditsError {
+            let failure: ComputePointFailure
+            if case .expiryInPast = error {
+                failure = ComputePointFailure(
+                    kind: .openRedPacket,
+                    reason: .expired,
+                    message: ComputePointOperationCopy.redPacketExpired
+                )
+            } else {
+                failure = ComputePointFailure(kind: .openRedPacket, error: error)
+            }
+            tracker.fail(failure)
+            PopopxHaptics.notice(.error)
         } catch {
+            tracker.fail(
+                ComputePointFailure(
+                    kind: .openRedPacket,
+                    error: .keychainUnavailable,
+                    messageOverride: Copy.glossGeneric
+                )
+            )
             PopopxHaptics.notice(.error)
         }
-        opening = false
     }
 
     private func resendReceipt() async {

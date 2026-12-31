@@ -7207,3 +7207,20 @@ server test failure */
 "Encrypting configuration…" = "กำลังเข้ารหัสการตั้งค่า…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ ตั้งค่าการเข้ารหัสเสร็จสิ้น · แตะเพื่อซิงค์อีกครั้ง";
 "Configuration failed. Please try again." = "ตั้งค่าไม่สำเร็จ โปรดลองอีกครั้ง";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "กำลังขอซื้อ…";
+"Verifying the receipt…" = "กำลังตรวจสอบใบเสร็จ…";
+"Verifying the voucher…" = "กำลังตรวจสอบคูปอง…";
+"Unsealing the red packet…" = "กำลังเปิดอั่งเปา…";
+"Creating the gift cards…" = "กำลังสร้างบัตรของขวัญ…";
+"Lighting up the badge…" = "กำลังเปิดใช้ป้าย…";
+"Redeem a Compute Credits gift card" = "แลกบัตรของขวัญเครดิตการประมวลผล";
+"Create a Compute Credits gift card" = "สร้างบัตรของขวัญเครดิตการประมวลผล";
+"Send a Compute Credits gift card" = "ส่งบัตรของขวัญเครดิตการประมวลผล";
+"Create a gift badge voucher" = "สร้างคูปองป้ายของขวัญ";
+"Open a Compute Credits red packet" = "เปิดอั่งเปาเครดิตการประมวลผล";
+"This red packet has already been claimed." = "อั่งเปานี้ถูกรับไปแล้ว";
+"This red packet has expired." = "อั่งเปานี้หมดอายุแล้ว";
+"Created %lld gift vouchers" = "สร้างคูปองของขวัญแล้ว %lld ใบ";
+"Sent in this chat." = "ส่งในแชทนี้แล้ว";

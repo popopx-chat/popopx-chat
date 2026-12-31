@@ -62,6 +62,8 @@ struct PopopxGiftBadgeCardSheet: View {
     @State private var notice: String?
     @State private var failure: String?
     @State private var card: PopopxMintedGiftCard?
+    @State private var tracker = ComputePointOperationTracker()
+    @State private var retryAction: (() -> Void)?
     /// Opened by the mint button, consumed by Confirm: `exchangeCreditsForVoucher` cannot run before this dialog is answered.
     @State private var confirmation = PopopxExplicitConfirmation<PopopxGiftBadgeIntent>()
 
@@ -111,7 +113,19 @@ struct PopopxGiftBadgeCardSheet: View {
                     }
                 }
 
-                if let failure {
+                if tracker.state != .idle {
+                    ComputePointOperationStatusView(
+                        tracker: tracker,
+                        onRetry: tracker.failure?.retryable == true ? { retryAction?() } : nil,
+                        onClose: {
+                            tracker.reset()
+                            retryAction = nil
+                            failure = nil
+                            notice = nil
+                        }
+                    )
+                }
+                if let failure, tracker.state == .idle {
                     inlineNote(failure, danger: true)
                 }
                 if let notice {
@@ -196,7 +210,7 @@ struct PopopxGiftBadgeCardSheet: View {
 
     /// What the mint button does: record the batch and open the dialog. No debit happens here.
     private func requestMint() {
-        guard affordable, busy == nil else { return }
+        guard affordable, busy == nil, !tracker.isInProgress else { return }
         confirmation.request(PopopxGiftBadgeIntent(period: period, quantity: quantity))
     }
 
@@ -209,7 +223,7 @@ struct PopopxGiftBadgeCardSheet: View {
                          isLoading: busy == .credits) {
                 requestMint()
             }
-            .disabled(!affordable || busy != nil)
+            .disabled(!affordable || busy != nil || tracker.isInProgress)
 
             PopopxButton(PopopxGiftBadgeCardSheet.Copy.buyWithApple(
                              price: store.priceText(for: giftSku, periodSuffix: false)),
@@ -218,7 +232,7 @@ struct PopopxGiftBadgeCardSheet: View {
                          isLoading: busy == .apple) {
                 await buyWithApple()
             }
-            .disabled(busy != nil || !store.isStoreReady)
+            .disabled(busy != nil || !store.isStoreReady || tracker.isInProgress)
             .opacity(store.isStoreReady ? 1 : 0.5)
         }
     }
@@ -273,7 +287,7 @@ struct PopopxGiftBadgeCardSheet: View {
                 .foregroundStyle(PopopxPalette.brand)
                 .frame(minHeight: PopopxMetrics.minHitTarget)
             }
-            .disabled(busy != nil)
+            .disabled(busy != nil || tracker.isInProgress)
             .accessibilityLabel(Text(verbatim: String(format: NSLocalizedString("%1$@ — %2$lld-day voucher", comment: "POPOPX gift badge sheet: generate button"), PopopxGiftBadgeCardSheet.Copy.generate, voucher.badgeDays)))
         }
         .padding(.vertical, PopopxMetrics.spaceXS)
@@ -327,12 +341,24 @@ struct PopopxGiftBadgeCardSheet: View {
         // Re-entry guard: the consent dialog may be answered again while the first task sits at
         // its first await, and a second debit for one intent is exactly what this closes.
         guard busy == nil else { return }
+        guard tracker.begin(.createBadgeGiftCard, stage: ComputePointOperationCopy.creatingGiftCards) else { return }
+        retryAction = { Task { await mintWithCredits(intent) } }
         busy = .credits
         defer { busy = nil }
         notice = nil
         failure = nil
+        let balanceBefore = credits.balance
         do {
             let minted = try await credits.exchangeCreditsForVoucher(period: intent.period, quantity: intent.quantity)
+            tracker.succeed(
+                ComputePointReceipt(
+                    kind: .createBadgeGiftCard,
+                    delta: credits.balance - balanceBefore,
+                    balanceAfter: credits.balance,
+                    summary: String(format: ComputePointOperationCopy.giftVouchersCreatedFormat, minted.count),
+                    detail: PopopxGiftBadgeCardSheet.Copy.voucherTitle(intent.period.days)
+                )
+            )
             PopopxHaptics.notice(.success)
             await reloadVouchers()
             // The whole batch carries the one message typed above, and it is stored for every id now: only the first card opens this
@@ -344,16 +370,22 @@ struct PopopxGiftBadgeCardSheet: View {
                 card = PopopxMintedGiftCard(voucher: first, note: note)
             }
         } catch let error as PopopxBadgeCreditsError {
-            failure = error.errorDescription ?? PopopxGiftBadgeCardSheet.Copy.genericFailure
+            tracker.fail(ComputePointFailure(kind: .createBadgeGiftCard, error: error))
+            PopopxHaptics.notice(.error)
         } catch {
-            failure = PopopxBadgeCreditsError.keychainUnavailable.errorDescription
+            tracker.fail(ComputePointFailure(kind: .createBadgeGiftCard, error: .keychainUnavailable))
+            PopopxHaptics.notice(.error)
         }
     }
 
     private func buyWithApple() async {
         // `PopopxButton` already refuses concurrent taps of its own action; this closes the other
         // window — a mint tapped between the purchase starting and the task reaching this line.
-        guard busy == nil else { return }
+        guard busy == nil, !tracker.isInProgress else { return }
+        // This purchase does not move Compute Credits, so it reports through the legacy `failure`/`notice` rows;
+        // clear any credit-mint receipt or failure still on screen so those rows cannot be hidden behind it.
+        tracker.reset()
+        retryAction = nil
         busy = .apple
         defer { busy = nil }
         notice = nil
@@ -375,7 +407,7 @@ struct PopopxGiftBadgeCardSheet: View {
         case .success(.pending):
             notice = PopopxGiftBadgeCardSheet.Copy.applePending
         case .success(.cancelled):
-            break
+            failure = PopopxCommerceCopy.errorPurchaseCancelled
         case let .failure(error):
             failure = error.errorDescription ?? PopopxGiftBadgeCardSheet.Copy.genericFailure
         }
@@ -384,7 +416,11 @@ struct PopopxGiftBadgeCardSheet: View {
     private func generateCode(for voucher: PopopxNodeVoucher) async {
         // Same entry guard as the other two actions: a row tap racing an in-flight mint must not
         // start a second one-time link mint for the same voucher.
-        guard busy == nil else { return }
+        guard busy == nil, !tracker.isInProgress else { return }
+        // Minting a badge voucher's code is not a Compute Credits operation; clear any credit-mint status on screen
+        // so this row's own failure sentence is not hidden behind it.
+        tracker.reset()
+        retryAction = nil
         busy = .code(voucher.voucherId)
         defer { busy = nil }
         failure = nil
@@ -439,6 +475,9 @@ struct PopopxGiftCardPresenter: View {
     @State private var code: String?
     @State private var message: String?
     @State private var busySending = false
+    @State private var tracker = ComputePointOperationTracker()
+    @State private var retryAction: (() -> Void)?
+    @State private var sentItemId: ChatItem.ID?
     @State private var toast = PopopxToastModel()
     /// The message this card shows and signs, settled once at the top of `.task` by `resolveNote()`: the text the caller handed over
     /// when it handed one over, otherwise the text the vault kept the last time this very card was opened.
@@ -454,13 +493,25 @@ struct PopopxGiftCardPresenter: View {
     var body: some View {
         PopopxSheetContainer(cardTitle, subtitle: PopopxGiftCardPresenter.Copy.subtitle(code != nil)) {
             VStack(spacing: PopopxMetrics.spaceM) {
+                if isCreditCard, tracker.state != .idle {
+                    ComputePointOperationStatusView(
+                        tracker: tracker,
+                        onRetry: tracker.failure?.retryable == true ? { retryAction?() } : nil,
+                        onClose: {
+                            tracker.reset()
+                            retryAction = nil
+                            message = nil
+                            if code == nil { dismiss() }
+                        }
+                    )
+                }
                 if let code {
                     cardFace(code: code)
                     codeBlock(code)
-                } else {
+                } else if !(isCreditCard && (tracker.isInProgress || tracker.failure != nil)) {
                     waitingFace
                 }
-                if let message {
+                if let message, !(isCreditCard && tracker.failure != nil) {
                     Text(verbatim: message)
                         .font(PopopxType.caption)
                         .foregroundStyle(PopopxPalette.dangerInk)
@@ -552,27 +603,34 @@ struct PopopxGiftCardPresenter: View {
 
     @ViewBuilder private var actions: some View {
         VStack(spacing: PopopxMetrics.spaceXS) {
-            if let code {
-                HStack(spacing: PopopxMetrics.spaceS) {
-                    PopopxButton(PopopxGiftCardPresenter.Copy.copy, systemImage: "doc.on.doc",
-                                 role: .secondary, fullWidth: true) {
-                        UIPasteboard.general.string = PopopxRedeemCode.clipboardValue(code)
-                        toast.show(PopopxGiftCardPresenter.Copy.copied, kind: .success)
+            if tracker.receipt?.kind == .sendCreditGiftCard {
+                PopopxButton(PopopxGiftCardPresenter.Copy.close, systemImage: "checkmark") {
+                    finishSent(contactId)
+                }
+            } else {
+                if let code {
+                    HStack(spacing: PopopxMetrics.spaceS) {
+                        PopopxButton(PopopxGiftCardPresenter.Copy.copy, systemImage: "doc.on.doc",
+                                     role: .secondary, fullWidth: true) {
+                            UIPasteboard.general.string = PopopxRedeemCode.clipboardValue(code)
+                            toast.show(PopopxGiftCardPresenter.Copy.copied, kind: .success)
+                        }
+                        PopopxButton(PopopxGiftCardPresenter.Copy.share, systemImage: "square.and.arrow.up",
+                                     role: .secondary, fullWidth: true) {
+                            share(code)
+                        }
                     }
-                    PopopxButton(PopopxGiftCardPresenter.Copy.share, systemImage: "square.and.arrow.up",
-                                 role: .secondary, fullWidth: true) {
-                        share(code)
+                    if let contactId {
+                        PopopxButton(PopopxGiftCardPresenter.Copy.sendToContact, systemImage: "paperplane",
+                                     isLoading: busySending || tracker.isInProgress) {
+                            await sendToContact(contactId)
+                        }
+                        .disabled(busySending || tracker.isInProgress)
                     }
                 }
-                if let contactId {
-                    PopopxButton(PopopxGiftCardPresenter.Copy.sendToContact, systemImage: "paperplane",
-                                 isLoading: busySending) {
-                        await sendToContact(contactId)
-                    }
+                PopopxButton(PopopxGiftCardPresenter.Copy.close, role: .ghost) {
+                    dismiss()
                 }
-            }
-            PopopxButton(PopopxGiftCardPresenter.Copy.close, role: .ghost) {
-                dismiss()
             }
         }
     }
@@ -597,13 +655,40 @@ struct PopopxGiftCardPresenter: View {
     }
 
     private func mint() async {
-        guard code == nil else { return }
+        guard code == nil, !tracker.isInProgress else { return }
         let router = PopopxSilentSignalingRouter.shared
+        if isCreditCard {
+            guard tracker.begin(.mintGiftCardCode, stage: ComputePointOperationCopy.generatingRedemptionCode) else { return }
+            retryAction = { Task { await mint() } }
+            message = nil
+            let minted = await router.mintCreditCode(for: card.voucher)
+            if let minted {
+                code = minted
+                tracker.succeed(
+                    ComputePointReceipt(
+                        kind: .mintGiftCardCode,
+                        delta: 0,
+                        balanceAfter: PopopxCreditsManager.shared.balance,
+                        summary: cardTitle,
+                        detail: PopopxGiftCardPresenter.Copy.subtitle(true)
+                    )
+                )
+            } else {
+                message = PopopxGiftCardPresenter.Copy.mintFailed
+                tracker.fail(
+                    ComputePointFailure(
+                        kind: .mintGiftCardCode,
+                        reason: .unreachable,
+                        message: PopopxGiftCardPresenter.Copy.mintFailed,
+                        retryable: true
+                    )
+                )
+            }
+            return
+        }
         // The family picks the mint, and each mint refuses a row of the other family on its own guard (`period` vs `creditsAmount`),
         // so a wrong branch here yields "no code", never a code that redeems the wrong thing.
-        let minted = isCreditCard
-            ? await router.mintCreditCode(for: card.voucher)
-            : await router.mintCode(for: card.voucher)
+        let minted = await router.mintCode(for: card.voucher)
         if let minted {
             code = minted
         } else {
@@ -621,33 +706,73 @@ struct PopopxGiftCardPresenter: View {
 
     private func sendToContact(_ contactId: Int64) async {
         guard !busySending else { return }
-        busySending = true
-        defer { busySending = false }
-        // Each family signs its own value into its own payload: the credit one signs an amount, the badge one a period, and both makers
-        // refuse a row that does not carry theirs. The unwrap is the lock, not a nicety — it is what keeps a compute-credit card from
-        // ever being sent as a badge card, the same lock `mintCode`/`mintCreditCode` apply at the code side.
-        let items: [ChatItem]?
         if isCreditCard {
+            guard !tracker.isInProgress,
+                  tracker.begin(.sendCreditGiftCard, stage: ComputePointOperationCopy.signingAndSending) else { return }
+            retryAction = { Task { await sendToContact(contactId) } }
+            message = nil
+            busySending = true
+            defer { busySending = false }
+            // Each family signs its own value into its own payload: the credit one signs an amount, the badge one a period, and both makers
+            // refuse a row that does not carry theirs. The unwrap is the lock, not a nicety — it is what keeps a compute-credit card from
+            // ever being sent as a badge card, the same lock `mintCode`/`mintCreditCode` apply at the code side.
             guard let creditsAmount = card.voucher.creditsAmount,
                   let payload = PopopxCreditGiftPayload.make(voucherId: card.voucher.voucherId,
                                                              creditsAmount: creditsAmount,
                                                              note: note,
                                                              mintedAtMs: card.voucher.mintedAtMs) else {
                 message = PopopxGiftCardPresenter.Copy.signFailed
+                tracker.fail(
+                    ComputePointFailure(
+                        kind: .sendCreditGiftCard,
+                        error: .verificationFailed,
+                        messageOverride: PopopxGiftCardPresenter.Copy.signFailed
+                    )
+                )
+                PopopxHaptics.notice(.error)
                 return
             }
-            items = await PopopxSilentSignalingRouter.shared.sendCreditGiftCardItems(payload, contactId: contactId)
-        } else {
-            guard let period = card.voucher.period,
-                  let payload = PopopxGiftCardPayload.make(voucherId: card.voucher.voucherId,
-                                                           period: period,
-                                                           note: note,
-                                                           mintedAtMs: card.voucher.mintedAtMs) else {
-                message = PopopxGiftCardPresenter.Copy.signFailed
+            let items = await PopopxSilentSignalingRouter.shared.sendCreditGiftCardItems(payload, contactId: contactId)
+            guard let item = items?.last else {
+                message = PopopxGiftCardPresenter.Copy.sendFailed
+                tracker.fail(
+                    ComputePointFailure(
+                        kind: .sendCreditGiftCard,
+                        reason: .deliveryNotConfirmed,
+                        message: PopopxGiftCardPresenter.Copy.sendFailed,
+                        retryable: true
+                    )
+                )
+                PopopxHaptics.notice(.warning)
                 return
             }
-            items = await PopopxSilentSignalingRouter.shared.sendGiftCardItems(payload, contactId: contactId)
+            sentItemId = item.id
+            tracker.succeed(
+                ComputePointReceipt(
+                    kind: .sendCreditGiftCard,
+                    delta: 0,
+                    balanceAfter: PopopxCreditsManager.shared.balance,
+                    summary: cardTitle,
+                    detail: ComputePointOperationCopy.sentInThisChat
+                )
+            )
+            PopopxHaptics.notice(.success)
+            return
         }
+        busySending = true
+        defer { busySending = false }
+        // Each family signs its own value into its own payload: the credit one signs an amount, the badge one a period, and both makers
+        // refuse a row that does not carry theirs. The unwrap is the lock, not a nicety — it is what keeps a compute-credit card from
+        // ever being sent as a badge card, the same lock `mintCode`/`mintCreditCode` apply at the code side.
+        guard let period = card.voucher.period,
+              let payload = PopopxGiftCardPayload.make(voucherId: card.voucher.voucherId,
+                                                       period: period,
+                                                       note: note,
+                                                       mintedAtMs: card.voucher.mintedAtMs) else {
+            message = PopopxGiftCardPresenter.Copy.signFailed
+            return
+        }
+        let items = await PopopxSilentSignalingRouter.shared.sendGiftCardItems(payload, contactId: contactId)
         if let item = items?.last {
             PopopxHaptics.notice(.success)
             if let onSent {
@@ -659,6 +784,15 @@ struct PopopxGiftCardPresenter: View {
         } else {
             message = PopopxGiftCardPresenter.Copy.sendFailed
         }
+    }
+
+    private func finishSent(_ contactId: Int64?) {
+        if let onSent, let sentItemId, let contactId {
+            onSent(sentItemId, .contact(contactId))
+            return
+        }
+        toast.show(PopopxGiftCardPresenter.Copy.sent, kind: .encrypted)
+        dismiss()
     }
 }
 

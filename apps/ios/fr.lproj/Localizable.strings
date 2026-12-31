@@ -11037,3 +11037,20 @@ alert title */
 "Encrypting configuration…" = "Chiffrement de la configuration…";
 "✓ Encrypted setup complete · Tap to resync" = "✓ Configuration chiffrée terminée · Touchez pour resynchroniser";
 "Configuration failed. Please try again." = "Échec de la configuration. Veuillez réessayer.";
+
+/* Compute point operation progress and receipts */
+"Requesting purchase…" = "Demande d'achat…";
+"Verifying the receipt…" = "Vérification du reçu…";
+"Verifying the voucher…" = "Vérification du bon…";
+"Unsealing the red packet…" = "Ouverture de l'enveloppe rouge…";
+"Creating the gift cards…" = "Création des cartes-cadeaux…";
+"Lighting up the badge…" = "Activation du badge…";
+"Redeem a Compute Credits gift card" = "Utiliser une carte-cadeau de crédits de calcul";
+"Create a Compute Credits gift card" = "Créer une carte-cadeau de crédits de calcul";
+"Send a Compute Credits gift card" = "Envoyer une carte-cadeau de crédits de calcul";
+"Create a gift badge voucher" = "Créer un bon de badge cadeau";
+"Open a Compute Credits red packet" = "Ouvrir une enveloppe rouge de crédits de calcul";
+"This red packet has already been claimed." = "Cette enveloppe rouge a déjà été réclamée.";
+"This red packet has expired." = "Cette enveloppe rouge a expiré.";
+"Created %lld gift vouchers" = "%lld bons cadeaux créés";
+"Sent in this chat." = "Envoyé dans cette conversation.";

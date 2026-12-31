@@ -106,6 +106,9 @@ struct PopopxSendRedPacketSheet: View {
     @State private var recipients = 1
     @State private var note = ""
     @State private var stage: PopopxPacketStage = .idle
+    @State private var tracker = ComputePointOperationTracker()
+    @State private var retryAction: (() -> Void)?
+    @State private var sentItemId: ChatItem.ID?
     /// Opened by the send button, consumed by Confirm: `sendRedPacket` cannot run before this dialog is answered.
     @State private var confirmation = PopopxExplicitConfirmation<PopopxRedPacketIntent>()
 
@@ -216,50 +219,18 @@ struct PopopxSendRedPacketSheet: View {
     }
 
     @ViewBuilder private var statusCard: some View {
-        switch stage {
-        case .idle, .busy:
-            boundariesCard
-        case let .sent(packet):
-            resultCard(
-                symbol: "giftcard.fill",
-                color: PopopxPalette.successInk,
-                headline: Copy.sentHeadline(packet.amount, packet.recipientCount),
-                detail: Copy.sentDetail(packet.recipientCount, packet.claimedCount)
-            )
-        case .undelivered:
-            resultCard(
-                symbol: "exclamationmark.arrow.triangle.2.circlepath",
-                color: PopopxPalette.dangerInk,
-                headline: Copy.undeliveredHeadline,
-                detail: Copy.undeliveredDetail
-            )
-        case let .refused(error):
-            resultCard(
-                symbol: "xmark.circle",
-                color: PopopxPalette.dangerInk,
-                headline: Copy.refusedHeadline,
-                detail: gloss(error)
-            )
-        }
-    }
-
-    private func resultCard(symbol: String, color: Color, headline: String, detail: String) -> some View {
-        PopopxSectionCard {
-            VStack(alignment: .leading, spacing: PopopxMetrics.spaceXS) {
-                HStack(alignment: .firstTextBaseline, spacing: PopopxMetrics.spaceXS) {
-                    Image(systemName: symbol)
-                        .font(PopopxType.emphasis)
-                        .foregroundStyle(color)
-                    Text(verbatim: headline)
-                        .font(PopopxType.emphasis)
-                        .foregroundStyle(color)
+        if tracker.state != .idle {
+            ComputePointOperationStatusView(
+                tracker: tracker,
+                onRetry: tracker.failure?.retryable == true ? { retryAction?() } : nil,
+                onClose: {
+                    tracker.reset()
+                    retryAction = nil
+                    if case .refused = stage { stage = .idle }
                 }
-                Text(verbatim: detail)
-                    .font(PopopxType.caption)
-                    .foregroundStyle(PopopxPalette.labelSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            )
+        } else {
+            boundariesCard
         }
     }
 
@@ -290,24 +261,29 @@ struct PopopxSendRedPacketSheet: View {
 
     private var footer: some View {
         VStack(spacing: PopopxMetrics.spaceXS) {
-            if case let .undelivered(_, payload) = stage {
-                PopopxButton(Copy.retry, systemImage: "arrow.clockwise",
-                             isLoading: submitInFlight,
-                             loadingTitle: Copy.signingAndSending) {
-                    await resend(payload)
+            if case .sent = stage {
+                PopopxButton(Copy.done, systemImage: "checkmark") {
+                    finishSent()
                 }
-                .disabled(submitInFlight)
-            } else if case .sent = stage {
                 PopopxButton(Copy.again, systemImage: "plus", role: .secondary) { reset() }
             } else {
-                PopopxButton(Copy.send(total), systemImage: "giftcard.fill",
-                             isLoading: submitInFlight || stage == .busy,
-                             loadingTitle: Copy.signingAndSending) {
-                    requestSend()
+                if case let .undelivered(_, payload) = stage {
+                    PopopxButton(Copy.retry, systemImage: "arrow.clockwise",
+                                 isLoading: submitInFlight || tracker.isInProgress,
+                                 loadingTitle: Copy.signingAndSending) {
+                        await resend(payload)
+                    }
+                    .disabled(submitInFlight || tracker.isInProgress || tracker.failure != nil)
+                } else {
+                    PopopxButton(Copy.send(total), systemImage: "giftcard.fill",
+                                 isLoading: submitInFlight || stage == .busy || tracker.isInProgress,
+                                 loadingTitle: Copy.signingAndSending) {
+                        requestSend()
+                    }
+                    .disabled(!canSend)
                 }
-                .disabled(!canSend)
+                PopopxButton(Copy.close, role: .ghost) { dismiss() }
             }
-            PopopxButton(Copy.close, role: .ghost) { dismiss() }
         }
     }
 
@@ -316,7 +292,8 @@ struct PopopxSendRedPacketSheet: View {
     private var recipientOptions: [Int] { destination.recipientOptions(for: amount) }
     private var total: Int { amount }
     private var canSend: Bool {
-        !submitInFlight && stage != .busy && credits.balance >= amount && recipientOptions.contains(recipients)
+        !submitInFlight && stage != .busy && !tracker.isInProgress && tracker.failure == nil
+            && credits.balance >= amount && recipientOptions.contains(recipients)
     }
 
     /// On/off state derives only from `confirmation.pending`, so the dialog and the recorded order cannot disagree.
@@ -338,6 +315,8 @@ struct PopopxSendRedPacketSheet: View {
               stage != .busy,
               credits.balance >= intent.amount,
               destination.recipientOptions(for: intent.amount).contains(intent.recipients) else { return }
+        guard tracker.begin(.sendRedPacket, stage: Copy.signingAndSending) else { return }
+        retryAction = { Task { await send(intent) } }
         submitInFlight = true
         defer { submitInFlight = false }
         stage = .busy
@@ -346,10 +325,12 @@ struct PopopxSendRedPacketSheet: View {
             packet = try credits.sendRedPacket(amount: intent.amount, recipientCount: intent.recipients, note: intent.note)
         } catch let error as PopopxBadgeCreditsError {
             stage = .refused(error)
+            tracker.fail(ComputePointFailure(kind: .sendRedPacket, error: error, messageOverride: gloss(error)))
             PopopxHaptics.notice(.error)
             return
         } catch {
             stage = .refused(.keychainUnavailable)
+            tracker.fail(ComputePointFailure(kind: .sendRedPacket, error: .keychainUnavailable, messageOverride: Copy.glossKeychain))
             PopopxHaptics.notice(.error)
             return
         }
@@ -360,6 +341,26 @@ struct PopopxSendRedPacketSheet: View {
             recipients: packet.recipientCount, note: packet.note
         ) else {
             stage = .refused(.verificationFailed)
+            tracker.fail(ComputePointFailure(kind: .sendRedPacket, error: .verificationFailed, messageOverride: Copy.glossSigning))
+            // Retry rebuilds the payload for this same packet instead of calling `send` again: a second `sendRedPacket` would debit a second order.
+            retryAction = { Task { await redeliver(packet) } }
+            PopopxHaptics.notice(.error)
+            return
+        }
+        await deliver(packet, payload)
+    }
+
+    private func redeliver(_ packet: PopopxPendingRedPacket) async {
+        guard !submitInFlight, !tracker.isInProgress else { return }
+        guard tracker.begin(.sendRedPacket, stage: Copy.signingAndSending) else { return }
+        retryAction = { Task { await redeliver(packet) } }
+        submitInFlight = true
+        defer { submitInFlight = false }
+        guard let payload = PopopxRedPacketPayload.make(
+            packetId: packet.packetId, amount: packet.amount,
+            recipients: packet.recipientCount, note: packet.note
+        ) else {
+            tracker.fail(ComputePointFailure(kind: .sendRedPacket, error: .verificationFailed, messageOverride: Copy.glossSigning))
             PopopxHaptics.notice(.error)
             return
         }
@@ -369,6 +370,8 @@ struct PopopxSendRedPacketSheet: View {
     /// Redelivering the same payload: no new debit and no change of packetId.
     private func resend(_ payload: PopopxRedPacketPayload) async {
         guard !submitInFlight, case let .undelivered(packet, _) = stage else { return }
+        guard tracker.begin(.sendRedPacket, stage: Copy.signingAndSending) else { return }
+        retryAction = { Task { await resend(payload) } }
         submitInFlight = true
         defer { submitInFlight = false }
         await deliver(packet, payload)
@@ -378,13 +381,37 @@ struct PopopxSendRedPacketSheet: View {
         guard let items = await router.sendRedPacketItems(payload, to: destination.target),
               let item = items.last else {
             stage = .undelivered(packet, payload)
+            tracker.fail(
+                ComputePointFailure(
+                    kind: .sendRedPacket,
+                    reason: .deliveryNotConfirmed,
+                    message: Copy.undeliveredHeadline,
+                    detail: Copy.undeliveredDetail,
+                    retryable: true
+                )
+            )
+            retryAction = { Task { await resend(payload) } }
             PopopxHaptics.notice(.warning)
             return
         }
+        sentItemId = item.id
         stage = .sent(packet)
+        tracker.succeed(
+            ComputePointReceipt(
+                kind: .sendRedPacket,
+                delta: -packet.amount,
+                balanceAfter: credits.balance,
+                summary: Copy.sentHeadline(packet.amount, packet.recipientCount),
+                detail: Copy.sentDetail(packet.recipientCount, packet.claimedCount),
+                counterparty: destination.displayName
+            )
+        )
         PopopxHaptics.notice(.success)
-        if let onSent {
-            onSent(item.id, destination.target)
+    }
+
+    private func finishSent() {
+        if let onSent, let sentItemId {
+            onSent(sentItemId, destination.target)
         } else {
             dismiss()
         }
@@ -394,6 +421,9 @@ struct PopopxSendRedPacketSheet: View {
         stage = .idle
         note = ""
         recipients = 1
+        tracker.reset()
+        retryAction = nil
+        sentItemId = nil
     }
 
     private func gloss(_ error: PopopxBadgeCreditsError) -> String {
@@ -446,6 +476,7 @@ private extension PopopxSendRedPacketSheet {
             String(format: PopopxCommerceCopy.redPacketRefundStatementFormat, PopopxCommerceLimits.packetClaimGraceSeconds / 86_400)
         }
         static let close = NSLocalizedString("Close", comment: "")
+        static let done = NSLocalizedString("Done", comment: "")
         static let again = NSLocalizedString("Send another", comment: "")
         static let retry = NSLocalizedString("Send again", comment: "")
         static let signingAndSending = NSLocalizedString("Signing and sending…", comment: "red packet in-flight")
