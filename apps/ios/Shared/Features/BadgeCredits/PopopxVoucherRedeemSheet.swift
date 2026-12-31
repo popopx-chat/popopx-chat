@@ -235,7 +235,8 @@ struct PopopxVoucherRedeemSheet: View {
     private var footer: some View {
         VStack(spacing: PopopxMetrics.spaceXS) {
             PopopxButton(Copy.redeem, systemImage: "sparkles",
-                         isLoading: stage == .busy || submitting || tracker.isInProgress) {
+                         isLoading: stage == .busy || submitting || tracker.isInProgress,
+                         flashesSuccess: false) {
                 requestRedeem()
             }
             .disabled(!stage.canSubmit || !hasCode || tracker.isInProgress)

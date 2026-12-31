@@ -171,7 +171,8 @@ struct PopopxBadgeCreditExchangeSheet: View {
             PopopxButton(Copy.exchange(period: period, cost: period.creditsCost),
                          systemImage: "sparkles",
                          isLoading: busy || tracker.isInProgress,
-                         loadingTitle: ComputePointOperationCopy.lightingUpBadge) {
+                         loadingTitle: ComputePointOperationCopy.lightingUpBadge,
+                         flashesSuccess: false) {
                 requestExchange()
             }
             .disabled(busy || tracker.isInProgress)

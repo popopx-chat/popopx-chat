@@ -643,4 +643,37 @@ final class PopopxComputePointOperationTests: XCTestCase {
         XCTAssertTrue(String(format: ComputePointOperationCopy.giftVouchersCreatedFormat, 3).contains("3"))
         XCTAssertFalse(ComputePointOperationCopy.sentInThisChat.isEmpty)
     }
+
+    // MARK: - Button flash opt-out
+
+    func testPopopxButtonFlashesSuccessFalseNeverFlashesGreenCheck() {
+        var gate = PopopxButtonFlashGate()
+
+        // An idle render or a busy edge never flashes; only the completion edge can.
+        XCTAssertFalse(gate.busyChanged(false, flashesSuccess: false))
+        XCTAssertFalse(gate.busyChanged(true, flashesSuccess: false))
+        XCTAssertTrue(gate.busyWasSeen)
+        XCTAssertFalse(gate.busyChanged(false, flashesSuccess: false))
+        XCTAssertFalse(gate.busyWasSeen)
+
+        // Subsequent actions stay suppressed too — the flag is a contract, not a one-shot.
+        XCTAssertFalse(gate.busyChanged(true, flashesSuccess: false))
+        XCTAssertFalse(gate.busyChanged(false, flashesSuccess: false))
+        XCTAssertFalse(gate.busyChanged(false, flashesSuccess: false))
+    }
+
+    func testPopopxButtonFlashGateDefaultsToFlashingOnBusyToIdle() {
+        var gate = PopopxButtonFlashGate()
+
+        // idle -> idle must stay quiet even when flashing is allowed.
+        XCTAssertFalse(gate.busyChanged(false, flashesSuccess: true))
+        // idle -> busy arms the gate without flashing.
+        XCTAssertFalse(gate.busyChanged(true, flashesSuccess: true))
+        XCTAssertTrue(gate.busyWasSeen)
+        // busy -> idle is the one moment the green check is earned.
+        XCTAssertTrue(gate.busyChanged(false, flashesSuccess: true))
+        XCTAssertFalse(gate.busyWasSeen)
+        // A redundant idle observation cannot replay the flash.
+        XCTAssertFalse(gate.busyChanged(false, flashesSuccess: true))
+    }
 }

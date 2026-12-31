@@ -270,14 +270,16 @@ struct PopopxSendRedPacketSheet: View {
                 if case let .undelivered(_, payload) = stage {
                     PopopxButton(Copy.retry, systemImage: "arrow.clockwise",
                                  isLoading: submitInFlight || tracker.isInProgress,
-                                 loadingTitle: Copy.signingAndSending) {
+                                 loadingTitle: Copy.signingAndSending,
+                                 flashesSuccess: false) {
                         await resend(payload)
                     }
                     .disabled(submitInFlight || tracker.isInProgress || tracker.failure != nil)
                 } else {
                     PopopxButton(Copy.send(total), systemImage: "giftcard.fill",
                                  isLoading: submitInFlight || stage == .busy || tracker.isInProgress,
-                                 loadingTitle: Copy.signingAndSending) {
+                                 loadingTitle: Copy.signingAndSending,
+                                 flashesSuccess: false) {
                         requestSend()
                     }
                     .disabled(!canSend)

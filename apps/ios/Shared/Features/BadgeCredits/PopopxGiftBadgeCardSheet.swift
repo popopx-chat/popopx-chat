@@ -220,7 +220,8 @@ struct PopopxGiftBadgeCardSheet: View {
                                                                        quantity: quantity,
                                                                        cost: totalCost),
                          systemImage: "sparkles",
-                         isLoading: busy == .credits) {
+                         isLoading: busy == .credits,
+                         flashesSuccess: false) {
                 requestMint()
             }
             .disabled(!affordable || busy != nil || tracker.isInProgress)
@@ -229,7 +230,8 @@ struct PopopxGiftBadgeCardSheet: View {
                              price: store.priceText(for: giftSku, periodSuffix: false)),
                          systemImage: "gift",
                          role: .secondary,
-                         isLoading: busy == .apple) {
+                         isLoading: busy == .apple,
+                         flashesSuccess: false) {
                 await buyWithApple()
             }
             .disabled(busy != nil || !store.isStoreReady || tracker.isInProgress)
@@ -622,7 +624,8 @@ struct PopopxGiftCardPresenter: View {
                     }
                     if let contactId {
                         PopopxButton(PopopxGiftCardPresenter.Copy.sendToContact, systemImage: "paperplane",
-                                     isLoading: busySending || tracker.isInProgress) {
+                                     isLoading: busySending || tracker.isInProgress,
+                                     flashesSuccess: false) {
                             await sendToContact(contactId)
                         }
                         .disabled(busySending || tracker.isInProgress)

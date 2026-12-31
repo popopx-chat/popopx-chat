@@ -266,7 +266,8 @@ struct PopopxChannelSubscriptionSheet: View {
             if price > 0 {
                 PopopxButton(Copy.subscribe(price), systemImage: "checkmark.seal",
                              isLoading: stage == .busy || tracker.isInProgress,
-                             loadingTitle: ComputePointOperationCopy.signingAndSending) {
+                             loadingTitle: ComputePointOperationCopy.signingAndSending,
+                             flashesSuccess: false) {
                     requestSubscribe()
                 }
                 .disabled(!canSubscribe)

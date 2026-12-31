@@ -51,6 +51,22 @@ enum PopopxButtonRole: Hashable {
     case primary, secondary, ghost, destructive
 }
 
+/// Edge detector behind `PopopxButton`'s completion flash. Kept separate so callers and
+/// tests can pin the `flashesSuccess: false` contract without mounting a SwiftUI view.
+struct PopopxButtonFlashGate: Equatable {
+    private(set) var busyWasSeen = false
+
+    mutating func busyChanged(_ isBusy: Bool, flashesSuccess: Bool) -> Bool {
+        if isBusy {
+            busyWasSeen = true
+            return false
+        }
+        guard busyWasSeen else { return false }
+        busyWasSeen = false
+        return flashesSuccess
+    }
+}
+
 struct PopopxButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
@@ -61,11 +77,12 @@ struct PopopxButton: View {
     private let role: PopopxButtonRole
     private let fullWidth: Bool
     private let externalLoading: Bool
+    private let flashesSuccess: Bool
     private let action: () async -> Void
 
     @State private var isRunning = false
     @State private var showsSuccess = false
-    @State private var busyWasSeen = false
+    @State private var flashGate = PopopxButtonFlashGate()
 
     init(
         _ title: String,
@@ -74,6 +91,7 @@ struct PopopxButton: View {
         fullWidth: Bool = true,
         isLoading: Bool = false,
         loadingTitle: String? = nil,
+        flashesSuccess: Bool = true,
         action: @escaping () async -> Void
     ) {
         self.title = title
@@ -82,6 +100,7 @@ struct PopopxButton: View {
         self.role = role
         self.fullWidth = fullWidth
         self.externalLoading = isLoading
+        self.flashesSuccess = flashesSuccess
         self.action = action
     }
 
@@ -97,10 +116,7 @@ struct PopopxButton: View {
             // in-flight phrase sit where the title was, so the row cannot jump mid-tap.
             .accessibilityLabel(isBusy ? (loadingTitle ?? title) : title)
             .onChange(of: isBusy) { _, busy in
-                if busy {
-                    busyWasSeen = true
-                } else if busyWasSeen {
-                    busyWasSeen = false
+                if flashGate.busyChanged(busy, flashesSuccess: flashesSuccess) {
                     flashSuccess()
                 }
             }

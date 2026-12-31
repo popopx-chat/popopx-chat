@@ -501,12 +501,14 @@ struct ComputePointFailureCard: View {
             if canRetry || onClose != nil {
                 VStack(spacing: PopopxMetrics.spaceXS) {
                     if canRetry, let onRetry {
-                        PopopxButton(ComputePointOperationCopy.retry, systemImage: "arrow.clockwise", role: .secondary) {
+                        PopopxButton(ComputePointOperationCopy.retry, systemImage: "arrow.clockwise", role: .secondary,
+                                     flashesSuccess: false) {
                             onRetry()
                         }
                     }
                     if let onClose {
-                        PopopxButton(ComputePointOperationCopy.close, role: .ghost) {
+                        PopopxButton(ComputePointOperationCopy.close, role: .ghost,
+                                     flashesSuccess: false) {
                             onClose()
                         }
                     }
@@ -562,11 +564,13 @@ struct ComputePointResultSheet: View {
         } footer: {
             VStack(spacing: PopopxMetrics.spaceXS) {
                 if let failure = tracker.failure, failure.retryable, let onRetry {
-                    PopopxButton(ComputePointOperationCopy.retry, systemImage: "arrow.clockwise", role: .secondary) {
+                    PopopxButton(ComputePointOperationCopy.retry, systemImage: "arrow.clockwise", role: .secondary,
+                                 flashesSuccess: false) {
                         onRetry()
                     }
                 }
-                PopopxButton(ComputePointOperationCopy.close, role: .ghost) {
+                PopopxButton(ComputePointOperationCopy.close, role: .ghost,
+                             flashesSuccess: false) {
                     onClose?()
                     dismiss()
                 }

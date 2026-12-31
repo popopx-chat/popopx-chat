@@ -398,7 +398,8 @@ struct PopopxCreditGiftBubble: View {
                              systemImage: opening ? nil : "key.fill",
                              role: .secondary,
                              fullWidth: true,
-                             isLoading: opening) {
+                             isLoading: opening,
+                             flashesSuccess: false) {
                     confirmRedeem = true
                 }
             }
@@ -573,7 +574,8 @@ struct PopopxRedPacketBubble: View {
             PopopxCommerceCardNote(systemImage: "eye", text: Copy.readOnly, ink: PopopxPalette.labelSecondary)
         } else {
             PopopxButton(Copy.open, systemImage: "gift", role: .secondary,
-                         fullWidth: true, isLoading: opening) {
+                         fullWidth: true, isLoading: opening,
+                         flashesSuccess: false) {
                 await open()
             }
         }
@@ -589,7 +591,8 @@ struct PopopxRedPacketBubble: View {
             )
             if receiptStuck {
                 PopopxButton(Copy.resendReceipt, systemImage: "arrow.clockwise", role: .ghost,
-                             fullWidth: false) {
+                             fullWidth: false,
+                             flashesSuccess: false) {
                     await resendReceipt()
                 }
             }
