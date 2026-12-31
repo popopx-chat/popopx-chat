@@ -168,7 +168,7 @@ class PopopxLiveLocaleStringsTest {
       "popopx_live_cue_complete" to "✓ 标记已完成",
       "popopx_channel_loop_playback" to "自动循环播放",
       "popopx_channel_paid_unlock" to "付费算力点观看",
-      "popopx_live_quality_hd" to "高清均衡（720p · ~1.5 Mbps，默认推荐）",
+      "popopx_live_quality_hd" to "高清均衡（720p · ~1.5 Mbps）",
     )
     for ((key, value) in expectedZhCn) {
       assertEquals(value, zhCn[key]?.single(), "zh-rCN $key")

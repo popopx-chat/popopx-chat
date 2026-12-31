@@ -407,6 +407,19 @@ class PopopxCreditsManager(
     return wallet.balance
   }
 
+  /** Idempotent compute-point rebate for validated P2P encrypted-segment sharing receipts. */
+  @Synchronized
+  fun creditBandwidthRebate(entryId: String, amount: Int, note: String = "Live encrypted segment sharing rebate"): Boolean {
+    loadIfNeeded()
+    if (entryId.isBlank() || amount <= 0) return false
+    val key = "bandwidth.$entryId"
+    if (replay.hasRedeemed(key)) return false
+    credit(amount, PopopxCreditsEntryKind.BANDWIDTH_REBATE, note, key)
+    replay.redeem(key)
+    saveReplay()
+    return true
+  }
+
   /** `markRedeemed` (`:420-425`): written by the receive path after the ACK, so a bubble can stay "redeemed". */
   @Synchronized
   fun markRedeemed(voucherId: String) {

@@ -31,7 +31,7 @@ enum class PopopxQualityPreset(
   HD_720P("720p", 720, 1_500_000, 30),
   ULTRA_1080P("1080p", 1080, 3_000_000, 30);
 
-  val isRecommended: Boolean get() = this == HD_720P
+  val isRecommended: Boolean get() = this == SMOOTH_480P
 
   /** Fixed 2-second GOP, expressed both in seconds and in frames at this preset's frame rate. */
   val gopSeconds: Int get() = 2
@@ -69,7 +69,7 @@ enum class PopopxQualityPreset(
   }
 
   companion object {
-    val default: PopopxQualityPreset = HD_720P
+    val default: PopopxQualityPreset = SMOOTH_480P
 
     fun fromWire(raw: String?): PopopxQualityPreset? =
       entries.firstOrNull { it.wireValue == raw || it.name == raw }
@@ -502,9 +502,17 @@ data class PopopxInteractionAggregate(
  * channel carries one small aggregate instead of one packet per tap or per viewer heartbeat.
  */
 class PopopxInteractionAggregator(
-  val windowMs: Long = DEFAULT_WINDOW_MS,
+  initialWindowMs: Long = DEFAULT_WINDOW_MS,
 ) {
   private val events = ArrayDeque<PopopxInteractionEvent>()
+
+  var windowMs: Long = initialWindowMs
+    private set
+
+  @Synchronized
+  fun updateWindowMs(nextWindowMs: Long) {
+    if (nextWindowMs >= MIN_WINDOW_MS) windowMs = nextWindowMs
+  }
 
   @Synchronized
   fun record(event: PopopxInteractionEvent): PopopxInteractionAggregate {
@@ -569,6 +577,9 @@ class PopopxInteractionAggregator(
 
   companion object {
     const val DEFAULT_WINDOW_MS = 1_500L
+    const val LARGE_ROOM_WINDOW_MS = 3_000L
+    const val LARGE_ROOM_VIEWER_THRESHOLD = 100
+    const val MIN_WINDOW_MS = 500L
   }
 }
 

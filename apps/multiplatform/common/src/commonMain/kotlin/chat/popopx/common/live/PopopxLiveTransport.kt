@@ -33,22 +33,38 @@ data class PopopxLiveAnnouncement(
   val contentKey: String,
   val signingPublicKey: String,
   val createdAtMs: Long = 0L,
+  val liveId: String = "",
+  val epochStartMs: Long = 0L,
+  val segmentRootKey: String = "",
   val signature: String = "",
 ) {
+  val deterministic: Boolean
+    get() = liveId.isNotBlank() && epochStartMs > 0L && segmentRootKey.isNotBlank()
+
+  private fun hasDeterministicFields(): Boolean =
+    liveId.isNotBlank() || epochStartMs > 0L || segmentRootKey.isNotBlank()
+
   fun canonical(): ByteArray = buildString {
     append("popopx.live.announcement.v1|")
     append(version).append('|')
     append(PopopxLiveTransportWire.json.encodeToString(PopopxLiveSessionConfig.serializer(), config)).append('|')
     append(contentKey).append('|')
     append(signingPublicKey)
+    if (hasDeterministicFields()) {
+      append('|').append(liveId).append('|').append(epochStartMs).append('|').append(segmentRootKey)
+    }
   }.encodeToByteArray()
 
-  fun validate(): Boolean =
-    version == 1 &&
+  fun validate(): Boolean {
+    val deterministicShape = !hasDeterministicFields() ||
+      (liveId.isNotBlank() && epochStartMs > 0L && base64UrlDecode(segmentRootKey)?.size == 32)
+    return version == 1 &&
       config.validate().isEmpty() &&
       base64UrlDecode(contentKey)?.size == 32 &&
       base64UrlDecode(signingPublicKey)?.size == 32 &&
-      signature.isNotBlank()
+      signature.isNotBlank() &&
+      deterministicShape
+  }
 }
 
 @Serializable
@@ -65,6 +81,7 @@ data class PopopxLiveStateSync(
   val activeCue: PopopxActionCueSnapshot? = null,
   val latestActionTip: PopopxLiveActionTipPayload? = null,
   val endedAtMs: Long? = null,
+  val effectiveQualityWire: String = "",
 )
 
 @Serializable
@@ -107,12 +124,18 @@ object PopopxLiveTransportWire {
     signingPrivateKey: ByteArray,
     signingPublicKey: ByteArray,
     createdAtMs: Long,
+    liveId: String = config.sessionId,
+    epochStartMs: Long = createdAtMs,
+    segmentRootKey: ByteArray = contentKey,
   ): PopopxLiveTransportFrame? {
     val unsigned = PopopxLiveAnnouncement(
       config = config,
       contentKey = base64UrlEncode(contentKey),
       signingPublicKey = base64UrlEncode(signingPublicKey),
       createdAtMs = createdAtMs,
+      liveId = liveId,
+      epochStartMs = epochStartMs,
+      segmentRootKey = base64UrlEncode(segmentRootKey),
     )
     val signature = ed25519Sign(signingPrivateKey, unsigned.canonical()) ?: return null
     val signed = unsigned.copy(signature = base64UrlEncode(signature))
@@ -196,6 +219,16 @@ object PopopxLiveTransportWire {
 
   fun openEnd(contentKey: ByteArray, sessionId: String, payload: String): Long? =
     openPayload(contentKey, sessionId, "end", payload)?.decodeToString()?.toLongOrNull()
+
+  fun sealPeer(contentKey: ByteArray, sessionId: String, advert: PopopxLivePeerAdvert): String? =
+    sealPayload(contentKey, sessionId, "peer", json.encodeToString(PopopxLivePeerAdvert.serializer(), advert).encodeToByteArray())
+
+  fun openPeer(contentKey: ByteArray, sessionId: String, payload: String): PopopxLivePeerAdvert? {
+    val raw = openPayload(contentKey, sessionId, "peer", payload) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxLivePeerAdvert.serializer(), raw.decodeToString())
+    }.getOrNull()?.takeIf { it.peerId.isNotBlank() }
+  }
 
   fun sealTipBundle(contentKey: ByteArray, sessionId: String, tipEncoded: String, cueEncoded: String?): String? {
     val text = buildString {

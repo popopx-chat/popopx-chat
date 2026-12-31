@@ -1,6 +1,8 @@
 package chat.popopx.common.live
 
 import chat.popopx.common.commerce.ComputePointLedger
+import chat.popopx.common.commerce.PopopxBandwidthRebateResult
+import chat.popopx.common.commerce.PopopxBandwidthRebateSummary
 import chat.popopx.common.commerce.PopopxComputeTarget
 import chat.popopx.common.commerce.PopopxTipLeaderboardEntry
 import chat.popopx.common.commerce.PopopxTipResult
@@ -27,6 +29,8 @@ import chat.popopx.common.media.pipeline.PopopxSegmentOpenResult
 import chat.popopx.common.media.pipeline.PopopxSegmentPublication
 import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.appPlatform
+import chat.popopx.common.tips.PopopxComputeTipDeviceStatus
+import chat.popopx.common.tips.popopxComputeTipDeviceStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +56,21 @@ data class PopopxLiveRoomSnapshot(
   val latestLikeFrame: PopopxLiveLikeFrame? = null,
   val abrState: PopopxAbrState? = null,
   val endedAtMs: Long? = null,
+  val interactionWindowMs: Long = PopopxInteractionAggregator.DEFAULT_WINDOW_MS,
+  val effectiveQualityPreset: PopopxQualityPreset = PopopxQualityPreset.default,
+  val liveId: String = "",
+  val epochStartMs: Long = 0L,
+  val deterministicSegments: Boolean = false,
+  val p2pHits: Int = 0,
+  val p2pMisses: Int = 0,
+  val p2pSavedXftpBytes: Long = 0L,
+  val p2pServedBytes: Long = 0L,
+  val bandwidthRebatePoints: Int = 0,
+  val seedQuota: Int = 100,
+  val seedQuotaAction: PopopxSeedQuotaAction = PopopxSeedQuotaAction.UNCHANGED,
+  val selectedSeedPeerIds: List<String> = emptyList(),
+  val p2pSharingEnabled: Boolean = true,
+  val p2pGuard: PopopxLiveP2PGuard? = null,
 )
 
 data class PopopxLiveViewerHandle(
@@ -82,11 +101,12 @@ data class PopopxLiveCueOutcome(
 )
 
 /**
- * Live room coordinator shared by host and viewers. The host seals 2-second media segments with the session content
- * key and uploads each ciphertext once through XFTP; the tiny signed index travels over the SMP encrypted carrier.
- * Viewers discover rooms from announcements, enforce the compute-point gate, pull the encrypted segments from XFTP,
- * and sync encrypted chat, likes, action tips and cue states over the same carrier. When no transport is installed
- * (desktop/tests), the same methods keep the original in-process memory-storage behaviour.
+ * Live room coordinator shared by host and viewers. Hosts seal 2-second media segments with the session content key;
+ * transports implementing [PopopxDeterministicSegmentTransport] receive ciphertext at HMAC-derived addresses so viewers
+ * pull by clock with no per-segment index broadcast, while other transports keep the legacy signed-index path. Viewers
+ * prefer validated peer ciphertext when [peerTransport] is installed and fall back to XFTP. Encrypted chat, likes,
+ * action tips and cue states travel over the SMP carrier. When no transport is installed (desktop/tests), the same
+ * methods keep the original in-process memory-storage behaviour.
  */
 class PopopxLiveRoomHub(
   private val ledger: ComputePointLedger = ComputePointLedger.shared,
@@ -94,6 +114,12 @@ class PopopxLiveRoomHub(
   private val nowMs: () -> Long = { commerceNowMs() },
   private val previewDurationMs: Long = PopopxLivePaywallGate.DEFAULT_PREVIEW_MS,
   private val transport: PopopxLiveTransport? = null,
+  private val peerTransport: PopopxLivePeerTransport? = null,
+  private val deviceStatus: () -> PopopxComputeTipDeviceStatus = {
+    PopopxComputeTipDeviceStatus(onWifi = true, charging = false, batteryPercent = 100)
+  },
+  private val localPeerId: String = "",
+  private val localNodeKind: String = "",
 ) {
   private class HostRoom(
     var config: PopopxLiveSessionConfig,
@@ -105,18 +131,32 @@ class PopopxLiveRoomHub(
     val cues: PopopxActionCueQueue,
     val abr: PopopxAbrController,
     val state: MutableStateFlow<PopopxLiveRoomSnapshot>,
+    val liveId: String,
+    val epochStartMs: Long,
+    val segmentRootKey: ByteArray,
+    val quality: PopopxLiveQualityController,
   ) {
     val messages = ArrayList<PopopxLiveChatMessage>()
     val segments = ArrayList<PopopxSegmentIndex>()
     val online = LinkedHashSet<String>()
     val remoteTips = LinkedHashMap<String, PopopxLiveActionTipPayload>()
     val seenLikeEvents = HashSet<String>()
+    val peerAdverts = LinkedHashMap<String, PopopxLivePeerAdvert>()
+    val seedQuota = PopopxSeedQuotaController()
+    val p2pOutcomes = ArrayDeque<Boolean>()
+    var seedCandidates: List<PopopxPeerCandidate> = emptyList()
     var totalLikes = 0L
     var latestLikeFrame: PopopxLiveLikeFrame? = null
     var latestActionTip: PopopxLiveActionTipPayload? = null
     var endedAtMs: Long? = null
     var active: Boolean = true
     var lastHeartbeatMs: Long = 0L
+    var nextSegmentSeq: Int = 0
+    var p2pSharingEnabled: Boolean = true
+    var lastQueueDelayMs: Long = 0L
+    var lastPacketLossRate: Double = 0.0
+    var lastHitRate: Double = 0.0
+    var lastFallbackRate: Double = 0.0
   }
 
   private class RemoteRoom(
@@ -126,6 +166,9 @@ class PopopxLiveRoomHub(
     val interactions: PopopxInteractionAggregator,
     val cues: PopopxActionCueQueue,
     val state: MutableStateFlow<PopopxLiveRoomSnapshot>,
+    val liveId: String,
+    val epochStartMs: Long,
+    val segmentRootKey: ByteArray?,
   ) {
     val messages = ArrayList<PopopxLiveChatMessage>()
     val segments = ArrayList<PopopxSegmentIndex>()
@@ -133,6 +176,11 @@ class PopopxLiveRoomHub(
     val remoteTips = LinkedHashMap<String, PopopxLiveActionTipPayload>()
     val seenLikeEvents = HashSet<String>()
     val plaintextCache = LinkedHashMap<Int, ByteArray>()
+    val segmentPool = PopopxLiveSegmentPool()
+    val peerAdverts = LinkedHashMap<String, PopopxLivePeerAdvert>()
+    val seedQuota = PopopxSeedQuotaController()
+    val p2pOutcomes = ArrayDeque<Boolean>()
+    var seedCandidates: List<PopopxPeerCandidate> = emptyList()
     var totalLikes = 0L
     var latestLikeFrame: PopopxLiveLikeFrame? = null
     var latestActionTip: PopopxLiveActionTipPayload? = null
@@ -141,6 +189,15 @@ class PopopxLiveRoomHub(
     var lastSeenMs: Long = 0L
     var stateTotalTips: Int? = null
     var stateLeaderboard: List<PopopxTipLeaderboardEntry>? = null
+    var stateViewerCount: Int = 0
+    var effectiveQuality: PopopxQualityPreset = config.resolvedQuality
+    var hostQuality: PopopxQualityPreset? = null
+    var p2pHits: Int = 0
+    var p2pMisses: Int = 0
+    var p2pSavedXftpBytes: Long = 0L
+    var p2pSharingEnabled: Boolean = true
+    var lastHitRate: Double = 0.0
+    var lastFallbackRate: Double = 0.0
   }
 
   private class ViewerEntry(
@@ -177,6 +234,9 @@ class PopopxLiveRoomHub(
       nowMs = nowMs,
     )
     val preset = timestamped.resolvedQuality
+    val liveId = popopxLiveNewId("live")
+    val epochStartMs = timestamped.createdAtMs
+    val segmentRootKey = randomBytes(32)
     val abr = PopopxAbrController(
       initialVideoBitrateBps = preset.targetBitrateBps,
       minVideoBitrateBps = MIN_ABR_VIDEO_BITRATE_BPS,
@@ -186,6 +246,14 @@ class PopopxLiveRoomHub(
     val initial = PopopxLiveRoomSnapshot(
       config = timestamped,
       abrState = abr.state,
+      interactionWindowMs = PopopxInteractionAggregator.DEFAULT_WINDOW_MS,
+      effectiveQualityPreset = preset,
+      liveId = liveId,
+      epochStartMs = epochStartMs,
+      deterministicSegments = transport is PopopxDeterministicSegmentTransport,
+      seedQuota = 100,
+      p2pSharingEnabled = true,
+      p2pGuard = PopopxLiveP2PGuard(enabled = true, status = deviceStatus()),
     )
     val room = HostRoom(
       config = timestamped,
@@ -197,6 +265,10 @@ class PopopxLiveRoomHub(
       cues = PopopxActionCueQueue(),
       abr = abr,
       state = MutableStateFlow(initial),
+      liveId = liveId,
+      epochStartMs = epochStartMs,
+      segmentRootKey = segmentRootKey,
+      quality = PopopxLiveQualityController(preferred = preset),
     )
     rooms[timestamped.sessionId] = room
     if (transport != null) {
@@ -300,6 +372,7 @@ class PopopxLiveRoomHub(
       remote.online.add(viewerId)
       remote.lastSeenMs = joinAtMs
       publishRemoteState(remote, joinAtMs)
+      sendPeerAdvert(remote, viewerId, joinAtMs)
       return existing.handle
     }
     val required = remote.config.entranceCost
@@ -325,6 +398,7 @@ class PopopxLiveRoomHub(
     remote.lastSeenMs = joinAtMs
     publishRemoteState(remote, joinAtMs)
     sendViewerPresence(remote, "join", viewerId, cleanName, joinAtMs)
+    sendPeerAdvert(remote, viewerId, joinAtMs)
     return handle
   }
 
@@ -389,6 +463,8 @@ class PopopxLiveRoomHub(
         sendAnnouncement(room, nowMs)
         sendStateSync(room, nowMs)
       }
+      val refreshed = snapshot(room, nowMs)
+      if (refreshed != room.state.value) room.state.value = refreshed
       return room.state.value
     }
     val remote = remoteRooms[sessionId] ?: return null
@@ -397,6 +473,8 @@ class PopopxLiveRoomHub(
     }
     val expired = remote.cues.expireOverdue(nowMs)
     if (expired.isNotEmpty()) publishRemoteState(remote, nowMs)
+    val refreshedRemote = snapshotRemote(remote, nowMs)
+    if (refreshedRemote != remote.state.value) remote.state.value = refreshedRemote
     return remote.state.value
   }
 
@@ -544,6 +622,18 @@ class PopopxLiveRoomHub(
   }
 
   @Synchronized
+  fun changeCamera(sessionId: String, frontCamera: Boolean): PopopxLiveRoomSnapshot? {
+    val room = rooms[sessionId] ?: return null
+    if (!room.active) return room.state.value
+    if (room.config.cameraFront == frontCamera) return room.state.value
+    room.config = room.config.copy(cameraFront = frontCamera)
+    Log.i("POPOPX_LIVE", "camera_switch session=$sessionId lens=${if (frontCamera) "front" else "back"}")
+    publishState(room)
+    broadcastConfig(room)
+    return room.state.value
+  }
+
+  @Synchronized
   fun publishHostSegment(
     sessionId: String,
     plaintext: ByteArray,
@@ -557,6 +647,33 @@ class PopopxLiveRoomHub(
       while (room.segments.size > MAX_SEGMENTS) room.segments.removeAt(0)
       publishState(room)
       return publication
+    }
+    val deterministicTransport = transport as? PopopxDeterministicSegmentTransport
+    if (deterministicTransport != null) {
+      val seq = room.nextSegmentSeq
+      val envelope = PopopxLiveSegmentCrypto.seal(room.segmentRootKey, room.liveId, seq, plaintext) ?: return null
+      val address = PopopxLiveSegmentCrypto.deriveSegmentAddress(room.segmentRootKey, room.liveId, seq) ?: return null
+      room.nextSegmentSeq = seq + 1
+      val previous = lastSegmentUpload
+      val job = ioScope.launch {
+        previous?.join()
+        val locator = try {
+          deterministicTransport.uploadSegmentAt(address, envelope)
+        } catch (e: Throwable) {
+          Log.w("POPOPX_LIVE", "segment_upload_error session=$sessionId seq=$seq reason=${e::class.simpleName}")
+          null
+        }
+        if (locator == null) {
+          Log.w("POPOPX_LIVE", "segment_upload_failed session=$sessionId seq=$seq")
+          return@launch
+        }
+        Log.i("POPOPX_LIVE", "segment_uploaded session=$sessionId seq=$seq bytes=${envelope.size} deterministic=1")
+        synchronized(this@PopopxLiveRoomHub) {
+          rooms[sessionId]?.let { publishState(it) }
+        }
+      }
+      lastSegmentUpload = job
+      return null
     }
     val sealed = room.publisher.seal(plaintext, timestampMs)
     val previous = lastSegmentUpload
@@ -617,14 +734,16 @@ class PopopxLiveRoomHub(
     return PopopxSegmentOpenResult.Refused("download required")
   }
 
-  /** Suspend variant used by the viewer UI: downloads and decrypts an XFTP segment outside the hub lock. */
+  /** Suspend variant used by the viewer UI: P2P peers first (400 ms), then deterministic XFTP / legacy index fallback. */
   suspend fun openViewerSegmentSuspend(
     sessionId: String,
     viewerId: String,
     segmentIndex: Int,
   ): PopopxSegmentOpenResult {
+    if (segmentIndex < 0) return PopopxSegmentOpenResult.Refused("segment unknown")
     var refusal: String? = null
     var info: Triple<PopopxSegmentIndex, ByteArray, ByteArray>? = null
+    var deterministicInfo: Pair<String, ByteArray>? = null
     var cached: ByteArray? = null
     val isLocal = synchronized(this) {
       if (rooms.containsKey(sessionId)) {
@@ -645,27 +764,33 @@ class PopopxLiveRoomHub(
               if (!entry.handle.gate.canPlay) refusal = "paywall locked"
             }
             if (refusal == null) {
-              val index = remote.segments.firstOrNull { it.segmentIndex == segmentIndex }
-              if (index == null) {
-                refusal = "segment unknown"
-              } else {
-                remote.plaintextCache[segmentIndex]?.let { plain ->
-                  cached = plain
-                }
-                if (cached == null) {
-                  val expectedKey = base64UrlEncode(remote.signingPublicKey)
-                  if (index.signingPublicKey != expectedKey) {
-                    refusal = "signing key mismatch"
+              remote.plaintextCache[segmentIndex]?.let { plain ->
+                cached = plain
+              }
+              if (cached == null) {
+                val root = remote.segmentRootKey
+                val liveId = remote.liveId
+                if (root != null && root.size == 32 && liveId.isNotBlank() && remote.epochStartMs > 0L) {
+                  deterministicInfo = liveId to root
+                } else {
+                  val index = remote.segments.firstOrNull { it.segmentIndex == segmentIndex }
+                  if (index == null) {
+                    refusal = "segment unknown"
                   } else {
-                    val signature = base64UrlDecode(index.signature)
-                    if (signature == null) {
-                      refusal = "missing signature"
-                    } else if (!ed25519Verify(remote.signingPublicKey, index.canonical(), signature)) {
-                      refusal = "bad signature"
-                    } else if (remote.contentKey.size != 32) {
-                      refusal = "bad key"
+                    val expectedKey = base64UrlEncode(remote.signingPublicKey)
+                    if (index.signingPublicKey != expectedKey) {
+                      refusal = "signing key mismatch"
                     } else {
-                      info = Triple(index, remote.contentKey, remote.signingPublicKey)
+                      val signature = base64UrlDecode(index.signature)
+                      if (signature == null) {
+                        refusal = "missing signature"
+                      } else if (!ed25519Verify(remote.signingPublicKey, index.canonical(), signature)) {
+                        refusal = "bad signature"
+                      } else if (remote.contentKey.size != 32) {
+                        refusal = "bad key"
+                      } else {
+                        info = Triple(index, remote.contentKey, remote.signingPublicKey)
+                      }
                     }
                   }
                 }
@@ -679,6 +804,76 @@ class PopopxLiveRoomHub(
     if (isLocal) return synchronized(this) { openViewerSegment(sessionId, viewerId, segmentIndex) }
     refusal?.let { return PopopxSegmentOpenResult.Refused(it) }
     cached?.let { return PopopxSegmentOpenResult.Opened(sessionId, segmentIndex, it) }
+    deterministicInfo?.let { (liveId, root) ->
+      val address = PopopxLiveSegmentCrypto.deriveSegmentAddress(root, liveId, segmentIndex)
+        ?: return PopopxSegmentOpenResult.Refused("bad key")
+      val pooled: ByteArray? = synchronized(this) {
+        remoteRooms[sessionId]?.segmentPool?.get(segmentIndex)
+      }
+      var fromPeer = false
+      val selfPeerId = localPeerId.ifBlank { viewerId }
+      val peers = synchronized(this) {
+        remoteRooms[sessionId]?.let { remote -> remotePeerCandidatesLocked(remote, selfPeerId) }
+      }.orEmpty()
+      var fetched: ByteArray? = pooled
+      if (fetched == null && peerTransport != null && peers.isNotEmpty()) {
+        val activePeerTransport = peerTransport
+        fetched = PopopxLiveP2PFetch.fetchFirstValid(
+          peerTransport = activePeerTransport,
+          peers = peers,
+          sessionId = sessionId,
+          seq = segmentIndex,
+          address = address,
+          validate = { candidate -> PopopxLiveSegmentCrypto.verifyIntegrity(root, liveId, segmentIndex, candidate) },
+        )
+        fromPeer = fetched != null
+        if (fetched == null) {
+          val at = nowMs()
+          synchronized(this) {
+            remoteRooms[sessionId]?.let { remote ->
+              remote.p2pMisses += 1
+              recordP2PWindowLocked(remote, hit = false)
+              publishRemoteState(remote, at)
+            }
+          }
+        }
+      }
+      val resolvedEnvelope: ByteArray = if (fetched != null) {
+        fetched
+      } else {
+        val deterministicTransport = transport as? PopopxDeterministicSegmentTransport
+          ?: return PopopxSegmentOpenResult.Refused("transport unavailable")
+        val downloaded = try {
+          deterministicTransport.downloadSegmentAt(address)
+        } catch (e: Throwable) {
+          null
+        } ?: return PopopxSegmentOpenResult.Refused("missing object")
+        if (!PopopxLiveSegmentCrypto.verifyIntegrity(root, liveId, segmentIndex, downloaded)) {
+          return PopopxSegmentOpenResult.Refused("digest mismatch")
+        }
+        downloaded
+      }
+      val plaintext = PopopxLiveSegmentCrypto.open(root, liveId, segmentIndex, resolvedEnvelope)
+        ?: return PopopxSegmentOpenResult.Refused("decrypt failed")
+      val at = nowMs()
+      synchronized(this) {
+        remoteRooms[sessionId]?.let { remote ->
+          remote.segmentPool.put(segmentIndex, resolvedEnvelope)
+          if (fromPeer) {
+            remote.p2pHits += 1
+            remote.p2pSavedXftpBytes += resolvedEnvelope.size
+            recordP2PWindowLocked(remote, hit = true)
+          }
+          remote.plaintextCache[segmentIndex] = plaintext
+          while (remote.plaintextCache.size > MAX_CACHED_SEGMENTS) {
+            val oldest = remote.plaintextCache.keys.firstOrNull() ?: break
+            remote.plaintextCache.remove(oldest)
+          }
+          publishRemoteState(remote, at)
+        }
+      }
+      return PopopxSegmentOpenResult.Opened(sessionId, segmentIndex, plaintext)
+    }
     val (index, contentKey, _) = info ?: return PopopxSegmentOpenResult.Refused("segment unknown")
     val activeTransport = transport ?: return PopopxSegmentOpenResult.Refused("transport unavailable")
     val ciphertext = try {
@@ -705,6 +900,50 @@ class PopopxLiveRoomHub(
     return PopopxSegmentOpenResult.Opened(sessionId, segmentIndex, plaintext)
   }
 
+  private fun remotePeerCandidatesLocked(remote: RemoteRoom, selfPeerId: String): List<PopopxPeerCandidate> =
+    mergePeerCandidates(remote.seedCandidates, remote.peerAdverts.values, selfPeerId)
+
+  private fun mergePeerCandidates(
+    seedCandidates: Collection<PopopxPeerCandidate>,
+    adverts: Collection<PopopxLivePeerAdvert>,
+    excludePeerId: String,
+  ): List<PopopxPeerCandidate> {
+    val combined = LinkedHashMap<String, PopopxPeerCandidate>()
+    for (candidate in seedCandidates) combined[candidate.peerId] = candidate
+    for (advert in adverts) {
+      val kind = PopopxPeerNodeKind.fromWire(advert.nodeKind) ?: PopopxPeerNodeKind.WIFI
+      combined[advert.peerId] = PopopxPeerCandidate(
+        peerId = advert.peerId,
+        nodeKind = kind,
+        sameGroupFriend = advert.sameGroupFriend,
+        canServe = advert.canServe,
+        lastSeenMs = advert.updatedAtMs,
+      )
+    }
+    return PopopxPeerRanking.seedOrder(combined.values.filter { it.peerId != excludePeerId })
+  }
+
+  private fun recordP2PWindowLocked(remote: RemoteRoom, hit: Boolean) {
+    val (hitRate, fallbackRate) = updateP2PWindowLocked(remote.p2pOutcomes, remote.seedQuota, hit)
+    remote.lastHitRate = hitRate
+    remote.lastFallbackRate = fallbackRate
+  }
+
+  private fun updateP2PWindowLocked(
+    outcomes: ArrayDeque<Boolean>,
+    quota: PopopxSeedQuotaController,
+    hit: Boolean,
+  ): Pair<Double, Double> {
+    outcomes.addLast(hit)
+    while (outcomes.size > P2P_WINDOW_SAMPLES) outcomes.removeFirst()
+    val total = outcomes.size
+    val hits = outcomes.count { it }
+    val hitRate = if (total == 0) 0.0 else hits.toDouble() / total.toDouble()
+    val fallbackRate = 1.0 - hitRate
+    quota.observe(hitRate = hitRate, fallbackRate = fallbackRate, stalls = 0)
+    return hitRate to fallbackRate
+  }
+
   @Synchronized
   fun reportUplinkSample(
     sessionId: String,
@@ -713,8 +952,17 @@ class PopopxLiveRoomHub(
     atMs: Long = nowMs(),
   ): PopopxAbrState? {
     val room = rooms[sessionId] ?: return null
+    room.lastQueueDelayMs = queueDelayMs
+    room.lastPacketLossRate = packetLossRate
+    room.quality.observe(
+      viewerCount = room.online.size,
+      queueDelayMs = queueDelayMs,
+      packetLossRate = packetLossRate,
+      fallbackRate = room.seedQuota.lastFallbackRate,
+      atMs = atMs,
+    )
     val state = room.abr.observe(chat.popopx.common.media.pipeline.PopopxAbrSample(atMs, queueDelayMs, packetLossRate))
-    publishState(room)
+    publishState(room, atMs)
     return state
   }
 
@@ -763,7 +1011,7 @@ class PopopxLiveRoomHub(
     publishRemoteState(remote, atMs)
     return remote.latestLikeFrame ?: PopopxLiveLikeFrame(
       sessionId = sessionId,
-      windowStartMs = (atMs - PopopxInteractionAggregator.DEFAULT_WINDOW_MS).coerceAtLeast(0L),
+      windowStartMs = (atMs - remote.interactions.windowMs).coerceAtLeast(0L),
       windowEndMs = atMs,
       totalLikes = 0,
       likesByViewer = emptyMap(),
@@ -1035,14 +1283,172 @@ class PopopxLiveRoomHub(
     return total to leaderboard
   }
 
+  @Synchronized
+  fun interactionWindowMs(sessionId: String): Long =
+    rooms[sessionId]?.interactions?.windowMs
+      ?: remoteRooms[sessionId]?.interactions?.windowMs
+      ?: PopopxInteractionAggregator.DEFAULT_WINDOW_MS
+
+  @Synchronized
+  fun deterministicSegmentsEnabled(sessionId: String): Boolean {
+    if (rooms.containsKey(sessionId)) return transport is PopopxDeterministicSegmentTransport
+    val remote = remoteRooms[sessionId] ?: return false
+    return remote.segmentRootKey?.size == 32 && remote.liveId.isNotBlank() && remote.epochStartMs > 0L
+  }
+
+  @Synchronized
+  fun expectedSegmentSeq(sessionId: String, atMs: Long = nowMs()): Int {
+    rooms[sessionId]?.let { room ->
+      return if (transport is PopopxDeterministicSegmentTransport) {
+        PopopxLiveSegmentClock.latestSeq(room.epochStartMs, atMs)
+      } else {
+        room.segments.lastOrNull()?.segmentIndex ?: -1
+      }
+    }
+    remoteRooms[sessionId]?.let { remote ->
+      val deterministic = remote.segmentRootKey?.size == 32 && remote.liveId.isNotBlank() && remote.epochStartMs > 0L
+      return if (deterministic) {
+        PopopxLiveSegmentClock.latestSeq(remote.epochStartMs, atMs)
+      } else {
+        remote.segments.lastOrNull()?.segmentIndex ?: -1
+      }
+    }
+    return -1
+  }
+
+  @Synchronized
+  fun nextSegmentTargetSeq(sessionId: String, nextSequentialSeq: Int, atMs: Long = nowMs()): Int {
+    val deterministic = deterministicSegmentsEnabled(sessionId)
+    if (!deterministic) return expectedSegmentSeq(sessionId, atMs)
+    return PopopxLiveSegmentClock.nextTargetSeq(nextSequentialSeq, expectedSegmentSeq(sessionId, atMs))
+  }
+
+  @Synchronized
+  fun reconnectSegmentSeq(sessionId: String, atMs: Long = nowMs()): Int {
+    val latest = expectedSegmentSeq(sessionId, atMs)
+    if (!deterministicSegmentsEnabled(sessionId)) return latest
+    val epoch = rooms[sessionId]?.epochStartMs ?: remoteRooms[sessionId]?.epochStartMs ?: return latest
+    return PopopxLiveSegmentClock.reconnectTargetSeq(epoch, atMs)
+  }
+
+  @Synchronized
+  fun setBandwidthSharingEnabled(sessionId: String, enabled: Boolean): PopopxLiveRoomSnapshot? {
+    rooms[sessionId]?.let { room ->
+      room.p2pSharingEnabled = enabled
+      publishState(room)
+      return room.state.value
+    }
+    val remote = remoteRooms[sessionId] ?: return null
+    remote.p2pSharingEnabled = enabled
+    publishRemoteState(remote, nowMs())
+    val viewerId = localViewerIdForLocked(sessionId)
+    if (viewerId.isNotBlank()) sendPeerAdvert(remote, viewerId, nowMs())
+    return remote.state.value
+  }
+
+  @Synchronized
+  fun announcePeer(
+    sessionId: String,
+    viewerId: String,
+    nodeKind: String = "",
+    sameGroupFriend: Boolean = false,
+    atMs: Long = nowMs(),
+  ): PopopxLiveRoomSnapshot? {
+    val remote = remoteRooms[sessionId] ?: return rooms[sessionId]?.state?.value
+    sendPeerAdvert(remote, viewerId, atMs, nodeKind, sameGroupFriend)
+    remote.lastSeenMs = atMs
+    publishRemoteState(remote, atMs)
+    return remote.state.value
+  }
+
+  @Synchronized
+  fun registerPeerCandidate(sessionId: String, candidate: PopopxPeerCandidate): PopopxLiveRoomSnapshot? {
+    if (candidate.peerId.isBlank()) return roomSnapshot(sessionId)
+    rooms[sessionId]?.let { room ->
+      room.seedCandidates = room.seedCandidates.filter { it.peerId != candidate.peerId } + candidate
+      publishState(room)
+      return room.state.value
+    }
+    val remote = remoteRooms[sessionId] ?: return null
+    remote.seedCandidates = remote.seedCandidates.filter { it.peerId != candidate.peerId } + candidate
+    publishRemoteState(remote, nowMs())
+    return remote.state.value
+  }
+
+  @Synchronized
+  fun updatePeerCandidates(sessionId: String, candidates: List<PopopxPeerCandidate>): PopopxLiveRoomSnapshot? {
+    val clean = candidates.filter { it.peerId.isNotBlank() }
+    rooms[sessionId]?.let { room ->
+      room.seedCandidates = clean
+      publishState(room)
+      return room.state.value
+    }
+    val remote = remoteRooms[sessionId] ?: return null
+    remote.seedCandidates = clean
+    publishRemoteState(remote, nowMs())
+    return remote.state.value
+  }
+
+  @Synchronized
+  fun reportP2POutcome(sessionId: String, hit: Boolean, atMs: Long = nowMs()): PopopxLiveRoomSnapshot? {
+    rooms[sessionId]?.let { room ->
+      val (hitRate, fallbackRate) = updateP2PWindowLocked(room.p2pOutcomes, room.seedQuota, hit)
+      room.lastHitRate = hitRate
+      room.lastFallbackRate = fallbackRate
+      publishState(room, atMs)
+      return room.state.value
+    }
+    val remote = remoteRooms[sessionId] ?: return null
+    recordP2PWindowLocked(remote, hit)
+    publishRemoteState(remote, atMs)
+    return remote.state.value
+  }
+
+  /** Returns cached ciphertext for another viewer only when the mobile data/battery guard allows uploads. */
+  @Synchronized
+  fun segmentForPeer(sessionId: String, seq: Int): ByteArray? {
+    val enabled = rooms[sessionId]?.p2pSharingEnabled ?: remoteRooms[sessionId]?.p2pSharingEnabled ?: return null
+    val guard = PopopxLiveP2PGuard(enabled = enabled, status = deviceStatus())
+    if (!guard.serveAllowed) return null
+    val remote = remoteRooms[sessionId] ?: return null
+    return remote.segmentPool.get(seq)?.copyOf()
+  }
+
+  @Synchronized
+  fun recordPeerServeReceipt(sessionId: String, receipt: PopopxPeerServeReceipt): PopopxBandwidthRebateResult {
+    if (receipt.sessionId != sessionId) {
+      return PopopxBandwidthRebateResult.Rejected("session mismatch")
+    }
+    val result = ledger.creditBandwidthReceipt(receipt)
+    rooms[sessionId]?.let { publishState(it) } ?: remoteRooms[sessionId]?.let { publishRemoteState(it, nowMs()) }
+    return result
+  }
+
+  @Synchronized
+  fun bandwidthRebateSummary(sessionId: String): PopopxBandwidthRebateSummary =
+    ledger.bandwidthRebateSummary(sessionId)
+
   private fun snapshot(room: HostRoom, atMs: Long): PopopxLiveRoomSnapshot {
+    val viewerCount = room.online.size
+    room.interactions.updateWindowMs(adaptiveWindowMs(viewerCount))
+    room.quality.observe(
+      viewerCount = viewerCount,
+      queueDelayMs = room.lastQueueDelayMs,
+      packetLossRate = room.lastPacketLossRate,
+      fallbackRate = room.seedQuota.lastFallbackRate,
+      atMs = atMs,
+    )
     val stats = mergedStats(room.config.sessionId, room.remoteTips.values)
     val aggregate = room.interactions.snapshot(atMs)
     val activeCue = room.cues.active()
+    val selfPeerId = localPeerId.ifBlank { localViewerIdForLocked(room.config.sessionId) }
+    val candidates = mergePeerCandidates(room.seedCandidates, room.peerAdverts.values, selfPeerId)
+    val selectedSeeds = room.seedQuota.selectSeeds(candidates).map { it.peerId }
+    val rebate = ledger.bandwidthRebateSummary(room.config.sessionId)
     return PopopxLiveRoomSnapshot(
       config = room.config,
       active = room.active,
-      viewerCount = room.online.size,
+      viewerCount = viewerCount,
       onlineViewerIds = room.online.toSet(),
       messages = room.messages.toList(),
       segments = room.segments.toList(),
@@ -1056,11 +1462,23 @@ class PopopxLiveRoomHub(
       latestLikeFrame = room.latestLikeFrame,
       abrState = room.abr.state,
       endedAtMs = room.endedAtMs,
+      interactionWindowMs = room.interactions.windowMs,
+      effectiveQualityPreset = room.quality.effective,
+      liveId = room.liveId,
+      epochStartMs = room.epochStartMs,
+      deterministicSegments = transport is PopopxDeterministicSegmentTransport,
+      p2pServedBytes = rebate.totalBytes,
+      bandwidthRebatePoints = rebate.totalPoints,
+      seedQuota = room.seedQuota.quota,
+      seedQuotaAction = room.seedQuota.lastAction,
+      selectedSeedPeerIds = selectedSeeds,
+      p2pSharingEnabled = room.p2pSharingEnabled,
+      p2pGuard = PopopxLiveP2PGuard(room.p2pSharingEnabled, deviceStatus()),
     )
   }
 
-  private fun publishState(room: HostRoom) {
-    room.state.value = snapshot(room, nowMs())
+  private fun publishState(room: HostRoom, atMs: Long = nowMs()) {
+    room.state.value = snapshot(room, atMs)
   }
 
   private fun publishStats(room: HostRoom) {
@@ -1068,6 +1486,15 @@ class PopopxLiveRoomHub(
   }
 
   private fun snapshotRemote(remote: RemoteRoom, atMs: Long): PopopxLiveRoomSnapshot {
+    val viewerCount = maxOf(remote.online.size, remote.stateViewerCount)
+    remote.interactions.updateWindowMs(adaptiveWindowMs(viewerCount))
+    val pressure = viewerCount > PopopxLiveQualityController.HIGH_CONCURRENCY_VIEWER_THRESHOLD ||
+      remote.seedQuota.lastFallbackRate >= PopopxLiveQualityController.HIGH_FALLBACK_RATE
+    remote.effectiveQuality = if (pressure) {
+      PopopxQualityPreset.SMOOTH_480P
+    } else {
+      remote.hostQuality ?: remote.config.resolvedQuality
+    }
     val merged = mergedStats(remote.config.sessionId, remote.remoteTips.values)
     val overrideTotal = remote.stateTotalTips
     val resolvedTotal = if (overrideTotal != null && overrideTotal > merged.first) overrideTotal else merged.first
@@ -1075,10 +1502,14 @@ class PopopxLiveRoomHub(
       remote.stateLeaderboard ?: merged.second
     } else merged.second
     val aggregate = remote.interactions.snapshot(atMs)
+    val selfPeerId = localPeerId.ifBlank { localViewerIdForLocked(remote.config.sessionId) }
+    val candidates = mergePeerCandidates(remote.seedCandidates, remote.peerAdverts.values, selfPeerId)
+    val selectedSeeds = remote.seedQuota.selectSeeds(candidates).map { it.peerId }
+    val rebate = ledger.bandwidthRebateSummary(remote.config.sessionId)
     return PopopxLiveRoomSnapshot(
       config = remote.config,
       active = remote.active,
-      viewerCount = remote.online.size,
+      viewerCount = viewerCount,
       onlineViewerIds = remote.online.toSet(),
       messages = remote.messages.toList(),
       segments = remote.segments.toList(),
@@ -1092,6 +1523,21 @@ class PopopxLiveRoomHub(
       latestLikeFrame = remote.latestLikeFrame,
       abrState = null,
       endedAtMs = remote.endedAtMs,
+      interactionWindowMs = remote.interactions.windowMs,
+      effectiveQualityPreset = remote.effectiveQuality,
+      liveId = remote.liveId,
+      epochStartMs = remote.epochStartMs,
+      deterministicSegments = remote.segmentRootKey?.size == 32 && remote.liveId.isNotBlank() && remote.epochStartMs > 0L,
+      p2pHits = remote.p2pHits,
+      p2pMisses = remote.p2pMisses,
+      p2pSavedXftpBytes = remote.p2pSavedXftpBytes,
+      p2pServedBytes = rebate.totalBytes,
+      bandwidthRebatePoints = rebate.totalPoints,
+      seedQuota = remote.seedQuota.quota,
+      seedQuotaAction = remote.seedQuota.lastAction,
+      selectedSeedPeerIds = selectedSeeds,
+      p2pSharingEnabled = remote.p2pSharingEnabled,
+      p2pGuard = PopopxLiveP2PGuard(remote.p2pSharingEnabled, deviceStatus()),
     )
   }
 
@@ -1102,7 +1548,7 @@ class PopopxLiveRoomHub(
   private fun PopopxLiveRoomSnapshot.toLikeFrame(room: HostRoom): PopopxLiveLikeFrame =
     room.latestLikeFrame ?: PopopxLiveLikeFrame(
       sessionId = config.sessionId,
-      windowStartMs = (nowMs() - PopopxInteractionAggregator.DEFAULT_WINDOW_MS).coerceAtLeast(0L),
+      windowStartMs = (nowMs() - room.interactions.windowMs).coerceAtLeast(0L),
       windowEndMs = nowMs(),
       totalLikes = likesInWindow,
       likesByViewer = emptyMap(),
@@ -1111,12 +1557,16 @@ class PopopxLiveRoomHub(
 
   private fun sendAnnouncement(room: HostRoom, atMs: Long) {
     val activeTransport = transport ?: return
+    val deterministic = activeTransport is PopopxDeterministicSegmentTransport
     val frame = PopopxLiveTransportWire.encodeAnnouncement(
       config = room.config,
       contentKey = room.contentKey,
       signingPrivateKey = room.signingPrivateKey,
       signingPublicKey = room.signingPublicKey,
       createdAtMs = atMs,
+      liveId = if (deterministic) room.liveId else "",
+      epochStartMs = if (deterministic) room.epochStartMs else 0L,
+      segmentRootKey = if (deterministic) room.segmentRootKey else ByteArray(0),
     ) ?: return
     activeTransport.sendFrame(frame, room.config.targetKind, room.config.targetId)
   }
@@ -1137,6 +1587,7 @@ class PopopxLiveRoomHub(
       activeCue = snap.activeCue,
       latestActionTip = snap.latestActionTip,
       endedAtMs = snap.endedAtMs,
+      effectiveQualityWire = snap.effectiveQualityPreset.wireValue,
     )
     val payload = PopopxLiveTransportWire.sealState(room.contentKey, room.config.sessionId, state) ?: return
     activeTransport.sendFrame(
@@ -1202,6 +1653,68 @@ class PopopxLiveRoomHub(
     )
   }
 
+  private fun adaptiveWindowMs(viewerCount: Int): Long =
+    if (viewerCount > PopopxInteractionAggregator.LARGE_ROOM_VIEWER_THRESHOLD) {
+      PopopxInteractionAggregator.LARGE_ROOM_WINDOW_MS
+    } else {
+      PopopxInteractionAggregator.DEFAULT_WINDOW_MS
+    }
+
+  private fun localViewerIdForLocked(sessionId: String): String =
+    viewers.entries.firstOrNull { it.value.handle.sessionId == sessionId }?.value?.handle?.viewerId ?: ""
+
+  private fun resolveSelfPeerId(sessionId: String, viewerId: String): String =
+    localPeerId.ifBlank { viewerId.ifBlank { localViewerIdForLocked(sessionId) } }
+
+  private fun buildPeerAdvert(
+    remote: RemoteRoom,
+    viewerId: String,
+    atMs: Long,
+    nodeKindOverride: String = "",
+    sameGroupFriend: Boolean = false,
+  ): PopopxLivePeerAdvert {
+    val status = deviceStatus()
+    val guard = PopopxLiveP2PGuard(remote.p2pSharingEnabled, status)
+    val derivedKind = when {
+      !status.onWifi -> PopopxPeerNodeKind.CELLULAR.wireValue
+      status.charging -> PopopxPeerNodeKind.WIFI_CHARGING.wireValue
+      else -> PopopxPeerNodeKind.WIFI.wireValue
+    }
+    val kind = nodeKindOverride.ifBlank { localNodeKind.ifBlank { derivedKind } }
+    return PopopxLivePeerAdvert(
+      peerId = resolveSelfPeerId(remote.config.sessionId, viewerId),
+      viewerId = viewerId,
+      nodeKind = kind,
+      sameGroupFriend = sameGroupFriend,
+      canServe = guard.serveAllowed && kind != PopopxPeerNodeKind.CELLULAR.wireValue,
+      updatedAtMs = atMs,
+    )
+  }
+
+  private fun sendPeerAdvert(
+    remote: RemoteRoom,
+    viewerId: String,
+    atMs: Long,
+    nodeKindOverride: String = "",
+    sameGroupFriend: Boolean = false,
+  ) {
+    val advert = buildPeerAdvert(remote, viewerId, atMs, nodeKindOverride, sameGroupFriend)
+    remote.peerAdverts[advert.peerId] = advert
+    val activeTransport = transport ?: return
+    val payload = PopopxLiveTransportWire.sealPeer(remote.contentKey, remote.config.sessionId, advert) ?: return
+    activeTransport.sendFrame(
+      PopopxLiveTransportFrame(
+        op = "peer",
+        sessionId = remote.config.sessionId,
+        payload = payload,
+        frameId = "peer.${advert.peerId}.$atMs",
+        sentAtMs = atMs,
+      ),
+      remote.config.targetKind,
+      remote.config.targetId,
+    )
+  }
+
   private fun applyCueBroadcast(queue: PopopxActionCueQueue, broadcast: PopopxLiveCueBroadcast, now: Long) {
     val snapshot = PopopxActionCueSnapshot(
       cueId = broadcast.cueId,
@@ -1255,18 +1768,36 @@ class PopopxLiveRoomHub(
         val contentKey = base64UrlDecode(announcement.contentKey) ?: return
         val signingKey = base64UrlDecode(announcement.signingPublicKey) ?: return
         if (contentKey.size != 32 || signingKey.size != 32) return
+        val root = if (announcement.deterministic) {
+          base64UrlDecode(announcement.segmentRootKey)?.takeIf { it.size == 32 }
+        } else null
+        val deterministic = announcement.deterministic && root != null
         val existing = remoteRooms[sessionId]
         if (existing != null) {
           if (existing.active) {
             existing.lastSeenMs = now
+            var changed = false
             if (existing.config != announcement.config) {
               existing.config = announcement.config
-              publishRemoteState(existing, now)
+              existing.effectiveQuality = announcement.config.resolvedQuality
+              changed = true
             }
+            if (changed) publishRemoteState(existing, now)
           }
           return
         }
-        val initial = PopopxLiveRoomSnapshot(config = announcement.config, active = true)
+        val liveId = if (deterministic) announcement.liveId else ""
+        val epochStartMs = if (deterministic) announcement.epochStartMs else 0L
+        val initial = PopopxLiveRoomSnapshot(
+          config = announcement.config,
+          active = true,
+          effectiveQualityPreset = announcement.config.resolvedQuality,
+          liveId = liveId,
+          epochStartMs = epochStartMs,
+          deterministicSegments = deterministic,
+          p2pSharingEnabled = true,
+          p2pGuard = PopopxLiveP2PGuard(enabled = true, status = deviceStatus()),
+        )
         val remote = RemoteRoom(
           config = announcement.config,
           contentKey = contentKey,
@@ -1274,10 +1805,13 @@ class PopopxLiveRoomHub(
           interactions = PopopxInteractionAggregator(),
           cues = PopopxActionCueQueue(),
           state = MutableStateFlow(initial),
+          liveId = liveId,
+          epochStartMs = epochStartMs,
+          segmentRootKey = root,
         )
         remote.lastSeenMs = now
         remoteRooms[sessionId] = remote
-        Log.i("POPOPX_LIVE", "remote_room_announced session=$sessionId paid=${if (announcement.config.paidEntrance) 1 else 0}")
+        Log.i("POPOPX_LIVE", "remote_room_announced session=$sessionId paid=${if (announcement.config.paidEntrance) 1 else 0} deterministic=${if (deterministic) 1 else 0}")
       }
       "index" -> {
         val room = remoteRooms[sessionId]
@@ -1291,6 +1825,19 @@ class PopopxLiveRoomHub(
             room.segments.sortBy { it.segmentIndex }
             while (room.segments.size > MAX_SEGMENTS) room.segments.removeAt(0)
           }
+          room.lastSeenMs = now
+          publishRemoteState(room, now)
+        }
+      }
+      "peer" -> {
+        val key = host?.contentKey ?: remoteRooms[sessionId]?.contentKey ?: return
+        val advert = PopopxLiveTransportWire.openPeer(key, sessionId, frame.payload) ?: return
+        if (host != null) {
+          host.peerAdverts[advert.peerId] = advert
+          publishState(host, now)
+        } else {
+          val room = remoteRooms[sessionId] ?: return
+          room.peerAdverts[advert.peerId] = advert
           room.lastSeenMs = now
           publishRemoteState(room, now)
         }
@@ -1435,7 +1982,9 @@ class PopopxLiveRoomHub(
           }
           sendAnnouncement(host, now)
           sendStateSync(host, now)
-          transport?.let { active -> host.segments.takeLast(4).forEach { sendIndexFrame(active, host, it) } }
+          if (transport !is PopopxDeterministicSegmentTransport) {
+            transport?.let { active -> host.segments.takeLast(4).forEach { sendIndexFrame(active, host, it) } }
+          }
         }
       }
       "leave" -> {
@@ -1473,8 +2022,9 @@ class PopopxLiveRoomHub(
     for ((key, entry) in viewers) {
       if (entry.handle.sessionId == remote.config.sessionId) remote.online.add(entry.handle.viewerId)
     }
-    if (state.viewerCount > remote.online.size) {
-      // Keep host's authoritative count in sync even if presence ids were not carried.
+    remote.stateViewerCount = state.viewerCount
+    if (state.effectiveQualityWire.isNotBlank()) {
+      PopopxQualityPreset.fromWire(state.effectiveQualityWire)?.let { remote.hostQuality = it }
     }
     for (message in state.messages) appendMessage(remote.messages, message)
     for (index in state.segments) {
@@ -1502,6 +2052,7 @@ class PopopxLiveRoomHub(
     const val HEARTBEAT_INTERVAL_MS = 4_000L
     const val REMOTE_ROOM_STALE_MS = 20_000L
     const val MAX_CACHED_SEGMENTS = 8
+    const val P2P_WINDOW_SAMPLES = 20
 
     fun defaultEntranceChoices(): List<Int> = listOf(0, 10, 50)
     fun qualityChoices(): List<PopopxQualityPreset> = PopopxQualityPreset.entries
@@ -1509,6 +2060,7 @@ class PopopxLiveRoomHub(
     val shared: PopopxLiveRoomHub by lazy {
       PopopxLiveRoomHub(
         transport = if (appPlatform.isAndroid) chat.popopx.common.transport.PopopxLivePlatformTransport else null,
+        deviceStatus = { popopxComputeTipDeviceStatus() },
       )
     }
   }

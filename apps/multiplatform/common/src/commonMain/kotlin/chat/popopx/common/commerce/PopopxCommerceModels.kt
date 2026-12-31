@@ -467,6 +467,10 @@ enum class PopopxCreditsEntryKind(val wireValue: String, val sign: Int?) {
   @SerialName("channelVideoUnlock")
   CHANNEL_VIDEO_UNLOCK("channelVideoUnlock", -1),
 
+  /** Compute-point rebate earned for serving encrypted live segments to nearby viewers. */
+  @SerialName("bandwidthRebate")
+  BANDWIDTH_REBATE("bandwidthRebate", 1),
+
   /** Either direction, so [sign] is null and the entry carries its own polarity (`:1235`). */
   @SerialName("adjustment")
   ADJUSTMENT("adjustment", null);
@@ -477,7 +481,7 @@ enum class PopopxCreditsEntryKind(val wireValue: String, val sign: Int?) {
    */
   val isIncome: Boolean
     get() = when (this) {
-      STORE_PURCHASE, RED_PACKET_RECEIVED, RED_PACKET_REFUND, CREDIT_GIFT_RECEIVED -> true
+      STORE_PURCHASE, RED_PACKET_RECEIVED, RED_PACKET_REFUND, CREDIT_GIFT_RECEIVED, BANDWIDTH_REBATE -> true
       BADGE_EXCHANGE, GIFT_VOUCHER_EXCHANGE, CREDIT_GIFT_SENT, RED_PACKET_SENT, CHANNEL_SUBSCRIPTION,
       SERVICE_PAYMENT, PROFILE_UNLOCK, SECURE_WINDOW, COSMETIC, LIVE_UNLOCK, LIVE_TIP, CHANNEL_VIDEO_UNLOCK,
       ADJUSTMENT -> false

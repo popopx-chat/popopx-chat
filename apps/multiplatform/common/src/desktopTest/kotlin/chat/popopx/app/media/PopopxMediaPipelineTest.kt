@@ -38,12 +38,13 @@ class PopopxMediaPipelineTest {
       listOf(PopopxQualityPreset.SMOOTH_480P, PopopxQualityPreset.HD_720P, PopopxQualityPreset.ULTRA_1080P),
       PopopxQualityPreset.entries,
     )
-    assertEquals(PopopxQualityPreset.HD_720P, PopopxQualityPreset.default)
+    assertEquals(PopopxQualityPreset.SMOOTH_480P, PopopxQualityPreset.default)
     assertEquals(listOf("480p", "720p", "1080p"), PopopxQualityPreset.entries.map { it.wireValue })
     assertEquals(listOf(600_000, 1_500_000, 3_000_000), PopopxQualityPreset.entries.map { it.targetBitrateBps })
     assertEquals(listOf(480, 720, 1080), PopopxQualityPreset.entries.map { it.shortEdge })
-    assertTrue(PopopxQualityPreset.HD_720P.isRecommended)
-    assertFalse(PopopxQualityPreset.SMOOTH_480P.isRecommended)
+    assertTrue(PopopxQualityPreset.SMOOTH_480P.isRecommended)
+    assertFalse(PopopxQualityPreset.HD_720P.isRecommended)
+    assertFalse(PopopxQualityPreset.ULTRA_1080P.isRecommended)
     assertTrue(PopopxQualityPreset.allValid())
     for (preset in PopopxQualityPreset.entries) {
       assertTrue(preset.validate().isEmpty(), "preset ${preset.wireValue} must validate")
@@ -353,6 +354,27 @@ class PopopxMediaPipelineTest {
     assertEquals(0, aggregator.snapshot(2_501L).totalLikes)
     assertEquals(PopopxInteractionKind.LIKE, PopopxInteractionKind.LIKE)
     assertNotNull(PopopxInteractionKind.PRESENCE)
+  }
+
+  @Test
+  fun interactionAggregatorAdaptsWindowForLargeRooms() {
+    val aggregator = PopopxInteractionAggregator()
+    assertEquals(1_500L, aggregator.windowMs)
+    assertEquals(100, PopopxInteractionAggregator.LARGE_ROOM_VIEWER_THRESHOLD)
+    assertEquals(3_000L, PopopxInteractionAggregator.LARGE_ROOM_WINDOW_MS)
+    aggregator.recordLike("v1", 5, 2_000L)
+    aggregator.updateWindowMs(PopopxInteractionAggregator.LARGE_ROOM_WINDOW_MS)
+    assertEquals(3_000L, aggregator.windowMs)
+    val large = aggregator.snapshot(4_000L)
+    assertEquals(5, large.totalLikes)
+    assertEquals(1_000L, large.windowStartMs)
+    assertEquals(4_000L, large.windowEndMs)
+    assertEquals(5, aggregator.snapshot(4_999L).totalLikes)
+    assertEquals(0, aggregator.snapshot(5_001L).totalLikes)
+    aggregator.updateWindowMs(100L)
+    assertEquals(3_000L, aggregator.windowMs)
+    aggregator.updateWindowMs(PopopxInteractionAggregator.DEFAULT_WINDOW_MS)
+    assertEquals(1_500L, aggregator.windowMs)
   }
 
   @Test

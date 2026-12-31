@@ -913,7 +913,7 @@ actual fun PopopxLiveCaptureSurface(
         val previewUseCase = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
         try {
           cameraProvider.bindToLifecycle(lifecycleOwner, selector, previewUseCase, analysis)
-          Log.w("POPOPX_LIVE", "camera_bind_ok size=${qualityPreset.shortEdge}")
+          Log.w("POPOPX_LIVE", "camera_bind_ok lens=${if (frontCamera) "front" else "back"} size=${qualityPreset.shortEdge}")
         } catch (e: Throwable) {
           Log.w("POPOPX_LIVE", "camera_bind_failed reason=${e::class.simpleName}")
           runCatching { analysis.clearAnalyzer() }

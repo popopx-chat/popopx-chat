@@ -62,6 +62,7 @@ import chat.popopx.common.commerce.commerceNowMs
 import chat.popopx.common.media.pipeline.PopopxQualityPreset
 import chat.popopx.common.media.pipeline.PopopxSegmentOpenResult
 import chat.popopx.common.platform.chatModel
+import chat.popopx.common.tips.popopxRelaySizeText
 import chat.popopx.common.ui.components.PopopxPressable
 import chat.popopx.common.ui.theme.PopopxBrand
 import chat.popopx.common.ui.theme.PopopxGreen
@@ -213,6 +214,8 @@ private fun LiveSettingsBody(
   onEntrancePoints: (String) -> Unit,
   qualityPreset: PopopxQualityPreset,
   onQualityPreset: (PopopxQualityPreset) -> Unit,
+  p2pSharingEnabled: Boolean,
+  onP2pSharing: (Boolean) -> Unit,
   actions: List<PopopxLiveAction>,
   onActionsChange: (List<PopopxLiveAction>) -> Unit,
   chatPolicy: String,
@@ -243,10 +246,17 @@ private fun LiveSettingsBody(
         LiveField(title, onTitle, stringResource(MR.strings.popopx_live_title_hint), Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           LiveChip(
-            stringResource(if (frontCamera) MR.strings.popopx_live_camera_front else MR.strings.popopx_live_camera_back),
+            stringResource(MR.strings.popopx_live_camera_front),
             selected = frontCamera,
-            onClick = { onFrontCamera(!frontCamera) },
+            onClick = { onFrontCamera(true) },
           )
+          LiveChip(
+            stringResource(MR.strings.popopx_live_camera_back),
+            selected = !frontCamera,
+            onClick = { onFrontCamera(false) },
+          )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           LiveChip(
             stringResource(if (microphoneEnabled) MR.strings.popopx_live_mic_on else MR.strings.popopx_live_mic_off),
             selected = microphoneEnabled,
@@ -275,6 +285,16 @@ private fun LiveSettingsBody(
             onClick = { onQualityPreset(preset) },
           )
         }
+        Text(
+          stringResource(MR.strings.popopx_live_scale_hint),
+          color = Color.White.copy(alpha = 0.68f),
+          fontSize = 11.sp,
+        )
+        LiveChip(
+          stringResource(MR.strings.popopx_live_p2p_toggle),
+          selected = p2pSharingEnabled,
+          onClick = { onP2pSharing(!p2pSharingEnabled) },
+        )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           LiveChip(
             stringResource(MR.strings.popopx_live_paid_entry),
@@ -633,6 +653,14 @@ private fun mapChatError(result: PopopxLiveChatGateResult): String? = when (resu
 }
 
 @Composable
+private fun liveP2PStatusText(guard: PopopxLiveP2PGuard?): String = when (guard?.pauseReason) {
+  PopopxP2PPauseReason.DISABLED -> stringResource(MR.strings.popopx_live_p2p_status_off)
+  PopopxP2PPauseReason.CELLULAR -> stringResource(MR.strings.popopx_live_p2p_status_cellular)
+  PopopxP2PPauseReason.LOW_BATTERY -> stringResource(MR.strings.popopx_live_p2p_status_low_battery)
+  null -> stringResource(MR.strings.popopx_live_p2p_status_on)
+}
+
+@Composable
 fun LiveBroadcastView(
   targetKind: String,
   targetId: String,
@@ -647,6 +675,7 @@ fun LiveBroadcastView(
   var paidEntrance by remember { mutableStateOf(false) }
   var entrancePointsText by remember { mutableStateOf("10") }
   var qualityPreset by remember { mutableStateOf(PopopxQualityPreset.default) }
+  var p2pSharingEnabled by remember { mutableStateOf(true) }
   val defaultActions = rememberLiveDefaultActions()
   var actions by remember { mutableStateOf(defaultActions) }
   var actionEditorError by remember { mutableStateOf<String?>(null) }
@@ -675,6 +704,8 @@ fun LiveBroadcastView(
           onEntrancePoints = { entrancePointsText = it },
           qualityPreset = qualityPreset,
           onQualityPreset = { qualityPreset = it },
+          p2pSharingEnabled = p2pSharingEnabled,
+          onP2pSharing = { p2pSharingEnabled = it },
           actions = actions,
           onActionsChange = { actions = it },
           chatPolicy = chatPolicy,
@@ -710,6 +741,7 @@ fun LiveBroadcastView(
                   if (created == null) {
                     errorMessage = generalGetString(MR.strings.popopx_live_start_failed)
                   } else {
+                    if (!p2pSharingEnabled) hub.setBandwidthSharingEnabled(config.sessionId, false)
                     errorMessage = null
                     sessionId = config.sessionId
                   }
@@ -767,8 +799,11 @@ fun LiveBroadcastView(
   }
 
   Box(Modifier.fillMaxSize().background(LiveDark).statusBarsPadding().navigationBarsPadding()) {
-    val broadcastQuality = snapshot?.config?.resolvedQuality ?: qualityPreset
-    val broadcastBitrate = snapshot?.abrState?.targetVideoBitrateBps ?: broadcastQuality.targetBitrateBps
+    val broadcastQuality = snapshot?.effectiveQualityPreset ?: snapshot?.config?.resolvedQuality ?: qualityPreset
+    val broadcastBitrate = minOf(
+      snapshot?.abrState?.targetVideoBitrateBps ?: broadcastQuality.targetBitrateBps,
+      broadcastQuality.targetBitrateBps,
+    )
     PopopxLiveCaptureSurface(
       frontCamera = frontCamera,
       microphoneEnabled = microphoneEnabled,
@@ -793,6 +828,16 @@ fun LiveBroadcastView(
         },
         trailing = {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              liveP2PStatusText(snapshot?.p2pGuard),
+              color = Color.White,
+              fontSize = 11.sp,
+              modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.12f))
+                .clickable { hub.setBandwidthSharingEnabled(sid, !(snapshot?.p2pSharingEnabled ?: true)) }
+                .padding(horizontal = 7.dp, vertical = 3.dp),
+            )
             Text(
               stringResource(MR.strings.popopx_live_viewers, snapshot?.viewerCount ?: 0),
               color = Color.White,
@@ -843,6 +888,22 @@ fun LiveBroadcastView(
                 Text(
                   stringResource(MR.strings.popopx_live_abr_line, abr.targetVideoBitrateBps / 1000),
                   color = Color.White.copy(alpha = 0.6f),
+                  fontSize = 10.sp,
+                )
+              }
+              snapshot?.let { snap ->
+                Text(
+                  stringResource(MR.strings.popopx_live_seed_quota_line, snap.seedQuota, snap.effectiveQualityPreset.wireValue),
+                  color = Color.White.copy(alpha = 0.6f),
+                  fontSize = 10.sp,
+                )
+                Text(
+                  stringResource(
+                    MR.strings.popopx_live_p2p_saved_line,
+                    popopxRelaySizeText(snap.p2pServedBytes),
+                    snap.bandwidthRebatePoints,
+                  ),
+                  color = LiveGold.copy(alpha = 0.85f),
                   fontSize = 10.sp,
                 )
               }
@@ -921,6 +982,32 @@ fun LiveBroadcastView(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         LiveChip(
+          stringResource(MR.strings.popopx_live_camera_front),
+          selected = frontCamera,
+          onClick = {
+            if (!frontCamera) {
+              frontCamera = true
+              hub.changeCamera(sid, true)
+            }
+          },
+        )
+        LiveChip(
+          stringResource(MR.strings.popopx_live_camera_back),
+          selected = !frontCamera,
+          onClick = {
+            if (frontCamera) {
+              frontCamera = false
+              hub.changeCamera(sid, false)
+            }
+          },
+        )
+      }
+      Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        LiveChip(
           stringResource(MR.strings.popopx_live_chat_policy_everyone),
           selected = snapshot?.config?.chatPolicy != PopopxLiveChatPolicy.PAID_ONLY,
           onClick = { hub.changeChatPolicy(sid, PopopxLiveChatPolicy.EVERYONE) },
@@ -991,7 +1078,7 @@ fun LiveViewerSheet(
   var playbackStateText by remember { mutableStateOf<String?>(null) }
   var playbackSegment by remember { mutableStateOf<ByteArray?>(null) }
   var playbackSegmentIndex by remember { mutableStateOf(-1) }
-  var requestedSegmentIndex by remember { mutableStateOf(-1) }
+  var nextSegmentSeq by remember(sessionId, viewerId) { mutableStateOf(0) }
   var balance by remember { mutableStateOf(ledger.balance()) }
 
   val snapshotFlow: StateFlow<PopopxLiveRoomSnapshot?> = remember(sessionId) {
@@ -1022,32 +1109,52 @@ fun LiveViewerSheet(
   LaunchedEffect(sessionId) {
     while (true) {
       hub.flushInteractions(sessionId)
-      delay(PopopxLiveInteractionAggregatorWindowMs)
+      delay(hub.interactionWindowMs(sessionId).coerceAtLeast(500L))
     }
   }
   val activeHandle = handle
   val gateState = remember(gateRev, activeHandle) { activeHandle?.gate?.state }
   val canPlay = remember(gateRev, activeHandle) { activeHandle?.gate?.canPlay == true }
-  val latestSegmentIndex = snapshot?.segments?.lastOrNull()?.segmentIndex ?: -1
-  LaunchedEffect(latestSegmentIndex, canPlay) {
-    if (canPlay && latestSegmentIndex > requestedSegmentIndex) {
-      requestedSegmentIndex = latestSegmentIndex
-    }
-  }
   LaunchedEffect(sessionId, viewerId, canPlay, activeHandle != null) {
-    var lastAttempt = -1
+    if (canPlay) {
+      val reconnect = hub.reconnectSegmentSeq(sessionId, commerceNowMs())
+      if (reconnect >= 0) nextSegmentSeq = reconnect
+    }
+    var lastFailed = -1
+    var lastAttemptAt = 0L
     while (true) {
-      val target = requestedSegmentIndex
-      if (canPlay && target > playbackSegmentIndex && target != lastAttempt) {
-        lastAttempt = target
+      val now = commerceNowMs()
+      val current = hub.roomSnapshot(sessionId)
+      val deterministic = current?.deterministicSegments == true
+      val latest = if (deterministic && (current?.epochStartMs ?: 0L) > 0L) {
+        PopopxLiveSegmentClock.latestSeq(current?.epochStartMs ?: 0L, now)
+      } else {
+        hub.expectedSegmentSeq(sessionId, now)
+      }
+      val target = if (deterministic && latest >= 0) {
+        PopopxLiveSegmentClock.nextTargetSeq(nextSegmentSeq, latest)
+      } else {
+        latest
+      }
+      val cooldown = if (deterministic) PopopxLiveSegmentClock.RETRY_BACKOFF_MS else 80L
+      val shouldAttempt = canPlay && target >= 0 && target != playbackSegmentIndex &&
+        (target != lastFailed || now - lastAttemptAt >= cooldown)
+      if (shouldAttempt) {
+        lastAttemptAt = now
         when (val opened = hub.openViewerSegmentSuspend(sessionId, viewerId, target)) {
           is PopopxSegmentOpenResult.Opened -> {
             playbackSegment = opened.plaintext
             playbackSegmentIndex = target
             lastOpenedBytes = opened.plaintext.size
             playbackStateText = null
+            nextSegmentSeq = target + 1
+            lastFailed = -1
           }
-          is PopopxSegmentOpenResult.Refused -> playbackStateText = opened.reason
+          is PopopxSegmentOpenResult.Refused -> {
+            playbackStateText = opened.reason
+            lastFailed = target
+            delay(cooldown)
+          }
         }
       }
       delay(80)
@@ -1071,15 +1178,27 @@ fun LiveViewerSheet(
         title = snapshot?.config?.title ?: generalGetString(MR.strings.popopx_live_title),
         onClose = close,
         trailing = {
-          Text(
-            stringResource(MR.strings.popopx_live_viewers, snapshot?.viewerCount ?: 0),
-            color = Color.White,
-            fontSize = 12.sp,
-            modifier = Modifier
-              .clip(RoundedCornerShape(10.dp))
-              .background(Color.White.copy(alpha = 0.12f))
-              .padding(horizontal = 7.dp, vertical = 3.dp),
-          )
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+              liveP2PStatusText(snapshot?.p2pGuard),
+              color = Color.White,
+              fontSize = 11.sp,
+              modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.12f))
+                .clickable { hub.setBandwidthSharingEnabled(sessionId, !(snapshot?.p2pSharingEnabled ?: true)) }
+                .padding(horizontal = 7.dp, vertical = 3.dp),
+            )
+            Text(
+              stringResource(MR.strings.popopx_live_viewers, snapshot?.viewerCount ?: 0),
+              color = Color.White,
+              fontSize = 12.sp,
+              modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.White.copy(alpha = 0.12f))
+                .padding(horizontal = 7.dp, vertical = 3.dp),
+            )
+          }
         },
       )
       Column(
@@ -1112,6 +1231,24 @@ fun LiveViewerSheet(
               stringResource(MR.strings.popopx_live_likes_count, (snapshot?.totalLikes ?: 0L).toInt()),
               color = Color.White.copy(alpha = 0.78f),
               fontSize = 11.sp,
+            )
+            Text(
+              stringResource(
+                MR.strings.popopx_live_seed_quota_line,
+                snapshot?.seedQuota ?: 100,
+                (snapshot?.effectiveQualityPreset ?: PopopxQualityPreset.default).wireValue,
+              ),
+              color = Color.White.copy(alpha = 0.66f),
+              fontSize = 10.sp,
+            )
+            Text(
+              stringResource(
+                MR.strings.popopx_live_p2p_saved_line,
+                popopxRelaySizeText(snapshot?.p2pSavedXftpBytes ?: 0L),
+                snapshot?.bandwidthRebatePoints ?: 0,
+              ),
+              color = LiveGold.copy(alpha = 0.9f),
+              fontSize = 10.sp,
             )
           }
         }
@@ -1344,7 +1481,6 @@ fun LiveViewerSheet(
   }
 }
 
-private const val PopopxLiveInteractionAggregatorWindowMs = 1500L
 
 @Composable
 fun PopopxDiscoverLiveRow() {

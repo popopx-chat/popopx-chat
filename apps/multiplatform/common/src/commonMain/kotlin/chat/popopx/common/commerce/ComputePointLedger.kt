@@ -3,6 +3,8 @@ package chat.popopx.common.commerce
 import chat.popopx.common.crypto.base64UrlDecode
 import chat.popopx.common.crypto.base64UrlEncode
 import chat.popopx.common.crypto.randomBytes
+import chat.popopx.common.live.PopopxPeerServeReceipt
+import chat.popopx.common.platform.Log
 import kotlinx.serialization.Serializable
 
 /** What a compute-point unlock or tip buys. Offline-only: there is no external payment gateway here. */
@@ -105,11 +107,40 @@ sealed class PopopxTipResult {
   data class Rejected(val reason: String) : PopopxTipResult()
 }
 
+sealed class PopopxBandwidthRebateResult {
+  data class Credited(val points: Int, val totalPoints: Int, val totalBytes: Long) : PopopxBandwidthRebateResult()
+  data class Accumulated(val totalPoints: Int, val totalBytes: Long, val pendingBytes: Long) : PopopxBandwidthRebateResult()
+  data class Duplicate(val totalPoints: Int, val totalBytes: Long) : PopopxBandwidthRebateResult()
+  data class Rejected(val reason: String) : PopopxBandwidthRebateResult()
+}
+
+data class PopopxBandwidthRebateSummary(
+  val sessionId: String,
+  val totalBytes: Long,
+  val pendingBytes: Long,
+  val totalPoints: Int,
+  val receipts: Int,
+)
+
+@Serializable
+data class PopopxBandwidthReceiptRecord(
+  val receiptId: String,
+  val sessionId: String,
+  val seq: Int,
+  val bytes: Long,
+  val senderPeerId: String,
+  val receiverPeerId: String,
+  val createdAtMs: Long,
+  val receiverPublicKey: String,
+  val signature: String,
+)
+
 @Serializable
 internal data class PopopxComputeLedgerState(
   val version: Int = 1,
   val unlocks: List<PopopxUnlockReceipt> = emptyList(),
   val tips: List<PopopxComputeTipRecord> = emptyList(),
+  val bandwidthReceipts: List<PopopxBandwidthReceiptRecord> = emptyList(),
 )
 
 /**
@@ -294,6 +325,71 @@ class ComputePointLedger(
   @Synchronized
   fun totalTipsForSession(sessionId: String): Int = tipStats(sessionId).totalAmount
 
+  /**
+   * Accumulates a receiver-signed P2P serve receipt; every complete 10 MB of validated served ciphertext credits one
+   * compute point idempotently. A receipt can be replayed safely and is rejected if its Ed25519 signature fails.
+   */
+  @Synchronized
+  fun creditBandwidthReceipt(receipt: PopopxPeerServeReceipt): PopopxBandwidthRebateResult {
+    loadIfNeeded()
+    if (receipt.sessionId.isBlank() || receipt.bytes <= 0L || receipt.receiptId.isBlank()) {
+      return PopopxBandwidthRebateResult.Rejected("invalid receipt")
+    }
+    if (!receipt.verify()) return PopopxBandwidthRebateResult.Rejected("bad receipt signature")
+    val existing = bandwidthReceiptsFor(receipt.sessionId)
+    val beforeBytes = existing.sumOf { it.bytes }
+    val beforePoints = bandwidthPoints(beforeBytes)
+    if (existing.any { it.receiptId == receipt.receiptId }) {
+      return PopopxBandwidthRebateResult.Duplicate(beforePoints, beforeBytes)
+    }
+    val record = PopopxBandwidthReceiptRecord(
+      receiptId = receipt.receiptId,
+      sessionId = receipt.sessionId,
+      seq = receipt.seq,
+      bytes = receipt.bytes,
+      senderPeerId = receipt.senderPeerId,
+      receiverPeerId = receipt.receiverPeerId,
+      createdAtMs = receipt.createdAtMs,
+      receiverPublicKey = receipt.receiverPublicKey,
+      signature = receipt.signature,
+    )
+    state = state.copy(bandwidthReceipts = (state.bandwidthReceipts + record).takeLast(MAX_BANDWIDTH_RECEIPTS))
+    save()
+    val afterBytes = beforeBytes + receipt.bytes
+    val afterPoints = bandwidthPoints(afterBytes)
+    val delta = afterPoints - beforePoints
+    if (delta > 0) {
+      val entryId = "compute.bandwidth.${receipt.sessionId}.$afterPoints"
+      val credited = manager.creditBandwidthRebate(entryId, delta, "Live P2P sharing $afterPoints compute point(s)")
+      if (!credited) {
+        Log.w("POPOPX_COMMERCE", "bandwidth_rebate_duplicate session=${receipt.sessionId} points=$afterPoints")
+      }
+      return PopopxBandwidthRebateResult.Credited(delta, afterPoints, afterBytes)
+    }
+    return PopopxBandwidthRebateResult.Accumulated(afterPoints, afterBytes, afterBytes - afterPoints.toLong() * BANDWIDTH_REBATE_UNIT_BYTES)
+  }
+
+  @Synchronized
+  fun bandwidthRebateSummary(sessionId: String): PopopxBandwidthRebateSummary {
+    loadIfNeeded()
+    val receipts = bandwidthReceiptsFor(sessionId)
+    val bytes = receipts.sumOf { it.bytes }
+    val points = bandwidthPoints(bytes)
+    return PopopxBandwidthRebateSummary(
+      sessionId = sessionId,
+      totalBytes = bytes,
+      pendingBytes = bytes - points.toLong() * BANDWIDTH_REBATE_UNIT_BYTES,
+      totalPoints = points,
+      receipts = receipts.size,
+    )
+  }
+
+  private fun bandwidthReceiptsFor(sessionId: String): List<PopopxBandwidthReceiptRecord> =
+    state.bandwidthReceipts.filter { it.sessionId == sessionId }
+
+  private fun bandwidthPoints(bytes: Long): Int =
+    if (bytes <= 0L) 0 else (bytes / BANDWIDTH_REBATE_UNIT_BYTES).toInt()
+
   @Synchronized
   fun wipeComputeState() {
     state = PopopxComputeLedgerState()
@@ -330,6 +426,8 @@ class ComputePointLedger(
   }
 
   companion object {
+    const val BANDWIDTH_REBATE_UNIT_BYTES = 10L * 1024L * 1024L
+    const val MAX_BANDWIDTH_RECEIPTS = 2_000
     val shared: ComputePointLedger by lazy { ComputePointLedger() }
   }
 }
