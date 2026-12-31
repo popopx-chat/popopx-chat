@@ -9,8 +9,24 @@ final class PopopxComposerMarkedTextTests: XCTestCase {
         .deletingLastPathComponent()
         .deletingLastPathComponent()
 
+    /// A physical device cannot read the Mac checkout behind `#filePath`; on-device runs may
+    /// stage the same files under the host app's Documents directory instead.
+    private static let deviceSnapshotRoot = FileManager.default
+        .urls(for: .documentDirectory, in: .userDomainMask)
+        .first?
+        .appendingPathComponent("PopopxSourceSnapshot", isDirectory: true)
+
     private func source(_ relativePath: String) throws -> String {
-        let url = Self.repoRoot.appendingPathComponent(relativePath)
+        let hostURL = Self.repoRoot.appendingPathComponent(relativePath)
+        let snapshotURL = Self.deviceSnapshotRoot?.appendingPathComponent(relativePath)
+        let url: URL
+        if FileManager.default.fileExists(atPath: hostURL.path) {
+            url = hostURL
+        } else if let snapshotURL, FileManager.default.fileExists(atPath: snapshotURL.path) {
+            url = snapshotURL
+        } else {
+            throw XCTSkip("No source checkout or device source snapshot for \(relativePath).")
+        }
         return PopopxHealthPrivacyTests.strippingComments(try String(contentsOf: url, encoding: .utf8))
     }
 
