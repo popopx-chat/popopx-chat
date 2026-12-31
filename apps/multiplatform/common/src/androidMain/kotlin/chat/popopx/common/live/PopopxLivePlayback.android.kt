@@ -7,7 +7,10 @@ import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.media.MediaCodecList
+import android.media.PlaybackParams
 import android.os.Build
+import android.os.SystemClock
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.runtime.Composable
@@ -16,6 +19,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import chat.popopx.common.platform.Log
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -23,8 +29,6 @@ private const val PXL_KIND_VIDEO = 1
 private const val PXL_KIND_AUDIO = 2
 private const val PXL_KIND_VIDEO_CONFIG = 3
 private const val PXL_KIND_AUDIO_CONFIG = 4
-private const val AUDIO_RATE = 48_000
-private const val AUDIO_CHANNELS = 1
 
 private data class PxlPacket(val kind: Int, val flags: Int, val ptsUs: Long, val data: ByteArray)
 
@@ -193,19 +197,82 @@ private object SpsSize {
   }
 }
 
+private const val PXL_FLAG_KEY_FRAME = 1
+private const val AUDIO_RATE = 48_000
+private const val AUDIO_CHANNELS = 1
+private const val MAX_VIDEO_PACKETS = 420
+private const val MAX_AUDIO_PACKETS = 900
+private const val VIDEO_FRAME_DROP_LATE_US = 240_000L
+private const val AUDIO_MASTER_WAIT_NS = 500_000_000L
+private const val STARVATION_GRACE_MS = 130L
+private const val LOG_TAG = "POPOPX_LIVE"
+
 private class Pxl1Player {
+  private data class AudioAnchor(val startFrame: Long, val ptsUs: Long)
+
   private val lock = Object()
   private val stopped = AtomicBoolean(false)
   private val videoConfigs = ArrayList<ByteArray>()
+  private var videoConfigGeneration = 0
   private val videoQueue = ArrayDeque<PxlPacket>()
   private val audioQueue = ArrayDeque<PxlPacket>()
   private var audioConfig: ByteArray? = null
+  private var audioConfigGeneration = 0
   private var surface: Surface? = null
   private var videoDecoder: MediaCodec? = null
+  private var videoDecoderName: String = ""
   private var audioDecoder: MediaCodec? = null
   private var audioTrack: AudioTrack? = null
   private var audioConfigured = false
-  private var videoConfigured = false
+
+  private val jitter = PopopxAdaptiveJitterBuffer()
+  private val fedSegmentEnds = ArrayDeque<Long>()
+  private var lastFedEndUs = -1L
+  private var lastFedStartUs = -1L
+  private var latestLivePtsUs = -1L
+  private var lastKeyFramePtsUs = -1L
+  private var dropVideoBeforePtsUs = -1L
+  private var dropAudioBeforePtsUs = -1L
+  private var videoSkipFlushRequested = false
+  private var audioSkipFlushRequested = false
+  private var handledSkipCutoffPtsUs = -1L
+  private var audioStreamPresent = false
+  private var videoPacketsSeen = false
+
+  private var playbackPtsUs = 0L
+  private var hasPlaybackPts = false
+  private var lastRenderedPtsUs = -1L
+  private var renderEnabled = true
+  private var needsPrefill = true
+  private var prefillReachedAtMs = 0L
+  private var zeroBufferSinceMs = 0L
+  private var catchingUp = false
+  private var speedRequested = 1.0f
+  private var lastControlAtMs = 0L
+  private var lastStatsAtMs = 0L
+
+  private var audioHeadBase = 0L
+  private var audioFramesWritten = 0L
+  private val audioAnchors = ArrayDeque<AudioAnchor>()
+  private var audioPendingPcm: ByteArray? = null
+  private var audioPendingOffset = 0
+  private var audioPendingPtsUs = 0L
+  private var appliedAudioSpeed = 1.0f
+  private var audioSpeedInitialized = false
+
+  // Video-only pacing state, owned by the video thread.
+  private var wallBaseNs = 0L
+  private var wallBasePtsUs = 0L
+  private var hasWallBase = false
+  private var waitingAudioSinceNs = 0L
+
+  // Stats.
+  private var segmentsFed = 0
+  private var framesRendered = 0
+  private var framesDropped = 0
+  private var audioChunks = 0
+  private var skipCount = 0
+  private var lastLoggedLagMs = 0L
 
   private val videoThread = Thread({ videoLoop() }, "popopx-live-video").apply { isDaemon = true; start() }
   private val audioThread = Thread({ audioLoop() }, "popopx-live-audio").apply { isDaemon = true; start() }
@@ -213,9 +280,6 @@ private class Pxl1Player {
   fun setSurface(value: Surface?) {
     synchronized(lock) {
       surface = value
-      if (value == null) {
-        releaseVideoDecoderLocked()
-      }
       lock.notifyAll()
     }
   }
@@ -223,20 +287,83 @@ private class Pxl1Player {
   fun feed(segment: ByteArray) {
     val packets = Pxl1Parser.parse(segment)
     if (packets.isEmpty()) return
+    val arrivalMs = SystemClock.elapsedRealtime()
     synchronized(lock) {
       if (stopped.get()) return
+      // Config packets carry PTS 0; only media PTS participate in clock/discontinuity calculations.
+      val media = packets.filter { it.kind == PXL_KIND_VIDEO || it.kind == PXL_KIND_AUDIO }
+      val firstPts = media.minOfOrNull { it.ptsUs } ?: -1L
+      val maxPts = media.maxOfOrNull { it.ptsUs } ?: -1L
+      var hasMedia = false
+      var keyPts = -1L
+      // A large forward PTS jump means the viewer skipped missing segments: align to the new IDR instead of replaying
+      // stale queued media from the abandoned timeline.
+      val discontinuity = lastFedEndUs > 0L && firstPts > lastFedEndUs + 250_000L
+      if (discontinuity) {
+        requestSkipLocked(firstPts, arrivalMs, reason = "discontinuity")
+      }
+      val oldTarget = jitter.targetSegments
+      val newTarget = jitter.observeArrival(arrivalMs, PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS, lostSegments = 0)
+      if (newTarget > oldTarget) {
+        Log.i(LOG_TAG, "jitter_buffer target=$newTarget")
+      }
       for (p in packets) {
         when (p.kind) {
-          PXL_KIND_VIDEO_CONFIG -> if (videoConfigs.none { it.contentEquals(p.data) }) videoConfigs.add(p.data)
-          PXL_KIND_AUDIO_CONFIG -> if (audioConfig == null) audioConfig = p.data
+          PXL_KIND_VIDEO_CONFIG -> {
+            if (videoConfigs.none { it.contentEquals(p.data) }) {
+              if (videoConfigs.size >= 4) videoConfigs.removeAt(0)
+              videoConfigs.add(p.data)
+              videoConfigGeneration += 1
+            }
+          }
+          PXL_KIND_AUDIO_CONFIG -> {
+            if (audioConfig == null) {
+              audioConfig = p.data
+              audioConfigGeneration += 1
+            }
+            audioStreamPresent = true
+          }
           PXL_KIND_VIDEO -> {
-            videoQueue.addLast(p)
-            while (videoQueue.size > 600) videoQueue.removeFirst()
+            hasMedia = true
+            videoPacketsSeen = true
+            if (p.ptsUs > latestLivePtsUs) latestLivePtsUs = p.ptsUs
+            if ((p.flags and PXL_FLAG_KEY_FRAME) != 0 && p.ptsUs > keyPts) keyPts = p.ptsUs
+            if (dropVideoBeforePtsUs > 0L && p.ptsUs < dropVideoBeforePtsUs) {
+              framesDropped += 1
+            } else {
+              videoQueue.addLast(p)
+              while (videoQueue.size > MAX_VIDEO_PACKETS) {
+                videoQueue.removeFirst()
+                framesDropped += 1
+              }
+            }
           }
           PXL_KIND_AUDIO -> {
-            audioQueue.addLast(p)
-            while (audioQueue.size > 1200) audioQueue.removeFirst()
+            hasMedia = true
+            audioStreamPresent = true
+            if (p.ptsUs > latestLivePtsUs) latestLivePtsUs = p.ptsUs
+            if (dropAudioBeforePtsUs > 0L && p.ptsUs < dropAudioBeforePtsUs) {
+              // stale audio skipped with the video timeline
+            } else {
+              audioQueue.addLast(p)
+              while (audioQueue.size > MAX_AUDIO_PACKETS) audioQueue.removeFirst()
+            }
           }
+        }
+      }
+      if (keyPts > 0L) lastKeyFramePtsUs = maxOf(lastKeyFramePtsUs, keyPts)
+      if (firstPts > 0L) lastFedStartUs = firstPts
+      if (maxPts > lastFedEndUs) lastFedEndUs = maxPts
+      if (hasMedia) {
+        fedSegmentEnds.addLast(maxPts)
+        while (fedSegmentEnds.size > 32) fedSegmentEnds.removeFirst()
+        segmentsFed += 1
+        if (newTarget > oldTarget && !needsPrefill) {
+          // Network fluctuation detected: pause briefly and build a two-segment cushion before resuming.
+          needsPrefill = true
+          renderEnabled = false
+          prefillReachedAtMs = 0L
+          Log.i(LOG_TAG, "jitter_buffer expand target=$newTarget")
         }
       }
       lock.notifyAll()
@@ -246,155 +373,778 @@ private class Pxl1Player {
   fun release() {
     if (!stopped.compareAndSet(false, true)) return
     synchronized(lock) {
+      lock.notifyAll()
+    }
+    runCatching { videoThread.interrupt() }
+    runCatching { audioThread.interrupt() }
+    runCatching { videoThread.join(800L) }
+    runCatching { audioThread.join(800L) }
+    synchronized(lock) {
       releaseVideoDecoderLocked()
       runCatching { audioDecoder?.stop() }
       runCatching { audioDecoder?.release() }
       audioDecoder = null
       audioConfigured = false
-      runCatching { audioTrack?.stop() }
+      audioPendingPcm = null
+      audioAnchors.clear()
+      runCatching { audioTrack?.pause() }
+      runCatching { audioTrack?.flush() }
       runCatching { audioTrack?.release() }
       audioTrack = null
       lock.notifyAll()
     }
-    runCatching { videoThread.interrupt() }
-    runCatching { audioThread.interrupt() }
   }
 
   private fun releaseVideoDecoderLocked() {
     runCatching { videoDecoder?.stop() }
     runCatching { videoDecoder?.release() }
     videoDecoder = null
-    videoConfigured = false
   }
 
-  private fun configureVideoLocked(theSurface: Surface): Boolean {
-    if (videoDecoder != null) return true
-    if (videoConfigs.isEmpty()) return false
+  private fun buildVideoFormat(configs: List<ByteArray>): MediaFormat {
     val mime = MediaFormat.MIMETYPE_VIDEO_AVC
-    val size = videoConfigs.firstNotNullOfOrNull { SpsSize.fromConfig(it) } ?: (1280 to 720)
+    val size = configs.firstNotNullOfOrNull { SpsSize.fromConfig(it) } ?: (1280 to 720)
     val format = MediaFormat.createVideoFormat(mime, size.first, size.second)
-    for ((index, config) in videoConfigs.take(3).withIndex()) {
+    configs.take(3).forEachIndexed { index, config ->
       format.setByteBuffer("csd-$index", ByteBuffer.wrap(config))
     }
-    val codec = runCatching { MediaCodec.createDecoderByType(mime) }.getOrNull() ?: return false
-    val configured = runCatching {
-      codec.configure(format, theSurface, null, 0)
-      codec.start()
-      true
-    }.getOrDefault(false)
-    if (!configured) {
-      runCatching { codec.release() }
-      return false
+    return format
+  }
+
+  private fun selectHardwareVideoDecoder(mime: String): String {
+    val infos = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos }.getOrNull() ?: return ""
+    for (info in infos) {
+      if (info.isEncoder) continue
+      val supports = runCatching { info.supportedTypes.any { it.equals(mime, ignoreCase = true) } }.getOrDefault(false)
+      if (!supports) continue
+      val name = info.name
+      if (name.isNullOrBlank()) continue
+      val lower = name.lowercase()
+      if (lower.contains("google") || lower.contains("software") || lower.startsWith("c2.android") || lower.contains(".sw.")) {
+        continue
+      }
+      return name
     }
-    videoDecoder = codec
-    videoConfigured = true
-    return true
+    return ""
+  }
+
+  private fun createAndConfigureVideoDecoder(configs: List<ByteArray>, theSurface: Surface): MediaCodec? {
+    val mime = MediaFormat.MIMETYPE_VIDEO_AVC
+    val format = buildVideoFormat(configs)
+    val preferred = selectHardwareVideoDecoder(mime)
+    val candidates = ArrayList<String?>()
+    if (preferred.isNotBlank()) candidates.add(preferred)
+    candidates.add(null)
+    for (candidate in candidates) {
+      val codec = runCatching {
+        if (candidate != null) MediaCodec.createByCodecName(candidate) else MediaCodec.createDecoderByType(mime)
+      }.getOrNull() ?: continue
+      val configured = runCatching {
+        codec.configure(format, theSurface, null, 0)
+        codec.start()
+        true
+      }.getOrDefault(false)
+      if (configured) {
+        val name = runCatching { codec.name }.getOrDefault(candidate ?: "unknown")
+        val width = runCatching { format.getInteger(MediaFormat.KEY_WIDTH) }.getOrDefault(0)
+        val height = runCatching { format.getInteger(MediaFormat.KEY_HEIGHT) }.getOrDefault(0)
+        Log.i(LOG_TAG, "video_decoder_created name=$name size=${width}x$height hardware=${if (candidate != null) 1 else 0}")
+        return codec
+      }
+      runCatching { codec.release() }
+    }
+    Log.w(LOG_TAG, "video_decoder_create_failed")
+    return null
   }
 
   private fun videoLoop() {
     val info = MediaCodec.BufferInfo()
-    var baseWallNs = 0L
-    var basePtsUs = 0L
-    var hasBase = false
+    var attachedSurface: Surface? = null
+    var attachedCodec: MediaCodec? = null
+    var appliedGeneration = -1
+    var pendingIndex = -1
+    var pendingPtsUs = 0L
+    var pendingInput: PxlPacket? = null
     while (!stopped.get()) {
-      var decoder: MediaCodec? = null
-      var packet: PxlPacket? = null
-      var exited = false
+      val nowMs = SystemClock.elapsedRealtime()
+      updatePlaybackControl(nowMs)
+      var didWork = false
+
+      var currentSurface: Surface? = null
+      var codec: MediaCodec? = null
+      var gateOpen = false
+      var flushRequested = false
+      var configGeneration = 0
+      var configSnapshot: List<ByteArray> = emptyList()
+      var dropBefore = -1L
+      var audioStream = false
       synchronized(lock) {
-        var waiting = true
-        while (waiting && !stopped.get()) {
-          val currentSurface = surface
-          if (currentSurface == null) {
-            if (videoDecoder != null) {
-              releaseVideoDecoderLocked()
-              hasBase = false
-            }
-            runCatching { lock.wait(20L) }
-          } else if (videoDecoder != null) {
-            waiting = false
-          } else if (configureVideoLocked(currentSurface)) {
-            waiting = false
-          } else {
-            runCatching { lock.wait(20L) }
+        currentSurface = surface
+        codec = videoDecoder
+        gateOpen = renderEnabled
+        if (videoSkipFlushRequested) {
+          videoSkipFlushRequested = false
+          flushRequested = true
+        }
+        configGeneration = videoConfigGeneration
+        configSnapshot = videoConfigs.toList()
+        dropBefore = dropVideoBeforePtsUs
+        audioStream = audioStreamPresent
+      }
+
+      if (currentSurface == null) {
+        if (codec != null) {
+          if (pendingIndex >= 0) {
+            val c = codec!!
+            runCatching { c.releaseOutputBuffer(pendingIndex, false) }
+            pendingIndex = -1
           }
+          synchronized(lock) { releaseVideoDecoderLocked() }
+          attachedCodec = null
+          attachedSurface = null
+          appliedGeneration = -1
         }
-        if (stopped.get()) {
-          exited = true
-        } else {
-          decoder = videoDecoder
-          packet = if (videoQueue.isNotEmpty()) videoQueue.removeFirst() else null
-        }
+        if (pendingInput != null && dropBefore > 0L && pendingInput!!.ptsUs < dropBefore) pendingInput = null
+        hasWallBase = false
+        waitingAudioSinceNs = 0L
+        waitLock(5L)
+        continue
       }
-      if (exited) break
-      val codec = decoder ?: continue
-      if (packet != null) {
-        val inputIndex = runCatching { codec.dequeueInputBuffer(5_000L) }.getOrDefault(-1)
-        if (inputIndex >= 0) {
-          val input = runCatching { codec.getInputBuffer(inputIndex) }.getOrNull()
-          if (input != null) {
-            input.clear()
-            input.put(packet!!.data)
-            runCatching { codec.queueInputBuffer(inputIndex, 0, packet!!.data.size, packet!!.ptsUs, 0) }
-          } else {
-            runCatching { codec.queueInputBuffer(inputIndex, 0, 0, packet!!.ptsUs, 0) }
-          }
+
+      if (codec == null) {
+        if (configSnapshot.isEmpty()) {
+          waitLock(5L)
+          continue
         }
-      }
-      while (!stopped.get()) {
-        val outIndex = runCatching { codec.dequeueOutputBuffer(info, 0L) }.getOrDefault(MediaCodec.INFO_TRY_AGAIN_LATER)
-        if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) break
-        if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || outIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) continue
-        if (outIndex < 0) continue
-        val pts = info.presentationTimeUs
-        if (!hasBase) {
-          hasBase = true
-          baseWallNs = System.nanoTime()
-          basePtsUs = pts
+        val created = createAndConfigureVideoDecoder(configSnapshot, currentSurface)
+        if (created == null) {
+          waitLock(20L)
+          continue
         }
-        val desiredNs = baseWallNs + (pts - basePtsUs) * 1_000L
-        var waitNs = desiredNs - System.nanoTime()
-        while (waitNs > 0 && !stopped.get()) {
-          val ms = minOf(20L, (waitNs / 1_000_000L).coerceAtLeast(1L))
-          runCatching { Thread.sleep(ms) }
-          waitNs = desiredNs - System.nanoTime()
-        }
-        runCatching { codec.releaseOutputBuffer(outIndex, true) }
-      }
-      if (packet == null) {
+        var assigned = false
         synchronized(lock) {
-          if (videoQueue.isEmpty() && !stopped.get()) {
-            runCatching { lock.wait(5L) }
+          if (stopped.get()) {
+            // release outside below
+          } else {
+            videoDecoder = created
+            videoDecoderName = runCatching { created.name }.getOrDefault("unknown")
+            assigned = true
           }
         }
+        if (!assigned) {
+          runCatching { created.release() }
+          continue
+        }
+        codec = created
+        attachedCodec = created
+        attachedSurface = currentSurface
+        appliedGeneration = configGeneration
+        pendingIndex = -1
+        pendingInput = null
+        hasWallBase = false
+        waitingAudioSinceNs = 0L
+      } else {
+        if (attachedCodec !== codec || attachedSurface !== currentSurface) {
+          if (pendingIndex >= 0) {
+            val c = codec
+            runCatching { c.releaseOutputBuffer(pendingIndex, false) }
+            pendingIndex = -1
+          }
+          synchronized(lock) { releaseVideoDecoderLocked() }
+          attachedCodec = null
+          attachedSurface = null
+          appliedGeneration = -1
+          hasWallBase = false
+          waitingAudioSinceNs = 0L
+          waitLock(5L)
+          continue
+        }
+        if (configGeneration != appliedGeneration && configSnapshot.isNotEmpty()) {
+          if (pendingIndex >= 0) {
+            val c = codec
+            runCatching { c.releaseOutputBuffer(pendingIndex, false) }
+            pendingIndex = -1
+          }
+          val ok = runCatching {
+            codec.stop()
+            codec.configure(buildVideoFormat(configSnapshot), currentSurface, null, 0)
+            codec.start()
+            true
+          }.getOrDefault(false)
+          if (ok) {
+            appliedGeneration = configGeneration
+            attachedSurface = currentSurface
+            attachedCodec = codec
+            pendingInput = null
+            hasWallBase = false
+            Log.i(LOG_TAG, "video_decoder_reconfigured generation=$configGeneration")
+          } else {
+            synchronized(lock) { releaseVideoDecoderLocked() }
+            attachedCodec = null
+            attachedSurface = null
+            appliedGeneration = -1
+            hasWallBase = false
+            waitLock(10L)
+            continue
+          }
+        }
+      }
+
+      val activeCodec = codec ?: continue
+      if (flushRequested) {
+        if (pendingIndex >= 0) {
+          runCatching { activeCodec.releaseOutputBuffer(pendingIndex, false) }
+          pendingIndex = -1
+        }
+        val flushed = runCatching {
+          activeCodec.flush()
+          activeCodec.start()
+          true
+        }.getOrDefault(false)
+        if (flushed) {
+          hasWallBase = false
+          waitingAudioSinceNs = 0L
+          Log.i(LOG_TAG, "video_decoder_flushed")
+        } else {
+          synchronized(lock) { releaseVideoDecoderLocked() }
+          attachedCodec = null
+          attachedSurface = null
+          appliedGeneration = -1
+          hasWallBase = false
+          waitLock(10L)
+          continue
+        }
+      }
+
+      if (!gateOpen) {
+        hasWallBase = false
+        waitingAudioSinceNs = 0L
+        waitLock(5L)
+        continue
+      }
+
+      if (pendingInput != null && dropBefore > 0L && pendingInput!!.ptsUs < dropBefore) {
+        pendingInput = null
+        synchronized(lock) { framesDropped += 1 }
+      }
+
+      // Render or hold the pending decoder output.
+      if (pendingIndex >= 0) {
+        if (dropBefore > 0L && pendingPtsUs < dropBefore) {
+          runCatching { activeCodec.releaseOutputBuffer(pendingIndex, false) }
+          synchronized(lock) { framesDropped += 1 }
+          pendingIndex = -1
+          didWork = true
+        } else {
+          when (decideVideoRender(pendingPtsUs, audioStream)) {
+            RENDER_NOW -> {
+              val released = runCatching { activeCodec.releaseOutputBuffer(pendingIndex, true); true }.getOrDefault(false)
+              if (released) {
+                synchronized(lock) {
+                  framesRendered += 1
+                  lastRenderedPtsUs = pendingPtsUs
+                  playbackPtsUs = maxOf(playbackPtsUs, pendingPtsUs)
+                  hasPlaybackPts = true
+                }
+              }
+              pendingIndex = -1
+              didWork = true
+            }
+            RENDER_DROP_LATE -> {
+              runCatching { activeCodec.releaseOutputBuffer(pendingIndex, false) }
+              synchronized(lock) { framesDropped += 1 }
+              pendingIndex = -1
+              didWork = true
+            }
+            else -> Unit
+          }
+        }
+      }
+
+      // Feed one video packet (unless gated or waiting for output space).
+      if (pendingInput == null) {
+        pendingInput = synchronized(lock) { takeVideoPacketLocked() }
+      }
+      val packetForInput = pendingInput
+      if (packetForInput != null) {
+        val inputIndex = runCatching { activeCodec.dequeueInputBuffer(0L) }.getOrDefault(-1)
+        if (inputIndex >= 0) {
+          val input = runCatching { activeCodec.getInputBuffer(inputIndex) }.getOrNull()
+          if (input != null && input.capacity() >= packetForInput.data.size) {
+            input.clear()
+            input.put(packetForInput.data)
+            val queued = runCatching {
+              activeCodec.queueInputBuffer(inputIndex, 0, packetForInput.data.size, packetForInput.ptsUs, 0)
+              true
+            }.getOrDefault(false)
+            if (queued) {
+              pendingInput = null
+            } else {
+              runCatching { activeCodec.queueInputBuffer(inputIndex, 0, 0, packetForInput.ptsUs, 0) }
+              pendingInput = null
+              synchronized(lock) { framesDropped += 1 }
+            }
+          } else {
+            runCatching { activeCodec.queueInputBuffer(inputIndex, 0, 0, packetForInput.ptsUs, 0) }
+            pendingInput = null
+            synchronized(lock) { framesDropped += 1 }
+          }
+          didWork = true
+        }
+      }
+
+      if (pendingIndex < 0) {
+        var outIndex = runCatching { activeCodec.dequeueOutputBuffer(info, 0L) }
+          .getOrDefault(MediaCodec.INFO_TRY_AGAIN_LATER)
+        if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+          outIndex = runCatching { activeCodec.dequeueOutputBuffer(info, 0L) }
+            .getOrDefault(MediaCodec.INFO_TRY_AGAIN_LATER)
+        }
+        if (outIndex >= 0) {
+          val pts = info.presentationTimeUs
+          if (dropBefore > 0L && pts < dropBefore) {
+            runCatching { activeCodec.releaseOutputBuffer(outIndex, false) }
+            synchronized(lock) { framesDropped += 1 }
+          } else if (info.size <= 0 && (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+            runCatching { activeCodec.releaseOutputBuffer(outIndex, false) }
+          } else {
+            pendingIndex = outIndex
+            pendingPtsUs = pts
+          }
+          didWork = true
+        }
+      }
+
+      if (!didWork) waitLock(3L)
+    }
+    if (pendingIndex >= 0) {
+      val tailCodec = synchronized(lock) { videoDecoder }
+      if (tailCodec != null) {
+        runCatching { tailCodec.releaseOutputBuffer(pendingIndex, false) }
       }
     }
   }
 
-  private fun configureAudioLocked(): Boolean {
-    if (audioDecoder != null) return true
-    val config = audioConfig ?: return false
-    val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, AUDIO_RATE, AUDIO_CHANNELS).apply {
-      setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-      setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384)
-      setByteBuffer("csd-0", ByteBuffer.wrap(config))
+  private fun takeVideoPacketLocked(): PxlPacket? {
+    while (videoQueue.isNotEmpty()) {
+      val p = videoQueue.first()
+      if (dropVideoBeforePtsUs > 0L && p.ptsUs < dropVideoBeforePtsUs) {
+        videoQueue.removeFirst()
+        framesDropped += 1
+        continue
+      }
+      return videoQueue.removeFirst()
     }
-    val codec = runCatching { MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC) }.getOrNull() ?: return false
-    val configured = runCatching {
-      codec.configure(format, null, null, 0)
-      codec.start()
-      true
-    }.getOrDefault(false)
-    if (!configured) {
-      runCatching { codec.release() }
-      return false
+    return null
+  }
+
+  private fun decideVideoRender(ptsUs: Long, audioStream: Boolean): Int {
+    val nowNs = System.nanoTime()
+    var master = -1L
+    var firstFrame = false
+    synchronized(lock) {
+      master = audioMasterPtsUsLocked()
+      firstFrame = lastRenderedPtsUs < 0L
     }
-    val minBuffer = AudioTrack.getMinBufferSize(
-      AUDIO_RATE,
-      AudioFormat.CHANNEL_OUT_MONO,
-      AudioFormat.ENCODING_PCM_16BIT,
+    if (master >= 0L) {
+      waitingAudioSinceNs = 0L
+      if (firstFrame) return RENDER_NOW
+      if (master - ptsUs > VIDEO_FRAME_DROP_LATE_US) return RENDER_DROP_LATE
+      return if (ptsUs <= master + 1_000L) RENDER_NOW else RENDER_WAIT
+    }
+    if (audioStream) {
+      if (waitingAudioSinceNs == 0L) waitingAudioSinceNs = nowNs
+      if (nowNs - waitingAudioSinceNs < AUDIO_MASTER_WAIT_NS) return RENDER_WAIT
+    }
+    if (!hasWallBase) {
+      hasWallBase = true
+      wallBaseNs = nowNs
+      wallBasePtsUs = ptsUs
+      return RENDER_NOW
+    }
+    val desiredNs = wallBaseNs + (ptsUs - wallBasePtsUs) * 1_000L
+    return if (nowNs >= desiredNs - 1_000_000L) RENDER_NOW else RENDER_WAIT
+  }
+
+  private fun audioMasterPtsUsLocked(): Long {
+    val track = audioTrack ?: return -1L
+    if (audioAnchors.isEmpty()) return -1L
+    val state = runCatching { track.state }.getOrDefault(AudioTrack.STATE_UNINITIALIZED)
+    if (state != AudioTrack.STATE_INITIALIZED) return -1L
+    val rawHead = runCatching { track.playbackHeadPosition }.getOrDefault(0).toLong() and 0xFFFFFFFFL
+    val head = (rawHead - audioHeadBase) and 0xFFFFFFFFL
+    var anchor = audioAnchors.first()
+    for (candidate in audioAnchors) {
+      if (candidate.startFrame <= head) anchor = candidate else break
+    }
+    if (head < anchor.startFrame) return anchor.ptsUs
+    return anchor.ptsUs + ((head - anchor.startFrame) * 1_000_000L / AUDIO_RATE)
+  }
+
+  private fun currentPlaybackPtsLocked(): Long {
+    val master = audioMasterPtsUsLocked()
+    if (master >= 0L) {
+      playbackPtsUs = master
+      hasPlaybackPts = true
+      return master
+    }
+    if (lastRenderedPtsUs > 0L) {
+      playbackPtsUs = lastRenderedPtsUs
+      hasPlaybackPts = true
+      return lastRenderedPtsUs
+    }
+    val firstVideo = videoQueue.firstOrNull()?.ptsUs ?: -1L
+    val firstAudio = audioQueue.firstOrNull()?.ptsUs ?: -1L
+    val first = when {
+      firstVideo > 0L && firstAudio > 0L -> minOf(firstVideo, firstAudio)
+      firstVideo > 0L -> firstVideo
+      firstAudio > 0L -> firstAudio
+      else -> lastFedStartUs
+    }
+    if (first > 0L) {
+      playbackPtsUs = first
+      hasPlaybackPts = true
+      return first
+    }
+    return if (hasPlaybackPts) playbackPtsUs else 0L
+  }
+
+  private fun bufferedSegmentCountLocked(playbackPtsUs: Long): Int {
+    var count = 0
+    for (end in fedSegmentEnds) {
+      if (end > playbackPtsUs + 20_000L) count += 1
+    }
+    return count
+  }
+
+  private fun updatePlaybackControl(nowMs: Long) {
+    if (nowMs - lastControlAtMs < 15L) return
+    lastControlAtMs = nowMs
+    var lagForLog = 0L
+    synchronized(lock) {
+      if (stopped.get()) return
+      val playback = currentPlaybackPtsLocked()
+      // Lag is measured against the newest received live PTS, avoiding cross-device wall-clock skew.
+      val liveEdgeUs = if (latestLivePtsUs > 0L) latestLivePtsUs else 0L
+      val lagMs = if (liveEdgeUs > 0L) PopopxLivePlaybackPolicy.lagMs(liveEdgeUs, playback) else 0L
+      lagForLog = lagMs
+      lastLoggedLagMs = lagMs
+      val wasCatching = catchingUp
+      val nowCatching = PopopxLivePlaybackPolicy.shouldCatchUp(lagMs, catchingUp)
+      if (nowCatching != wasCatching) {
+        catchingUp = nowCatching
+        speedRequested = if (catchingUp) PopopxLivePlaybackPolicy.CATCH_UP_SPEED else 1.0f
+        Log.i(LOG_TAG, "catchup_state on=${if (catchingUp) 1 else 0} lag_ms=$lagMs speed=$speedRequested")
+      } else if (catchingUp) {
+        speedRequested = PopopxLivePlaybackPolicy.CATCH_UP_SPEED
+      } else {
+        speedRequested = 1.0f
+      }
+      var backlog = 0
+      for (end in fedSegmentEnds) if (end > playback + 20_000L) backlog += 1
+      if (latestLivePtsUs > 0L && lastKeyFramePtsUs > playback + 100_000L &&
+        PopopxLivePlaybackPolicy.shouldSkipStale(lagMs, backlog) &&
+        lastKeyFramePtsUs > handledSkipCutoffPtsUs
+      ) {
+        requestSkipLocked(lastKeyFramePtsUs, nowMs, reason = "stale")
+      }
+      val buffered = bufferedSegmentCountLocked(playback)
+      val target = jitter.targetSegments
+      if (needsPrefill) {
+        if (buffered >= target && !stopped.get()) {
+          if (prefillReachedAtMs == 0L) prefillReachedAtMs = nowMs
+          if (nowMs - prefillReachedAtMs >= PLAYOUT_LEAD_MS) {
+            needsPrefill = false
+            renderEnabled = true
+            zeroBufferSinceMs = 0L
+            prefillReachedAtMs = 0L
+            Log.i(LOG_TAG, "playback_gate open target=$target buffered=$buffered lag_ms=$lagMs")
+          } else {
+            renderEnabled = false
+          }
+        } else {
+          prefillReachedAtMs = 0L
+          renderEnabled = false
+        }
+      } else {
+        renderEnabled = true
+        if (latestLivePtsUs > 0L && buffered == 0) {
+          if (zeroBufferSinceMs == 0L) {
+            zeroBufferSinceMs = nowMs
+          } else if (nowMs - zeroBufferSinceMs >= STARVATION_GRACE_MS) {
+            val newTarget = jitter.observeLoss(nowMs)
+            needsPrefill = true
+            renderEnabled = false
+            zeroBufferSinceMs = 0L
+            Log.i(LOG_TAG, "playback_rebuffer target=$newTarget lag_ms=$lagMs")
+          }
+        } else {
+          zeroBufferSinceMs = 0L
+        }
+      }
+      if (nowMs - lastStatsAtMs >= 5_000L) {
+        lastStatsAtMs = nowMs
+        Log.i(
+          LOG_TAG,
+          "playback_stats decoder=$videoDecoderName frames=$framesRendered dropped=$framesDropped " +
+            "audio_chunks=$audioChunks skip=$skipCount lag_ms=$lastLoggedLagMs " +
+            "speed=$speedRequested jitter_segments=${jitter.targetSegments} gate=${if (renderEnabled) 1 else 0} " +
+            "video_q=${videoQueue.size} audio_q=${audioQueue.size} segments=$segmentsFed",
+        )
+      }
+    }
+  }
+
+  private fun requestSkipLocked(cutoffPtsUs: Long, nowMs: Long, reason: String) {
+    if (cutoffPtsUs <= 0L) return
+    if (reason == "stale" && cutoffPtsUs <= handledSkipCutoffPtsUs) return
+    handledSkipCutoffPtsUs = maxOf(handledSkipCutoffPtsUs, cutoffPtsUs)
+    dropVideoBeforePtsUs = maxOf(dropVideoBeforePtsUs, cutoffPtsUs)
+    dropAudioBeforePtsUs = maxOf(dropAudioBeforePtsUs, cutoffPtsUs)
+    while (videoQueue.isNotEmpty() && videoQueue.first().ptsUs < cutoffPtsUs) {
+      videoQueue.removeFirst()
+      framesDropped += 1
+    }
+    while (audioQueue.isNotEmpty() && audioQueue.first().ptsUs < cutoffPtsUs) audioQueue.removeFirst()
+    while (fedSegmentEnds.isNotEmpty() && fedSegmentEnds.first() < cutoffPtsUs) fedSegmentEnds.removeFirst()
+    playbackPtsUs = maxOf(playbackPtsUs, cutoffPtsUs)
+    lastRenderedPtsUs = maxOf(lastRenderedPtsUs, cutoffPtsUs)
+    hasPlaybackPts = true
+    videoSkipFlushRequested = true
+    audioSkipFlushRequested = true
+    catchingUp = false
+    speedRequested = 1.0f
+    zeroBufferSinceMs = 0L
+    prefillReachedAtMs = 0L
+    skipCount += 1
+    Log.i(
+      LOG_TAG,
+      "playback_skip reason=$reason cutoff_pts_us=$cutoffPtsUs lag_ms=$lastLoggedLagMs " +
+        "video_q=${videoQueue.size} audio_q=${audioQueue.size} now_ms=$nowMs",
     )
-    val track = runCatching {
-      AudioTrack.Builder()
+  }
+
+  private fun audioLoop() {
+    val info = MediaCodec.BufferInfo()
+    var pendingInput: PxlPacket? = null
+    var lastConfigAttemptMs = 0L
+    var loggedWriteError = false
+    while (!stopped.get()) {
+      val nowMs = SystemClock.elapsedRealtime()
+      var flush = false
+      var gate = false
+      var speed = 1.0f
+      var codec: MediaCodec? = null
+      var track: AudioTrack? = null
+      var configToApply: ByteArray? = null
+      var configGeneration = 0
+      var dropBefore = -1L
+      synchronized(lock) {
+        if (audioSkipFlushRequested) {
+          audioSkipFlushRequested = false
+          flush = true
+        }
+        gate = renderEnabled
+        speed = speedRequested
+        codec = audioDecoder
+        track = audioTrack
+        if (!audioConfigured && audioConfig != null) {
+          configToApply = audioConfig
+          configGeneration = audioConfigGeneration
+        }
+        dropBefore = dropAudioBeforePtsUs
+      }
+      if (flush) {
+        flushAudioPipeline()
+        if (pendingInput != null && dropBefore > 0L && pendingInput!!.ptsUs < dropBefore) pendingInput = null
+        synchronized(lock) {
+          codec = audioDecoder
+          track = audioTrack
+        }
+      }
+      if (configToApply != null && nowMs - lastConfigAttemptMs >= 500L) {
+        lastConfigAttemptMs = nowMs
+        if (configureAudio(configToApply, configGeneration)) {
+          synchronized(lock) {
+            codec = audioDecoder
+            track = audioTrack
+          }
+        }
+      }
+      if (track != null) syncAudioPlayback(track, gate, speed)
+      if (codec == null || track == null || !gate) {
+        waitLock(5L)
+        continue
+      }
+      var didWork = false
+      if (synchronized(lock) { audioPendingPcm != null }) {
+        val drained = writeAudioPending(track)
+        didWork = true
+        if (!drained) {
+          waitLock(3L)
+          continue
+        }
+      }
+      if (pendingInput == null) pendingInput = synchronized(lock) { takeAudioPacketLocked() }
+      val packetForInput = pendingInput
+      if (packetForInput != null) {
+        val inputIndex = runCatching { codec.dequeueInputBuffer(0L) }.getOrDefault(-1)
+        if (inputIndex >= 0) {
+          val input = runCatching { codec.getInputBuffer(inputIndex) }.getOrNull()
+          if (input != null && input.capacity() >= packetForInput.data.size) {
+            input.clear()
+            input.put(packetForInput.data)
+            val queued = runCatching {
+              codec.queueInputBuffer(inputIndex, 0, packetForInput.data.size, packetForInput.ptsUs, 0)
+              true
+            }.getOrDefault(false)
+            if (queued) pendingInput = null
+          } else {
+            runCatching { codec.queueInputBuffer(inputIndex, 0, 0, packetForInput.ptsUs, 0) }
+            pendingInput = null
+          }
+          didWork = true
+        }
+      }
+      var processed = 0
+      while (processed < 8) {
+        val outIndex = runCatching { codec.dequeueOutputBuffer(info, 0L) }
+          .getOrDefault(MediaCodec.INFO_TRY_AGAIN_LATER)
+        if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) break
+        if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) continue
+        if (outIndex < 0) continue
+        processed += 1
+        didWork = true
+        val buffer = runCatching { codec.getOutputBuffer(outIndex) }.getOrNull()
+        if (buffer != null && info.size > 0) {
+          buffer.position(info.offset)
+          buffer.limit(info.offset + info.size)
+          val pcm = ByteArray(info.size)
+          buffer.get(pcm)
+          synchronized(lock) { queueAudioChunkLocked(pcm, info.presentationTimeUs) }
+        }
+        runCatching { codec.releaseOutputBuffer(outIndex, false) }
+        if (synchronized(lock) { audioPendingPcm != null }) break
+      }
+      if (synchronized(lock) { audioPendingPcm != null }) {
+        val drained = writeAudioPending(track)
+        if (!drained) waitLock(3L)
+        didWork = true
+      }
+      if (!didWork) waitLock(3L)
+    }
+  }
+
+  private fun takeAudioPacketLocked(): PxlPacket? {
+    while (audioQueue.isNotEmpty()) {
+      val p = audioQueue.first()
+      if (dropAudioBeforePtsUs > 0L && p.ptsUs < dropAudioBeforePtsUs) {
+        audioQueue.removeFirst()
+        continue
+      }
+      return audioQueue.removeFirst()
+    }
+    return null
+  }
+
+  private fun queueAudioChunkLocked(pcm: ByteArray, rawPtsUs: Long) {
+    if (pcm.size < 2) return
+    val chunkPts = if (rawPtsUs > 0L) {
+      rawPtsUs
+    } else {
+      val last = audioAnchors.lastOrNull()
+      if (last != null) {
+        last.ptsUs + ((audioFramesWritten - last.startFrame) * 1_000_000L / AUDIO_RATE)
+      } else {
+        0L
+      }
+    }
+    if (dropAudioBeforePtsUs > 0L && chunkPts < dropAudioBeforePtsUs) return
+    if (audioPendingPcm != null) return
+    audioPendingPcm = pcm
+    audioPendingOffset = 0
+    audioPendingPtsUs = chunkPts
+    audioAnchors.addLast(AudioAnchor(audioFramesWritten, chunkPts))
+    while (audioAnchors.size > 128) audioAnchors.removeFirst()
+  }
+
+  private fun writeAudioPending(track: AudioTrack): Boolean {
+    var pcm: ByteArray? = null
+    var offset = 0
+    synchronized(lock) {
+      pcm = audioPendingPcm
+      offset = audioPendingOffset
+    }
+    val chunk = pcm ?: return true
+    val remaining = chunk.size - offset
+    if (remaining <= 0) {
+      synchronized(lock) {
+        audioPendingPcm = null
+        audioPendingOffset = 0
+      }
+      return true
+    }
+    val written = runCatching {
+      track.write(chunk, offset, remaining, AudioTrack.WRITE_NON_BLOCKING)
+    }.getOrDefault(-1)
+    if (written < 0) {
+      synchronized(lock) {
+        audioPendingPcm = null
+        audioPendingOffset = 0
+      }
+      Log.w(LOG_TAG, "audio_track_write_error code=$written")
+      return true
+    }
+    if (written == 0) return false
+    synchronized(lock) {
+      audioFramesWritten += written / 2
+      val newOffset = offset + written
+      if (newOffset >= chunk.size) {
+        audioPendingPcm = null
+        audioPendingOffset = 0
+        audioChunks += 1
+      } else {
+        audioPendingOffset = newOffset
+      }
+    }
+    return synchronized(lock) { audioPendingPcm == null }
+  }
+
+  private fun configureAudio(config: ByteArray, generation: Int): Boolean {
+    var existingTrack: AudioTrack? = null
+    var existingDecoder: MediaCodec? = null
+    synchronized(lock) {
+      existingTrack = audioTrack
+      existingDecoder = audioDecoder
+    }
+    var codec = existingDecoder
+    if (codec == null) {
+      val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, AUDIO_RATE, AUDIO_CHANNELS).apply {
+        setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+        setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16_384)
+        setByteBuffer("csd-0", ByteBuffer.wrap(config))
+      }
+      val created = runCatching { MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC) }.getOrNull() ?: return false
+      val configured = runCatching {
+        created.configure(format, null, null, 0)
+        created.start()
+        true
+      }.getOrDefault(false)
+      if (!configured) {
+        runCatching { created.release() }
+        return false
+      }
+      codec = created
+    }
+    var track = existingTrack
+    if (track == null) {
+      val minBuffer = AudioTrack.getMinBufferSize(
+        AUDIO_RATE,
+        AudioFormat.CHANNEL_OUT_MONO,
+        AudioFormat.ENCODING_PCM_16BIT,
+      )
+      val requestedBuffer = maxOf(minBuffer * 2, 8_192)
+      val builder = AudioTrack.Builder()
         .setAudioAttributes(
           AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -408,70 +1158,117 @@ private class Pxl1Player {
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
             .build(),
         )
-        .setBufferSizeInBytes(maxOf(minBuffer * 2, 16_384))
+        .setBufferSizeInBytes(requestedBuffer)
         .setTransferMode(AudioTrack.MODE_STREAM)
-        .build()
-    }.getOrNull()
-    if (track != null) runCatching { track.play() }
-    audioDecoder = codec
-    audioTrack = track
-    audioConfigured = true
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+      }
+      track = runCatching { builder.build() }.getOrNull()
+      if (track == null) {
+        if (existingDecoder == null) {
+          codec?.let { runCatching { it.stop() }; runCatching { it.release() } }
+        }
+        return false
+      }
+      Log.i(LOG_TAG, "audio_track_created buffer=$requestedBuffer low_latency=1")
+    }
+    synchronized(lock) {
+      audioDecoder = codec
+      audioTrack = track
+      audioConfigured = true
+      audioFramesWritten = 0L
+      audioHeadBase = 0L
+      audioAnchors.clear()
+      audioPendingPcm = null
+      audioPendingOffset = 0
+      audioSpeedInitialized = false
+      appliedAudioSpeed = 1.0f
+      Log.i(LOG_TAG, "audio_decoder_created generation=$generation")
+    }
     return true
   }
 
-  private fun audioLoop() {
-    val info = MediaCodec.BufferInfo()
-    while (!stopped.get()) {
-      var decoder: MediaCodec? = null
-      var packet: PxlPacket? = null
+  private fun syncAudioPlayback(track: AudioTrack, gate: Boolean, desiredSpeed: Float) {
+    val videoHasStarted = synchronized(lock) { !videoPacketsSeen || lastRenderedPtsUs > 0L }
+    if (!gate || !videoHasStarted) {
+      if (runCatching { track.playState }.getOrDefault(AudioTrack.PLAYSTATE_STOPPED) == AudioTrack.PLAYSTATE_PLAYING) {
+        runCatching { track.pause() }
+      }
+      return
+    }
+    if (!audioSpeedInitialized || desiredSpeed != appliedAudioSpeed) {
+      val applied = runCatching {
+        track.setPlaybackParams(PlaybackParams().setSpeed(desiredSpeed).setPitch(1.0f))
+        true
+      }.getOrDefault(false)
+      audioSpeedInitialized = true
+      appliedAudioSpeed = desiredSpeed
+      if (applied) {
+        Log.i(LOG_TAG, "audio_speed speed=$desiredSpeed pitch=1.0")
+      } else {
+        Log.w(LOG_TAG, "audio_speed_failed speed=$desiredSpeed")
+      }
+    }
+    if (runCatching { track.playState }.getOrDefault(AudioTrack.PLAYSTATE_STOPPED) != AudioTrack.PLAYSTATE_PLAYING) {
+      runCatching { track.play() }
+    }
+  }
+
+  private fun flushAudioPipeline() {
+    var track: AudioTrack? = null
+    var codec: MediaCodec? = null
+    synchronized(lock) {
+      audioPendingPcm = null
+      audioPendingOffset = 0
+      audioFramesWritten = 0L
+      audioAnchors.clear()
+      audioHeadBase = 0L
+      track = audioTrack
+      codec = audioDecoder
+    }
+    if (track != null) {
+      val activeTrack = track!!
+      runCatching { activeTrack.pause() }
+      runCatching { activeTrack.flush() }
+      // Some devices reset playbackHeadPosition on flush while others keep advancing; sample after flush so the
+      // baseline is valid either way.
+      val head = runCatching { activeTrack.playbackHeadPosition }.getOrDefault(0).toLong() and 0xFFFFFFFFL
       synchronized(lock) {
-        if (!audioConfigured) {
-          if (!configureAudioLocked()) {
-            runCatching { lock.wait(10L) }
-            return@synchronized
-          }
-        }
-        decoder = audioDecoder
-        packet = if (audioQueue.isNotEmpty()) audioQueue.removeFirst() else null
+        audioHeadBase = head
+        if (renderEnabled && !stopped.get()) runCatching { activeTrack.play() }
       }
-      val codec = decoder ?: continue
-      if (packet != null) {
-        val inputIndex = runCatching { codec.dequeueInputBuffer(5_000L) }.getOrDefault(-1)
-        if (inputIndex >= 0) {
-          val input = runCatching { codec.getInputBuffer(inputIndex) }.getOrNull()
-          if (input != null) {
-            input.clear()
-            input.put(packet!!.data)
-            runCatching { codec.queueInputBuffer(inputIndex, 0, packet!!.data.size, packet!!.ptsUs, 0) }
-          } else {
-            runCatching { codec.queueInputBuffer(inputIndex, 0, 0, packet!!.ptsUs, 0) }
-          }
-        }
-      }
-      while (!stopped.get()) {
-        val outIndex = runCatching { codec.dequeueOutputBuffer(info, 0L) }.getOrDefault(MediaCodec.INFO_TRY_AGAIN_LATER)
-        if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) break
-        if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED || outIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) continue
-        if (outIndex < 0) continue
-        val buffer = runCatching { codec.getOutputBuffer(outIndex) }.getOrNull()
-        val track = audioTrack
-        if (buffer != null && track != null && info.size > 0) {
-          buffer.position(info.offset)
-          buffer.limit(info.offset + info.size)
-          val pcm = ByteArray(info.size)
-          buffer.get(pcm)
-          runCatching { track.write(pcm, 0, pcm.size) }
-        }
-        runCatching { codec.releaseOutputBuffer(outIndex, false) }
-      }
-      if (packet == null) {
+    }
+    if (codec != null) {
+      val activeCodec = codec!!
+      val ok = runCatching {
+        activeCodec.flush()
+        activeCodec.start()
+        true
+      }.getOrDefault(false)
+      if (!ok) {
         synchronized(lock) {
-          if (audioQueue.isEmpty() && !stopped.get()) {
-            runCatching { lock.wait(5L) }
-          }
+          runCatching { audioDecoder?.stop() }
+          runCatching { audioDecoder?.release() }
+          audioDecoder = null
+          audioConfigured = false
         }
       }
     }
+  }
+
+  private fun waitLock(ms: Long) {
+    synchronized(lock) {
+      if (!stopped.get()) runCatching { lock.wait(ms.coerceAtLeast(1L)) }
+    }
+  }
+
+  private companion object {
+    // Small playout margin so the next segment arrives before the current one finishes, absorbing normal upload jitter
+    // without waiting for a full extra segment.
+    const val PLAYOUT_LEAD_MS = 150L
+    const val RENDER_NOW = 1
+    const val RENDER_WAIT = 0
+    const val RENDER_DROP_LATE = 2
   }
 }
 
@@ -486,7 +1283,7 @@ actual fun PopopxLivePlaybackSurface(
     onDispose { player.release() }
   }
   LaunchedEffect(segmentKey, segment) {
-    player.feed(segment)
+    withContext(Dispatchers.Default) { player.feed(segment) }
   }
   AndroidView(
     factory = { context ->

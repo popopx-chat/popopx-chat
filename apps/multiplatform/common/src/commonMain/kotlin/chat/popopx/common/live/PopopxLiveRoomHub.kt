@@ -31,6 +31,8 @@ import chat.popopx.common.platform.Log
 import chat.popopx.common.platform.appPlatform
 import chat.popopx.common.tips.PopopxComputeTipDeviceStatus
 import chat.popopx.common.tips.popopxComputeTipDeviceStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +41,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 data class PopopxLiveRoomSnapshot(
   val config: PopopxLiveSessionConfig,
@@ -162,6 +166,7 @@ class PopopxLiveRoomHub(
     var lastAnnounceMs: Long = 0L
     var lastHintSignature: String = ""
     var lastHintsSentAtMs: Long = 0L
+    val lastSentHintByTrack = HashMap<String, String>()
     var nextSegmentSeq: Int = 0
     var p2pSharingEnabled: Boolean = true
     var p2pBackoffUntilMs: Long = 0L
@@ -189,6 +194,7 @@ class PopopxLiveRoomHub(
     val remoteTips = LinkedHashMap<String, PopopxLiveActionTipPayload>()
     val seenLikeEvents = HashSet<String>()
     val plaintextCache = LinkedHashMap<Int, ByteArray>()
+    val stagePlaintextCache = LinkedHashMap<String, ByteArray>()
     val segmentPool = PopopxLiveSegmentPool(maxEntries = MAIN_TRACK_POOL_ENTRIES, maxBytes = MAIN_TRACK_POOL_MAX_BYTES)
     val peerAdverts = LinkedHashMap<String, PopopxLivePeerAdvert>()
     val seedQuota = PopopxSeedQuotaController()
@@ -227,7 +233,12 @@ class PopopxLiveRoomHub(
   private val stageSpeechSentAt = HashMap<String, Long>()
   private val stageSpeechActive = HashMap<String, Boolean>()
   private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  // Legacy signed-index transports still require upload ordering; deterministic lanes use the concurrent pipeline.
   private val segmentUploadChains = HashMap<String, Job>()
+  private val uploadJobs = HashMap<String, MutableSet<Job>>()
+  private val uploadSemaphore = Semaphore(MAX_CONCURRENT_UPLOADS)
+  private val hintFlushJobs = HashMap<String, Job>()
+  private val inFlightOpens = HashMap<String, CompletableDeferred<PopopxSegmentOpenResult>>()
 
   private fun previousUploadFor(sessionId: String): Job? = synchronized(this) {
     segmentUploadChains[sessionId]
@@ -240,6 +251,46 @@ class PopopxLiveRoomHub(
         val inactive = segmentUploadChains.entries.filter { !it.value.isActive }.map { it.key }
         inactive.forEach { segmentUploadChains.remove(it) }
       }
+    }
+  }
+
+  private fun trackUpload(sessionId: String, job: Job) {
+    synchronized(this) {
+      uploadJobs.getOrPut(sessionId) { LinkedHashSet() }.add(job)
+      if (uploadJobs.size > 16) {
+        uploadJobs.entries.removeIf { entry -> entry.value.none { it.isActive } }
+      }
+    }
+    job.invokeOnCompletion {
+      synchronized(this) {
+        uploadJobs[sessionId]?.let { jobs ->
+          jobs.remove(job)
+          if (jobs.isEmpty()) uploadJobs.remove(sessionId)
+        }
+      }
+    }
+  }
+
+  private fun cancelSessionJobsLocked(sessionId: String) {
+    uploadJobs.remove(sessionId)?.forEach { it.cancel() }
+    hintFlushJobs.remove(sessionId)?.cancel()
+    segmentUploadChains.remove(sessionId)?.cancel()
+    inFlightOpens.keys.removeIf { it.contains("|$sessionId|") }
+  }
+
+  private fun scheduleHintFlushLocked(sessionId: String) {
+    if (transport == null) return
+    if (hintFlushJobs[sessionId]?.isActive == true) return
+    val job = ioScope.launch {
+      delay(HINT_PUSH_DEBOUNCE_MS)
+      synchronized(this@PopopxLiveRoomHub) {
+        val room = rooms[sessionId]?.takeIf { it.active } ?: return@synchronized
+        sendLocatorHints(room, nowMs(), force = false)
+      }
+    }
+    hintFlushJobs[sessionId] = job
+    job.invokeOnCompletion {
+      synchronized(this) { if (hintFlushJobs[sessionId] === job) hintFlushJobs.remove(sessionId) }
     }
   }
 
@@ -330,6 +381,7 @@ class PopopxLiveRoomHub(
       room.endedAtMs = endAtMs
       room.online.clear()
       viewers.entries.removeIf { it.key.startsWith("$sessionId|") }
+      cancelSessionJobsLocked(sessionId)
       publishState(room)
       if (transport != null) {
         val payload = PopopxLiveTransportWire.sealEnd(room.contentKey, sessionId, endAtMs)
@@ -348,6 +400,7 @@ class PopopxLiveRoomHub(
     remote.active = false
     remote.endedAtMs = endAtMs
     remote.online.clear()
+    cancelSessionJobsLocked(sessionId)
     publishRemoteState(remote, endAtMs)
     return remote.state.value
   }
@@ -507,12 +560,16 @@ class PopopxLiveRoomHub(
       }
       val expired = room.cues.expireOverdue(nowMs)
       if (expired.isNotEmpty()) publishState(room)
-      if (transport != null && room.active && nowMs - room.lastHeartbeatMs >= HEARTBEAT_INTERVAL_MS) {
-        room.lastHeartbeatMs = nowMs
-        if (nowMs - room.lastAnnounceMs >= ANNOUNCE_INTERVAL_MS) {
-          sendAnnouncement(room, nowMs)
+      if (transport != null && room.active) {
+        if (nowMs - room.lastHeartbeatMs >= HEARTBEAT_INTERVAL_MS) {
+          room.lastHeartbeatMs = nowMs
+          if (nowMs - room.lastAnnounceMs >= ANNOUNCE_INTERVAL_MS) {
+            sendAnnouncement(room, nowMs)
+          }
+          sendStateSync(room, nowMs)
         }
-        sendStateSync(room, nowMs)
+        // Newly uploaded deterministic locators are flushed promptly by the debounce job; tick also retries
+        // missed rebroadcasts and covers hosts whose UI loop runs without uploads.
         sendLocatorHints(room, nowMs)
       }
       val refreshed = snapshot(room, nowMs)
@@ -711,43 +768,52 @@ class PopopxLiveRoomHub(
         PopopxLiveSegmentClock.latestSeq(room.epochStartMs, timestampMs)
       } else 0
       val seq = maxOf(room.nextSegmentSeq, clockSeq)
-      val envelope = PopopxLiveSegmentCrypto.seal(room.segmentRootKey, room.liveId, seq, plaintext) ?: return null
       val address = PopopxLiveSegmentCrypto.deriveSegmentAddress(room.segmentRootKey, room.liveId, seq) ?: return null
-      room.segmentPool.put(seq, envelope)
+      val rootKey = room.segmentRootKey
+      val liveId = room.liveId
       room.nextSegmentSeq = seq + 1
-      val previous = previousUploadFor(sessionId)
       val job = ioScope.launch {
-        previous?.join()
-        if (!isHostSessionActive(sessionId)) return@launch
-        val stale = synchronized(this@PopopxLiveRoomHub) {
-          val room = rooms[sessionId]
-          room == null || !room.active || (room.nextSegmentSeq - 1) - seq > 2
-        }
-        if (stale) {
-          Log.i("POPOPX_LIVE", "segment_upload_skipped session=$sessionId seq=$seq reason=stale")
-          return@launch
-        }
-        val locator = try {
-          deterministicTransport.uploadSegmentAt(address, envelope)
-        } catch (e: Throwable) {
-          Log.w("POPOPX_LIVE", "segment_upload_error session=$sessionId seq=$seq reason=${e::class.simpleName}")
-          null
-        }
-        if (locator == null) {
-          Log.w("POPOPX_LIVE", "segment_upload_failed session=$sessionId seq=$seq")
-          return@launch
-        }
-        Log.i("POPOPX_LIVE", "segment_uploaded session=$sessionId seq=$seq bytes=${envelope.size} deterministic=1")
-        synchronized(this@PopopxLiveRoomHub) {
-          rooms[sessionId]?.let { room ->
-            if (locator != address && locator.isNotBlank()) {
-              addLocatorHintLocked(room, address, locator, nowMs(), "main")
+        uploadSemaphore.withPermit {
+          if (!isHostSessionActive(sessionId)) return@withPermit
+          val stale = synchronized(this@PopopxLiveRoomHub) {
+            val room = rooms[sessionId]
+            room == null || !room.active || (room.nextSegmentSeq - 1) - seq > 2
+          }
+          if (stale) {
+            Log.i("POPOPX_LIVE", "segment_upload_skipped session=$sessionId seq=$seq reason=stale")
+            return@withPermit
+          }
+          val envelope = PopopxLiveSegmentCrypto.seal(rootKey, liveId, seq, plaintext) ?: run {
+            Log.w("POPOPX_LIVE", "segment_seal_failed session=$sessionId seq=$seq")
+            return@withPermit
+          }
+          synchronized(this@PopopxLiveRoomHub) {
+            rooms[sessionId]?.takeIf { it.active }?.segmentPool?.put(seq, envelope)
+          }
+          val locator = try {
+            deterministicTransport.uploadSegmentAt(address, envelope)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Throwable) {
+            Log.w("POPOPX_LIVE", "segment_upload_error session=$sessionId seq=$seq reason=${e::class.simpleName}")
+            null
+          }
+          if (locator == null) {
+            Log.w("POPOPX_LIVE", "segment_upload_failed session=$sessionId seq=$seq")
+            return@withPermit
+          }
+          Log.i("POPOPX_LIVE", "segment_uploaded session=$sessionId seq=$seq bytes=${envelope.size} deterministic=1")
+          synchronized(this@PopopxLiveRoomHub) {
+            rooms[sessionId]?.let { room ->
+              if (locator != address && locator.isNotBlank()) {
+                addLocatorHintLocked(room, address, locator, nowMs(), "main")
+              }
+              if (room.active) publishState(room)
             }
-            publishState(room)
           }
         }
       }
-      rememberUpload(sessionId, job)
+      trackUpload(sessionId, job)
       return null
     }
     val sealed = room.publisher.seal(plaintext, timestampMs)
@@ -810,13 +876,57 @@ class PopopxLiveRoomHub(
     return PopopxSegmentOpenResult.Refused("download required")
   }
 
-  /** Suspend variant used by the viewer UI: P2P peers first (400 ms), then deterministic XFTP / legacy index fallback. */
+  /**
+   * Suspend variant used by the viewer UI: P2P peers first, then deterministic XFTP / legacy index fallback.
+   * [lowLatencyXftp] is used by the background prefetch pipeline: when the deterministic locator hint is already
+   * known it downloads XFTP directly instead of blocking on a slow SMP P2P round trip.
+   */
   suspend fun openViewerSegmentSuspend(
     sessionId: String,
     viewerId: String,
     segmentIndex: Int,
+    lowLatencyXftp: Boolean = false,
   ): PopopxSegmentOpenResult {
     if (segmentIndex < 0) return PopopxSegmentOpenResult.Refused("segment unknown")
+    val key = "main|$sessionId|$viewerId|$segmentIndex"
+    var existing: CompletableDeferred<PopopxSegmentOpenResult>? = null
+    var owned: CompletableDeferred<PopopxSegmentOpenResult>? = null
+    synchronized(this) {
+      val current = inFlightOpens[key]
+      if (current != null && !current.isCompleted) {
+        existing = current
+      } else {
+        val created = CompletableDeferred<PopopxSegmentOpenResult>()
+        inFlightOpens[key] = created
+        owned = created
+      }
+    }
+    existing?.let { return it.await() }
+    val deferred = owned ?: return PopopxSegmentOpenResult.Refused("open cancelled")
+    try {
+      val result = openViewerSegmentSuspendInternal(sessionId, viewerId, segmentIndex, lowLatencyXftp)
+      deferred.complete(result)
+      return result
+    } catch (e: CancellationException) {
+      deferred.complete(PopopxSegmentOpenResult.Refused("open cancelled"))
+      throw e
+    } catch (e: Throwable) {
+      val refused = PopopxSegmentOpenResult.Refused("open error")
+      deferred.complete(refused)
+      return refused
+    } finally {
+      synchronized(this) {
+        if (inFlightOpens[key] === deferred) inFlightOpens.remove(key)
+      }
+    }
+  }
+
+  private suspend fun openViewerSegmentSuspendInternal(
+    sessionId: String,
+    viewerId: String,
+    segmentIndex: Int,
+    lowLatencyXftp: Boolean,
+  ): PopopxSegmentOpenResult {
     var refusal: String? = null
     var info: Triple<PopopxSegmentIndex, ByteArray, ByteArray>? = null
     var deterministicInfo: Pair<String, ByteArray>? = null
@@ -901,8 +1011,10 @@ class PopopxLiveRoomHub(
           )
         }
       }
+      val activeDeterministic = transport as? PopopxDeterministicSegmentTransport
+      val locatorReady = lowLatencyXftp && activeDeterministic?.hasSegmentAt(address) == true
       var fetched: ByteArray? = pooled
-      if (fetched == null && peerTransport != null && peers.isNotEmpty() && p2pAllowed && p2pBudgetOk) {
+      if (fetched == null && !locatorReady && peerTransport != null && peers.isNotEmpty() && p2pAllowed && p2pBudgetOk) {
         val activePeerTransport = peerTransport
         fetched = PopopxLiveP2PFetch.fetchFirstValid(
           peerTransport = activePeerTransport,
@@ -910,6 +1022,7 @@ class PopopxLiveRoomHub(
           sessionId = sessionId,
           seq = segmentIndex,
           address = address,
+          timeoutMs = if (lowLatencyXftp) LOW_LATENCY_PEER_TIMEOUT_MS else PopopxLiveP2PFetch.PEER_TIMEOUT_MS,
           validate = { candidate -> PopopxLiveSegmentCrypto.verifyIntegrity(root, liveId, segmentIndex, candidate) },
         )
         fromPeer = fetched != null
@@ -928,10 +1041,12 @@ class PopopxLiveRoomHub(
       val resolvedEnvelope: ByteArray = if (fetched != null) {
         fetched
       } else {
-        val deterministicTransport = transport as? PopopxDeterministicSegmentTransport
+        val deterministicTransport = activeDeterministic
           ?: return PopopxSegmentOpenResult.Refused("transport unavailable")
         val downloaded = try {
           deterministicTransport.downloadSegmentAt(address)
+        } catch (e: CancellationException) {
+          throw e
         } catch (e: Throwable) {
           null
         } ?: return PopopxSegmentOpenResult.Refused("missing object")
@@ -1968,68 +2083,70 @@ class PopopxLiveRoomHub(
 
   private fun scheduleStageUpload(pending: PendingStageUpload) {
     val activeTransport = transport as? PopopxDeterministicSegmentTransport ?: return
-    val previous = previousUploadFor(pending.sessionId)
     val job = ioScope.launch {
-      previous?.join()
-      if (!isUploadSessionActive(pending.sessionId, pending.hostSession)) return@launch
-      val stale = synchronized(this@PopopxLiveRoomHub) {
-        if (pending.hostSession) {
-          val room = rooms[pending.sessionId]
-          val latest = (room?.stageNextSeq?.get(pending.speakerId) ?: 0) - 1
-          room == null || !room.active || latest - pending.seq > 2
-        } else {
-          val remote = remoteRooms[pending.sessionId]
-          val latest = (remote?.stageNextSeq?.get(pending.speakerId) ?: 0) - 1
-          remote == null || !remote.active || latest - pending.seq > 2
-        }
-      }
-      if (stale) {
-        Log.i(
-          "POPOPX_LIVE",
-          "stage_track_upload_skipped session=${pending.sessionId} speaker=${pending.speakerId} seq=${pending.seq} reason=stale",
-        )
-        return@launch
-      }
-      val locator = try {
-        activeTransport.uploadSegmentAt(pending.address, pending.envelope)
-      } catch (e: Throwable) {
-        Log.w("POPOPX_LIVE", "stage_track_upload_error session=${pending.sessionId} seq=${pending.seq} reason=${e::class.simpleName}")
-        null
-      }
-      if (locator == null) {
-        Log.w("POPOPX_LIVE", "stage_track_upload_failed session=${pending.sessionId} seq=${pending.seq}")
-        return@launch
-      }
-      Log.i("POPOPX_LIVE", "stage_track_uploaded session=${pending.sessionId} speaker=${pending.speakerId} seq=${pending.seq} bytes=${pending.envelope.size}")
-      if (!isUploadSessionActive(pending.sessionId, pending.hostSession)) return@launch
-      synchronized(this@PopopxLiveRoomHub) {
-        if (pending.hostSession) {
-          val room = rooms[pending.sessionId] ?: return@synchronized
-          if (locator != pending.address && locator.isNotBlank()) {
-            addLocatorHintLocked(room, pending.address, locator, nowMs(), "stage:${pending.speakerId}")
+      uploadSemaphore.withPermit {
+        if (!isUploadSessionActive(pending.sessionId, pending.hostSession)) return@withPermit
+        val stale = synchronized(this@PopopxLiveRoomHub) {
+          if (pending.hostSession) {
+            val room = rooms[pending.sessionId]
+            val latest = (room?.stageNextSeq?.get(pending.speakerId) ?: 0) - 1
+            room == null || !room.active || latest - pending.seq > 2
+          } else {
+            val remote = remoteRooms[pending.sessionId]
+            val latest = (remote?.stageNextSeq?.get(pending.speakerId) ?: 0) - 1
+            remote == null || !remote.active || latest - pending.seq > 2
           }
-          publishState(room)
-        } else {
-          val remote = remoteRooms[pending.sessionId] ?: return@synchronized
-          publishRemoteState(remote, nowMs())
-          if (locator.isNotBlank()) {
-            sendStageActionFrame(
-              remote,
-              PopopxStageAction(
-                action = "locator",
-                actorId = pending.speakerId,
-                targetId = pending.speakerId,
-                atMs = nowMs(),
-                address = pending.address,
-                locator = locator,
-              ),
-              nowMs(),
-            )
+        }
+        if (stale) {
+          Log.i(
+            "POPOPX_LIVE",
+            "stage_track_upload_skipped session=${pending.sessionId} speaker=${pending.speakerId} seq=${pending.seq} reason=stale",
+          )
+          return@withPermit
+        }
+        val locator = try {
+          activeTransport.uploadSegmentAt(pending.address, pending.envelope)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          Log.w("POPOPX_LIVE", "stage_track_upload_error session=${pending.sessionId} seq=${pending.seq} reason=${e::class.simpleName}")
+          null
+        }
+        if (locator == null) {
+          Log.w("POPOPX_LIVE", "stage_track_upload_failed session=${pending.sessionId} seq=${pending.seq}")
+          return@withPermit
+        }
+        Log.i("POPOPX_LIVE", "stage_track_uploaded session=${pending.sessionId} speaker=${pending.speakerId} seq=${pending.seq} bytes=${pending.envelope.size}")
+        if (!isUploadSessionActive(pending.sessionId, pending.hostSession)) return@withPermit
+        synchronized(this@PopopxLiveRoomHub) {
+          if (pending.hostSession) {
+            val room = rooms[pending.sessionId] ?: return@synchronized
+            if (locator != pending.address && locator.isNotBlank()) {
+              addLocatorHintLocked(room, pending.address, locator, nowMs(), "stage:${pending.speakerId}")
+            }
+            if (room.active) publishState(room)
+          } else {
+            val remote = remoteRooms[pending.sessionId] ?: return@synchronized
+            if (remote.active) publishRemoteState(remote, nowMs())
+            if (locator.isNotBlank() && remote.active) {
+              sendStageActionFrame(
+                remote,
+                PopopxStageAction(
+                  action = "locator",
+                  actorId = pending.speakerId,
+                  targetId = pending.speakerId,
+                  atMs = nowMs(),
+                  address = pending.address,
+                  locator = locator,
+                ),
+                nowMs(),
+              )
+            }
           }
         }
       }
     }
-    rememberUpload(pending.sessionId, job)
+    trackUpload(pending.sessionId, job)
   }
 
   private fun addLocatorHintLocked(room: HostRoom, address: String, locator: String, atMs: Long, trackId: String = "") {
@@ -2037,6 +2154,7 @@ class PopopxLiveRoomHub(
     if (room.locatorHints.any { it.address == address && it.locator == locator }) return
     room.locatorHints.addLast(PopopxDeterministicLocatorHint(address, locator, atMs, trackId))
     while (room.locatorHints.size > MAX_LOCATOR_HINTS) room.locatorHints.removeFirst()
+    scheduleHintFlushLocked(room.config.sessionId)
   }
 
   suspend fun openStageSpeakerSegmentSuspend(
@@ -2044,8 +2162,49 @@ class PopopxLiveRoomHub(
     viewerId: String,
     speakerId: String,
     seq: Int,
+    lowLatencyXftp: Boolean = false,
   ): PopopxSegmentOpenResult {
     if (speakerId.isBlank() || seq < 0) return PopopxSegmentOpenResult.Refused("speaker unknown")
+    val key = "stage|$sessionId|$viewerId|$speakerId|$seq"
+    var existing: CompletableDeferred<PopopxSegmentOpenResult>? = null
+    var owned: CompletableDeferred<PopopxSegmentOpenResult>? = null
+    synchronized(this) {
+      val current = inFlightOpens[key]
+      if (current != null && !current.isCompleted) {
+        existing = current
+      } else {
+        val created = CompletableDeferred<PopopxSegmentOpenResult>()
+        inFlightOpens[key] = created
+        owned = created
+      }
+    }
+    existing?.let { return it.await() }
+    val deferred = owned ?: return PopopxSegmentOpenResult.Refused("open cancelled")
+    try {
+      val result = openStageSpeakerSegmentSuspendInternal(sessionId, viewerId, speakerId, seq, lowLatencyXftp)
+      deferred.complete(result)
+      return result
+    } catch (e: CancellationException) {
+      deferred.complete(PopopxSegmentOpenResult.Refused("open cancelled"))
+      throw e
+    } catch (e: Throwable) {
+      val refused = PopopxSegmentOpenResult.Refused("open error")
+      deferred.complete(refused)
+      return refused
+    } finally {
+      synchronized(this) {
+        if (inFlightOpens[key] === deferred) inFlightOpens.remove(key)
+      }
+    }
+  }
+
+  private suspend fun openStageSpeakerSegmentSuspendInternal(
+    sessionId: String,
+    viewerId: String,
+    speakerId: String,
+    seq: Int,
+    lowLatencyXftp: Boolean,
+  ): PopopxSegmentOpenResult {
     var refusal: String? = null
     var root: ByteArray? = null
     var address: String? = null
@@ -2055,6 +2214,7 @@ class PopopxLiveRoomHub(
     var p2pAllowed = true
     var stageProfile: PopopxStageMediaProfile? = null
     var localOpened: ByteArray? = null
+    var cachedPlaintext: ByteArray? = null
     val selfPeerId = localPeerId.ifBlank { viewerId }
     synchronized(this) {
       rooms[sessionId]?.let { room ->
@@ -2111,6 +2271,10 @@ class PopopxLiveRoomHub(
           refusal = "speaker not on stage"
           return@synchronized
         }
+        remote.stagePlaintextCache["$speakerId|$seq"]?.let { plain ->
+          cachedPlaintext = plain
+          return@synchronized
+        }
         val roomRoot = remote.segmentRootKey
         if (roomRoot == null || roomRoot.size != 32) {
           refusal = "bad key"
@@ -2132,13 +2296,16 @@ class PopopxLiveRoomHub(
       }
     }
     localOpened?.let { return PopopxSegmentOpenResult.Opened(sessionId, seq, it) }
+    cachedPlaintext?.let { return PopopxSegmentOpenResult.Opened(sessionId, seq, it) }
     refusal?.let { return PopopxSegmentOpenResult.Refused(it) }
     val roomRoot = root ?: return PopopxSegmentOpenResult.Refused("bad key")
     val trackAddress = address ?: return PopopxSegmentOpenResult.Refused("bad key")
     val stageBudgetOk = stageProfile?.let { p2pCarrierBudgetCheck(it.videoBitrateBps, it.audioBitrateBps) } ?: false
+    val activeDeterministic = transport as? PopopxDeterministicSegmentTransport
+    val locatorReady = lowLatencyXftp && activeDeterministic?.hasSegmentAt(trackAddress) == true
     var fetched: ByteArray? = pooled
     var p2pAttempted = false
-    if (fetched == null && peerTransport != null && peers.isNotEmpty() && p2pAllowed && stageBudgetOk) {
+    if (fetched == null && !locatorReady && peerTransport != null && peers.isNotEmpty() && p2pAllowed && stageBudgetOk) {
       p2pAttempted = true
       val activePeerTransport = peerTransport
       fetched = PopopxLiveP2PFetch.fetchFirstValidStage(
@@ -2148,6 +2315,7 @@ class PopopxLiveRoomHub(
         speakerId = speakerId,
         seq = seq,
         address = trackAddress,
+        timeoutMs = if (lowLatencyXftp) LOW_LATENCY_PEER_TIMEOUT_MS else PopopxLiveP2PFetch.PEER_TIMEOUT_MS,
         validate = { candidate -> PopopxStageTrackCrypto.verifyIntegrity(roomRoot, sessionId, speakerId, seq, candidate) },
       )
     }
@@ -2182,10 +2350,12 @@ class PopopxLiveRoomHub(
     val resolvedEnvelope: ByteArray = if (fetched != null) {
       fetched
     } else {
-      val deterministicTransport = transport as? PopopxDeterministicSegmentTransport
+      val deterministicTransport = activeDeterministic
         ?: return PopopxSegmentOpenResult.Refused("transport unavailable")
       val downloaded = try {
         deterministicTransport.downloadSegmentAt(trackAddress)
+      } catch (e: CancellationException) {
+        throw e
       } catch (_: Throwable) {
         null
       } ?: return PopopxSegmentOpenResult.Refused("missing object")
@@ -2209,11 +2379,117 @@ class PopopxLiveRoomHub(
       } else {
         remoteRooms[sessionId]?.let { remote ->
           remote.stage.putTrackSegment(speakerId, seq, resolvedEnvelope)
+          remote.stagePlaintextCache["$speakerId|$seq"] = plaintext
+          while (remote.stagePlaintextCache.size > MAX_CACHED_STAGE_SEGMENTS) {
+            val oldest = remote.stagePlaintextCache.keys.firstOrNull() ?: break
+            remote.stagePlaintextCache.remove(oldest)
+          }
           publishRemoteState(remote, nowMs())
         }
       }
     }
     return PopopxSegmentOpenResult.Opened(sessionId, seq, plaintext)
+  }
+
+  /** Background prefetch APIs: decrypt ahead of the playback cursor and leave plaintext ready in the room cache. */
+  suspend fun prefetchViewerSegment(
+    sessionId: String,
+    viewerId: String,
+    seq: Int,
+  ): PopopxSegmentOpenResult = openViewerSegmentSuspend(sessionId, viewerId, seq, lowLatencyXftp = true)
+
+  suspend fun prefetchStageSpeakerSegment(
+    sessionId: String,
+    viewerId: String,
+    speakerId: String,
+    seq: Int,
+  ): PopopxSegmentOpenResult = openStageSpeakerSegmentSuspend(sessionId, viewerId, speakerId, seq, lowLatencyXftp = true)
+
+  @Synchronized
+  fun cachedViewerSegment(sessionId: String, viewerId: String, seq: Int): ByteArray? {
+    if (seq < 0) return null
+    val remote = remoteRooms[sessionId] ?: return null
+    if (!remote.active) return null
+    if (remote.config.paidEntrance) {
+      val entry = viewers["$sessionId|$viewerId"] ?: return null
+      entry.handle.gate.tick(nowMs())
+      if (!entry.handle.gate.canPlay) return null
+    }
+    return remote.plaintextCache[seq]
+  }
+
+  @Synchronized
+  fun cachedStageSpeakerSegment(sessionId: String, viewerId: String, speakerId: String, seq: Int): ByteArray? {
+    if (speakerId.isBlank() || seq < 0) return null
+    rooms[sessionId]?.let { room ->
+      if (!room.active || room.stage.seat(speakerId) == null) return null
+      val envelope = room.stage.getTrackSegment(speakerId, seq) ?: return null
+      return room.stage.openTrackSegment(speakerId, seq, envelope)
+    }
+    val remote = remoteRooms[sessionId] ?: return null
+    if (!remote.active) return null
+    if (remote.config.paidEntrance) {
+      val entry = viewers["$sessionId|$viewerId"] ?: return null
+      entry.handle.gate.tick(nowMs())
+      if (!entry.handle.gate.canPlay) return null
+    }
+    return remote.stagePlaintextCache["$speakerId|$seq"]
+  }
+
+  @Synchronized
+  fun readyCachedStageSpeakerSegmentSeq(
+    sessionId: String,
+    viewerId: String,
+    speakerId: String,
+    latest: Int,
+    minExclusive: Int,
+    lookback: Int = 16,
+  ): Int? {
+    if (speakerId.isBlank() || latest < 0) return null
+    val floor = maxOf(0, latest - lookback.coerceAtLeast(1) + 1, minExclusive + 1)
+    if (floor > latest) return null
+    rooms[sessionId]?.let { room ->
+      if (!room.active || room.stage.seat(speakerId) == null) return null
+      for (seq in latest downTo floor) {
+        if (room.stage.getTrackSegment(speakerId, seq) != null) return seq
+      }
+      return null
+    }
+    val remote = remoteRooms[sessionId] ?: return null
+    if (!remote.active) return null
+    if (remote.config.paidEntrance) {
+      val entry = viewers["$sessionId|$viewerId"] ?: return null
+      entry.handle.gate.tick(nowMs())
+      if (!entry.handle.gate.canPlay) return null
+    }
+    for (seq in latest downTo floor) {
+      if (remote.stagePlaintextCache.containsKey("$speakerId|$seq")) return seq
+    }
+    return null
+  }
+
+  @Synchronized
+  fun readyCachedSegmentSeq(
+    sessionId: String,
+    viewerId: String,
+    latest: Int,
+    minExclusive: Int,
+    lookback: Int = 16,
+  ): Int? {
+    if (latest < 0) return null
+    val floor = maxOf(0, latest - lookback.coerceAtLeast(1) + 1, minExclusive + 1)
+    if (floor > latest) return null
+    val remote = remoteRooms[sessionId] ?: return null
+    if (!remote.active) return null
+    if (remote.config.paidEntrance) {
+      val entry = viewers["$sessionId|$viewerId"] ?: return null
+      entry.handle.gate.tick(nowMs())
+      if (!entry.handle.gate.canPlay) return null
+    }
+    for (seq in latest downTo floor) {
+      if (remote.plaintextCache.containsKey(seq)) return seq
+    }
+    return null
   }
 
   @Synchronized
@@ -2474,17 +2750,27 @@ class PopopxLiveRoomHub(
     val ordered = ArrayList<PopopxDeterministicLocatorHint>(latest.size + previous.size)
     ordered.addAll(latest.values)
     ordered.addAll(previous.values)
+    val pendingNew = latest.values.filter { hint ->
+      val track = hint.trackId.ifBlank { "main" }
+      room.lastSentHintByTrack[track] != hint.address
+    }
+    val selection: List<PopopxDeterministicLocatorHint> = when {
+      force -> ordered
+      pendingNew.isNotEmpty() -> pendingNew
+      atMs - room.lastHintsSentAtMs >= HINT_REBROADCAST_MS -> ordered
+      else -> return
+    }
+    if (selection.isEmpty()) return
     val signature = ordered.joinToString("|") { "${it.trackId.ifBlank { "main" }}:${it.address}" }
-    if (!force && atMs - room.lastHintsSentAtMs < HINT_REBROADCAST_MS) return
     var sentAny = false
     var cursor = 0
     var batchIndex = 0
-    while (cursor < ordered.size && batchIndex < MAX_HINT_FRAMES_PER_HEARTBEAT) {
+    while (cursor < selection.size && batchIndex < MAX_HINT_FRAMES_PER_HEARTBEAT) {
       val batch = ArrayList<PopopxDeterministicLocatorHint>()
       var sealed: String? = null
       var nextCursor = cursor
-      while (nextCursor < ordered.size) {
-        val candidate = batch + ordered[nextCursor]
+      while (nextCursor < selection.size) {
+        val candidate = batch + selection[nextCursor]
         val payload = PopopxLiveTransportWire.sealHints(
           room.contentKey,
           room.config.sessionId,
@@ -2498,7 +2784,7 @@ class PopopxLiveRoomHub(
           sentAtMs = atMs,
         )
         if (PopopxLiveTransportWire.encodeFrame(frame).length > HINT_FRAME_CHAR_BUDGET) break
-        batch.add(ordered[nextCursor])
+        batch.add(selection[nextCursor])
         sealed = payload
         nextCursor += 1
       }
@@ -2517,6 +2803,12 @@ class PopopxLiveRoomHub(
         room.config.targetKind,
         room.config.targetId,
       )
+      for (hint in batch) {
+        val track = hint.trackId.ifBlank { "main" }
+        if (latest[track]?.address == hint.address) {
+          room.lastSentHintByTrack[track] = hint.address
+        }
+      }
       cursor = nextCursor
       batchIndex += 1
       sentAny = true
@@ -3126,11 +3418,15 @@ class PopopxLiveRoomHub(
     const val MAX_STAGE_SPEECH_ENTRIES = 128
     const val REMOTE_ROOM_STALE_MS = 45_000L
     const val MAX_CACHED_SEGMENTS = 8
+    const val MAX_CACHED_STAGE_SEGMENTS = 24
     const val P2P_WINDOW_SAMPLES = 20
-    const val MAX_LOCATOR_HINTS = 24
+    const val MAX_LOCATOR_HINTS = 48
     const val STATE_FRAME_CHAR_BUDGET = 5_800
     const val HINT_FRAME_CHAR_BUDGET = 5_800
-    const val MAX_HINT_FRAMES_PER_HEARTBEAT = 3
+    const val MAX_HINT_FRAMES_PER_HEARTBEAT = 8
+    const val HINT_PUSH_DEBOUNCE_MS = 120L
+    const val MAX_CONCURRENT_UPLOADS = 6
+    const val LOW_LATENCY_PEER_TIMEOUT_MS = 1_500L
     private const val MAIN_TRACK_AUDIO_BITRATE_BPS = 64_000
 
     fun defaultEntranceChoices(): List<Int> = listOf(0, 10, 50)

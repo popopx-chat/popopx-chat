@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -255,6 +256,7 @@ class PopopxLivePlatformTransportCore(
     address: String,
   ): ByteArray? = fetchSegmentInternal(peerId, sessionId, speakerId, seq, address)
 
+  @OptIn(ExperimentalCoroutinesApi::class)
   private suspend fun fetchSegmentInternal(
     peerId: String,
     sessionId: String,

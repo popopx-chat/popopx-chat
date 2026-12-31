@@ -67,8 +67,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private const val LIVE_SEGMENT_DURATION_MS = 2_000L
-private const val LIVE_GOP_SECONDS = 2
+private const val LIVE_SEGMENT_DURATION_MS = PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS
+private const val LIVE_GOP_SECONDS = 1
 private const val LIVE_VIDEO_FRAME_RATE = 30
 private const val LIVE_AUDIO_SAMPLE_RATE = 48_000
 private const val LIVE_AUDIO_CHANNELS = 1
@@ -86,8 +86,9 @@ private fun granted(context: Context, permission: String): Boolean =
   ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
 /**
- * Packs encoded H.264/HEVC + AAC-LC packets into 2-second plaintext segments; each packet carries a
- * kind tag, flags, presentation timestamp and payload length so the encrypted object stays decodable.
+ * Packs encoded H.264/HEVC + AAC-LC packets into 800 ms plaintext segments aligned to video IDR frames; each packet
+ * carries a kind tag, flags, presentation timestamp and payload length so every encrypted segment starts at a
+ * keyframe and stays independently decodable.
  */
 internal class PopopxLiveSegmentAssembler(
   private val durationMs: Long = LIVE_SEGMENT_DURATION_MS,
@@ -100,6 +101,8 @@ internal class PopopxLiveSegmentAssembler(
   private var buffer = ByteArrayOutputStream()
   private var segmentStarted = false
   private var segmentHasMedia = false
+  private var segmentHasVideo = false
+  private var lastVideoPacketAtMs = 0L
   private var deadlineMs = 0L
   private var videoConfig = emptyList<ByteArray>()
   private var audioConfig = emptyList<ByteArray>()
@@ -135,16 +138,39 @@ internal class PopopxLiveSegmentAssembler(
     val emitted = synchronized(lock) {
       if (closed) return false
       val now = SystemClock.elapsedRealtime()
+      val isVideo = kind == TAG_VIDEO
+      val isKeyFrame = isVideo && (flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
       var out: Emitted? = null
       if (!segmentStarted) {
+        // Never start a video segment on a non-IDR frame; every segment must begin at a keyframe.
+        if (isVideo && !isKeyFrame) return false
         startSegmentLocked(now)
-      } else if (now >= deadlineMs) {
-        out = takeSegmentLocked(now)
-        startSegmentLocked(now)
+      } else if (isVideo) {
+        if (!segmentHasVideo) {
+          if (!isKeyFrame) return false
+          if (segmentHasMedia) {
+            out = takeSegmentLocked(now)
+            startSegmentLocked(now)
+          }
+        } else if (isKeyFrame) {
+          out = takeSegmentLocked(now)
+          startSegmentLocked(now)
+        }
+      } else if (!segmentHasVideo || now - lastVideoPacketAtMs >= durationMs) {
+        // Audio-only lanes (or camera stopped mid-segment) still roll on the wall deadline; while video is flowing,
+        // the next IDR keyframe defines the exact micro-segment boundary.
+        if (now >= deadlineMs) {
+          out = takeSegmentLocked(now)
+          startSegmentLocked(now)
+        }
       }
       writePendingConfigsLocked()
       writePacketLocked(kind, flags, ptsUs, data)
       segmentHasMedia = true
+      if (isVideo) {
+        segmentHasVideo = true
+        lastVideoPacketAtMs = now
+      }
       out
     }
     emitted?.let { emit(it) }
@@ -169,6 +195,8 @@ internal class PopopxLiveSegmentAssembler(
   private fun startSegmentLocked(nowMs: Long) {
     segmentStarted = true
     segmentHasMedia = false
+    segmentHasVideo = false
+    lastVideoPacketAtMs = 0L
     deadlineMs = nowMs + durationMs
     videoConfigInSegment = false
     audioConfigInSegment = false
@@ -185,6 +213,8 @@ internal class PopopxLiveSegmentAssembler(
     buffer = ByteArrayOutputStream()
     segmentStarted = false
     segmentHasMedia = false
+    segmentHasVideo = false
+    lastVideoPacketAtMs = 0L
     deadlineMs = 0L
     videoConfigInSegment = false
     audioConfigInSegment = false
@@ -674,11 +704,27 @@ private class PopopxLiveVideoEncoder(
 ) {
   private var appliedBitrateBps = initialBitrateBps
   private var latestPtsUs = 0L
+  private var nextSyncAtUs = Long.MIN_VALUE
   private var loggedFailure = false
+  private var loggedSyncFailure = false
   private val yuvScratch = YuvFillScratch()
+  private val segmentDurationUs = LIVE_SEGMENT_DURATION_MS * 1_000L
 
   @Synchronized
   fun feed(proxy: ImageProxy, ptsUs: Long): Boolean {
+    if (nextSyncAtUs == Long.MIN_VALUE || ptsUs >= nextSyncAtUs) {
+      val requested = runCatching {
+        val params = Bundle()
+        params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+        codec.setParameters(params)
+        true
+      }.getOrDefault(false)
+      if (!requested && !loggedSyncFailure) {
+        loggedSyncFailure = true
+        Log.w("POPOPX_LIVE", "video_sync_request_failed pts_us=$ptsUs")
+      }
+      nextSyncAtUs = ptsUs + segmentDurationUs
+    }
     var queued = false
     val inputIndex = runCatching { codec.dequeueInputBuffer(4_000L) }.getOrDefault(-1)
     if (inputIndex >= 0) {
@@ -720,7 +766,6 @@ private class PopopxLiveVideoEncoder(
     runCatching {
       val params = Bundle()
       params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, clean)
-      params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
       codec.setParameters(params)
     }
   }
@@ -733,7 +778,7 @@ private class PopopxLiveVideoEncoder(
         codec.queueInputBuffer(inputIndex, 0, 0, latestPtsUs + 1_000L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
       }
     }
-    val deadline = SystemClock.elapsedRealtime() + 300L
+    val deadline = SystemClock.elapsedRealtime() + 800L
     while (SystemClock.elapsedRealtime() < deadline) {
       if (drainCodecOutput(codec, assembler, TAG_VIDEO, TAG_VIDEO_CONFIG)) break
       runCatching { Thread.sleep(2L) }
@@ -795,7 +840,9 @@ private fun createLiveVideoEncoder(
           setInteger(MediaFormat.KEY_COLOR_FORMAT, colorFormat)
           setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrateBps)
           setInteger(MediaFormat.KEY_FRAME_RATE, spec.frameRate)
+          // Fallback IDR interval is 1 s; segment boundaries request sync frames every 800 ms explicitly.
           setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, spec.gopSeconds)
+          setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
         }
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()
@@ -817,6 +864,7 @@ private fun createLiveVideoEncoder(
       setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrateBps)
       setInteger(MediaFormat.KEY_FRAME_RATE, spec.frameRate)
       setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, spec.gopSeconds)
+      setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
     }
     codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
     codec.start()
@@ -875,10 +923,14 @@ private fun pcmEnergyDbfs(pcm: ByteArray, byteCount: Int): Double {
 private fun runAacCapture(
   assembler: PopopxLiveSegmentAssembler,
   audioBitrateBps: Int,
+  captureWallOffsetUs: Long,
   onEnergy: (Double) -> Unit,
   active: () -> Boolean,
 ) {
-  val codec = createAacLcEncoder(audioBitrateBps) ?: return
+  val codec = createAacLcEncoder(audioBitrateBps) ?: run {
+    Log.w("POPOPX_LIVE", "audio_encoder_none bitrate=$audioBitrateBps")
+    return
+  }
   var recorder: AudioRecord? = null
   var echoCanceler: AcousticEchoCanceler? = null
   var noiseSuppressor: NoiseSuppressor? = null
@@ -928,6 +980,8 @@ private fun runAacCapture(
         "ns=${noiseSuppressor?.enabled == true} bitrate=$audioBitrateBps",
     )
     activeRecorder.startRecording()
+    // Audio and video emit absolute wall-clock PTS (µs) so the viewer can compare playback against the live clock.
+    val audioStartOffsetUs = captureWallOffsetUs + SystemClock.elapsedRealtimeNanos() / 1_000L
     val pcm = ByteArray(4_096)
     var totalBytes = 0L
     var lastEnergyAtMs = 0L
@@ -941,7 +995,7 @@ private fun runAacCapture(
         lastEnergyAtMs = energyAtMs
         runCatching { onEnergy(pcmEnergyDbfs(pcm, read)) }
       }
-      val ptsUs = totalBytes * 1_000_000L / (LIVE_AUDIO_SAMPLE_RATE * 2L)
+      val ptsUs = audioStartOffsetUs + totalBytes * 1_000_000L / (LIVE_AUDIO_SAMPLE_RATE * 2L)
       totalBytes += read.toLong()
       var queued = false
       val inputIndex = runCatching { codec.dequeueInputBuffer(5_000L) }.getOrDefault(-1)
@@ -978,12 +1032,12 @@ private fun runAacCapture(
       }
       drainCodecOutput(codec, assembler, TAG_AUDIO, TAG_AUDIO_CONFIG)
     }
-    val eosPts = totalBytes * 1_000_000L / (LIVE_AUDIO_SAMPLE_RATE * 2L)
+    val eosPts = audioStartOffsetUs + totalBytes * 1_000_000L / (LIVE_AUDIO_SAMPLE_RATE * 2L)
     val eosIndex = runCatching { codec.dequeueInputBuffer(10_000L) }.getOrDefault(-1)
     if (eosIndex >= 0) {
       runCatching { codec.queueInputBuffer(eosIndex, 0, 0, eosPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM) }
     }
-    val deadline = SystemClock.elapsedRealtime() + 300L
+    val deadline = SystemClock.elapsedRealtime() + 800L
     while (SystemClock.elapsedRealtime() < deadline) {
       if (drainCodecOutput(codec, assembler, TAG_AUDIO, TAG_AUDIO_CONFIG)) break
       Thread.sleep(2L)
@@ -1020,6 +1074,7 @@ actual fun PopopxLiveCaptureSurface(
   val latestOnAudioEnergy by rememberUpdatedState(onAudioEnergyDbfs)
   val latestTargetBitrate by rememberUpdatedState(targetVideoBitrateBps)
   val activeShortEdge = (shortEdgeOverride ?: qualityPreset.shortEdge).coerceAtLeast(144)
+  val captureWallOffsetUs = remember { System.currentTimeMillis() * 1_000L - SystemClock.elapsedRealtimeNanos() / 1_000L }
   val assembler = remember {
     PopopxLiveSegmentAssembler(
       onSegment = { bytes -> latestOnSegment(bytes) },
@@ -1044,13 +1099,6 @@ actual fun PopopxLiveCaptureSurface(
   val hasMic = granted(context, Manifest.permission.RECORD_AUDIO)
   @Suppress("UNUSED_EXPRESSION") permissionsTick
 
-  if (cameraEnabled && !hasCamera) {
-    Box(modifier.fillMaxSize().background(Color(0xFF101219)), contentAlignment = Alignment.Center) {
-      Text("LIVE", color = Color.White.copy(alpha = 0.35f))
-    }
-    return
-  }
-
   val previewView = remember { mutableStateOf<PreviewView?>(null) }
   val providerFuture by produceState<com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider>?>(initialValue = null) {
     value = runCatching { ProcessCameraProvider.getInstance(context) }.getOrNull()
@@ -1068,6 +1116,14 @@ actual fun PopopxLiveCaptureSurface(
 
   val cameraActive = cameraEnabled && hasCamera
   Box(modifier.fillMaxSize().background(Color(0xFF101219))) {
+    if (cameraEnabled && !hasCamera) {
+      // Missing camera permission must never block the independent microphone pipeline.
+      Text(
+        "LIVE",
+        color = Color.White.copy(alpha = 0.35f),
+        modifier = Modifier.align(Alignment.Center),
+      )
+    }
     if (cameraActive) {
       AndroidView(
         factory = { ctx ->
@@ -1099,7 +1155,6 @@ actual fun PopopxLiveCaptureSurface(
               .build()
           )
           .build()
-        val startUs = SystemClock.elapsedRealtimeNanos() / 1_000L
         val frameRate = qualityPreset.frameRate.coerceIn(1, 30)
         val minFrameIntervalUs = 1_000_000L / frameRate
         var lastEncodedAtUs = Long.MIN_VALUE
@@ -1143,7 +1198,7 @@ actual fun PopopxLiveCaptureSurface(
             }
           }
           if (encoder != null) {
-            val nowUs = SystemClock.elapsedRealtimeNanos() / 1_000L - startUs
+            val nowUs = captureWallOffsetUs + SystemClock.elapsedRealtimeNanos() / 1_000L
             if (lastEncodedAtUs == Long.MIN_VALUE || nowUs - lastEncodedAtUs >= minFrameIntervalUs - 3_000L) {
               val ptsUs = max(nowUs, latestPtsUs + 1L)
               val queued = encoder.feed(proxy, ptsUs)
@@ -1207,10 +1262,10 @@ actual fun PopopxLiveCaptureSurface(
   }
 
   if (microphoneEnabled && hasMic) {
-    LaunchedEffect(microphoneEnabled, hasMic, assembler, audioBitrateBps) {
+    LaunchedEffect(microphoneEnabled, hasMic, assembler, audioBitrateBps, captureWallOffsetUs) {
       val job = launch(Dispatchers.IO) {
         runCatching {
-          runAacCapture(assembler, audioBitrateBps, { dbfs -> latestOnAudioEnergy(dbfs) }) { isActive }
+          runAacCapture(assembler, audioBitrateBps, captureWallOffsetUs, { dbfs -> latestOnAudioEnergy(dbfs) }) { isActive }
         }
       }
       try {

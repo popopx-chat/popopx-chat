@@ -16,10 +16,12 @@ import chat.popopx.common.commerce.PopopxCreditsEntryKind
 import chat.popopx.common.commerce.PopopxCreditsManager
 import chat.popopx.common.crypto.base64UrlDecode
 import chat.popopx.common.crypto.ed25519KeyPair
+import chat.popopx.common.live.PopopxAdaptiveJitterBuffer
 import chat.popopx.common.live.PopopxDeterministicSegmentTransport
 import chat.popopx.common.live.PopopxLiveP2PFetch
 import chat.popopx.common.live.PopopxLiveP2PGuard
 import chat.popopx.common.live.PopopxLivePeerTransport
+import chat.popopx.common.live.PopopxLivePlaybackPolicy
 import chat.popopx.common.live.PopopxLiveQualityController
 import chat.popopx.common.live.PopopxLiveRoomHub
 import chat.popopx.common.live.PopopxLiveSegmentClock
@@ -235,16 +237,16 @@ class PopopxLiveDistributionFeatureTest {
 
   @Test
   fun segmentClockDerivesLatestSeqRetryBackoffAndReconnectJump() {
-    assertEquals(2_000L, PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS)
+    assertEquals(800L, PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS)
     assertEquals(300L, PopopxLiveSegmentClock.RETRY_BACKOFF_MS)
     val epoch = 1_000_000L
     assertEquals(0, PopopxLiveSegmentClock.latestSeq(epoch, epoch))
-    assertEquals(0, PopopxLiveSegmentClock.latestSeq(epoch, epoch + 1_999L))
-    assertEquals(1, PopopxLiveSegmentClock.latestSeq(epoch, epoch + 2_000L))
-    assertEquals(2, PopopxLiveSegmentClock.latestSeq(epoch, epoch + 4_000L))
+    assertEquals(0, PopopxLiveSegmentClock.latestSeq(epoch, epoch + 799L))
+    assertEquals(1, PopopxLiveSegmentClock.latestSeq(epoch, epoch + 800L))
+    assertEquals(2, PopopxLiveSegmentClock.latestSeq(epoch, epoch + 1_600L))
     assertEquals(0, PopopxLiveSegmentClock.latestSeq(0L, 5_000L))
     assertEquals(0, PopopxLiveSegmentClock.latestSeq(epoch, epoch - 1L))
-    assertEquals(epoch + 6_000L, PopopxLiveSegmentClock.timestampMs(epoch, 3))
+    assertEquals(epoch + 2_400L, PopopxLiveSegmentClock.timestampMs(epoch, 3))
     assertEquals(3, PopopxLiveSegmentClock.RECONNECT_JUMP_THRESHOLD)
 
     assertEquals(-1, PopopxLiveSegmentClock.nextTargetSeq(-1, -1))
@@ -254,8 +256,62 @@ class PopopxLiveDistributionFeatureTest {
     assertEquals(4, PopopxLiveSegmentClock.nextTargetSeq(0, 4))
     assertEquals(2, PopopxLiveSegmentClock.nextTargetSeq(2, 2))
     assertEquals(3, PopopxLiveSegmentClock.nextTargetSeq(5, 3))
-    assertEquals(7, PopopxLiveSegmentClock.reconnectTargetSeq(epoch, epoch + 7 * 2_000L + 123L))
+    assertEquals(7, PopopxLiveSegmentClock.reconnectTargetSeq(epoch, epoch + 7 * 800L + 123L))
     assertEquals(0, PopopxLiveSegmentClock.reconnectTargetSeq(epoch, epoch + 100L))
+
+    assertEquals(4, PopopxLiveSegmentClock.SKEW_LOOKAHEAD_SEGMENTS)
+    assertEquals(10, PopopxLiveSegmentClock.effectiveLatestSeq(10) { false })
+    assertEquals(13, PopopxLiveSegmentClock.effectiveLatestSeq(10) { it == 13 || it == 11 })
+    assertEquals(14, PopopxLiveSegmentClock.effectiveLatestSeq(10) { it == 14 || it == 12 })
+    assertEquals(10, PopopxLiveSegmentClock.effectiveLatestSeq(10, 0) { true })
+    assertEquals(-1, PopopxLiveSegmentClock.effectiveLatestSeq(-1) { true })
+  }
+
+  @Test
+  fun microsegmentPlaybackPolicyCatchesUpSmoothlyAndSkipsStaleBacklog() {
+    assertEquals(2_200L, PopopxLivePlaybackPolicy.CATCH_UP_THRESHOLD_MS)
+    assertEquals(1_800L, PopopxLivePlaybackPolicy.CATCH_UP_EXIT_MS)
+    assertEquals(1.15f, PopopxLivePlaybackPolicy.CATCH_UP_SPEED)
+    assertFalse(PopopxLivePlaybackPolicy.shouldCatchUp(2_200L))
+    assertTrue(PopopxLivePlaybackPolicy.shouldCatchUp(2_201L))
+    assertEquals(1.0f, PopopxLivePlaybackPolicy.catchUpSpeed(2_200L))
+    assertEquals(1.15f, PopopxLivePlaybackPolicy.catchUpSpeed(2_201L))
+    assertTrue(PopopxLivePlaybackPolicy.shouldCatchUp(1_801L, currentlyCatchingUp = true))
+    assertFalse(PopopxLivePlaybackPolicy.shouldCatchUp(1_800L, currentlyCatchingUp = true))
+    assertEquals(1.0f, PopopxLivePlaybackPolicy.catchUpSpeed(1_800L, currentlyCatchingUp = true))
+    assertEquals(0L, PopopxLivePlaybackPolicy.lagMs(5_000L, 6_000L))
+    assertEquals(2_400L, PopopxLivePlaybackPolicy.lagMs(10_000_000L, 7_600_000L))
+
+    assertFalse(PopopxLivePlaybackPolicy.shouldSkipStale(lagMs = 3_999L, backlogSegments = 2))
+    assertTrue(PopopxLivePlaybackPolicy.shouldSkipStale(lagMs = 4_000L, backlogSegments = 0))
+    assertFalse(PopopxLivePlaybackPolicy.shouldSkipStale(lagMs = 2_200L, backlogSegments = 3))
+    assertTrue(PopopxLivePlaybackPolicy.shouldSkipStale(lagMs = 2_201L, backlogSegments = 3))
+    assertFalse(PopopxLivePlaybackPolicy.shouldSkipStale(lagMs = 2_201L, backlogSegments = 2))
+  }
+
+  @Test
+  fun adaptiveJitterBufferExpandsOnLateOrLostSegmentsAndShrinksAfterStableHold() {
+    val jitter = PopopxAdaptiveJitterBuffer()
+    assertEquals(1, jitter.steadySegments)
+    assertEquals(2, jitter.expandedSegments)
+    assertEquals(1, jitter.targetSegments)
+    assertEquals(1, jitter.observeArrival(0L))
+    assertEquals(1, jitter.observeArrival(800L))
+    assertEquals(1, jitter.observeArrival(1_600L))
+    assertEquals(2, jitter.observeArrival(2_800L))
+    assertEquals(2, jitter.observeArrival(3_600L))
+    assertEquals(2, jitter.observeArrival(4_400L))
+    assertEquals(2, jitter.observeArrival(5_200L))
+    assertEquals(2, jitter.observeArrival(6_000L))
+    assertEquals(1, jitter.observeArrival(6_800L), "stable 4s hold should shrink back to a single segment")
+
+    assertEquals(2, jitter.observeLoss(7_600L))
+    assertEquals(2, jitter.observeArrival(8_400L))
+    jitter.reset()
+    assertEquals(1, jitter.targetSegments)
+    assertEquals(1, jitter.observeArrival(9_200L))
+
+    assertEquals(2, jitter.observeArrival(10_000L, expectedIntervalMs = 800L, lostSegments = 1))
   }
 
   @Test
@@ -689,7 +745,7 @@ class PopopxLiveDistributionFeatureTest {
     hostTransport.frames.filter { it.op == "state" || it.op == "peer" }.forEach { viewer.onTransportFrame(it) }
     assertTrue(assertNotNull(viewer.roomSnapshot(session)).selectedSeedPeerIds.contains("host-peer"))
 
-    val timestamp = now + 4_000L
+    val timestamp = now + 1_600L
     assertTrue(host.publishStageSpeakerSegment(session, "host-stage", "stage-frame-two".encodeToByteArray(), timestamp))
     val addressTwo = assertNotNull(
       PopopxStageTrackCrypto.deriveTrackAddress(root, session, "host-stage", 2),
@@ -706,9 +762,9 @@ class PopopxLiveDistributionFeatureTest {
 
   @Test
   fun smpP2PCarrierBudgetAdmitsOnlyLowBitrateLanes() {
-    assertEquals(61_000L, PopopxLiveP2PFetch.estimatedSegmentBytes(220_000, 24_000))
-    assertEquals(166_000L, PopopxLiveP2PFetch.estimatedSegmentBytes(600_000, 64_000))
-    assertEquals(6_000L, PopopxLiveP2PFetch.estimatedSegmentBytes(0, 24_000))
+    assertEquals(24_400L, PopopxLiveP2PFetch.estimatedSegmentBytes(220_000, 24_000))
+    assertEquals(66_400L, PopopxLiveP2PFetch.estimatedSegmentBytes(600_000, 64_000))
+    assertEquals(2_400L, PopopxLiveP2PFetch.estimatedSegmentBytes(0, 24_000))
     assertFalse(PopopxLiveP2PFetch.fitsSmpCarrier(600_000, 64_000))
     assertFalse(PopopxLiveP2PFetch.fitsSmpCarrier(600_000, 32_000))
     assertFalse(PopopxLiveP2PFetch.fitsSmpCarrier(1_500_000, 64_000))
@@ -918,11 +974,11 @@ class PopopxLiveDistributionFeatureTest {
     assertEquals(PopopxQualityPreset.HD_720P, viewerInitial.effectiveQualityPreset)
     assertTrue(viewer.deterministicSegmentsEnabled("live-dist"))
     assertEquals(0, viewer.expectedSegmentSeq("live-dist", hostNow))
-    assertEquals(0, viewer.expectedSegmentSeq("live-dist", hostNow + 1_999L))
-    assertEquals(1, viewer.expectedSegmentSeq("live-dist", hostNow + 2_000L))
-    assertEquals(3, viewer.reconnectSegmentSeq("live-dist", hostNow + 6_000L))
+    assertEquals(0, viewer.expectedSegmentSeq("live-dist", hostNow + 799L))
+    assertEquals(1, viewer.expectedSegmentSeq("live-dist", hostNow + 800L))
+    assertEquals(7, viewer.reconnectSegmentSeq("live-dist", hostNow + 6_000L))
     assertEquals(0, viewer.nextSegmentTargetSeq("live-dist", -1, hostNow))
-    assertEquals(4, viewer.nextSegmentTargetSeq("live-dist", 0, hostNow + 8_000L))
+    assertEquals(10, viewer.nextSegmentTargetSeq("live-dist", 0, hostNow + 8_000L))
 
     assertNotNull(viewer.joinLive("live-dist", "viewer-b", "Bob"))
     val toHost = viewerTransport.frames.filter { it.op == "join" || it.op == "peer" }
@@ -975,7 +1031,7 @@ class PopopxLiveDistributionFeatureTest {
     assertEquals(PopopxSeedQuotaAction.CONVERGED, viewerTwoAfterHit.seedQuotaAction)
 
     val address1 = assertNotNull(PopopxLiveSegmentCrypto.deriveSegmentAddress(root, liveId, 1))
-    assertNull(host.publishHostSegment("live-dist", "frame-1".encodeToByteArray(), hostNow + 2_000L))
+    assertNull(host.publishHostSegment("live-dist", "frame-1".encodeToByteArray(), hostNow + 800L))
     val envelope1 = awaitUpload(network, address1)
     assertTrue(hostTransport.frames.none { it.op == "index" })
     viewerThree.onTransportFrame(announce)

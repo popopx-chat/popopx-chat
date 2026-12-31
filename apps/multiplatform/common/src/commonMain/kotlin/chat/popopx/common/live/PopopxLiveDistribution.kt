@@ -57,7 +57,7 @@ interface PopopxDeterministicLocatorSink {
  * fetch, verify and decrypt any sequence number from the clock alone with zero per-segment SMP signaling.
  */
 object PopopxLiveSegmentCrypto {
-  const val SEGMENT_DURATION_MS = 2_000L
+  const val SEGMENT_DURATION_MS = 800L
   const val INTEGRITY_MAC_BYTES = 32
   private const val AAD_PREFIX = "popopx.live.segment.v2"
   private const val KEY_DOMAIN = "popopx.live.segment.key.v2|"
@@ -148,10 +148,28 @@ object PopopxLiveSegmentCrypto {
 object PopopxLiveSegmentClock {
   const val RETRY_BACKOFF_MS = 300L
   const val RECONNECT_JUMP_THRESHOLD = 3
+  const val SKEW_LOOKAHEAD_SEGMENTS = 4
 
   fun latestSeq(epochStartMs: Long, nowMs: Long): Int {
     if (epochStartMs <= 0L || nowMs <= epochStartMs) return 0
     return ((nowMs - epochStartMs) / PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS).toInt().coerceAtLeast(0)
+  }
+
+  /**
+   * Host and viewer wall clocks can differ by several hundred milliseconds, so the local wall-clock sequence can trail
+   * segments the host has already published. Probe a few sequence positions ahead and prefer the newest one whose
+   * locator/plaintext is actually available; when none is ahead, keep the wall-clock value unchanged.
+   */
+  fun effectiveLatestSeq(
+    wallLatestSeq: Int,
+    maxLookahead: Int = SKEW_LOOKAHEAD_SEGMENTS,
+    available: (Int) -> Boolean,
+  ): Int {
+    if (wallLatestSeq < 0 || maxLookahead <= 0) return wallLatestSeq
+    for (delta in maxLookahead downTo 1) {
+      if (available(wallLatestSeq + delta)) return wallLatestSeq + delta
+    }
+    return wallLatestSeq
   }
 
   fun timestampMs(epochStartMs: Long, seq: Int): Long =
@@ -169,6 +187,98 @@ object PopopxLiveSegmentClock {
   }
 
   fun reconnectTargetSeq(epochStartMs: Long, nowMs: Long): Int = latestSeq(epochStartMs, nowMs)
+}
+
+/**
+ * Pure playback timing policy shared by the persistent Android player and unit tests. The player feeds
+ * [PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS] micro-segments, so the live clock and render clock share the same PTS
+ * domain. Lag is measured in media milliseconds between the newest fed frame and the current render position.
+ */
+object PopopxLivePlaybackPolicy {
+  const val CATCH_UP_THRESHOLD_MS = 2_200L
+  const val CATCH_UP_EXIT_MS = 1_800L
+  const val CATCH_UP_SPEED = 1.15f
+  const val STALE_SKIP_LAG_MS = 4_000L
+  const val STALE_SKIP_BACKLOG_SEGMENTS = 3
+
+  fun lagMs(latestLivePtsUs: Long, playbackPtsUs: Long): Long =
+    ((latestLivePtsUs - playbackPtsUs) / 1_000L).coerceAtLeast(0L)
+
+  fun shouldCatchUp(lagMs: Long, currentlyCatchingUp: Boolean = false): Boolean =
+    if (currentlyCatchingUp) lagMs > CATCH_UP_EXIT_MS else lagMs > CATCH_UP_THRESHOLD_MS
+
+  /** Pitch-preserving 1.15x catch-up speed with hysteresis, or 1.0x nominal playback. */
+  fun catchUpSpeed(lagMs: Long, currentlyCatchingUp: Boolean = false): Float =
+    if (shouldCatchUp(lagMs, currentlyCatchingUp)) CATCH_UP_SPEED else 1.0f
+
+  /**
+   * Severe lag or a multi-segment stale backlog skips queued packets up to the newest IDR frame instead of trying to
+   * catch up at 1.15x (which would take too long and leave the viewer far behind the live edge).
+   */
+  fun shouldSkipStale(lagMs: Long, backlogSegments: Int): Boolean =
+    lagMs >= STALE_SKIP_LAG_MS ||
+      (lagMs > CATCH_UP_THRESHOLD_MS && backlogSegments >= STALE_SKIP_BACKLOG_SEGMENTS)
+}
+
+/**
+ * Adaptive jitter buffer depth controller. Steady networks keep a single micro-segment ready (lowest latency), while
+ * late gaps or packet losses expand the target to two segments; after a stable hold window it shrinks back to one.
+ */
+class PopopxAdaptiveJitterBuffer(
+  val steadySegments: Int = 1,
+  val expandedSegments: Int = 2,
+  val jitterToleranceMs: Long = 350L,
+  val shrinkHoldMs: Long = 4_000L,
+) {
+  private var lastArrivalMs: Long = -1L
+  private var unstableSinceMs: Long = -1L
+
+  var targetSegments: Int = steadySegments
+    private set
+
+  @Synchronized
+  fun observeArrival(
+    nowMs: Long,
+    expectedIntervalMs: Long = PopopxLiveSegmentCrypto.SEGMENT_DURATION_MS,
+    lostSegments: Int = 0,
+  ): Int {
+    if (lostSegments > 0) {
+      markUnstable(nowMs)
+    } else if (lastArrivalMs >= 0L) {
+      val gap = nowMs - lastArrivalMs
+      if (gap > expectedIntervalMs + jitterToleranceMs) markUnstable(nowMs)
+    }
+    lastArrivalMs = nowMs
+    if (unstableSinceMs >= 0L) {
+      if (nowMs - unstableSinceMs >= shrinkHoldMs) {
+        targetSegments = steadySegments
+        unstableSinceMs = -1L
+      } else {
+        targetSegments = expandedSegments
+      }
+    } else {
+      targetSegments = steadySegments
+    }
+    return targetSegments
+  }
+
+  @Synchronized
+  fun observeLoss(nowMs: Long): Int {
+    markUnstable(nowMs)
+    return targetSegments
+  }
+
+  @Synchronized
+  fun reset() {
+    lastArrivalMs = -1L
+    unstableSinceMs = -1L
+    targetSegments = steadySegments
+  }
+
+  private fun markUnstable(nowMs: Long) {
+    unstableSinceMs = nowMs
+    targetSegments = expandedSegments
+  }
 }
 
 /** Viewer-side ring pool of the most recent raw encrypted segments (~3-4 MB cap). */
@@ -386,6 +496,12 @@ object PopopxLiveP2PFetch {
   const val MAX_SMP_RESPONSE_BYTES = 96_000L
   private const val SMP_CARRIER_OVERHEAD_PERCENT = 135L
 
+  /**
+   * Low-latency gate: an 800 ms micro-segment must fit comfortably inside one SMP batch response so a viewer waiting
+   * on the live edge can finish the P2P round trip within ~2 seconds. Larger 480p segments go straight to XFTP.
+   */
+  const val LOW_LATENCY_P2P_MAX_SEGMENT_BYTES = 48_000L
+
   fun estimatedSegmentBytes(
     videoBitrateBps: Int,
     audioBitrateBps: Int,
@@ -408,7 +524,8 @@ object PopopxLiveP2PFetch {
     segmentMs: Long,
   ): Boolean {
     val estimate = estimatedSegmentBytes(videoBitrateBps, audioBitrateBps, segmentMs)
-    return estimate * SMP_CARRIER_OVERHEAD_PERCENT / 100L <= MAX_SMP_RESPONSE_BYTES
+    return estimate <= LOW_LATENCY_P2P_MAX_SEGMENT_BYTES &&
+      estimate * SMP_CARRIER_OVERHEAD_PERCENT / 100L <= MAX_SMP_RESPONSE_BYTES
   }
 
   suspend fun fetchFirstValid(

@@ -81,60 +81,99 @@ import chat.popopx.common.views.helpers.generalGetString
 import chat.popopx.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val LiveDark = Color(0xFF08090F)
 private val LivePanel = Color(0xFF151824)
 private val LiveAccent = Color(0xFF7C8CFF)
 
-private suspend fun pullStageSeat(
+private const val LIVE_PREFETCH_AHEAD = 1
+private const val STAGE_PREFETCH_AHEAD = 1
+
+/**
+ * Drives one remote stage speaker on the main thread: consumes already-prefetched plaintext immediately and launches
+ * non-blocking background downloads (current target + one ahead) on IO so decoder feeding never waits on the network.
+ */
+private fun driveStageSeat(
+  scope: CoroutineScope,
   hub: PopopxLiveRoomHub,
   sessionId: String,
   viewerId: String,
   speakerId: String,
-  epoch: Long,
   now: Long,
   latest: Int,
   seqs: MutableMap<String, Int>,
   nextSeqs: MutableMap<String, Int>,
-  attempts: MutableMap<String, Long>,
+  failedAt: MutableMap<String, Long>,
   segments: MutableMap<String, ByteArray>,
+  prefetchJobs: MutableMap<String, Job>,
 ) {
+  if (latest < 0) return
+  val effectiveLatest = PopopxLiveSegmentClock.effectiveLatestSeq(latest) { probe ->
+    hub.hasStageSegmentLocator(sessionId, speakerId, probe) ||
+      hub.cachedStageSpeakerSegment(sessionId, viewerId, speakerId, probe) != null
+  }
   val previous = seqs[speakerId] ?: -1
   val storedNext = nextSeqs[speakerId]
   val preferred = if (storedNext == null) {
-    PopopxLiveSegmentClock.reconnectTargetSeq(epoch, now)
+    effectiveLatest
   } else {
-    PopopxLiveSegmentClock.nextTargetSeq(storedNext, latest)
+    PopopxLiveSegmentClock.nextTargetSeq(storedNext, effectiveLatest)
   }
   if (preferred <= previous) return
+  val preferredCached = hub.cachedStageSpeakerSegment(sessionId, viewerId, speakerId, preferred)
   val preferredReady = hub.hasStageSegmentLocator(sessionId, speakerId, preferred)
-  val ready = if (!preferredReady) {
-    hub.readyStageSegmentSeq(sessionId, speakerId, latest, previous)
-  } else {
-    null
-  }
   val target = when {
+    preferredCached != null -> preferred
     preferredReady -> preferred
-    ready != null -> ready
-    hub.canStageP2P(sessionId, viewerId) -> preferred
-    else -> return
+    else -> hub.readyCachedStageSpeakerSegmentSeq(sessionId, viewerId, speakerId, effectiveLatest, previous)
+      ?: hub.readyStageSegmentSeq(sessionId, speakerId, effectiveLatest, previous)
+      ?: if (hub.canStageP2P(sessionId, viewerId)) preferred else return
   }
-  val lastAttempt = attempts[speakerId] ?: 0L
-  if (lastAttempt > 0L && target == storedNext && now - lastAttempt < 800L) return
-  attempts[speakerId] = now
-  nextSeqs[speakerId] = target
-  when (val opened = hub.openStageSpeakerSegmentSuspend(sessionId, viewerId, speakerId, target)) {
-    is PopopxSegmentOpenResult.Opened -> {
-      segments[speakerId] = opened.plaintext
-      seqs[speakerId] = target
-      nextSeqs[speakerId] = target + 1
+  if (target <= previous) return
+  val cached = if (target == preferred && preferredCached != null) {
+    preferredCached
+  } else {
+    hub.cachedStageSpeakerSegment(sessionId, viewerId, speakerId, target)
+  }
+  if (cached != null) {
+    segments[speakerId] = cached
+    seqs[speakerId] = target
+    nextSeqs[speakerId] = target + 1
+    failedAt.remove("$speakerId|$target")
+  }
+  val consumed = seqs[speakerId] ?: -1
+  val base = if (cached != null) target + 1 else target
+  if (base > effectiveLatest) return
+  val p2pAllowedForTarget = target == preferred && hub.canStageP2P(sessionId, viewerId)
+  val upper = minOf(effectiveLatest, base + STAGE_PREFETCH_AHEAD)
+  for (seq in base..upper) {
+    if (seq <= consumed) continue
+    if (hub.cachedStageSpeakerSegment(sessionId, viewerId, speakerId, seq) != null) continue
+    val key = "$speakerId|$seq"
+    if (prefetchJobs[key]?.isActive == true) continue
+    val locatorReady = hub.hasStageSegmentLocator(sessionId, speakerId, seq)
+    if (!locatorReady && !(seq == target && p2pAllowedForTarget)) continue
+    val failedAtMs = failedAt[key] ?: 0L
+    if (failedAtMs > 0L && now - failedAtMs < PopopxLiveSegmentClock.RETRY_BACKOFF_MS) continue
+    prefetchJobs[key] = scope.launch {
+      val result = withContext(Dispatchers.IO) {
+        hub.prefetchStageSpeakerSegment(sessionId, viewerId, speakerId, seq)
+      }
+      prefetchJobs.remove(key)
+      if (result is PopopxSegmentOpenResult.Refused) {
+        failedAt[key] = commerceNowMs()
+      } else {
+        failedAt.remove(key)
+      }
     }
-    is PopopxSegmentOpenResult.Refused -> Unit
   }
 }
 private val LivePink = Color(0xFFFF5C8A)
@@ -871,7 +910,6 @@ fun LiveBroadcastView(
   val hostStageSegments = remember(sid) { mutableStateMapOf<String, ByteArray>() }
   val hostStageSeqs = remember(sid) { mutableStateMapOf<String, Int>() }
   val hostStageNextSeq = remember(sid) { mutableStateMapOf<String, Int>() }
-  val hostStageAttempts = remember(sid) { mutableMapOf<String, Long>() }
 
   LaunchedEffect(sid) {
     while (true) {
@@ -882,37 +920,44 @@ fun LiveBroadcastView(
     }
   }
   LaunchedEffect(sid, hostId) {
-    while (true) {
-      val current = hub.roomSnapshot(sid)
-      val stage = current?.stage
-      val epoch = current?.epochStartMs ?: 0L
-      if (stage != null && stage.seats.isNotEmpty() && current?.config?.groupScoped == true && epoch > 0L) {
-        val now = commerceNowMs()
-        val latest = PopopxLiveSegmentClock.latestSeq(epoch, now)
-        if (latest >= 0) {
-          coroutineScope {
+    val prefetchJobs = HashMap<String, Job>()
+    val failedAt = HashMap<String, Long>()
+    try {
+      while (true) {
+        val current = hub.roomSnapshot(sid)
+        val stage = current?.stage
+        val epoch = current?.epochStartMs ?: 0L
+        if (stage != null && stage.seats.isNotEmpty() && current?.config?.groupScoped == true && epoch > 0L) {
+          val now = commerceNowMs()
+          val latest = PopopxLiveSegmentClock.latestSeq(epoch, now)
+          if (latest >= 0) {
+            val activeSpeakers = stage.seats.map { it.speakerId }.toSet()
+            prefetchJobs.keys.filter { it.substringBefore('|') !in activeSpeakers }.forEach { key ->
+              prefetchJobs.remove(key)?.cancel()
+            }
             for (seat in stage.seats) {
               if (seat.speakerId == hostId) continue
-              launch {
-                pullStageSeat(
-                  hub = hub,
-                  sessionId = sid,
-                  viewerId = hostId,
-                  speakerId = seat.speakerId,
-                  epoch = epoch,
-                  now = now,
-                  latest = latest,
-                  seqs = hostStageSeqs,
-                  nextSeqs = hostStageNextSeq,
-                  attempts = hostStageAttempts,
-                  segments = hostStageSegments,
-                )
-              }
+              driveStageSeat(
+                scope = this,
+                hub = hub,
+                sessionId = sid,
+                viewerId = hostId,
+                speakerId = seat.speakerId,
+                now = now,
+                latest = latest,
+                seqs = hostStageSeqs,
+                nextSeqs = hostStageNextSeq,
+                failedAt = failedAt,
+                segments = hostStageSegments,
+                prefetchJobs = prefetchJobs,
+              )
             }
           }
         }
+        delay(80)
       }
-      delay(260)
+    } finally {
+      prefetchJobs.values.forEach { it.cancel() }
     }
   }
   DisposableEffect(sid) {
@@ -1187,7 +1232,7 @@ fun LiveBroadcastView(
           Text("♥", color = LivePink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
       }
-      if (stageRoom && hostStage != null) {
+      if (stageRoom) {
         PopopxStagePanel(
           sessionId = sid,
           snapshot = hostStage,
@@ -1259,7 +1304,6 @@ fun LiveViewerSheet(
   val stageSegments = remember(sessionId) { mutableStateMapOf<String, ByteArray>() }
   val stageSeqs = remember(sessionId) { mutableStateMapOf<String, Int>() }
   val stageNextSeq = remember(sessionId) { mutableStateMapOf<String, Int>() }
-  val stageAttempts = remember(sessionId) { mutableMapOf<String, Long>() }
   var selectedSpeakerId by remember(sessionId) { mutableStateOf<String?>(null) }
 
   val snapshotFlow: StateFlow<PopopxLiveRoomSnapshot?> = remember(sessionId) {
@@ -1310,99 +1354,181 @@ fun LiveViewerSheet(
   val gateState = remember(gateRev, activeHandle) { activeHandle?.gate?.state }
   val canPlay = remember(gateRev, activeHandle) { activeHandle?.gate?.canPlay == true }
   LaunchedEffect(sessionId, viewerId, canPlay, activeHandle != null) {
+    val prefetchJobs = HashMap<Int, Job>()
+    val failedAtMs = HashMap<Int, Long>()
+    val failedReason = HashMap<Int, String>()
     if (canPlay) {
       val reconnect = hub.reconnectSegmentSeq(sessionId, commerceNowMs())
       if (reconnect >= 0) nextSegmentSeq = reconnect
     }
-    var lastFailed = -1
-    var lastAttemptAt = 0L
-    while (true) {
-      val now = commerceNowMs()
-      val current = hub.roomSnapshot(sessionId)
-      if (current?.config?.groupScoped == true) {
-        if (playbackStateText != null) playbackStateText = null
-        delay(120)
-        continue
-      }
-      val deterministic = current?.deterministicSegments == true
-      val latest = if (deterministic && (current?.epochStartMs ?: 0L) > 0L) {
-        PopopxLiveSegmentClock.latestSeq(current?.epochStartMs ?: 0L, now)
-      } else {
-        hub.expectedSegmentSeq(sessionId, now)
-      }
-      val preferred = if (deterministic && latest >= 0) {
-        PopopxLiveSegmentClock.nextTargetSeq(nextSegmentSeq, latest)
-      } else {
-        latest
-      }
-      var target = preferred
-      if (deterministic && preferred >= 0 && !hub.hasSegmentLocator(sessionId, preferred)) {
-        val ready = hub.readySegmentSeq(sessionId, latest, playbackSegmentIndex)
-        if (ready != null) {
-          target = ready
-        } else {
-          if (playbackStateText == "missing object") playbackStateText = null
+    try {
+      while (true) {
+        val now = commerceNowMs()
+        val current = hub.roomSnapshot(sessionId)
+        if (current?.config?.groupScoped == true) {
+          if (prefetchJobs.isNotEmpty()) {
+            prefetchJobs.values.forEach { it.cancel() }
+            prefetchJobs.clear()
+          }
+          if (playbackStateText != null) playbackStateText = null
           delay(120)
           continue
         }
-      }
-      val cooldown = if (deterministic) PopopxLiveSegmentClock.RETRY_BACKOFF_MS else 80L
-      val shouldAttempt = canPlay && target >= 0 && target != playbackSegmentIndex &&
-        (target != lastFailed || now - lastAttemptAt >= cooldown)
-      if (shouldAttempt) {
-        lastAttemptAt = now
-        when (val opened = hub.openViewerSegmentSuspend(sessionId, viewerId, target)) {
-          is PopopxSegmentOpenResult.Opened -> {
-            playbackSegment = opened.plaintext
-            playbackSegmentIndex = target
-            lastOpenedBytes = opened.plaintext.size
-            playbackStateText = null
-            nextSegmentSeq = target + 1
-            lastFailed = -1
+        if (!canPlay) {
+          if (prefetchJobs.isNotEmpty()) {
+            prefetchJobs.values.forEach { it.cancel() }
+            prefetchJobs.clear()
           }
-          is PopopxSegmentOpenResult.Refused -> {
-            playbackStateText = if (deterministic && opened.reason == "missing object") null else opened.reason
-            lastFailed = target
-            delay(cooldown)
+          delay(120)
+          continue
+        }
+        val deterministic = current?.deterministicSegments == true
+        val epoch = current?.epochStartMs ?: 0L
+        val latest = if (deterministic && epoch > 0L) {
+          val wallLatest = PopopxLiveSegmentClock.latestSeq(epoch, now)
+          PopopxLiveSegmentClock.effectiveLatestSeq(wallLatest) { probe ->
+            hub.hasSegmentLocator(sessionId, probe) ||
+              hub.cachedViewerSegment(sessionId, viewerId, probe) != null
+          }
+        } else {
+          hub.expectedSegmentSeq(sessionId, now)
+        }
+        if (latest < 0) {
+          delay(60)
+          continue
+        }
+        val preferred = if (deterministic) {
+          PopopxLiveSegmentClock.nextTargetSeq(nextSegmentSeq, latest)
+        } else {
+          latest
+        }
+        if (preferred < 0) {
+          delay(60)
+          continue
+        }
+        var target = preferred
+        var cached = hub.cachedViewerSegment(sessionId, viewerId, preferred)
+        if (cached == null && deterministic && !hub.hasSegmentLocator(sessionId, preferred)) {
+          val cachedReady = hub.readyCachedSegmentSeq(sessionId, viewerId, latest, playbackSegmentIndex, lookback = 16)
+          val locatorReady = hub.readySegmentSeq(sessionId, latest, playbackSegmentIndex, lookback = 16)
+          target = when {
+            cachedReady != null -> cachedReady
+            locatorReady != null -> locatorReady
+            else -> {
+              if (playbackStateText == "missing object") playbackStateText = null
+              delay(60)
+              continue
+            }
+          }
+          if (target != preferred) {
+            cached = hub.cachedViewerSegment(sessionId, viewerId, target)
           }
         }
-      }
-      delay(80)
-    }
-  }
-  LaunchedEffect(sessionId, viewerId, canPlay, activeHandle != null) {
-    while (true) {
-      if (canPlay && activeHandle != null) {
-        val current = hub.roomSnapshot(sessionId)
-        val stage = current?.stage
-        val epoch = current?.epochStartMs ?: 0L
-        if (stage != null && stage.seats.isNotEmpty() && current?.config?.groupScoped == true && epoch > 0L) {
-          val now = commerceNowMs()
-          val latest = PopopxLiveSegmentClock.latestSeq(epoch, now)
-          if (latest >= 0) {
-            coroutineScope {
-              for (seat in stage.seats) {
-                launch {
-                  pullStageSeat(
-                    hub = hub,
-                    sessionId = sessionId,
-                    viewerId = viewerId,
-                    speakerId = seat.speakerId,
-                    epoch = epoch,
-                    now = now,
-                    latest = latest,
-                    seqs = stageSeqs,
-                    nextSeqs = stageNextSeq,
-                    attempts = stageAttempts,
-                    segments = stageSegments,
-                  )
-                }
-              }
+        if (target <= playbackSegmentIndex) {
+          nextSegmentSeq = maxOf(nextSegmentSeq, playbackSegmentIndex + 1)
+          delay(40)
+          continue
+        }
+        if (cached != null) {
+          playbackSegment = cached
+          playbackSegmentIndex = target
+          lastOpenedBytes = cached.size
+          playbackStateText = null
+          nextSegmentSeq = target + 1
+          failedAtMs.remove(target)
+          failedReason.remove(target)
+        } else {
+          failedReason[target]?.let { reason ->
+            if (deterministic && reason == "missing object") {
+              if (playbackStateText == "missing object") playbackStateText = null
+            } else {
+              playbackStateText = reason
             }
           }
         }
+        val base = if (cached != null) target + 1 else target
+        val maxSeq = if (deterministic) latest else hub.expectedSegmentSeq(sessionId, now)
+        if (base >= 0 && base <= maxSeq) {
+          val upper = minOf(maxSeq, base + LIVE_PREFETCH_AHEAD)
+          val keep = HashSet<Int>()
+          for (seq in base..upper) keep.add(seq)
+          prefetchJobs.keys.filter { it !in keep }.forEach { key ->
+            prefetchJobs.remove(key)?.cancel()
+          }
+          for (seq in base..upper) {
+            if (seq <= playbackSegmentIndex) continue
+            if (hub.cachedViewerSegment(sessionId, viewerId, seq) != null) continue
+            if (prefetchJobs[seq]?.isActive == true) continue
+            if (deterministic && !hub.hasSegmentLocator(sessionId, seq)) continue
+            val failedAt = failedAtMs[seq] ?: 0L
+            if (failedAt > 0L && now - failedAt < PopopxLiveSegmentClock.RETRY_BACKOFF_MS) continue
+            prefetchJobs[seq] = launch {
+              val result = withContext(Dispatchers.IO) {
+                hub.prefetchViewerSegment(sessionId, viewerId, seq)
+              }
+              prefetchJobs.remove(seq)
+              if (result is PopopxSegmentOpenResult.Refused) {
+                failedAtMs[seq] = commerceNowMs()
+                failedReason[seq] = result.reason
+              } else {
+                failedAtMs.remove(seq)
+                failedReason.remove(seq)
+              }
+            }
+          }
+        } else if (prefetchJobs.isNotEmpty()) {
+          prefetchJobs.values.forEach { it.cancel() }
+          prefetchJobs.clear()
+        }
+        delay(60)
       }
-      delay(260)
+    } finally {
+      prefetchJobs.values.forEach { it.cancel() }
+    }
+  }
+  LaunchedEffect(sessionId, viewerId, canPlay, activeHandle != null) {
+    val prefetchJobs = HashMap<String, Job>()
+    val failedAt = HashMap<String, Long>()
+    try {
+      while (true) {
+        val current = hub.roomSnapshot(sessionId)
+        val stage = current?.stage
+        val epoch = current?.epochStartMs ?: 0L
+        if (canPlay && activeHandle != null && stage != null && stage.seats.isNotEmpty() &&
+          current?.config?.groupScoped == true && epoch > 0L
+        ) {
+          val now = commerceNowMs()
+          val latest = PopopxLiveSegmentClock.latestSeq(epoch, now)
+          if (latest >= 0) {
+            val activeSpeakers = stage.seats.map { it.speakerId }.toSet()
+            prefetchJobs.keys.filter { it.substringBefore('|') !in activeSpeakers }.forEach { key ->
+              prefetchJobs.remove(key)?.cancel()
+            }
+            for (seat in stage.seats) {
+              driveStageSeat(
+                scope = this,
+                hub = hub,
+                sessionId = sessionId,
+                viewerId = viewerId,
+                speakerId = seat.speakerId,
+                now = now,
+                latest = latest,
+                seqs = stageSeqs,
+                nextSeqs = stageNextSeq,
+                failedAt = failedAt,
+                segments = stageSegments,
+                prefetchJobs = prefetchJobs,
+              )
+            }
+          }
+        } else if (prefetchJobs.isNotEmpty()) {
+          prefetchJobs.values.forEach { it.cancel() }
+          prefetchJobs.clear()
+        }
+        delay(80)
+      }
+    } finally {
+      prefetchJobs.values.forEach { it.cancel() }
     }
   }
   LaunchedEffect(snapshot?.totalLikes) {
@@ -1518,7 +1644,7 @@ fun LiveViewerSheet(
         }
         val viewerStage = snapshot?.stage
         val groupStageVisible = snapshot?.config?.groupScoped == true && viewerStage != null && viewerStage.seats.isNotEmpty()
-        if (groupStageVisible && viewerStage != null) {
+        if (groupStageVisible) {
           PopopxStagePanel(
             sessionId = sessionId,
             snapshot = viewerStage,
