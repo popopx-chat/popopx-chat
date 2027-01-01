@@ -3329,7 +3329,7 @@
   <string name="popopx_live_paid_entry">Exigir pontos de computação para assistir</string>
   <string name="popopx_live_preview_countdown">Pré-visualização gratuita · %1$d s</string>
   <string name="popopx_live_quality_hd">HD equilibrado (720p · ~1,5 Mbps, recomendado)</string>
-  <string name="popopx_live_quality_smooth">Poupança de dados (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Poupança de dados (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Qualidade da transmissão</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Esta sala em direto não está disponível ou terminou</string>
@@ -3386,4 +3386,15 @@
   <string name="popopx_stage_target_speaker">Dar gorjeta ao orador</string>
   <string name="popopx_stage_focus_hint">Toque num mosaico para focar</string>
   <string name="popopx_stage_join">Juntar-se</string>
+  <string name="popopx_live_xftp_node_title">Nó de transporte (relé XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Seleção automática · %1$s · %2$d ms rápido</string>
+  <string name="popopx_live_xftp_node_manual">Selecionado · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">A testar nós…</string>
+  <string name="popopx_live_xftp_node_empty">Nenhum relé XFTP configurado</string>
+  <string name="popopx_live_xftp_node_none_healthy">Automático · nenhum nó acessível</string>
+  <string name="popopx_live_xftp_node_reprobe">Testar novamente</string>
+  <string name="popopx_live_xftp_node_generic">Nó XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Inacessível</string>
+  <string name="popopx_live_xftp_node_hint">Toque para ver todos os nós e mudar manualmente</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

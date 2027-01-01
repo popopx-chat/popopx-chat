@@ -35,7 +35,7 @@ data class PopopxStageMediaProfile(
       id = "480p",
       width = 480,
       height = 854,
-      videoBitrateBps = 600_000,
+      videoBitrateBps = 500_000,
       audioBitrateBps = 32_000,
       cameraEnabled = true,
     )
@@ -70,11 +70,11 @@ data class PopopxStageMediaProfile(
 
 /**
  * On-device measurements showed 800 ms 480p/600 kbps keyframe segments of 65-116 KB, which split into two XFTP
- * chunks and repeatedly timed out; capping live egress keeps keyframe segments within a single 64 KiB chunk.
+ * chunks and repeatedly timed out; capping live egress at 480p/500 kbps keeps keyframe segments inside one 64 KiB chunk.
  */
 object PopopxLiveEgressPolicy {
   const val MIN_VIDEO_BITRATE_BPS = 200_000
-  const val MAX_VIDEO_BITRATE_BPS = 280_000
+  const val MAX_VIDEO_BITRATE_BPS = 500_000
 
   fun capVideoBitrate(requestedBps: Int): Int =
     requestedBps.coerceAtLeast(MIN_VIDEO_BITRATE_BPS).coerceAtMost(MAX_VIDEO_BITRATE_BPS)

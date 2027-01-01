@@ -139,6 +139,17 @@ class PopopxLiveLocaleStringsTest {
     "popopx_stage_target_speaker",
     "popopx_stage_focus_hint",
     "popopx_stage_join",
+    "popopx_live_xftp_node_title",
+    "popopx_live_xftp_node_auto",
+    "popopx_live_xftp_node_manual",
+    "popopx_live_xftp_node_probing",
+    "popopx_live_xftp_node_empty",
+    "popopx_live_xftp_node_none_healthy",
+    "popopx_live_xftp_node_reprobe",
+    "popopx_live_xftp_node_generic",
+    "popopx_live_xftp_node_unreachable",
+    "popopx_live_xftp_node_hint",
+    "popopx_live_xftp_node_ms",
   )
 
   private fun entries(xml: String): Map<String, List<String>> {
@@ -161,7 +172,7 @@ class PopopxLiveLocaleStringsTest {
       ?.sortedBy { it.name }
       .orEmpty()
     assertEquals(41, locales.size, "expected all supported moko-resources locales")
-    assertEquals(120, newKeys.size)
+    assertEquals(131, newKeys.size)
     assertEquals(newKeys.size, newKeys.toSet().size)
 
     val base = entries(File(root, "base/strings.xml").readText())

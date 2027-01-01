@@ -2865,7 +2865,7 @@
   <string name="popopx_live_paid_entry">Rekenpunten vereisen om te kijken</string>
   <string name="popopx_live_preview_countdown">Gratis voorbeeld · %1$d s</string>
   <string name="popopx_live_quality_hd">HD gebalanceerd (720p · ~1,5 Mbps, aanbevolen)</string>
-  <string name="popopx_live_quality_smooth">Databesparing (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Databesparing (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Streamkwaliteit</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Deze liveruimte is niet beschikbaar of is beëindigd</string>
@@ -2922,4 +2922,15 @@
   <string name="popopx_stage_target_speaker">Fooi voor spreker</string>
   <string name="popopx_stage_focus_hint">Tik op een tegel om te focussen</string>
   <string name="popopx_stage_join">Deelnemen</string>
+  <string name="popopx_live_xftp_node_title">Transportknooppunt (XFTP-relay)</string>
+  <string name="popopx_live_xftp_node_auto">Automatisch gekozen · %1$s · %2$d ms snel</string>
+  <string name="popopx_live_xftp_node_manual">Gekozen · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Knooppunten meten…</string>
+  <string name="popopx_live_xftp_node_empty">Geen XFTP-relay geconfigureerd</string>
+  <string name="popopx_live_xftp_node_none_healthy">Automatisch · geen bereikbaar knooppunt</string>
+  <string name="popopx_live_xftp_node_reprobe">Opnieuw meten</string>
+  <string name="popopx_live_xftp_node_generic">XFTP-knooppunt %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Onbereikbaar</string>
+  <string name="popopx_live_xftp_node_hint">Tik om alle knooppunten te zien en handmatig te wisselen</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

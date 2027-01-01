@@ -24,6 +24,7 @@ import androidx.compose.material.Icon
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -97,6 +98,8 @@ fun PopopxStageGrid(
   onFocus: (String) -> Unit,
 ) {
   val seats = PopopxStageGridLayout.orderedSeats(snapshot)
+  val frameHold = remember { PopopxLiveSeatFrameHold() }
+  frameHold.retainSeats(seats.map { it.speakerId }.toSet())
   if (seats.isEmpty()) {
     Box(modifier, contentAlignment = Alignment.Center) {
       Text(
@@ -108,31 +111,35 @@ fun PopopxStageGrid(
     return
   }
   when (PopopxStageGridLayout.modeFor(seats.size)) {
-    PopopxStageGridMode.FULL -> StageSeatTile(
-      seat = seats.first(),
-      snapshot = snapshot,
-      playback = playbackSegments[seats.first().speakerId],
-      seq = playbackSeq[seats.first().speakerId] ?: -1,
-      canPlay = canPlay,
-      localSpeakerId = localSpeakerId,
-      onFocus = onFocus,
-      modifier = modifier,
-    )
+    PopopxStageGridMode.FULL -> key(seats.first().speakerId) {
+      StageSeatTile(
+        seat = seats.first(),
+        snapshot = snapshot,
+        playback = playbackSegments[seats.first().speakerId],
+        seq = playbackSeq[seats.first().speakerId] ?: -1,
+        canPlay = canPlay,
+        frameHold = frameHold,
+        onFocus = onFocus,
+        modifier = modifier,
+      )
+    }
     PopopxStageGridMode.SPLIT -> Row(
       modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       seats.take(2).forEach { seat ->
-        StageSeatTile(
-          seat = seat,
-          snapshot = snapshot,
-          playback = playbackSegments[seat.speakerId],
-          seq = playbackSeq[seat.speakerId] ?: -1,
-          canPlay = canPlay,
-          localSpeakerId = localSpeakerId,
-          onFocus = onFocus,
-          modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
+        key(seat.speakerId) {
+          StageSeatTile(
+            seat = seat,
+            snapshot = snapshot,
+            playback = playbackSegments[seat.speakerId],
+            seq = playbackSeq[seat.speakerId] ?: -1,
+            canPlay = canPlay,
+            frameHold = frameHold,
+            onFocus = onFocus,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+          )
+        }
       }
     }
     PopopxStageGridMode.QUAD -> Column(
@@ -145,16 +152,18 @@ fun PopopxStageGrid(
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           rowSeats.forEach { seat ->
-            StageSeatTile(
-              seat = seat,
-              snapshot = snapshot,
-              playback = playbackSegments[seat.speakerId],
-              seq = playbackSeq[seat.speakerId] ?: -1,
-              canPlay = canPlay,
-              localSpeakerId = localSpeakerId,
-              onFocus = onFocus,
-              modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
+            key(seat.speakerId) {
+              StageSeatTile(
+                seat = seat,
+                snapshot = snapshot,
+                playback = playbackSegments[seat.speakerId],
+                seq = playbackSeq[seat.speakerId] ?: -1,
+                canPlay = canPlay,
+                frameHold = frameHold,
+                onFocus = onFocus,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+              )
+            }
           }
           if (rowSeats.size == 1) Spacer(Modifier.weight(1f))
         }
@@ -164,31 +173,35 @@ fun PopopxStageGrid(
       modifier.fillMaxWidth(),
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-      StageSeatTile(
-        seat = seats.first(),
-        snapshot = snapshot,
-        playback = playbackSegments[seats.first().speakerId],
-        seq = playbackSeq[seats.first().speakerId] ?: -1,
-        canPlay = canPlay,
-        localSpeakerId = localSpeakerId,
-        onFocus = onFocus,
-        modifier = Modifier.weight(1f).fillMaxWidth(),
-      )
+      key(seats.first().speakerId) {
+        StageSeatTile(
+          seat = seats.first(),
+          snapshot = snapshot,
+          playback = playbackSegments[seats.first().speakerId],
+          seq = playbackSeq[seats.first().speakerId] ?: -1,
+          canPlay = canPlay,
+          frameHold = frameHold,
+          onFocus = onFocus,
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
+      }
       Row(
         Modifier.fillMaxWidth().height(56.dp).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
       ) {
         seats.drop(1).forEach { seat ->
-          StageSeatTile(
-            seat = seat,
-            snapshot = snapshot,
-            playback = playbackSegments[seat.speakerId],
-            seq = playbackSeq[seat.speakerId] ?: -1,
-            canPlay = canPlay,
-            localSpeakerId = localSpeakerId,
-            onFocus = onFocus,
-            modifier = Modifier.width(88.dp).fillMaxHeight(),
-          )
+          key(seat.speakerId) {
+            StageSeatTile(
+              seat = seat,
+              snapshot = snapshot,
+              playback = playbackSegments[seat.speakerId],
+              seq = playbackSeq[seat.speakerId] ?: -1,
+              canPlay = canPlay,
+              frameHold = frameHold,
+              onFocus = onFocus,
+              modifier = Modifier.width(88.dp).fillMaxHeight(),
+            )
+          }
         }
       }
     }
@@ -202,11 +215,10 @@ private fun StageSeatTile(
   playback: ByteArray?,
   seq: Int,
   canPlay: Boolean,
-  localSpeakerId: String = "",
+  frameHold: PopopxLiveSeatFrameHold,
   onFocus: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val localSeat = localSpeakerId.isNotBlank() && seat.speakerId == localSpeakerId
   val focused = (snapshot.focusedSpeakerId.ifBlank { snapshot.activeSpeakerId }) == seat.speakerId
   val speaking = seat.speaking && !seat.micMuted
   val profile = seat.effectiveProfile
@@ -215,6 +227,10 @@ private fun StageSeatTile(
   } else {
     stringResource(MR.strings.popopx_stage_profile_audio, profile.audioBitrateBps / 1000)
   }
+  val held = frameHold.update(seat.speakerId, seq, playback)
+  val videoSeat = profile.cameraEnabled
+  val surfaceSegment = if (canPlay && videoSeat) held?.second else null
+  val surfaceSeq = held?.first ?: -1
   Box(
     modifier
       .clip(RoundedCornerShape(14.dp))
@@ -235,9 +251,14 @@ private fun StageSeatTile(
       )
       .clickable { onFocus(seat.speakerId) },
   ) {
-    if (canPlay && playback != null && !localSeat) {
-      PopopxLivePlaybackSurface(segment = playback, segmentKey = seq, modifier = Modifier.fillMaxSize())
-    } else {
+    if (canPlay && videoSeat) {
+      PopopxLivePlaybackSurface(
+        segment = surfaceSegment,
+        segmentKey = surfaceSeq,
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+    if (surfaceSegment == null) {
       Column(
         Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,

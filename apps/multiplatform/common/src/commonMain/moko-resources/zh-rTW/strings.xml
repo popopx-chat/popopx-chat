@@ -3845,7 +3845,7 @@
   <string name="popopx_live_paid_entry">需要算力點觀看</string>
   <string name="popopx_live_preview_countdown">免費預覽 %1$d 秒</string>
   <string name="popopx_live_quality_hd">高畫質均衡（720p · ~1.5 Mbps）</string>
-  <string name="popopx_live_quality_smooth">流暢省流（480p · ~600 kbps，預設推薦）</string>
+  <string name="popopx_live_quality_smooth">流暢省流（480p · ~500 kbps，預設推薦）</string>
   <string name="popopx_live_quality_title">直播畫質</string>
   <string name="popopx_live_quality_ultra">超高畫質（1080p · ~3.0 Mbps）</string>
   <string name="popopx_live_scale_hint">支援 500–1,000+ 人同時觀看 · 線上超過 100 人時按讚/心跳聚合視窗自動調整為 3.0 秒</string>
@@ -3902,4 +3902,15 @@
   <string name="popopx_stage_target_speaker">向連麥嘉賓打賞</string>
   <string name="popopx_stage_focus_hint">點擊畫面切換焦點</string>
   <string name="popopx_stage_join">點擊加入</string>
+  <string name="popopx_live_xftp_node_title">傳輸節點（XFTP 中繼）</string>
+  <string name="popopx_live_xftp_node_auto">自動優選 · %1$s · %2$d ms 極速</string>
+  <string name="popopx_live_xftp_node_manual">已選擇 · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">節點測速中…</string>
+  <string name="popopx_live_xftp_node_empty">尚未設定可用的 XFTP 中繼節點</string>
+  <string name="popopx_live_xftp_node_none_healthy">自動優選 · 暫無可用節點</string>
+  <string name="popopx_live_xftp_node_reprobe">重新測速</string>
+  <string name="popopx_live_xftp_node_generic">XFTP 節點 %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">無法連線</string>
+  <string name="popopx_live_xftp_node_hint">點擊展開全部節點並手動切換</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

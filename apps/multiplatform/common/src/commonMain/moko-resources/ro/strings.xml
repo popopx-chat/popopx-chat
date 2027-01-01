@@ -2983,7 +2983,7 @@
   <string name="popopx_live_paid_entry">Solicită puncte de calcul pentru vizionare</string>
   <string name="popopx_live_preview_countdown">Previzualizare gratuită · %1$d s</string>
   <string name="popopx_live_quality_hd">HD echilibrat (720p · ~1,5 Mbps, recomandat)</string>
-  <string name="popopx_live_quality_smooth">Economie de date (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Economie de date (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Calitatea fluxului</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Această cameră live nu este disponibilă sau s-a încheiat</string>
@@ -3040,4 +3040,15 @@
   <string name="popopx_stage_target_speaker">Oferă bacșiș vorbitorului</string>
   <string name="popopx_stage_focus_hint">Atinge o dală pentru focalizare</string>
   <string name="popopx_stage_join">Alătură-te</string>
+  <string name="popopx_live_xftp_node_title">Nod de transport (releu XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Selecție automată · %1$s · %2$d ms rapid</string>
+  <string name="popopx_live_xftp_node_manual">Selectat · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Se testează nodurile…</string>
+  <string name="popopx_live_xftp_node_empty">Niciun releu XFTP configurat</string>
+  <string name="popopx_live_xftp_node_none_healthy">Automat · niciun nod accesibil</string>
+  <string name="popopx_live_xftp_node_reprobe">Retestare</string>
+  <string name="popopx_live_xftp_node_generic">Nod XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Inaccesibil</string>
+  <string name="popopx_live_xftp_node_hint">Atingeți pentru a vedea toate nodurile și a comuta manual</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

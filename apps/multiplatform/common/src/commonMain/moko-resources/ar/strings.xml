@@ -5814,7 +5814,7 @@
   <string name="popopx_live_paid_entry">اشترط نقاط الحوسبة للمشاهدة</string>
   <string name="popopx_live_preview_countdown">معاينة مجانية · %1$d ث</string>
   <string name="popopx_live_quality_hd">HD متوازن (720p · ~1.5 Mbps)</string>
-  <string name="popopx_live_quality_smooth">توفير البيانات (480p · ~600 kbps، افتراضي)</string>
+  <string name="popopx_live_quality_smooth">توفير البيانات (480p · ~500 kbps، افتراضي)</string>
   <string name="popopx_live_quality_title">جودة البث</string>
   <string name="popopx_live_quality_ultra">دقة فائقة (1080p · ~3.0 Mbps)</string>
   <string name="popopx_live_scale_hint">يدعم 500–1,000+ مشاهد متزامن · عند تجاوز 100 متصل، تتسع نافذة تجميع الإعجابات/النبض تلقائيًا إلى 3.0 ثانية</string>
@@ -5871,4 +5871,15 @@
   <string name="popopx_stage_target_speaker">أرسل إكرامية لمتحدث</string>
   <string name="popopx_stage_focus_hint">اضغط على مربع للتركيز</string>
   <string name="popopx_stage_join">انضم</string>
+  <string name="popopx_live_xftp_node_title">عقدة النقل (مرحّل XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">اختيار تلقائي · %1$s · %2$d ms سريع</string>
+  <string name="popopx_live_xftp_node_manual">مختار · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">جاري قياس العقد…</string>
+  <string name="popopx_live_xftp_node_empty">لم يتم إعداد مرحّل XFTP</string>
+  <string name="popopx_live_xftp_node_none_healthy">تلقائي · لا توجد عقدة يمكن الوصول إليها</string>
+  <string name="popopx_live_xftp_node_reprobe">إعادة القياس</string>
+  <string name="popopx_live_xftp_node_generic">عقدة XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">غير قابل للوصول</string>
+  <string name="popopx_live_xftp_node_hint">اضغط لعرض كل العقد والتبديل يدويًا</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

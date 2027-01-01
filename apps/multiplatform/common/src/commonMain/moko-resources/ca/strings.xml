@@ -2962,7 +2962,7 @@
   <string name="popopx_live_paid_entry">Requereix punts de càlcul per veure</string>
   <string name="popopx_live_preview_countdown">Previsualització gratuïta · %1$d s</string>
   <string name="popopx_live_quality_hd">HD equilibrat (720p · ~1,5 Mbps, recomanat)</string>
-  <string name="popopx_live_quality_smooth">Estalvi de dades (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Estalvi de dades (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Qualitat de l'emissió</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Aquesta sala en directe no està disponible o ha finalitzat</string>
@@ -3019,4 +3019,15 @@
   <string name="popopx_stage_target_speaker">Dóna propina a l'orador</string>
   <string name="popopx_stage_focus_hint">Toca una finestra per enfocar</string>
   <string name="popopx_stage_join">Uneix-te</string>
+  <string name="popopx_live_xftp_node_title">Node de transport (relé XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Selecció automàtica · %1$s · %2$d ms ràpid</string>
+  <string name="popopx_live_xftp_node_manual">Seleccionat · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Mesurant nodes…</string>
+  <string name="popopx_live_xftp_node_empty">No hi ha cap relé XFTP configurat</string>
+  <string name="popopx_live_xftp_node_none_healthy">Automàtic · cap node accessible</string>
+  <string name="popopx_live_xftp_node_reprobe">Torna a mesurar</string>
+  <string name="popopx_live_xftp_node_generic">Node XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Inaccessible</string>
+  <string name="popopx_live_xftp_node_hint">Toqueu per veure tots els nodes i canviar manualment</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

@@ -326,3 +326,198 @@ object PopopxLivePeerRoutes {
     return trimmed.substringAfterLast('.', missingDelimiterValue = "")
   }
 }
+
+
+/** Bounded concurrent upload window with latest-wins pending queue so a slow upload cannot head-of-line block newer slices. */
+class PopopxLiveUploadWindow(
+  val maxActive: Int = 3,
+  val maxPending: Int = 6,
+) {
+  data class Task(val key: String, val lane: String, val seq: Int, val enqueuedAtMs: Long)
+
+  private val active = LinkedHashMap<String, Task>()
+  private val pending = ArrayList<Task>()
+  private val dropped = ArrayList<String>()
+
+  fun activeCount(): Int = active.size
+  fun pendingCount(): Int = pending.size
+  fun activeKeys(): Set<String> = active.keys.toSet()
+  fun pendingTasks(): List<Task> = pending.toList()
+  fun drainDropped(): List<String> {
+    val copy = dropped.toList()
+    dropped.clear()
+    return copy
+  }
+
+  /** Adds a task and returns tasks that should start now (including tasks promoted on drop). */
+  fun offer(task: Task): List<Task> {
+    val existingActive = active[task.key]
+    if (existingActive != null) return emptyList()
+    if (active.size < maxActive) {
+      active[task.key] = task
+      return listOf(task)
+    }
+    // A newer slice on the same lane supersedes any queued older slice: newest first.
+    val iter = pending.iterator()
+    while (iter.hasNext()) {
+      val queued = iter.next()
+      if (queued.key == task.key || (queued.lane == task.lane && queued.seq < task.seq)) {
+        iter.remove()
+        dropped.add(queued.key)
+      }
+    }
+    pending.add(task)
+    while (pending.size > maxPending) {
+      var oldestIndex = 0
+      for (i in 1 until pending.size) {
+        val a = pending[i]
+        val b = pending[oldestIndex]
+        if (a.seq < b.seq || (a.seq == b.seq && a.enqueuedAtMs < b.enqueuedAtMs)) oldestIndex = i
+      }
+      val removed = pending.removeAt(oldestIndex)
+      dropped.add(removed.key)
+    }
+    return emptyList()
+  }
+
+  /** Marks active task complete and promotes the newest queued tasks into free slots. */
+  fun finish(key: String): List<Task> {
+    active.remove(key)
+    val started = ArrayList<Task>()
+    while (active.size < maxActive && pending.isNotEmpty()) {
+      var newestIndex = 0
+      for (i in 1 until pending.size) {
+        val a = pending[i]
+        val b = pending[newestIndex]
+        if (a.seq > b.seq || (a.seq == b.seq && a.enqueuedAtMs > b.enqueuedAtMs)) newestIndex = i
+      }
+      val promoted = pending.removeAt(newestIndex)
+      active[promoted.key] = promoted
+      started.add(promoted)
+    }
+    return started
+  }
+
+  /** Removes every active or pending task belonging to a session key prefix (session id followed by `|`). */
+  fun removeSession(sessionId: String): List<String> {
+    val prefix = "$sessionId|"
+    val removed = ArrayList<String>()
+    val iter = pending.iterator()
+    while (iter.hasNext()) {
+      val t = iter.next()
+      if (t.key.startsWith(prefix)) {
+        iter.remove()
+        removed.add(t.key)
+      }
+    }
+    active.entries.removeIf { entry ->
+      if (entry.key.startsWith(prefix)) {
+        removed.add(entry.key)
+        true
+      } else false
+    }
+    return removed
+  }
+
+  fun removeLane(lane: String): List<String> {
+    val removed = ArrayList<String>()
+    val iter = pending.iterator()
+    while (iter.hasNext()) {
+      val t = iter.next()
+      if (t.lane == lane) {
+        iter.remove()
+        removed.add(t.key)
+      }
+    }
+    active.entries.removeIf { entry ->
+      if (entry.value.lane == lane) {
+        removed.add(entry.key)
+        true
+      } else false
+    }
+    return removed
+  }
+
+  fun clear(): List<String> {
+    val all = active.keys.toList() + pending.map { it.key }
+    active.clear()
+    pending.clear()
+    return all
+  }
+}
+
+/** Group/channel sync responses are shared by every waiting viewer; direct rooms keep strict request/viewer matching. */
+object PopopxLiveSyncAcceptance {
+  enum class Decision { ACCEPT, IGNORE_STALE_GROUP, REJECT_NO_VIEWER, REJECT_VIEWER, REJECT_SESSION, REJECT_UNSOLICITED, REJECT_EXPIRED }
+
+  fun decide(
+    groupScoped: Boolean,
+    responseViewerId: String,
+    localViewerId: String,
+    sessionMatches: Boolean,
+    fileIndex: Int,
+    localFileIndex: Int,
+    requestPending: Boolean,
+    requestAgeMs: Long,
+    requestTtlMs: Long,
+  ): Decision {
+    if (!sessionMatches) return Decision.REJECT_SESSION
+    if (groupScoped) {
+      // Shared pointer: viewer id/request/TTL correlation is intentionally ignored. Only a newer file index may move us.
+      return if (fileIndex <= localFileIndex) Decision.IGNORE_STALE_GROUP else Decision.ACCEPT
+    }
+    if (localViewerId.isBlank()) return Decision.REJECT_NO_VIEWER
+    if (responseViewerId.isBlank() || responseViewerId != localViewerId) return Decision.REJECT_VIEWER
+    if (!requestPending) return Decision.REJECT_UNSOLICITED
+    if (requestAgeMs > requestTtlMs) return Decision.REJECT_EXPIRED
+    return Decision.ACCEPT
+  }
+}
+
+/**
+ * Last-Frame Hold state for one stage seat. A missing or delayed next slice never clears the last rendered frame;
+ * only a newer non-empty slice replaces it.
+ */
+class PopopxLiveSeatFrameHold {
+  private val frames = LinkedHashMap<String, Pair<Int, ByteArray>>()
+
+  fun update(seatId: String, seq: Int, frame: ByteArray?): Pair<Int, ByteArray>? {
+    if (frame == null || frame.isEmpty()) return frames[seatId]
+    val current = frames[seatId]
+    if (current == null || seq > current.first) {
+      frames[seatId] = seq to frame
+    }
+    return frames[seatId]
+  }
+
+  fun frame(seatId: String): Pair<Int, ByteArray>? = frames[seatId]
+
+  fun retainSeats(activeSeatIds: Set<String>) {
+    frames.keys.removeIf { it !in activeSeatIds }
+  }
+
+  fun clear() = frames.clear()
+  fun size(): Int = frames.size
+}
+
+/**
+ * Guards a viewer sheet against stale ended snapshots. A sheet only closes after seeing this same mount's
+ * room active and then ending, or when it observes an ended room created after it mounted. A leftover ended
+ * snapshot from an earlier session can never close a newly entered room.
+ */
+class PopopxLiveViewerExitGuard(private val sessionId: String, private val mountedAtMs: Long) {
+  private var observedActive = false
+
+  fun observe(roomSessionId: String, active: Boolean, endedAtMs: Long?, roomCreatedAtMs: Long): Boolean {
+    if (roomSessionId != sessionId) return false
+    if (active) {
+      observedActive = true
+      return false
+    }
+    if (endedAtMs == null) return false
+    if (observedActive) return true
+    return roomCreatedAtMs >= mountedAtMs
+  }
+
+  fun observedActive(): Boolean = observedActive
+}

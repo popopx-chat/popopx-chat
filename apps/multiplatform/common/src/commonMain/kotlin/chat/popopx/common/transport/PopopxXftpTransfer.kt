@@ -30,7 +30,7 @@ object PopopxXftpTransferRuntime {
   private const val UPLOAD_TIMEOUT_MS = 120_000L
   private const val DOWNLOAD_TIMEOUT_MS = 180_000L
   // Live segments must fail fast and retry on a later segment instead of stalling the pipeline for minutes.
-  const val LIVE_UPLOAD_TIMEOUT_MS = 6_000L
+  const val LIVE_UPLOAD_TIMEOUT_MS = 12_000L
   const val LIVE_DOWNLOAD_TIMEOUT_MS = 10_000L
 
   private sealed class XftpEvent {

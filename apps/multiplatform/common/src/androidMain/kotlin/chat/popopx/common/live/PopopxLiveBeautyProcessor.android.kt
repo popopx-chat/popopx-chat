@@ -128,6 +128,8 @@ internal class LiveBeautyProcessor(
       put(QUAD_TEX_COORDS)
       position(0)
     }
+  private var quadPositionVbo = 0
+  private var quadTexCoordVbo = 0
   private val rawTexMatrix = FloatArray(16)
   private val updatedTexMatrix = FloatArray(16)
 
@@ -357,6 +359,7 @@ internal class LiveBeautyProcessor(
       teardownEglOnly()
       return false
     }
+    initQuadBuffers()
     val glVersion = runCatching { GLES20.glGetString(GLES20.GL_VERSION) }.getOrNull().orEmpty()
     fenceSupported = glVersion.startsWith("OpenGL ES 3") && probeFenceSupport()
     glReady = true
@@ -455,6 +458,71 @@ internal class LiveBeautyProcessor(
       }
     }
     return null
+  }
+
+  private fun initQuadBuffers() {
+    if (quadPositionVbo != 0 && quadTexCoordVbo != 0) return
+    drainGlErrors()
+    val ids = IntArray(2)
+    GLES20.glGenBuffers(2, ids, 0)
+    if (ids[0] == 0 || ids[1] == 0) {
+      if (ids[0] != 0 || ids[1] != 0) runCatching { GLES20.glDeleteBuffers(2, ids, 0) }
+      Log.w("POPOPX_LIVE", "beauty_quad_vbo_unavailable fallback_cpu=1")
+      return
+    }
+    quadPositionVbo = ids[0]
+    quadTexCoordVbo = ids[1]
+    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, quadPositionVbo)
+    positionBuffer.position(0)
+    GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, QUAD_POSITIONS.size * 4, positionBuffer, GLES20.GL_STATIC_DRAW)
+    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, quadTexCoordVbo)
+    texCoordBuffer.position(0)
+    GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, QUAD_TEX_COORDS.size * 4, texCoordBuffer, GLES20.GL_STATIC_DRAW)
+    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+    val err = GLES20.glGetError()
+    if (err != GLES20.GL_NO_ERROR) {
+      Log.w("POPOPX_LIVE", "beauty_quad_vbo_failed error=$err fallback_cpu=1")
+      deleteQuadBuffers()
+    }
+  }
+
+  private fun deleteQuadBuffers() {
+    if (quadPositionVbo == 0 && quadTexCoordVbo == 0) return
+    val ids = intArrayOf(quadPositionVbo, quadTexCoordVbo)
+    runCatching { GLES20.glDeleteBuffers(2, ids, 0) }
+    quadPositionVbo = 0
+    quadTexCoordVbo = 0
+  }
+
+  private fun drainGlErrors() {
+    runCatching {
+      while (GLES20.glGetError() != GLES20.GL_NO_ERROR) {
+        // Drain stale error flags so buffer creation errors are attributed correctly.
+      }
+    }
+  }
+
+  private fun drawQuad(positionHandle: Int, texCoordHandle: Int) {
+    val useVbo = quadPositionVbo != 0 && quadTexCoordVbo != 0
+    if (useVbo) {
+      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, quadPositionVbo)
+      GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, 0)
+      GLES20.glEnableVertexAttribArray(positionHandle)
+      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, quadTexCoordVbo)
+      GLES20.glVertexAttribPointer(texCoordHandle, 2, GLES20.GL_FLOAT, false, 0, 0)
+      GLES20.glEnableVertexAttribArray(texCoordHandle)
+    } else {
+      positionBuffer.position(0)
+      GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, positionBuffer)
+      GLES20.glEnableVertexAttribArray(positionHandle)
+      texCoordBuffer.position(0)
+      GLES20.glVertexAttribPointer(texCoordHandle, 2, GLES20.GL_FLOAT, false, 0, texCoordBuffer)
+      GLES20.glEnableVertexAttribArray(texCoordHandle)
+    }
+    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    GLES20.glDisableVertexAttribArray(positionHandle)
+    GLES20.glDisableVertexAttribArray(texCoordHandle)
+    if (useVbo) GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
   }
 
   private fun initProgram(): Boolean {
@@ -935,15 +1003,7 @@ internal class LiveBeautyProcessor(
   }
 
   private fun drawFullScreenQuad(positionHandle: Int, texCoordHandle: Int) {
-    positionBuffer.position(0)
-    GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, positionBuffer)
-    GLES20.glEnableVertexAttribArray(positionHandle)
-    texCoordBuffer.position(0)
-    GLES20.glVertexAttribPointer(texCoordHandle, 2, GLES20.GL_FLOAT, false, 0, texCoordBuffer)
-    GLES20.glEnableVertexAttribArray(texCoordHandle)
-    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-    GLES20.glDisableVertexAttribArray(positionHandle)
-    GLES20.glDisableVertexAttribArray(texCoordHandle)
+    drawQuad(positionHandle, texCoordHandle)
   }
 
   private fun drawBeauty(
@@ -965,15 +1025,7 @@ internal class LiveBeautyProcessor(
     GLES20.glUniform1f(uSmoothLoc, uniforms.uSmooth)
     GLES20.glUniform1f(uWhitenLoc, uniforms.uWhiten)
     GLES20.glUniform1f(uRosyLoc, uniforms.uRosy)
-    positionBuffer.position(0)
-    GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, positionBuffer)
-    GLES20.glEnableVertexAttribArray(positionHandle)
-    texCoordBuffer.position(0)
-    GLES20.glVertexAttribPointer(texCoordHandle, 2, GLES20.GL_FLOAT, false, 0, texCoordBuffer)
-    GLES20.glEnableVertexAttribArray(texCoordHandle)
-    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-    GLES20.glDisableVertexAttribArray(positionHandle)
-    GLES20.glDisableVertexAttribArray(texCoordHandle)
+    drawQuad(positionHandle, texCoordHandle)
   }
 
   private fun requestSyncFrameIfNeeded(activeEncoder: BeautyVideoEncoder, ptsUs: Long) {
@@ -1211,6 +1263,7 @@ internal class LiveBeautyProcessor(
       runCatching { forceMakeCurrent(pbufferSurface) }
       deleteFboTargets()
     }
+    deleteQuadBuffers()
     encodeWorker?.shutdownBlocking()
     encodeWorker = null
     if (copy2dProgram != 0) {
@@ -1231,6 +1284,17 @@ internal class LiveBeautyProcessor(
     encodeWorker = null
     val display = eglDisplay
     if (display != EGL14.EGL_NO_DISPLAY) {
+      if (
+        (quadPositionVbo != 0 || quadTexCoordVbo != 0) &&
+        eglContext != EGL14.EGL_NO_CONTEXT &&
+        pbufferSurface != EGL14.EGL_NO_SURFACE
+      ) {
+        runCatching {
+          EGL14.eglMakeCurrent(display, pbufferSurface, pbufferSurface, eglContext)
+          deleteQuadBuffers()
+        }
+      }
+      deleteQuadBuffers()
       runCatching { EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT) }
       if (pbufferSurface != EGL14.EGL_NO_SURFACE) {
         runCatching { EGL14.eglDestroySurface(display, pbufferSurface) }
@@ -1345,6 +1409,8 @@ private class BeautyEncodeWorker(
       put(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
       position(0)
     }
+  private var positionVbo = 0
+  private var texCoordVbo = 0
   private val identityMatrix = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
   private val thread = object : HandlerThread("PopopxBeautyEncode") {
     override fun onLooperPrepared() {
@@ -1499,7 +1565,43 @@ private class BeautyEncodeWorker(
     texCoordHandle = GLES20.glGetAttribLocation(linked, PopopxLiveBeautyShader.ATTRIB_TEX_COORD)
     textureLoc = GLES20.glGetUniformLocation(linked, PopopxLiveBeautyShader.UNIFORM_TEXTURE)
     texMatrixLoc = GLES20.glGetUniformLocation(linked, PopopxLiveBeautyShader.UNIFORM_TEX_MATRIX)
-    return positionHandle >= 0 && texCoordHandle >= 0 && textureLoc >= 0 && texMatrixLoc >= 0
+    if (positionHandle < 0 || texCoordHandle < 0 || textureLoc < 0 || texMatrixLoc < 0) return false
+    initQuadBuffers()
+    return true
+  }
+
+  private fun initQuadBuffers() {
+    if (positionVbo != 0 && texCoordVbo != 0) return
+    runCatching { while (GLES20.glGetError() != GLES20.GL_NO_ERROR) {} }
+    val ids = IntArray(2)
+    GLES20.glGenBuffers(2, ids, 0)
+    if (ids[0] == 0 || ids[1] == 0) {
+      if (ids[0] != 0 || ids[1] != 0) runCatching { GLES20.glDeleteBuffers(2, ids, 0) }
+      Log.w("POPOPX_LIVE", "beauty_encode_worker_vbo_unavailable fallback_cpu=1")
+      return
+    }
+    positionVbo = ids[0]
+    texCoordVbo = ids[1]
+    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, positionVbo)
+    positionBuffer.position(0)
+    GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, 8 * 4, positionBuffer, GLES20.GL_STATIC_DRAW)
+    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, texCoordVbo)
+    texCoordBuffer.position(0)
+    GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, 8 * 4, texCoordBuffer, GLES20.GL_STATIC_DRAW)
+    GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+    val err = GLES20.glGetError()
+    if (err != GLES20.GL_NO_ERROR) {
+      Log.w("POPOPX_LIVE", "beauty_encode_worker_vbo_failed error=$err fallback_cpu=1")
+      deleteQuadBuffers()
+    }
+  }
+
+  private fun deleteQuadBuffers() {
+    if (positionVbo == 0 && texCoordVbo == 0) return
+    val ids = intArrayOf(positionVbo, texCoordVbo)
+    runCatching { GLES20.glDeleteBuffers(2, ids, 0) }
+    positionVbo = 0
+    texCoordVbo = 0
   }
 
   private fun compileShader(type: Int, source: String): Int {
@@ -1582,15 +1684,26 @@ private class BeautyEncodeWorker(
     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
     GLES20.glUniform1i(textureLoc, 0)
     GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, identityMatrix, 0)
-    positionBuffer.position(0)
-    GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, positionBuffer)
-    GLES20.glEnableVertexAttribArray(positionHandle)
-    texCoordBuffer.position(0)
-    GLES20.glVertexAttribPointer(texCoordHandle, 2, GLES20.GL_FLOAT, false, 0, texCoordBuffer)
-    GLES20.glEnableVertexAttribArray(texCoordHandle)
+    val useVbo = positionVbo != 0 && texCoordVbo != 0
+    if (useVbo) {
+      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, positionVbo)
+      GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, 0)
+      GLES20.glEnableVertexAttribArray(positionHandle)
+      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, texCoordVbo)
+      GLES20.glVertexAttribPointer(texCoordHandle, 2, GLES20.GL_FLOAT, false, 0, 0)
+      GLES20.glEnableVertexAttribArray(texCoordHandle)
+    } else {
+      positionBuffer.position(0)
+      GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, positionBuffer)
+      GLES20.glEnableVertexAttribArray(positionHandle)
+      texCoordBuffer.position(0)
+      GLES20.glVertexAttribPointer(texCoordHandle, 2, GLES20.GL_FLOAT, false, 0, texCoordBuffer)
+      GLES20.glEnableVertexAttribArray(texCoordHandle)
+    }
     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     GLES20.glDisableVertexAttribArray(positionHandle)
     GLES20.glDisableVertexAttribArray(texCoordHandle)
+    if (useVbo) GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
   }
 
   private fun releaseCurrentOnWorker() {
@@ -1603,6 +1716,7 @@ private class BeautyEncodeWorker(
     if (workerContext != EGL14.EGL_NO_CONTEXT && workerPbuffer != EGL14.EGL_NO_SURFACE) {
       runCatching { EGL14.eglMakeCurrent(display, workerPbuffer, workerPbuffer, workerContext) }
     }
+    deleteQuadBuffers()
     if (program != 0) {
       runCatching { GLES20.glDeleteProgram(program) }
       program = 0

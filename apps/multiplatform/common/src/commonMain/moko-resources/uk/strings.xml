@@ -3110,7 +3110,7 @@
   <string name="popopx_live_paid_entry">Вимагати обчислювальні бали для перегляду</string>
   <string name="popopx_live_preview_countdown">Безкоштовний попередній перегляд · %1$d с</string>
   <string name="popopx_live_quality_hd">HD збалансований (720p · ~1,5 Мбіт/с, рекомендовано)</string>
-  <string name="popopx_live_quality_smooth">Економія даних (480p · ~600 кбіт/с)</string>
+  <string name="popopx_live_quality_smooth">Економія даних (480p · ~500 кбіт/с)</string>
   <string name="popopx_live_quality_title">Якість трансляції</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Мбіт/с)</string>
   <string name="popopx_live_room_unavailable">Ця кімната ефіру недоступна або завершена</string>
@@ -3167,4 +3167,15 @@
   <string name="popopx_stage_target_speaker">Надіслати чайові спікеру</string>
   <string name="popopx_stage_focus_hint">Натисніть на плитку для фокусування</string>
   <string name="popopx_stage_join">Приєднатися</string>
+  <string name="popopx_live_xftp_node_title">Вузол передачі (ретранслятор XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Автовибір · %1$s · %2$d ms швидко</string>
+  <string name="popopx_live_xftp_node_manual">Вибрано · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Перевірка вузлів…</string>
+  <string name="popopx_live_xftp_node_empty">Релейний вузол XFTP не налаштовано</string>
+  <string name="popopx_live_xftp_node_none_healthy">Авто · немає доступних вузлів</string>
+  <string name="popopx_live_xftp_node_reprobe">Перевірити ще раз</string>
+  <string name="popopx_live_xftp_node_generic">Вузол XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Недоступний</string>
+  <string name="popopx_live_xftp_node_hint">Торкніться, щоб переглянути всі вузли й перемкнути вручну</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

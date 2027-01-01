@@ -290,7 +290,7 @@
   <string name="popopx_live_paid_entry">İzləmək üçün hesablama xalı tələb et</string>
   <string name="popopx_live_preview_countdown">Pulsuz önizləmə · %1$d s</string>
   <string name="popopx_live_quality_hd">HD balanslı (720p · ~1,5 Mbps, tövsiyə olunur)</string>
-  <string name="popopx_live_quality_smooth">Məlumat qənaəti (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Məlumat qənaəti (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Yayım keyfiyyəti</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Bu canlı otaq əlçatan deyil və ya bitib</string>
@@ -347,4 +347,15 @@
   <string name="popopx_stage_target_speaker">Natiqə bahşiş ver</string>
   <string name="popopx_stage_focus_hint">Fokus üçün plitəyə toxunun</string>
   <string name="popopx_stage_join">Qoşul</string>
+  <string name="popopx_live_xftp_node_title">Ötürmə qovşağı (XFTP relesi)</string>
+  <string name="popopx_live_xftp_node_auto">Avtomatik seçim · %1$s · %2$d ms sürətli</string>
+  <string name="popopx_live_xftp_node_manual">Seçildi · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Qovşaqlar ölçülür…</string>
+  <string name="popopx_live_xftp_node_empty">XFTP relesi konfiqurasiya edilməyib</string>
+  <string name="popopx_live_xftp_node_none_healthy">Avtomatik · əlçatan qovşaq yoxdur</string>
+  <string name="popopx_live_xftp_node_reprobe">Yenidən ölç</string>
+  <string name="popopx_live_xftp_node_generic">XFTP qovşağı %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Əlçatmaz</string>
+  <string name="popopx_live_xftp_node_hint">Bütün qovşaqları görmək və əl ilə dəyişmək üçün toxunun</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

@@ -1377,7 +1377,7 @@
   <string name="popopx_live_paid_entry">Ji bo temaşekirinê xalên kompîtasyonê pêwîst bike</string>
   <string name="popopx_live_preview_countdown">Pêşnîna belaş · %1$d s</string>
   <string name="popopx_live_quality_hd">HD hevseng (720p · ~1.5 Mbps, tê pêşniyazkirin)</string>
-  <string name="popopx_live_quality_smooth">Teserûfa daneyan (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Teserûfa daneyan (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Kalîteya weşanê</string>
   <string name="popopx_live_quality_ultra">Kalîteya pir bilind (1080p · ~3.0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Ev odeya zindî ne berdest e an qediyaye</string>
@@ -1434,4 +1434,15 @@
   <string name="popopx_stage_target_speaker">Ji axêver re bahşîş bide</string>
   <string name="popopx_stage_focus_hint">Ji bo fokusê li keriyekê bitikîne</string>
   <string name="popopx_stage_join">Beşdar bibe</string>
+  <string name="popopx_live_xftp_node_title">Girêka veguhastinê (relaya XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Hilbijartina otomatîk · %1$s · %2$d ms bilez</string>
+  <string name="popopx_live_xftp_node_manual">Hilbijartî · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Girêk têne pîvandin…</string>
+  <string name="popopx_live_xftp_node_empty">Tu relaya XFTP nehatî mîheng kirin</string>
+  <string name="popopx_live_xftp_node_none_healthy">Otomatîk · tu girêka gihîştbar tune</string>
+  <string name="popopx_live_xftp_node_reprobe">Dîsa bipîve</string>
+  <string name="popopx_live_xftp_node_generic">Girêka XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Negihîştbar</string>
+  <string name="popopx_live_xftp_node_hint">Ji bo dîtina hemû girêkan û guheztina destan bitikîne</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

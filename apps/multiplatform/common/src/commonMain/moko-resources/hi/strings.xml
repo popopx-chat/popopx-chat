@@ -587,7 +587,7 @@
   <string name="popopx_live_paid_entry">देखने के लिए गणना अंक आवश्यक</string>
   <string name="popopx_live_preview_countdown">मुफ़्त पूर्वावलोकन · %1$d से</string>
   <string name="popopx_live_quality_hd">HD संतुलित (720p · ~1.5 Mbps, अनुशंसित)</string>
-  <string name="popopx_live_quality_smooth">डेटा बचत (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">डेटा बचत (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">स्ट्रीम गुणवत्ता</string>
   <string name="popopx_live_quality_ultra">अति उच्च गुणवत्ता (1080p · ~3.0 Mbps)</string>
   <string name="popopx_live_room_unavailable">यह लाइव कक्ष उपलब्ध नहीं है या समाप्त हो गया है</string>
@@ -644,4 +644,15 @@
   <string name="popopx_stage_target_speaker">स्पीकर को टिप दें</string>
   <string name="popopx_stage_focus_hint">फ़ोकस के लिए टाइल पर टैप करें</string>
   <string name="popopx_stage_join">शामिल हों</string>
+  <string name="popopx_live_xftp_node_title">ट्रांसपोर्ट नोड (XFTP रिले)</string>
+  <string name="popopx_live_xftp_node_auto">ऑटो चयन · %1$s · %2$d ms तेज़</string>
+  <string name="popopx_live_xftp_node_manual">चयनित · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">नोड मापे जा रहे हैं…</string>
+  <string name="popopx_live_xftp_node_empty">कोई XFTP रिले कॉन्फ़िगर नहीं है</string>
+  <string name="popopx_live_xftp_node_none_healthy">ऑटो · कोई सुलभ नोड नहीं</string>
+  <string name="popopx_live_xftp_node_reprobe">फिर से मापें</string>
+  <string name="popopx_live_xftp_node_generic">XFTP नोड %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">पहुँच से बाहर</string>
+  <string name="popopx_live_xftp_node_hint">सभी नोड देखने और मैन्युअल रूप से स्विच करने के लिए टैप करें</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

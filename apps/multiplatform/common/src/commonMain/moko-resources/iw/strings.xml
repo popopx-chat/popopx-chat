@@ -2374,7 +2374,7 @@
   <string name="popopx_live_paid_entry">דרושות נקודות חישוב לצפייה</string>
   <string name="popopx_live_preview_countdown">תצוגה מקדימה חינם · %1$d שנ׳</string>
   <string name="popopx_live_quality_hd">HD מאוזן (720p · ~1.5 Mbps, מומלץ)</string>
-  <string name="popopx_live_quality_smooth">חיסכון בנתונים (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">חיסכון בנתונים (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">איכות שידור</string>
   <string name="popopx_live_quality_ultra">איכות גבוהה במיוחד (1080p · ~3.0 Mbps)</string>
   <string name="popopx_live_room_unavailable">חדר השידור החי אינו זמין או שהסתיים</string>
@@ -2431,4 +2431,15 @@
   <string name="popopx_stage_target_speaker">שלח טיפ לדובר</string>
   <string name="popopx_stage_focus_hint">הקש על אריח כדי למקד</string>
   <string name="popopx_stage_join">הצטרף</string>
+  <string name="popopx_live_xftp_node_title">צומת העברה (ממסר XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">בחירה אוטומטית · %1$s · %2$d ms מהיר</string>
+  <string name="popopx_live_xftp_node_manual">נבחר · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">מודד צמתים…</string>
+  <string name="popopx_live_xftp_node_empty">לא הוגדר ממסר XFTP</string>
+  <string name="popopx_live_xftp_node_none_healthy">אוטומטי · אין צומת זמינה</string>
+  <string name="popopx_live_xftp_node_reprobe">מדידה מחדש</string>
+  <string name="popopx_live_xftp_node_generic">צומת XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">לא זמין</string>
+  <string name="popopx_live_xftp_node_hint">הקש כדי לראות את כל הצמתים ולהחליף ידנית</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

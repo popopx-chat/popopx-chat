@@ -2956,7 +2956,7 @@
   <string name="popopx_live_paid_entry">برای تماشا امتیاز محاسباتی لازم است</string>
   <string name="popopx_live_preview_countdown">پیش‌نمایش رایگان · %1$d ثانیه</string>
   <string name="popopx_live_quality_hd">HD متعادل (720p · ~1.5 Mbps، پیشنهادی)</string>
-  <string name="popopx_live_quality_smooth">صرفه‌جویی داده (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">صرفه‌جویی داده (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">کیفیت پخش</string>
   <string name="popopx_live_quality_ultra">کیفیت فوق‌العاده (1080p · ~3.0 Mbps)</string>
   <string name="popopx_live_room_unavailable">این اتاق زنده در دسترس نیست یا پایان یافته است</string>
@@ -3013,4 +3013,15 @@
   <string name="popopx_stage_target_speaker">به سخنران انعام دهید</string>
   <string name="popopx_stage_focus_hint">برای فوکوس روی کاشی ضربه بزنید</string>
   <string name="popopx_stage_join">پیوستن</string>
+  <string name="popopx_live_xftp_node_title">گره انتقال (رله XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">انتخاب خودکار · %1$s · %2$d ms سریع</string>
+  <string name="popopx_live_xftp_node_manual">انتخاب‌شده · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">در حال سنجش گره‌ها…</string>
+  <string name="popopx_live_xftp_node_empty">رله XFTP پیکربندی نشده است</string>
+  <string name="popopx_live_xftp_node_none_healthy">خودکار · گره در دسترس نیست</string>
+  <string name="popopx_live_xftp_node_reprobe">سنجش مجدد</string>
+  <string name="popopx_live_xftp_node_generic">گره XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">در دسترس نیست</string>
+  <string name="popopx_live_xftp_node_hint">برای مشاهده همه گره‌ها و تغییر دستی ضربه بزنید</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

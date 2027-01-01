@@ -1731,7 +1731,7 @@
   <string name="popopx_live_paid_entry">Zahtijevaj računske bodove za gledanje</string>
   <string name="popopx_live_preview_countdown">Besplatan pregled · %1$d s</string>
   <string name="popopx_live_quality_hd">HD uravnoteženo (720p · ~1,5 Mbps, preporučeno)</string>
-  <string name="popopx_live_quality_smooth">Ušteda podataka (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Ušteda podataka (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Kvaliteta prijenosa</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Ova soba uživo nije dostupna ili je završila</string>
@@ -1788,4 +1788,15 @@
   <string name="popopx_stage_target_speaker">Daj napojnicu govorniku</string>
   <string name="popopx_stage_focus_hint">Dodirnite pločicu za fokus</string>
   <string name="popopx_stage_join">Pridruži se</string>
+  <string name="popopx_live_xftp_node_title">Čvor prijenosa (XFTP relej)</string>
+  <string name="popopx_live_xftp_node_auto">Automatski odabir · %1$s · %2$d ms brzo</string>
+  <string name="popopx_live_xftp_node_manual">Odabrano · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Mjerenje čvorova…</string>
+  <string name="popopx_live_xftp_node_empty">XFTP relej nije konfiguriran</string>
+  <string name="popopx_live_xftp_node_none_healthy">Automatski · nema dostupnog čvora</string>
+  <string name="popopx_live_xftp_node_reprobe">Ponovno izmjeri</string>
+  <string name="popopx_live_xftp_node_generic">XFTP čvor %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Nedostupno</string>
+  <string name="popopx_live_xftp_node_hint">Dodirnite za prikaz svih čvorova i ručnu promjenu</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

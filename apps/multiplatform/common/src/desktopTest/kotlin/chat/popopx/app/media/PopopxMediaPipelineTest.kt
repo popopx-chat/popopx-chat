@@ -40,7 +40,7 @@ class PopopxMediaPipelineTest {
     )
     assertEquals(PopopxQualityPreset.SMOOTH_480P, PopopxQualityPreset.default)
     assertEquals(listOf("480p", "720p", "1080p"), PopopxQualityPreset.entries.map { it.wireValue })
-    assertEquals(listOf(600_000, 1_500_000, 3_000_000), PopopxQualityPreset.entries.map { it.targetBitrateBps })
+    assertEquals(listOf(500_000, 1_500_000, 3_000_000), PopopxQualityPreset.entries.map { it.targetBitrateBps })
     assertEquals(listOf(480, 720, 1080), PopopxQualityPreset.entries.map { it.shortEdge })
     assertTrue(PopopxQualityPreset.SMOOTH_480P.isRecommended)
     assertFalse(PopopxQualityPreset.HD_720P.isRecommended)
@@ -71,7 +71,7 @@ class PopopxMediaPipelineTest {
     val smooth = assertNotNull(PopopxQualityPreset.SMOOTH_480P.profileFor(landscape))
     assertEquals(852, smooth.width)
     assertEquals(480, smooth.height)
-    assertEquals(600_000, smooth.bitrateBps)
+    assertEquals(500_000, smooth.bitrateBps)
     assertTrue(smooth.width % 2 == 0 && smooth.height % 2 == 0)
 
     val ultra = assertNotNull(PopopxQualityPreset.ULTRA_1080P.profileFor(landscape))

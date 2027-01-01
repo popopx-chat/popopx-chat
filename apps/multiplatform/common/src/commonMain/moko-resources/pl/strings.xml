@@ -2986,7 +2986,7 @@
   <string name="popopx_live_paid_entry">Wymagaj punktów obliczeniowych za oglądanie</string>
   <string name="popopx_live_preview_countdown">Darmowy podgląd · %1$d s</string>
   <string name="popopx_live_quality_hd">HD zrównoważone (720p · ~1,5 Mbps, zalecane)</string>
-  <string name="popopx_live_quality_smooth">Oszczędzanie danych (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Oszczędzanie danych (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Jakość transmisji</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Ten pokój na żywo jest niedostępny lub zakończony</string>
@@ -3043,4 +3043,15 @@
   <string name="popopx_stage_target_speaker">Przekaż napiwek mówcy</string>
   <string name="popopx_stage_focus_hint">Dotknij kafelka, aby ustawić fokus</string>
   <string name="popopx_stage_join">Dołącz</string>
+  <string name="popopx_live_xftp_node_title">Węzeł przesyłu (przekaźnik XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Automatyczny wybór · %1$s · %2$d ms szybko</string>
+  <string name="popopx_live_xftp_node_manual">Wybrano · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Testowanie węzłów…</string>
+  <string name="popopx_live_xftp_node_empty">Nie skonfigurowano przekaźnika XFTP</string>
+  <string name="popopx_live_xftp_node_none_healthy">Auto · brak dostępnego węzła</string>
+  <string name="popopx_live_xftp_node_reprobe">Testuj ponownie</string>
+  <string name="popopx_live_xftp_node_generic">Węzeł XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Niedostępny</string>
+  <string name="popopx_live_xftp_node_hint">Dotknij, aby wyświetlić wszystkie węzły i przełączyć ręcznie</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

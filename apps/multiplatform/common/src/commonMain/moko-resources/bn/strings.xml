@@ -333,7 +333,7 @@
   <string name="popopx_live_paid_entry">দেখতে কম্পিউটিং পয়েন্ট প্রয়োজন</string>
   <string name="popopx_live_preview_countdown">বিনামূল্যে পূর্বরূপ · %1$d সেকেন্ড</string>
   <string name="popopx_live_quality_hd">HD ভারসাম্যপূর্ণ (720p · ~1.5 Mbps, সুপারিশকৃত)</string>
-  <string name="popopx_live_quality_smooth">ডেটা সাশ্রয় (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">ডেটা সাশ্রয় (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">স্ট্রিম গুণমান</string>
   <string name="popopx_live_quality_ultra">অতি উচ্চ মান (1080p · ~3.0 Mbps)</string>
   <string name="popopx_live_room_unavailable">এই লাইভ রুমটি উপলব্ধ নয় বা শেষ হয়েছে</string>
@@ -390,4 +390,15 @@
   <string name="popopx_stage_target_speaker">স্পিকারকে টিপ দিন</string>
   <string name="popopx_stage_focus_hint">ফোকাস করতে টাইল স্পর্শ করুন</string>
   <string name="popopx_stage_join">যোগ দিন</string>
+  <string name="popopx_live_xftp_node_title">ট্রান্সপোর্ট নোড (XFTP রিলে)</string>
+  <string name="popopx_live_xftp_node_auto">স্বয়ংক্রিয় নির্বাচন · %1$s · %2$d ms দ্রুত</string>
+  <string name="popopx_live_xftp_node_manual">নির্বাচিত · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">নোড মাপা হচ্ছে…</string>
+  <string name="popopx_live_xftp_node_empty">কোনো XFTP রিলে কনফিগার করা হয়নি</string>
+  <string name="popopx_live_xftp_node_none_healthy">স্বয়ংক্রিয় · কোনো পৌঁছানো যায় এমন নোড নেই</string>
+  <string name="popopx_live_xftp_node_reprobe">আবার মাপুন</string>
+  <string name="popopx_live_xftp_node_generic">XFTP নোড %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">পৌঁছানো যাচ্ছে না</string>
+  <string name="popopx_live_xftp_node_hint">সব নোড দেখতে ও ম্যানুয়ালি পাল্টাতে ট্যাপ করুন</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

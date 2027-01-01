@@ -302,6 +302,122 @@ private fun LiveTopBar(title: String, onClose: () -> Unit, trailing: @Composable
 }
 
 @Composable
+private fun xftpNodeDisplayName(node: PopopxXftpNode, ordinal: Int): String =
+  if (node.local) PopopxXftpNode.LOCAL_NODE_NAME
+  else stringResource(MR.strings.popopx_live_xftp_node_generic, ordinal)
+
+@Composable
+private fun LiveXftpNodeCard(
+  round: PopopxXftpNodeProbeRound?,
+  probing: Boolean,
+  selected: PopopxXftpNode?,
+  expanded: Boolean,
+  onExpandedChange: (Boolean) -> Unit,
+  onSelect: (PopopxXftpNode) -> Unit,
+  onReprobe: () -> Unit,
+) {
+  val nodes = round?.nodes.orEmpty()
+  val selectedRtt = selected?.let { round?.probes?.get(it.id)?.rttMs }
+  LiquidGlassSurface(
+    modifier = Modifier.fillMaxWidth(),
+    cornerRadius = 22.dp,
+    darkOverride = true,
+    contentPadding = PaddingValues(14.dp),
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          stringResource(MR.strings.popopx_live_xftp_node_title),
+          color = Color.White,
+          style = PopopxTypeScale.headline,
+          modifier = Modifier.weight(1f),
+        )
+        Text(
+          stringResource(MR.strings.popopx_live_xftp_node_reprobe),
+          color = if (probing) Color.White.copy(alpha = 0.4f) else LiveAccent,
+          fontSize = 12.sp,
+          modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = !probing) { onReprobe() }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+      }
+      val summary = when {
+        probing -> stringResource(MR.strings.popopx_live_xftp_node_probing)
+        selected != null && selectedRtt != null -> {
+          val ordinal = nodes.indexOfFirst { it.id == selected.id }.coerceAtLeast(0) + 1
+          val name = xftpNodeDisplayName(selected, ordinal)
+          if (round?.selected?.id == selected.id) {
+            stringResource(MR.strings.popopx_live_xftp_node_auto, name, selectedRtt.toInt())
+          } else {
+            stringResource(MR.strings.popopx_live_xftp_node_manual, name, selectedRtt.toInt())
+          }
+        }
+        nodes.isEmpty() -> stringResource(MR.strings.popopx_live_xftp_node_empty)
+        else -> stringResource(MR.strings.popopx_live_xftp_node_none_healthy)
+      }
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clip(RoundedCornerShape(12.dp))
+          .clickable(enabled = nodes.isNotEmpty() && !probing) { onExpandedChange(!expanded) }
+          .padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Text(
+          summary,
+          color = if (selected != null && !probing) Color.White else Color.White.copy(alpha = 0.72f),
+          fontSize = 13.sp,
+        )
+        if (nodes.isNotEmpty() && !probing) {
+          Text(
+            stringResource(MR.strings.popopx_live_xftp_node_hint),
+            color = Color.White.copy(alpha = 0.52f),
+            fontSize = 11.sp,
+          )
+        }
+      }
+      if (expanded && nodes.isNotEmpty()) {
+        nodes.forEachIndexed { index, node ->
+          val probe = round?.probes?.get(node.id)
+          val healthy = probe?.healthy == true
+          val rtt = probe?.rttMs
+          val isSelected = selected?.id == node.id
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clip(RoundedCornerShape(12.dp))
+              .background(if (isSelected) Color.White.copy(alpha = 0.09f) else Color.Transparent)
+              .clickable(enabled = healthy && !probing) { onSelect(node) }
+              .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              xftpNodeDisplayName(node, index + 1),
+              color = if (healthy) Color.White else Color.White.copy(alpha = 0.45f),
+              fontSize = 12.sp,
+              modifier = Modifier.weight(1f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              when {
+                healthy && rtt != null -> stringResource(MR.strings.popopx_live_xftp_node_ms, rtt.toInt())
+                probing -> stringResource(MR.strings.popopx_live_xftp_node_probing)
+                else -> stringResource(MR.strings.popopx_live_xftp_node_unreachable)
+              },
+              color = if (healthy) PopopxGreen else Color.White.copy(alpha = 0.45f),
+              fontSize = 12.sp,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun LiveSettingsBody(
   title: String,
   onTitle: (String) -> Unit,
@@ -317,6 +433,13 @@ private fun LiveSettingsBody(
   onQualityPreset: (PopopxQualityPreset) -> Unit,
   p2pSharingEnabled: Boolean,
   onP2pSharing: (Boolean) -> Unit,
+  xftpRound: PopopxXftpNodeProbeRound?,
+  xftpProbing: Boolean,
+  xftpSelectedNode: PopopxXftpNode?,
+  xftpExpanded: Boolean,
+  onXftpExpandedChange: (Boolean) -> Unit,
+  onXftpSelect: (PopopxXftpNode) -> Unit,
+  onXftpReprobe: () -> Unit,
   actions: List<PopopxLiveAction>,
   onActionsChange: (List<PopopxLiveAction>) -> Unit,
   chatPolicy: String,
@@ -471,6 +594,16 @@ private fun LiveSettingsBody(
         }
       }
     }
+
+    LiveXftpNodeCard(
+      round = xftpRound,
+      probing = xftpProbing,
+      selected = xftpSelectedNode,
+      expanded = xftpExpanded,
+      onExpandedChange = onXftpExpandedChange,
+      onSelect = onXftpSelect,
+      onReprobe = onXftpReprobe,
+    )
 
     LiquidGlassSurface(
       modifier = Modifier.fillMaxWidth(),
@@ -833,6 +966,11 @@ fun LiveBroadcastView(
   var actions by remember { mutableStateOf(defaultActions) }
   var actionEditorError by remember { mutableStateOf<String?>(null) }
   var chatPolicy by remember { mutableStateOf(PopopxLiveChatPolicy.EVERYONE) }
+  var xftpRound by remember { mutableStateOf<PopopxXftpNodeProbeRound?>(null) }
+  var xftpProbing by remember { mutableStateOf(false) }
+  var xftpSelectedNode by remember { mutableStateOf<PopopxXftpNode?>(null) }
+  var xftpExpanded by remember { mutableStateOf(false) }
+  var xftpProbeNonce by remember { mutableStateOf(0) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
   var sessionId by remember { mutableStateOf(hub.activeHostSession(targetKind, targetId, hostId)) }
   var showActionEditor by remember { mutableStateOf(false) }
@@ -850,6 +988,21 @@ fun LiveBroadcastView(
   }
   val announcer = rememberPopopxLiveAnnouncer()
   val scope = rememberCoroutineScope()
+
+  LaunchedEffect(sessionId, xftpProbeNonce) {
+    if (sessionId != null) return@LaunchedEffect
+    xftpProbing = true
+    try {
+      val round = withContext(Dispatchers.IO) {
+        val nodes = PopopxXftpNodeSelector.loadConfiguredNodes()
+        PopopxXftpNodeSelector.probe(nodes)
+      }
+      xftpRound = round
+      xftpSelectedNode = round.selected
+    } finally {
+      xftpProbing = false
+    }
+  }
 
   BackHandler(enabled = true) {
     sessionId?.let { active ->
@@ -879,6 +1032,13 @@ fun LiveBroadcastView(
           onQualityPreset = { qualityPreset = it },
           p2pSharingEnabled = p2pSharingEnabled,
           onP2pSharing = { p2pSharingEnabled = it },
+          xftpRound = xftpRound,
+          xftpProbing = xftpProbing,
+          xftpSelectedNode = xftpSelectedNode,
+          xftpExpanded = xftpExpanded,
+          onXftpExpandedChange = { xftpExpanded = it },
+          onXftpSelect = { xftpSelectedNode = it },
+          onXftpReprobe = { xftpProbeNonce += 1 },
           actions = actions,
           onActionsChange = { actions = it },
           chatPolicy = chatPolicy,
@@ -920,7 +1080,17 @@ fun LiveBroadcastView(
                 if (config.validate().isNotEmpty()) {
                   errorMessage = config.validate().joinToString("; ")
                 } else {
-                  val created = hub.startLive(config)
+                  val selectedNode = xftpSelectedNode ?: xftpRound?.selected
+                  val fallbackNodes = if (selectedNode == null) emptyList() else {
+                    xftpRound?.ranked.orEmpty()
+                      .filter { it.id != selectedNode.id }
+                      .take(PopopxLiveAnnouncement.MAX_ANNOUNCEMENT_FALLBACK_NODES)
+                  }
+                  val created = hub.startLive(
+                    config,
+                    xftpNode = selectedNode,
+                    xftpFallbackNodes = fallbackNodes,
+                  )
                   if (created == null) {
                     errorMessage = generalGetString(MR.strings.popopx_live_start_failed)
                   } else {
@@ -932,7 +1102,7 @@ fun LiveBroadcastView(
               }
             }
           },
-          startEnabled = true,
+          startEnabled = !xftpProbing,
           errorMessage = errorMessage,
         )
       }
@@ -1057,6 +1227,11 @@ fun LiveBroadcastView(
       onSegment = { bytes ->
         if (stageRoom) {
           hub.publishStageSpeakerSegment(sid, hostId, bytes)
+          scope.launch {
+            val next = (hostStageSeqs[hostId] ?: -1) + 1
+            hostStageSeqs[hostId] = next
+            hostStageSegments[hostId] = bytes
+          }
         } else {
           hub.publishHostSegment(sid, bytes)
         }
@@ -1368,6 +1543,7 @@ fun LiveViewerSheet(
   var balance by remember { mutableStateOf(ledger.balance()) }
   val stageSegments = remember(sessionId) { mutableStateMapOf<String, ByteArray>() }
   val stageSeqs = remember(sessionId) { mutableStateMapOf<String, Int>() }
+  val scope = rememberCoroutineScope()
   var selectedSpeakerId by remember(sessionId) { mutableStateOf<String?>(null) }
   val beautyPrefs = remember { PopopxLiveBeautyPreferences() }
   val initialBeauty = remember { beautyPrefs.read() }
@@ -1385,10 +1561,20 @@ fun LiveViewerSheet(
     hub.roomState(sessionId) ?: MutableStateFlow(hub.roomSnapshot(sessionId))
   }
   val snapshot by snapshotFlow.collectAsState(initial = hub.roomSnapshot(sessionId))
+  val mountedAtMs = remember(sessionId) { commerceNowMs() }
+  val exitGuard = remember(sessionId) { PopopxLiveViewerExitGuard(sessionId, mountedAtMs) }
 
-  LaunchedEffect(snapshot?.active, snapshot?.endedAtMs) {
-    val current = snapshot
-    if (current != null && !current.active && current.endedAtMs != null) close()
+  LaunchedEffect(sessionId, snapshot?.config?.sessionId, snapshot?.active, snapshot?.endedAtMs) {
+    val current = snapshot ?: return@LaunchedEffect
+    if (exitGuard.observe(
+        roomSessionId = current.config.sessionId,
+        active = current.active,
+        endedAtMs = current.endedAtMs,
+        roomCreatedAtMs = current.config.createdAtMs,
+      )
+    ) {
+      close()
+    }
   }
 
   LaunchedEffect(sessionId, viewerId) {
@@ -1647,13 +1833,17 @@ fun LiveViewerSheet(
           prefetchJobs.values.forEach { it.cancel() }
           prefetchJobs.clear()
           failedAt.clear()
-          stageSegments.clear()
-          stageSeqs.clear()
           Log.i(
             "POPOPX_LIVE",
             "viewer_stage_sync_applied session=$sessionId viewer=$viewerId revision=$syncRevision " +
-              "target=${current?.syncFileIndex ?: -1} epoch=${current?.syncEpochStartMs ?: 0L}",
+              "target=${current?.syncFileIndex ?: -1} epoch=${current?.syncEpochStartMs ?: 0L} " +
+              "retained_seats=${stageSegments.size}",
           )
+        }
+        val activeSeatIds = stage?.seats?.map { it.speakerId }?.toSet().orEmpty()
+        if (activeSeatIds.isNotEmpty()) {
+          stageSegments.keys.filter { it !in activeSeatIds }.forEach { stageSegments.remove(it) }
+          stageSeqs.keys.filter { it !in activeSeatIds }.forEach { stageSeqs.remove(it) }
         }
         if (canPlay && activeHandle != null && stage != null && stage.seats.isNotEmpty() &&
           current?.config?.groupScoped == true && epoch > 0L
@@ -1721,7 +1911,14 @@ fun LiveViewerSheet(
         shortEdgeOverride = seatProfile.width.takeIf { it > 0 },
         beautySettings = beautySettings,
         modifier = Modifier.size(1.dp).align(Alignment.BottomEnd),
-        onSegment = { bytes -> hub.publishStageSpeakerSegment(sessionId, viewerId, bytes) },
+        onSegment = { bytes ->
+          hub.publishStageSpeakerSegment(sessionId, viewerId, bytes)
+          scope.launch {
+            val next = (stageSeqs[viewerId] ?: -1) + 1
+            stageSeqs[viewerId] = next
+            stageSegments[viewerId] = bytes
+          }
+        },
         onUplinkSample = { delayMs, loss -> hub.reportUplinkSample(sessionId, delayMs, loss) },
         onAudioEnergyDbfs = { dbfs -> hub.observeStageAudioEnergy(sessionId, viewerId, dbfs) },
       )

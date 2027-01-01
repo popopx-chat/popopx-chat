@@ -1415,7 +1415,7 @@ private class Pxl1Player {
 
 @Composable
 actual fun PopopxLivePlaybackSurface(
-  segment: ByteArray,
+  segment: ByteArray?,
   segmentKey: Int,
   modifier: Modifier,
 ) {
@@ -1424,7 +1424,10 @@ actual fun PopopxLivePlaybackSurface(
     onDispose { player.release() }
   }
   LaunchedEffect(segmentKey, segment) {
-    withContext(Dispatchers.Default) { player.feed(segment) }
+    val frame = segment
+    if (frame != null && frame.isNotEmpty()) {
+      withContext(Dispatchers.Default) { player.feed(frame) }
+    }
   }
   AndroidView(
     factory = { context ->

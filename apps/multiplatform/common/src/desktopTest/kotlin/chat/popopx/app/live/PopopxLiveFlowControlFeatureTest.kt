@@ -656,8 +656,38 @@ class PopopxLiveFlowControlFeatureTest {
         timestampMs = now,
       ),
     )
-    assertEquals(1, viewer.syncRevision(session))
-    assertEquals(2, assertNotNull(viewer.roomSnapshot(session)).syncFileIndex)
+    assertEquals(2, viewer.syncRevision(session))
+    assertEquals(99, assertNotNull(viewer.roomSnapshot(session)).syncFileIndex)
+
+    val staleSharedPayload = assertNotNull(
+      PopopxLiveTransportWire.sealSyncResponse(
+        contentKey,
+        session,
+        PopopxLiveSyncResponse(
+          sessionId = session,
+          viewerId = "viewer-stale",
+          requestId = "sync.stale",
+          epochStartMs = initialNow,
+          fileIndex = 50,
+          latestSeq = 50,
+          stateSeq = 50L,
+          atMs = now,
+        ),
+      ),
+    )
+    viewer.onTransportFrame(
+      PopopxLiveTransportFrame(
+        op = PopopxLiveFrameOrdering.OP_LIVE_SYNC_RESP,
+        sessionId = session,
+        payload = staleSharedPayload,
+        frameId = "syncresp.stale",
+        sentAtMs = now,
+        seq = 50L,
+        timestampMs = now,
+      ),
+    )
+    assertEquals(2, viewer.syncRevision(session))
+    assertEquals(99, assertNotNull(viewer.roomSnapshot(session)).syncFileIndex)
 
     assertNotNull(viewer.joinLive(session, "viewer-2", "Bob", now))
     val reqFrames = viewerTransport.frames.filter { it.op == PopopxLiveFrameOrdering.OP_LIVE_SYNC_REQ }
@@ -753,9 +783,6 @@ class PopopxLiveFlowControlFeatureTest {
     val viewer = PopopxLiveRoomHub(nowMs = { now }, transport = viewerTransport, localPeerId = "viewer-reject-peer")
     val session = "live-flow-sync-reject"
     val cfg = config(session).copy(
-      targetKind = "group",
-      targetId = "#2",
-      groupId = 2L,
       createdAtMs = now,
     )
     assertNotNull(host.startLive(cfg, contentKey))
@@ -1075,9 +1102,9 @@ class PopopxLiveFlowControlFeatureTest {
     )
     assertEquals(4, response4.fileIndex)
     viewer.onTransportFrame(resp4)
-    assertEquals(3, viewer.syncRevision(session))
+    assertEquals(2, viewer.syncRevision(session))
     assertEquals(4, assertNotNull(viewer.roomSnapshot(session)).syncFileIndex)
-    assertEquals(4, viewer.liveSyncTargetSeq(session, now + 2_400L))
+    assertEquals(4, viewer.liveSyncTargetSeq(session, now + 2_300L))
     assertNull(viewer.liveSyncTargetSeq(session, now + 2_501L))
   }
 

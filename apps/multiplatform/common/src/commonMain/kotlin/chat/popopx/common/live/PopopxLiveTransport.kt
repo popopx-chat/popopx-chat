@@ -31,6 +31,12 @@ data class PopopxLiveTransportFrame(
 )
 
 @Serializable
+data class PopopxLiveXftpNodeRef(
+  val id: String = "",
+  val address: String = "",
+)
+
+@Serializable
 data class PopopxLiveAnnouncement(
   val version: Int = 1,
   val config: PopopxLiveSessionConfig,
@@ -41,12 +47,25 @@ data class PopopxLiveAnnouncement(
   val epochStartMs: Long = 0L,
   val segmentRootKey: String = "",
   val signature: String = "",
+  val xftpNodeId: String = "",
+  val xftpNodeAddress: String = "",
+  val xftpFallbackNodes: List<PopopxLiveXftpNodeRef> = emptyList(),
 ) {
   val deterministic: Boolean
     get() = liveId.isNotBlank() && epochStartMs > 0L && segmentRootKey.isNotBlank()
 
+  val hasXftpNode: Boolean
+    get() = xftpNodeId.isNotBlank() && xftpNodeAddress.isNotBlank() && isSafeXftpField(xftpNodeId) && isSafeXftpField(xftpNodeAddress)
+
   private fun hasDeterministicFields(): Boolean =
     liveId.isNotBlank() || epochStartMs > 0L || segmentRootKey.isNotBlank()
+
+  private fun hasXftpFields(): Boolean =
+    xftpNodeId.isNotBlank() || xftpNodeAddress.isNotBlank() || xftpFallbackNodes.isNotEmpty()
+
+  private fun safeFallbacks(): List<PopopxLiveXftpNodeRef> =
+    xftpFallbackNodes.take(MAX_ANNOUNCEMENT_FALLBACK_NODES)
+      .filter { it.id.isNotBlank() && it.address.isNotBlank() && isSafeXftpField(it.id) && isSafeXftpField(it.address) }
 
   fun canonical(): ByteArray = buildString {
     append("popopx.live.announcement.v1|")
@@ -57,17 +76,37 @@ data class PopopxLiveAnnouncement(
     if (hasDeterministicFields()) {
       append('|').append(liveId).append('|').append(epochStartMs).append('|').append(segmentRootKey)
     }
+    if (hasXftpFields()) {
+      append("|xftp|").append(xftpNodeId).append('|').append(xftpNodeAddress)
+      for (fallback in xftpFallbackNodes) {
+        append('|').append(fallback.id).append('|').append(fallback.address)
+      }
+    }
   }.encodeToByteArray()
 
   fun validate(): Boolean {
     val deterministicShape = !hasDeterministicFields() ||
       (liveId.isNotBlank() && epochStartMs > 0L && base64UrlDecode(segmentRootKey)?.size == 32)
+    val xftpShape = !hasXftpFields() || (
+      hasXftpNode &&
+        xftpNodeAddress.startsWith("xftp://") &&
+        xftpFallbackNodes.size <= MAX_ANNOUNCEMENT_FALLBACK_NODES &&
+        safeFallbacks().size == xftpFallbackNodes.size &&
+        xftpFallbackNodes.all { it.address.startsWith("xftp://") }
+      )
     return version == 1 &&
       config.validate().isEmpty() &&
       base64UrlDecode(contentKey)?.size == 32 &&
       base64UrlDecode(signingPublicKey)?.size == 32 &&
       signature.isNotBlank() &&
-      deterministicShape
+      deterministicShape &&
+      xftpShape
+  }
+
+  companion object {
+    const val MAX_ANNOUNCEMENT_FALLBACK_NODES = 4
+    private fun isSafeXftpField(value: String): Boolean =
+      value.isNotBlank() && value.length <= 512 && value.none { it == '|' || it == '\n' || it == '\r' || it.isWhitespace() }
   }
 }
 
@@ -206,7 +245,14 @@ object PopopxLiveTransportWire {
     liveId: String = config.sessionId,
     epochStartMs: Long = createdAtMs,
     segmentRootKey: ByteArray = contentKey,
+    xftpNode: PopopxXftpNode? = null,
+    xftpFallbackNodes: List<PopopxXftpNode> = emptyList(),
   ): PopopxLiveTransportFrame? {
+    val primaryRef = xftpNode?.takeIf { it.id.isNotBlank() && it.address.isNotBlank() && it.address.startsWith("xftp://") }
+    val fallbackRefs = if (primaryRef == null) emptyList() else xftpFallbackNodes
+      .filter { it.id != primaryRef.id && it.id.isNotBlank() && it.address.isNotBlank() && it.address.startsWith("xftp://") }
+      .take(PopopxLiveAnnouncement.MAX_ANNOUNCEMENT_FALLBACK_NODES)
+      .map { PopopxLiveXftpNodeRef(it.id, it.address) }
     val unsigned = PopopxLiveAnnouncement(
       config = config,
       contentKey = base64UrlEncode(contentKey),
@@ -215,6 +261,9 @@ object PopopxLiveTransportWire {
       liveId = liveId,
       epochStartMs = epochStartMs,
       segmentRootKey = base64UrlEncode(segmentRootKey),
+      xftpNodeId = primaryRef?.id.orEmpty(),
+      xftpNodeAddress = primaryRef?.address.orEmpty(),
+      xftpFallbackNodes = fallbackRefs,
     )
     val signature = ed25519Sign(signingPrivateKey, unsigned.canonical()) ?: return null
     val signed = unsigned.copy(signature = base64UrlEncode(signature))

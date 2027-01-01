@@ -1743,7 +1743,7 @@
   <string name="popopx_live_paid_entry">Vaadi laskentapisteitä katsomiseen</string>
   <string name="popopx_live_preview_countdown">Ilmainen esikatselu · %1$d s</string>
   <string name="popopx_live_quality_hd">HD tasapainoinen (720p · ~1,5 Mbps, suositeltu)</string>
-  <string name="popopx_live_quality_smooth">Tiedonsäästö (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Tiedonsäästö (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Striimin laatu</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Tämä livehuone ei ole käytettävissä tai se on päättynyt</string>
@@ -1800,4 +1800,15 @@
   <string name="popopx_stage_target_speaker">Anna puhujalle tippi</string>
   <string name="popopx_stage_focus_hint">Napauta ruutua kohdistaaksesi</string>
   <string name="popopx_stage_join">Liity</string>
+  <string name="popopx_live_xftp_node_title">Siirtosolmu (XFTP-välitin)</string>
+  <string name="popopx_live_xftp_node_auto">Automaattivalinta · %1$s · %2$d ms nopea</string>
+  <string name="popopx_live_xftp_node_manual">Valittu · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Mitataan solmuja…</string>
+  <string name="popopx_live_xftp_node_empty">XFTP-välitintä ei ole määritetty</string>
+  <string name="popopx_live_xftp_node_none_healthy">Automaattinen · ei tavoitettavaa solmua</string>
+  <string name="popopx_live_xftp_node_reprobe">Mittaa uudelleen</string>
+  <string name="popopx_live_xftp_node_generic">XFTP-solmu %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Ei tavoitettavissa</string>
+  <string name="popopx_live_xftp_node_hint">Napauta nähdäksesi kaikki solmut ja vaihda manuaalisesti</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

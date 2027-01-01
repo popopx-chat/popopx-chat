@@ -2979,7 +2979,7 @@
   <string name="popopx_live_paid_entry">Vyžadovat výpočetní body ke sledování</string>
   <string name="popopx_live_preview_countdown">Ukázka zdarma · %1$d s</string>
   <string name="popopx_live_quality_hd">HD vyvážené (720p · ~1,5 Mbps, doporučeno)</string>
-  <string name="popopx_live_quality_smooth">Úspora dat (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Úspora dat (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Kvalita streamu</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Tato živá místnost není dostupná nebo skončila</string>
@@ -3036,4 +3036,15 @@
   <string name="popopx_stage_target_speaker">Poslat spropitné řečníkovi</string>
   <string name="popopx_stage_focus_hint">Klepnutím na dlaždici zaostříte</string>
   <string name="popopx_stage_join">Připojit se</string>
+  <string name="popopx_live_xftp_node_title">Uzel přenosu (relé XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Automatická volba · %1$s · %2$d ms rychle</string>
+  <string name="popopx_live_xftp_node_manual">Vybráno · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Měření uzlů…</string>
+  <string name="popopx_live_xftp_node_empty">Není nastaveno relé XFTP</string>
+  <string name="popopx_live_xftp_node_none_healthy">Automaticky · žádný dostupný uzel</string>
+  <string name="popopx_live_xftp_node_reprobe">Znovu změřit</string>
+  <string name="popopx_live_xftp_node_generic">Uzel XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Nedostupné</string>
+  <string name="popopx_live_xftp_node_hint">Klepněte pro zobrazení všech uzlů a ruční přepnutí</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

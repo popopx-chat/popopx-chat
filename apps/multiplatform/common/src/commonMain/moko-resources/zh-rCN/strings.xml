@@ -5814,7 +5814,7 @@
   <string name="popopx_live_paid_entry">需要算力点观看</string>
   <string name="popopx_live_preview_countdown">免费预览 %1$d 秒</string>
   <string name="popopx_live_quality_hd">高清均衡（720p · ~1.5 Mbps）</string>
-  <string name="popopx_live_quality_smooth">流畅省流（480p · ~600 kbps，默认推荐）</string>
+  <string name="popopx_live_quality_smooth">流畅省流（480p · ~500 kbps，默认推荐）</string>
   <string name="popopx_live_quality_title">直播画质</string>
   <string name="popopx_live_quality_ultra">超清画质（1080p · ~3.0 Mbps）</string>
   <string name="popopx_live_scale_hint">支持 500–1,000+ 人并发观看 · 在线超过 100 人时点赞/心跳聚合窗口自动调整为 3.0 秒</string>
@@ -5871,4 +5871,15 @@
   <string name="popopx_stage_target_speaker">向连麦嘉宾打赏</string>
   <string name="popopx_stage_focus_hint">点击画面切换焦点</string>
   <string name="popopx_stage_join">点击加入</string>
+  <string name="popopx_live_xftp_node_title">传输节点（XFTP 中继）</string>
+  <string name="popopx_live_xftp_node_auto">自动优选 · %1$s · %2$d ms 极速</string>
+  <string name="popopx_live_xftp_node_manual">已选择 · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">节点测速中…</string>
+  <string name="popopx_live_xftp_node_empty">未配置可用的 XFTP 中继节点</string>
+  <string name="popopx_live_xftp_node_none_healthy">自动优选 · 暂无可用节点</string>
+  <string name="popopx_live_xftp_node_reprobe">重新测速</string>
+  <string name="popopx_live_xftp_node_generic">XFTP 节点 %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">不可达</string>
+  <string name="popopx_live_xftp_node_hint">点击展开全部节点并手动切换</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

@@ -3276,7 +3276,7 @@
   <string name="popopx_live_paid_entry">İzlemek için hesaplama puanı gerekli</string>
   <string name="popopx_live_preview_countdown">Ücretsiz önizleme · %1$d sn</string>
   <string name="popopx_live_quality_hd">HD dengeli (720p · ~1,5 Mbps, önerilen)</string>
-  <string name="popopx_live_quality_smooth">Veri tasarrufu (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Veri tasarrufu (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Yayın kalitesi</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Bu canlı oda kullanılamıyor veya sona erdi</string>
@@ -3333,4 +3333,15 @@
   <string name="popopx_stage_target_speaker">Konuşmacıya bahşiş ver</string>
   <string name="popopx_stage_focus_hint">Odaklamak için bir kutucuğa dokunun</string>
   <string name="popopx_stage_join">Katıl</string>
+  <string name="popopx_live_xftp_node_title">Aktarım düğümü (XFTP aktarıcısı)</string>
+  <string name="popopx_live_xftp_node_auto">Otomatik seçim · %1$s · %2$d ms hızlı</string>
+  <string name="popopx_live_xftp_node_manual">Seçildi · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Düğümler ölçülüyor…</string>
+  <string name="popopx_live_xftp_node_empty">Yapılandırılmış XFTP aktarıcısı yok</string>
+  <string name="popopx_live_xftp_node_none_healthy">Otomatik · erişilebilir düğüm yok</string>
+  <string name="popopx_live_xftp_node_reprobe">Yeniden ölç</string>
+  <string name="popopx_live_xftp_node_generic">XFTP düğümü %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Erişilemez</string>
+  <string name="popopx_live_xftp_node_hint">Tüm düğümleri görmek ve elle değiştirmek için dokunun</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

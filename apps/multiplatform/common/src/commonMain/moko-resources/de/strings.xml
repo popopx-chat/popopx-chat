@@ -3438,7 +3438,7 @@
   <string name="popopx_live_paid_entry">Zuschauen nur mit Rechenpunkten</string>
   <string name="popopx_live_preview_countdown">Kostenvorschau · %1$d s</string>
   <string name="popopx_live_quality_hd">HD ausgewogen (720p · ~1,5 Mbit/s, empfohlen)</string>
-  <string name="popopx_live_quality_smooth">Datensparmodus (480p · ~600 kbit/s)</string>
+  <string name="popopx_live_quality_smooth">Datensparmodus (480p · ~500 kbit/s)</string>
   <string name="popopx_live_quality_title">Stream-Qualität</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbit/s)</string>
   <string name="popopx_live_room_unavailable">Dieser Live-Raum ist nicht verfügbar oder wurde beendet</string>
@@ -3495,4 +3495,15 @@
   <string name="popopx_stage_target_speaker">Sprecher unterstützen</string>
   <string name="popopx_stage_focus_hint">Kachel zum Fokussieren antippen</string>
   <string name="popopx_stage_join">Beitreten</string>
+  <string name="popopx_live_xftp_node_title">Übertragungsknoten (XFTP-Relay)</string>
+  <string name="popopx_live_xftp_node_auto">Automatisch gewählt · %1$s · %2$d ms schnell</string>
+  <string name="popopx_live_xftp_node_manual">Gewählt · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Knoten werden geprüft…</string>
+  <string name="popopx_live_xftp_node_empty">Kein XFTP-Relay konfiguriert</string>
+  <string name="popopx_live_xftp_node_none_healthy">Automatisch · kein erreichbarer Knoten</string>
+  <string name="popopx_live_xftp_node_reprobe">Erneut prüfen</string>
+  <string name="popopx_live_xftp_node_generic">XFTP-Knoten %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Nicht erreichbar</string>
+  <string name="popopx_live_xftp_node_hint">Tippen, um alle Knoten anzuzeigen und manuell zu wechseln</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

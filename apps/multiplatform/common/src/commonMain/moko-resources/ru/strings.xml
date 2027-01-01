@@ -3388,7 +3388,7 @@
   <string name="popopx_live_paid_entry">Требовать вычислительные баллы для просмотра</string>
   <string name="popopx_live_preview_countdown">Бесплатный предпросмотр · %1$d с</string>
   <string name="popopx_live_quality_hd">HD сбалансированный (720p · ~1,5 Мбит/с, рекомендуется)</string>
-  <string name="popopx_live_quality_smooth">Экономия данных (480p · ~600 кбит/с)</string>
+  <string name="popopx_live_quality_smooth">Экономия данных (480p · ~500 кбит/с)</string>
   <string name="popopx_live_quality_title">Качество трансляции</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Мбит/с)</string>
   <string name="popopx_live_room_unavailable">Эта комната эфира недоступна или завершена</string>
@@ -3445,4 +3445,15 @@
   <string name="popopx_stage_target_speaker">Отправить чаевые спикеру</string>
   <string name="popopx_stage_focus_hint">Нажмите на плитку для фокуса</string>
   <string name="popopx_stage_join">Присоединиться</string>
+  <string name="popopx_live_xftp_node_title">Узел передачи (ретранслятор XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Автовыбор · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_manual">Выбрано · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Проверка узлов…</string>
+  <string name="popopx_live_xftp_node_empty">Релейный узел XFTP не настроен</string>
+  <string name="popopx_live_xftp_node_none_healthy">Авто · нет доступных узлов</string>
+  <string name="popopx_live_xftp_node_reprobe">Проверить снова</string>
+  <string name="popopx_live_xftp_node_generic">Узел XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Недоступен</string>
+  <string name="popopx_live_xftp_node_hint">Нажмите, чтобы увидеть все узлы и переключить вручную</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

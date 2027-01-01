@@ -3162,7 +3162,7 @@
   <string name="popopx_live_paid_entry">Wajibkan poin komputasi untuk menonton</string>
   <string name="popopx_live_preview_countdown">Pratinjau gratis · %1$d dtk</string>
   <string name="popopx_live_quality_hd">HD seimbang (720p · ~1,5 Mbps, direkomendasikan)</string>
-  <string name="popopx_live_quality_smooth">Hemat data (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Hemat data (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Kualitas siaran</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Ruang live ini tidak tersedia atau telah berakhir</string>
@@ -3219,4 +3219,15 @@
   <string name="popopx_stage_target_speaker">Beri tip pembicara</string>
   <string name="popopx_stage_focus_hint">Ketuk ubin untuk fokus</string>
   <string name="popopx_stage_join">Gabung</string>
+  <string name="popopx_live_xftp_node_title">Node transport (relai XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Pilihan otomatis · %1$s · %2$d ms cepat</string>
+  <string name="popopx_live_xftp_node_manual">Dipilih · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Mengukur node…</string>
+  <string name="popopx_live_xftp_node_empty">Tidak ada relai XFTP yang dikonfigurasi</string>
+  <string name="popopx_live_xftp_node_none_healthy">Otomatis · tidak ada node yang dapat dijangkau</string>
+  <string name="popopx_live_xftp_node_reprobe">Uji ulang</string>
+  <string name="popopx_live_xftp_node_generic">Node XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Tidak terjangkau</string>
+  <string name="popopx_live_xftp_node_hint">Ketuk untuk melihat semua node dan beralih manual</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

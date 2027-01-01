@@ -27,7 +27,7 @@ enum class PopopxQualityPreset(
   val targetBitrateBps: Int,
   val frameRate: Int,
 ) {
-  SMOOTH_480P("480p", 480, 600_000, 30),
+  SMOOTH_480P("480p", 480, 500_000, 30),
   HD_720P("720p", 720, 1_500_000, 30),
   ULTRA_1080P("1080p", 1080, 3_000_000, 30);
 

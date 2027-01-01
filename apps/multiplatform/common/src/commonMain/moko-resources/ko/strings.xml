@@ -5814,7 +5814,7 @@
   <string name="popopx_live_paid_entry">시청하려면 컴퓨팅 포인트 필요</string>
   <string name="popopx_live_preview_countdown">무료 미리보기 · %1$d초</string>
   <string name="popopx_live_quality_hd">HD 균형 (720p · 약 1.5 Mbps)</string>
-  <string name="popopx_live_quality_smooth">데이터 절약 (480p · 약 600 kbps, 기본)</string>
+  <string name="popopx_live_quality_smooth">데이터 절약 (480p · 약 500 kbps, 기본)</string>
   <string name="popopx_live_quality_title">스트림 화질</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · 약 3.0 Mbps)</string>
   <string name="popopx_live_scale_hint">500–1,000+명 동시 시청 지원 · 온라인 100명 초과 시 좋아요/하트비트 집계 창이 자동으로 3.0초로 조정됩니다</string>
@@ -5871,4 +5871,15 @@
   <string name="popopx_stage_target_speaker">스피커에게 팁 보내기</string>
   <string name="popopx_stage_focus_hint">타일을 탭하여 포커스</string>
   <string name="popopx_stage_join">참여</string>
+  <string name="popopx_live_xftp_node_title">전송 노드(XFTP 릴레이)</string>
+  <string name="popopx_live_xftp_node_auto">자동 선택 · %1$s · %2$d ms 고속</string>
+  <string name="popopx_live_xftp_node_manual">선택됨 · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">노드 속도 측정 중…</string>
+  <string name="popopx_live_xftp_node_empty">설정된 XFTP 릴레이가 없습니다</string>
+  <string name="popopx_live_xftp_node_none_healthy">자동 선택 · 사용 가능한 노드 없음</string>
+  <string name="popopx_live_xftp_node_reprobe">다시 측정</string>
+  <string name="popopx_live_xftp_node_generic">XFTP 노드 %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">연결 불가</string>
+  <string name="popopx_live_xftp_node_hint">눌러서 전체 노드를 보고 수동으로 전환</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

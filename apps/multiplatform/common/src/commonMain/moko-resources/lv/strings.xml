@@ -2922,7 +2922,7 @@
   <string name="popopx_live_paid_entry">Pieprasīt skaitļošanas punktus skatīšanai</string>
   <string name="popopx_live_preview_countdown">Bezmaksas priekšskatījums · %1$d s</string>
   <string name="popopx_live_quality_hd">HD līdzsvarots (720p · ~1,5 Mbps, ieteicams)</string>
-  <string name="popopx_live_quality_smooth">Datu taupīšana (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Datu taupīšana (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Straumes kvalitāte</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Šī tiešraides telpa nav pieejama vai ir beigusies</string>
@@ -2979,4 +2979,15 @@
   <string name="popopx_stage_target_speaker">Dot dzeramnaudu runātājam</string>
   <string name="popopx_stage_focus_hint">Pieskarieties flīzei, lai fokusētu</string>
   <string name="popopx_stage_join">Pievienoties</string>
+  <string name="popopx_live_xftp_node_title">Pārvades mezgls (XFTP retranslators)</string>
+  <string name="popopx_live_xftp_node_auto">Automātiska izvēle · %1$s · %2$d ms ātri</string>
+  <string name="popopx_live_xftp_node_manual">Atlasīts · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Mēra mezglus…</string>
+  <string name="popopx_live_xftp_node_empty">Nav konfigurēts XFTP retranslators</string>
+  <string name="popopx_live_xftp_node_none_healthy">Automātiski · nav sasniedzama mezgla</string>
+  <string name="popopx_live_xftp_node_reprobe">Mērīt vēlreiz</string>
+  <string name="popopx_live_xftp_node_generic">XFTP mezgls %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Nav sasniedzams</string>
+  <string name="popopx_live_xftp_node_hint">Pieskarieties, lai skatītu visus mezglus un pārslēgtu manuāli</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

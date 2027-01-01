@@ -392,7 +392,7 @@ class PopopxLiveStageFeatureTest {
   @Test
   fun vadActiveSpeakerSwitches480pAnd240pWithHoldAndCameraOffUses24kAudio() {
     assertEquals(480, PopopxStageMediaProfile.MAIN_480P.width)
-    assertEquals(600_000, PopopxStageMediaProfile.MAIN_480P.videoBitrateBps)
+    assertEquals(500_000, PopopxStageMediaProfile.MAIN_480P.videoBitrateBps)
     assertEquals(240, PopopxStageMediaProfile.MINI_240P.width)
     assertEquals(220_000, PopopxStageMediaProfile.MINI_240P.videoBitrateBps)
     assertTrue(PopopxStageMediaProfile.MINI_240P.ultraSaver)
@@ -854,7 +854,7 @@ class PopopxLiveStageFeatureTest {
     assertEquals("guest.1", guestActive.activeSpeakerId)
     val guestProfile = guestActive.seats.first { it.speakerId == "guest.1" }.effectiveProfile
     assertEquals(480, guestProfile.width)
-    assertEquals(600_000, guestProfile.videoBitrateBps)
+    assertEquals(500_000, guestProfile.videoBitrateBps)
     val hostDemoted = guestActive.seats.first { it.speakerId == "host-1" }.effectiveProfile
     assertEquals(240, hostDemoted.width)
     assertEquals(220_000, hostDemoted.videoBitrateBps)

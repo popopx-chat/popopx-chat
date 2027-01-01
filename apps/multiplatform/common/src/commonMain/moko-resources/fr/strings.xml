@@ -3354,7 +3354,7 @@
   <string name="popopx_live_paid_entry">Exiger des points de calcul pour regarder</string>
   <string name="popopx_live_preview_countdown">Aperçu gratuit · %1$d s</string>
   <string name="popopx_live_quality_hd">HD équilibré (720p · ~1,5 Mbit/s, recommandé)</string>
-  <string name="popopx_live_quality_smooth">Économie de données (480p · ~600 kbit/s)</string>
+  <string name="popopx_live_quality_smooth">Économie de données (480p · ~500 kbit/s)</string>
   <string name="popopx_live_quality_title">Qualité du flux</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbit/s)</string>
   <string name="popopx_live_room_unavailable">Ce salon en direct est indisponible ou terminé</string>
@@ -3411,4 +3411,15 @@
   <string name="popopx_stage_target_speaker">Tip pour l'intervenant</string>
   <string name="popopx_stage_focus_hint">Touchez une tuile pour la mettre au premier plan</string>
   <string name="popopx_stage_join">Rejoindre</string>
+  <string name="popopx_live_xftp_node_title">Nœud de transport (relais XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Sélection auto · %1$s · %2$d ms rapide</string>
+  <string name="popopx_live_xftp_node_manual">Sélectionné · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Test des nœuds…</string>
+  <string name="popopx_live_xftp_node_empty">Aucun relais XFTP configuré</string>
+  <string name="popopx_live_xftp_node_none_healthy">Auto · aucun nœud joignable</string>
+  <string name="popopx_live_xftp_node_reprobe">Retester</string>
+  <string name="popopx_live_xftp_node_generic">Nœud XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Injoignable</string>
+  <string name="popopx_live_xftp_node_hint">Touchez pour voir tous les nœuds et changer manuellement</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

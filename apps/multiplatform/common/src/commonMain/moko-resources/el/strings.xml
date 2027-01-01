@@ -2721,7 +2721,7 @@
   <string name="popopx_live_paid_entry">Απαιτήστε πόντους υπολογισμού για προβολή</string>
   <string name="popopx_live_preview_countdown">Δωρεάν προεπισκόπηση · %1$d s</string>
   <string name="popopx_live_quality_hd">HD ισορροπημένο (720p · ~1,5 Mbps, προτείνεται)</string>
-  <string name="popopx_live_quality_smooth">Εξοικονόμηση δεδομένων (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Εξοικονόμηση δεδομένων (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Ποιότητα ροής</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Αυτή η ζωντανή αίθουσα δεν είναι διαθέσιμη ή έχει τελειώσει</string>
@@ -2778,4 +2778,15 @@
   <string name="popopx_stage_target_speaker">Φιλοδώρημα σε ομιλητή</string>
   <string name="popopx_stage_focus_hint">Πατήστε ένα πλακίδιο για εστίαση</string>
   <string name="popopx_stage_join">Συμμετοχή</string>
+  <string name="popopx_live_xftp_node_title">Κόμβος μεταφοράς (αναμεταδότης XFTP)</string>
+  <string name="popopx_live_xftp_node_auto">Αυτόματη επιλογή · %1$s · %2$d ms γρήγορο</string>
+  <string name="popopx_live_xftp_node_manual">Επιλεγμένος · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Μέτρηση κόμβων…</string>
+  <string name="popopx_live_xftp_node_empty">Δεν έχει ρυθμιστεί αναμεταδότης XFTP</string>
+  <string name="popopx_live_xftp_node_none_healthy">Αυτόματο · κανένας προσβάσιμος κόμβος</string>
+  <string name="popopx_live_xftp_node_reprobe">Νέα μέτρηση</string>
+  <string name="popopx_live_xftp_node_generic">Κόμβος XFTP %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Μη προσβάσιμος</string>
+  <string name="popopx_live_xftp_node_hint">Πατήστε για προβολή όλων των κόμβων και μη αυτόματη εναλλαγή</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

@@ -3029,7 +3029,7 @@
   <string name="popopx_live_paid_entry">視聴に計算ポイントが必要</string>
   <string name="popopx_live_preview_countdown">無料プレビュー · %1$d秒</string>
   <string name="popopx_live_quality_hd">HDバランス（720p · 約1.5 Mbps、推奨）</string>
-  <string name="popopx_live_quality_smooth">データ節約（480p · 約600 kbps）</string>
+  <string name="popopx_live_quality_smooth">データ節約（480p · 約500 kbps）</string>
   <string name="popopx_live_quality_title">配信品質</string>
   <string name="popopx_live_quality_ultra">Ultra HD（1080p · 約3.0 Mbps）</string>
   <string name="popopx_live_room_unavailable">このライブルームは利用できないか終了しました</string>
@@ -3086,4 +3086,15 @@
   <string name="popopx_stage_target_speaker">スピーカーにチップ</string>
   <string name="popopx_stage_focus_hint">タイルをタップしてフォーカス</string>
   <string name="popopx_stage_join">参加</string>
+  <string name="popopx_live_xftp_node_title">転送ノード（XFTP リレー）</string>
+  <string name="popopx_live_xftp_node_auto">自動選択 · %1$s · %2$d ms 高速</string>
+  <string name="popopx_live_xftp_node_manual">選択中 · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">ノードを計測中…</string>
+  <string name="popopx_live_xftp_node_empty">利用可能な XFTP リレーが設定されていません</string>
+  <string name="popopx_live_xftp_node_none_healthy">自動選択 · 利用可能なノードなし</string>
+  <string name="popopx_live_xftp_node_reprobe">再計測</string>
+  <string name="popopx_live_xftp_node_generic">XFTP ノード %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">到達不能</string>
+  <string name="popopx_live_xftp_node_hint">タップして全ノードを表示し手動で切り替え</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

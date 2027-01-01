@@ -3358,7 +3358,7 @@
   <string name="popopx_live_paid_entry">Számítási pontok szükségesek a megtekintéshez</string>
   <string name="popopx_live_preview_countdown">Ingyenes előnézet · %1$d s</string>
   <string name="popopx_live_quality_hd">HD kiegyensúlyozott (720p · ~1,5 Mbps, ajánlott)</string>
-  <string name="popopx_live_quality_smooth">Adattakarékos (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">Adattakarékos (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">Stream minősége</string>
   <string name="popopx_live_quality_ultra">Ultra HD (1080p · ~3,0 Mbps)</string>
   <string name="popopx_live_room_unavailable">Ez az élő szoba nem elérhető vagy befejeződött</string>
@@ -3415,4 +3415,15 @@
   <string name="popopx_stage_target_speaker">Borravaló a felszólalónak</string>
   <string name="popopx_stage_focus_hint">Koppintson egy csempére a fókuszhoz</string>
   <string name="popopx_stage_join">Csatlakozás</string>
+  <string name="popopx_live_xftp_node_title">Átviteli csomópont (XFTP továbbító)</string>
+  <string name="popopx_live_xftp_node_auto">Automatikus választás · %1$s · %2$d ms gyors</string>
+  <string name="popopx_live_xftp_node_manual">Kiválasztva · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">Csomópontok mérése…</string>
+  <string name="popopx_live_xftp_node_empty">Nincs beállított XFTP továbbító</string>
+  <string name="popopx_live_xftp_node_none_healthy">Automatikus · nincs elérhető csomópont</string>
+  <string name="popopx_live_xftp_node_reprobe">Újramérés</string>
+  <string name="popopx_live_xftp_node_generic">XFTP csomópont %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">Elérhetetlen</string>
+  <string name="popopx_live_xftp_node_hint">Koppintson az összes csomópont megjelenítéséhez és a kézi váltáshoz</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

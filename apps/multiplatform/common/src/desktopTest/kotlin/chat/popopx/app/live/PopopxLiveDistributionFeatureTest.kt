@@ -602,7 +602,7 @@ class PopopxLiveDistributionFeatureTest {
     assertEquals(PopopxQualityPreset.SMOOTH_480P, PopopxQualityPreset.default)
     assertTrue(PopopxQualityPreset.SMOOTH_480P.isRecommended)
     assertEquals(480, PopopxQualityPreset.SMOOTH_480P.shortEdge)
-    assertEquals(600_000, PopopxQualityPreset.SMOOTH_480P.targetBitrateBps)
+    assertEquals(500_000, PopopxQualityPreset.SMOOTH_480P.targetBitrateBps)
     assertEquals(720, PopopxQualityPreset.HD_720P.shortEdge)
     assertEquals(1_500_000, PopopxQualityPreset.HD_720P.targetBitrateBps)
     assertEquals(1080, PopopxQualityPreset.ULTRA_1080P.shortEdge)

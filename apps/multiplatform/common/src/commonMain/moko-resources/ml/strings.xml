@@ -692,7 +692,7 @@
   <string name="popopx_live_paid_entry">കാണാൻ കംപ്യൂട്ടിംഗ് പോയിന്റുകൾ ആവശ്യമാണ്</string>
   <string name="popopx_live_preview_countdown">സൗജന്യ പ്രിവ്യൂ · %1$d s</string>
   <string name="popopx_live_quality_hd">HD സന്തുലിതം (720p · ~1.5 Mbps, ശുപാർശ ചെയ്യുന്നു)</string>
-  <string name="popopx_live_quality_smooth">ഡാറ്റ ലാഭിക്കൽ (480p · ~600 kbps)</string>
+  <string name="popopx_live_quality_smooth">ഡാറ്റ ലാഭിക്കൽ (480p · ~500 kbps)</string>
   <string name="popopx_live_quality_title">സ്ട്രീം നിലവാരം</string>
   <string name="popopx_live_quality_ultra">അത്യുച്ച ഗുണനിലവാരം (1080p · ~3.0 Mbps)</string>
   <string name="popopx_live_room_unavailable">ഈ ലൈവ് റൂം ലഭ്യമല്ല അല്ലെങ്കിൽ അവസാനിച്ചു</string>
@@ -749,4 +749,15 @@
   <string name="popopx_stage_target_speaker">സ്പീക്കറിന് ടിപ്പ് നൽകുക</string>
   <string name="popopx_stage_focus_hint">ഫോക്കസ് ചെയ്യാൻ ടൈലിൽ ടാപ്പ് ചെയ്യുക</string>
   <string name="popopx_stage_join">ചേരുക</string>
+  <string name="popopx_live_xftp_node_title">ട്രാൻസ്പോർട്ട് നോഡ് (XFTP റിലേ)</string>
+  <string name="popopx_live_xftp_node_auto">സ്വയം തിരഞ്ഞെടുക്കൽ · %1$s · %2$d ms വേഗം</string>
+  <string name="popopx_live_xftp_node_manual">തിരഞ്ഞെടുത്തു · %1$s · %2$d ms</string>
+  <string name="popopx_live_xftp_node_probing">നോഡുകൾ അളക്കുന്നു…</string>
+  <string name="popopx_live_xftp_node_empty">XFTP റിലേ കോൺഫിഗർ ചെയ്തിട്ടില്ല</string>
+  <string name="popopx_live_xftp_node_none_healthy">സ്വയം · എത്തിച്ചേരാവുന്ന നോഡില്ല</string>
+  <string name="popopx_live_xftp_node_reprobe">വീണ്ടും അളക്കുക</string>
+  <string name="popopx_live_xftp_node_generic">XFTP നോഡ് %1$d</string>
+  <string name="popopx_live_xftp_node_unreachable">എത്തിച്ചേരാനാവില്ല</string>
+  <string name="popopx_live_xftp_node_hint">എല്ലാ നോഡുകളും കാണാനും കൈകൊണ്ട് മാറ്റാനും ടാപ്പ് ചെയ്യുക</string>
+  <string name="popopx_live_xftp_node_ms">%1$d ms</string>
 </resources>

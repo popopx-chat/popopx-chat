@@ -159,7 +159,7 @@ object PopopxLiveBeautyShader {
   const val UNIFORM_WHITEN: String = "uWhiten"
   const val UNIFORM_ROSY: String = "uRosy"
 
-  // Five-tap cross-filter with luminance-difference weights: flat skin averages strongly while high-contrast
+  // Three-tap diagonal filter with luminance-difference weights: flat skin averages while high-contrast
   // eye/lip edges receive almost no weight, keeping facial detail intact without a face-detection pass.
   val VERTEX_SOURCE: String = """
     attribute vec4 aPosition;
@@ -195,17 +195,12 @@ object PopopxLiveBeautyShader {
       vec3 color = center;
       if (uSmooth > 0.0001) {
         vec2 stepUv = uTexelSize;
-        vec3 up = texture2D(uTexture, vTexCoord + vec2(0.0, stepUv.y)).rgb;
-        vec3 down = texture2D(uTexture, vTexCoord - vec2(0.0, stepUv.y)).rgb;
-        vec3 left = texture2D(uTexture, vTexCoord - vec2(stepUv.x, 0.0)).rgb;
-        vec3 right = texture2D(uTexture, vTexCoord + vec2(stepUv.x, 0.0)).rgb;
+        vec3 diagA = texture2D(uTexture, vTexCoord + stepUv).rgb;
+        vec3 diagB = texture2D(uTexture, vTexCoord - stepUv).rgb;
         float base = luma(center);
-        float wUp = clamp(1.0 - abs(luma(up) - base) * 5.0, 0.0, 1.0);
-        float wDown = clamp(1.0 - abs(luma(down) - base) * 5.0, 0.0, 1.0);
-        float wLeft = clamp(1.0 - abs(luma(left) - base) * 5.0, 0.0, 1.0);
-        float wRight = clamp(1.0 - abs(luma(right) - base) * 5.0, 0.0, 1.0);
-        vec3 blurred = (center + up * wUp + down * wDown + left * wLeft + right * wRight) /
-          (1.0 + wUp + wDown + wLeft + wRight);
+        float wA = clamp(1.0 - abs(luma(diagA) - base) * 5.0, 0.0, 1.0);
+        float wB = clamp(1.0 - abs(luma(diagB) - base) * 5.0, 0.0, 1.0);
+        vec3 blurred = (center + diagA * wA + diagB * wB) / (1.0 + wA + wB);
         color = mix(center, blurred, uSmooth);
       }
       if (uWhiten > 0.0001) {
