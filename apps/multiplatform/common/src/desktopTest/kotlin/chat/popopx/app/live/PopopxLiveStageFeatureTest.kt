@@ -127,10 +127,39 @@ class PopopxLiveStageFeatureTest {
     withTimeout(5_000L) {
       while (transport.uploads < 7) delay(10L)
     }
+    withTimeout(5_000L) {
+      while (synchronized(transport.frames) { transport.frames.count { it.op == "hint" } } < 7) delay(10L)
+    }
     delay(100L)
     now += PopopxLiveRoomHub.HEARTBEAT_INTERVAL_MS + 1L
     assertNotNull(hub.tick(config.sessionId, now))
     val frames = synchronized(transport.frames) { transport.frames.toList() }
+    val hintFrames = frames.filter { it.op == "hint" }
+    assertTrue(hintFrames.size >= 7)
+    assertTrue(
+      hintFrames.zipWithNext().all { (a, b) -> b.seq > a.seq && b.timestampMs >= a.timestampMs },
+    )
+    assertTrue(
+      hintFrames.all {
+        PopopxLiveTransportWire.encodeFrame(it).length <= PopopxLiveRoomHub.HINT_FRAME_CHAR_BUDGET
+      },
+    )
+    val batchHints = hintFrames.flatMap { hintFrame ->
+      assertNotNull(
+        PopopxLiveTransportWire.openHints(contentKey, config.sessionId, hintFrame.payload),
+      ).hints
+    }
+    val batchTrackIds = batchHints.map { it.trackId }.toSet()
+    assertTrue("main" in batchTrackIds)
+    for (i in 1..5) {
+      assertTrue("stage:guest-$i" in batchTrackIds)
+    }
+    assertTrue("stage:host-1" in batchTrackIds)
+    assertTrue(
+      batchHints.all {
+        it.address.length == 64 && it.locator.startsWith("popopx-xftp:") && it.locator.length > 200
+      },
+    )
     val stateFrames = frames.filter { it.op == "state" }
     assertTrue(stateFrames.isNotEmpty())
     assertTrue(
@@ -144,7 +173,6 @@ class PopopxLiveStageFeatureTest {
     assertTrue(finalState.messages.isNotEmpty())
     assertTrue(finalState.stage?.seats?.size == 6)
 
-    assertTrue(frames.none { it.op == "hint" })
     val hints = finalState.locatorHints
     assertTrue(hints.isNotEmpty())
     assertTrue(hints.size <= PopopxLiveRoomHub.MAX_HINTS_PER_STATE)

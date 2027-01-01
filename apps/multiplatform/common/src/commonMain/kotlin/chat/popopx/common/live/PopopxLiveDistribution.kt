@@ -316,6 +316,13 @@ class PopopxLiveSegmentPool(
   fun sequences(): List<Int> = entries.keys.toList()
 
   @Synchronized
+  fun pruneBefore(seq: Int): Int {
+    val removed = entries.keys.filter { it < seq }
+    removed.forEach { entries.remove(it) }
+    return removed.size
+  }
+
+  @Synchronized
   fun clear() = entries.clear()
 }
 

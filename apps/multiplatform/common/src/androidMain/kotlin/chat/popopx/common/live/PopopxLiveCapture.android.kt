@@ -310,6 +310,7 @@ internal fun drainCodecOutput(
   assembler: PopopxLiveSegmentAssembler,
   tag: Int,
   configTag: Int,
+  onMediaFrameReleased: (() -> Unit)? = null,
 ): Boolean {
   var endOfStream = false
   while (true) {
@@ -327,6 +328,7 @@ internal fun drainCodecOutput(
       index == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
       index >= 0 -> {
         val buffer = runCatching { codec.getOutputBuffer(index) }.getOrNull()
+        var mediaFrame = false
         if (buffer != null && info.size > 0) {
           val bytes = ByteArray(info.size)
           runCatching {
@@ -338,10 +340,12 @@ internal fun drainCodecOutput(
             assembler.setConfig(configTag, listOf(bytes))
           } else {
             assembler.appendPacket(tag, info.flags, info.presentationTimeUs, bytes)
+            mediaFrame = true
           }
         }
         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) endOfStream = true
         runCatching { codec.releaseOutputBuffer(index, false) }
+        if (mediaFrame) onMediaFrameReleased?.invoke()
         if (endOfStream) return true
       }
       else -> return endOfStream

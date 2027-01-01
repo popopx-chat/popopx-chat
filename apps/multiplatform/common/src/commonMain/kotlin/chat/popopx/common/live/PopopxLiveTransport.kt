@@ -25,6 +25,9 @@ data class PopopxLiveTransportFrame(
   val payload: String = "",
   val frameId: String = "",
   val sentAtMs: Long = 0L,
+  val seq: Long = 0L,
+  val timestampMs: Long = 0L,
+  val target: String = "",
 )
 
 @Serializable
@@ -105,6 +108,33 @@ data class PopopxLiveStateSync(
 data class PopopxLivePresenceFrame(
   val viewerId: String,
   val viewerName: String = "",
+  val sessionId: String = "",
+  val seq: Long = 0L,
+  val timestampMs: Long = 0L,
+)
+
+@Serializable
+data class PopopxLiveSyncRequest(
+  val sessionId: String,
+  val viewerId: String,
+  val viewerName: String = "",
+  val requestId: String = "",
+  val sentAtMs: Long = 0L,
+  val clientLatestSeq: Int = -1,
+)
+
+@Serializable
+data class PopopxLiveSyncResponse(
+  val sessionId: String,
+  val viewerId: String = "",
+  val requestId: String = "",
+  val epochStartMs: Long = 0L,
+  val fileIndex: Int = -1,
+  val latestSeq: Int = -1,
+  val stateSeq: Long = 0L,
+  val locatorHints: List<PopopxDeterministicLocatorHint> = emptyList(),
+  val segments: List<PopopxSegmentIndex> = emptyList(),
+  val atMs: Long = 0L,
 )
 
 object PopopxLiveTransportWire {
@@ -248,7 +278,51 @@ object PopopxLiveTransportWire {
     val raw = openPayload(contentKey, sessionId, op, payload) ?: return null
     return runCatching {
       json.decodeFromString(PopopxLivePresenceFrame.serializer(), raw.decodeToString())
-    }.getOrNull()
+    }.getOrNull()?.takeIf { it.viewerId.isNotBlank() && (it.sessionId.isBlank() || it.sessionId == sessionId) }
+  }
+
+  fun sealSyncRequest(
+    contentKey: ByteArray,
+    sessionId: String,
+    request: PopopxLiveSyncRequest,
+  ): String? = sealPayload(
+    contentKey,
+    sessionId,
+    PopopxLiveFrameOrdering.OP_LIVE_SYNC_REQ,
+    json.encodeToString(PopopxLiveSyncRequest.serializer(), request).encodeToByteArray(),
+  )
+
+  fun openSyncRequest(
+    contentKey: ByteArray,
+    sessionId: String,
+    payload: String,
+  ): PopopxLiveSyncRequest? {
+    val raw = openPayload(contentKey, sessionId, PopopxLiveFrameOrdering.OP_LIVE_SYNC_REQ, payload) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxLiveSyncRequest.serializer(), raw.decodeToString())
+    }.getOrNull()?.takeIf { it.sessionId == sessionId && it.viewerId.isNotBlank() }
+  }
+
+  fun sealSyncResponse(
+    contentKey: ByteArray,
+    sessionId: String,
+    response: PopopxLiveSyncResponse,
+  ): String? = sealPayload(
+    contentKey,
+    sessionId,
+    PopopxLiveFrameOrdering.OP_LIVE_SYNC_RESP,
+    json.encodeToString(PopopxLiveSyncResponse.serializer(), response).encodeToByteArray(),
+  )
+
+  fun openSyncResponse(
+    contentKey: ByteArray,
+    sessionId: String,
+    payload: String,
+  ): PopopxLiveSyncResponse? {
+    val raw = openPayload(contentKey, sessionId, PopopxLiveFrameOrdering.OP_LIVE_SYNC_RESP, payload) ?: return null
+    return runCatching {
+      json.decodeFromString(PopopxLiveSyncResponse.serializer(), raw.decodeToString())
+    }.getOrNull()?.takeIf { it.sessionId == sessionId && it.fileIndex >= -1 }
   }
 
   fun sealLike(contentKey: ByteArray, sessionId: String, frame: PopopxLiveLikeFrame): String? =

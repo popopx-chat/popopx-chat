@@ -4,7 +4,9 @@ import chat.popopx.common.channels.PopopxChannelPublishCarrier
 import chat.popopx.common.channels.PopopxChannelPhoneWire
 import chat.popopx.common.channels.PopopxChannelsCatalog
 import chat.popopx.common.live.PopopxDeterministicSegmentTransport
+import chat.popopx.common.live.PopopxLiveFrameOrdering
 import chat.popopx.common.live.PopopxLiveLocalIdentity
+import chat.popopx.common.live.PopopxLivePeerRoutes
 import chat.popopx.common.live.PopopxLivePeerTransport
 import chat.popopx.common.live.PopopxLiveRoomHub
 import chat.popopx.common.live.PopopxLiveTransport
@@ -38,6 +40,10 @@ object PopopxLivePlatformTransport : PopopxLiveTransport, PopopxDeterministicSeg
     Thread(runnable, "popopx-live-send").apply { isDaemon = true }
   }
   private val scope = CoroutineScope(SupervisorJob() + sendExecutor.asCoroutineDispatcher())
+  private val controlExecutor = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "popopx-live-control").apply { isDaemon = true }
+  }
+  private val controlScope = CoroutineScope(SupervisorJob() + controlExecutor.asCoroutineDispatcher())
 
   private val core by lazy {
     PopopxLivePlatformTransportCore(
@@ -47,6 +53,14 @@ object PopopxLivePlatformTransport : PopopxLiveTransport, PopopxDeterministicSeg
       localPeerId = { PopopxLiveLocalIdentity.origin() },
       batchP2pResponses = true,
       scope = scope,
+      highPriorityScope = controlScope,
+      conflatedGapMs = { op ->
+        when (op) {
+          "hint" -> 300L
+          "state", "heartbeat" -> 4_500L
+          else -> 0L
+        }
+      },
     )
   }
 
@@ -98,6 +112,34 @@ object PopopxLivePlatformTransport : PopopxLiveTransport, PopopxDeterministicSeg
       "#${info.apiId}" == targetId
   }
 
+  private fun resolveDirectChat(chats: List<Chat>, targetId: String): Chat? {
+    val target = targetId.trim()
+    if (target.isBlank()) return null
+    val ready = chats.filter { chat ->
+      val info = chat.chatInfo
+      info is ChatInfo.Direct && info.contact.sndReady && info.contact.contactId > 0L
+    }
+    val learned = PopopxLivePeerRoutes.chatForTarget(target)
+    if (learned != null) {
+      ready.firstOrNull { chat ->
+        val info = chat.chatInfo as ChatInfo.Direct
+        chat.id == learned ||
+          info.id == learned ||
+          info.apiId.toString() == learned ||
+          "@${info.contact.contactId}" == learned
+      }?.let { return it }
+    }
+    val bare = target.trimStart('@')
+    return ready.firstOrNull { chat ->
+      val info = chat.chatInfo as ChatInfo.Direct
+      chat.id == target ||
+        info.id == target ||
+        info.apiId.toString() == target ||
+        info.contact.contactId.toString() == bare ||
+        "@${info.contact.contactId}" == target
+    }
+  }
+
   private suspend fun broadcastCarrier(
     text: String,
     targetKind: String,
@@ -109,6 +151,20 @@ object PopopxLivePlatformTransport : PopopxLiveTransport, PopopxDeterministicSeg
     val chats = ChatModel.chats.value
     val targets = LinkedHashMap<String, SendTarget>()
     val scopedGroup = includeGroupTarget && (targetKind == "group" || targetKind == "channel")
+    if (targetKind == "direct") {
+      val direct = resolveDirectChat(chats, targetId)
+      if (direct == null) {
+        Log.w(TAG, "carrier_direct_unresolved target_len=${targetId.length}")
+        return 0 to null
+      }
+      val item = sendToChat(direct, text, attempts)
+      if (item == null) {
+        Log.w(TAG, "carrier_direct_failed chat=${direct.id}")
+        return 0 to null
+      }
+      Log.i(TAG, "carrier_direct_sent chat=${direct.id} item=${item.chatItem.id} attempts=$attempts")
+      return 1 to item
+    }
     if (scopedGroup) {
       chats.firstOrNull { chat ->
         val info = chat.chatInfo
@@ -190,15 +246,14 @@ object PopopxLivePlatformTransport : PopopxLiveTransport, PopopxDeterministicSeg
       when (outcome) {
         is PopopxSendOutcome.Sent -> {
           for (sentItem in outcome.chatItems) {
-            val discarded = PopopxMeshBridgeProductionDelivery.discardInternalItem(
+            PopopxLiveCarrierCleanup.enqueue(
               chat.remoteHostId,
               sentItem.chatInfo,
               sentItem.chatItem.id,
             )
             Log.i(
               TAG,
-              "carrier_outgoing_discarded chat=${chat.id} item=${sentItem.chatItem.id} " +
-                "discarded=${if (discarded) 1 else 0}",
+              "carrier_outgoing_sent chat=${chat.id} item=${sentItem.chatItem.id}",
             )
           }
           return outcome.chatItems.firstOrNull()
@@ -227,6 +282,75 @@ object PopopxLivePlatformTransport : PopopxLiveTransport, PopopxDeterministicSeg
       )
     }
     return null
+  }
+}
+
+/**
+ * Batches transient carrier row deletion on a background lane so inbound/outbound SMP pipelines never block on
+ * per-row database deletes (one round trip takes hundreds of milliseconds and otherwise stalls live frames for minutes).
+ */
+object PopopxLiveCarrierCleanup {
+  private const val TAG = "POPOPX_LIVE"
+  private const val DISCARD_BATCH_INTERVAL_MS = 500L
+  private const val DISCARD_BATCH_MIN_AGE_TICKS = 8
+  private const val DISCARD_BATCH_MAX_ITEMS = 2048
+  private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+  private data class DiscardKey(val rhId: Long?, val chatType: ChatType, val chatId: Long)
+  private class PendingDiscard(
+    val chatInfo: ChatInfo,
+    val createdTick: Long,
+    val itemIds: ArrayList<Long> = ArrayList(),
+  )
+  private class PendingBatch(val key: DiscardKey, val chatInfo: ChatInfo, val itemIds: ArrayList<Long>)
+  private val discardLock = Any()
+  private val pendingDiscards = LinkedHashMap<DiscardKey, PendingDiscard>()
+  private var tick = 0L
+
+  init {
+    cleanupScope.launch {
+      while (true) {
+        delay(DISCARD_BATCH_INTERVAL_MS)
+        val batch = synchronized(discardLock) {
+          tick += 1
+          val copy = ArrayList<PendingBatch>()
+          val iterator = pendingDiscards.entries.iterator()
+          while (iterator.hasNext()) {
+            val entry = iterator.next()
+            val pending = entry.value
+            val ripe = tick - pending.createdTick >= DISCARD_BATCH_MIN_AGE_TICKS ||
+              pending.itemIds.size >= DISCARD_BATCH_MAX_ITEMS
+            if (!ripe) continue
+            val take = minOf(DISCARD_BATCH_MAX_ITEMS, pending.itemIds.size)
+            val ids = ArrayList<Long>(take)
+            for (i in 0 until take) ids.add(pending.itemIds.removeAt(0))
+            copy.add(PendingBatch(entry.key, pending.chatInfo, ids))
+            if (pending.itemIds.isEmpty()) iterator.remove()
+          }
+          copy
+        }
+        for (item in batch) {
+          if (item.itemIds.isEmpty()) continue
+          val discarded = PopopxMeshBridgeProductionDelivery.discardInternalItems(
+            item.key.rhId,
+            item.chatInfo,
+            item.itemIds,
+          )
+          Log.i(
+            TAG,
+            "carrier_row_discarded chat=${item.key.chatId} items=${item.itemIds.size} discarded=$discarded",
+          )
+        }
+      }
+    }
+  }
+
+  fun enqueue(rhId: Long?, chatInfo: ChatInfo, itemId: Long) {
+    if (itemId <= 0L) return
+    val key = DiscardKey(rhId, chatInfo.chatType, chatInfo.apiId)
+    synchronized(discardLock) {
+      val pending = pendingDiscards.getOrPut(key) { PendingDiscard(chatInfo, tick) }
+      pending.itemIds.add(itemId)
+    }
   }
 }
 
@@ -273,15 +397,23 @@ object PopopxLiveChannelInbound {
   ): Boolean {
     val text = rawText.trim()
     if (PopopxLiveTransportWire.isCarrier(text)) {
-      val frames = PopopxLiveTransportWire.decodeFrames(text)
-      if (frames.isEmpty()) {
+      val decodedFrames = PopopxLiveTransportWire.decodeFrames(text)
+      val frames = PopopxLiveFrameOrdering.coalesceInbound(decodedFrames) { dropped, kept ->
+        Log.i(
+          TAG,
+          "live_state_conflated_rx chat=${chatInfo.apiId} item=$itemId session=${dropped.sessionId} " +
+            "dropped_seq=${dropped.seq} kept_seq=${kept.seq} " +
+            "dropped_ts=${PopopxLiveFrameOrdering.timestampOf(dropped)} kept_ts=${PopopxLiveFrameOrdering.timestampOf(kept)}",
+        )
+      }
+      if (decodedFrames.isEmpty()) {
         if (!sent) Log.w(TAG, "live_frame_rejected chat=${chatInfo.apiId} item=$itemId")
       } else {
         val local = PopopxLiveLocalIdentity.origin()
-        if (frames.size > 1) {
+        if (decodedFrames.size > 1) {
           Log.i(
             TAG,
-            "carrier_batch_seen chat=${chatInfo.apiId} item=$itemId sent=${if (sent) 1 else 0} frames=${frames.size}",
+            "carrier_batch_seen chat=${chatInfo.apiId} item=$itemId sent=${if (sent) 1 else 0} frames=${decodedFrames.size}",
           )
         }
         for (frame in frames) {
@@ -292,6 +424,9 @@ object PopopxLiveChannelInbound {
           )
           PopopxLiveRoomHub.shared.noteSessionChat(frame.sessionId, chatInfo.id)
           if (!sent && frame.origin != local) {
+            if (frame.origin.isNotBlank()) {
+              PopopxLivePeerRoutes.noteOrigin(frame.origin, chatInfo.id)
+            }
             try {
               if (PopopxLivePlatformTransport.handlePeerFrame(frame)) {
                 // Peer segment request/response frames are consumed by the transport data plane.
@@ -315,8 +450,7 @@ object PopopxLiveChannelInbound {
         Log.w(TAG, "phone_channel_item_rejected chat=${chatInfo.apiId} item=$itemId")
       }
     }
-    val discarded = PopopxMeshBridgeProductionDelivery.discardInternalItem(rhId, chatInfo, itemId)
-    Log.i(TAG, "carrier_row_discarded chat=${chatInfo.apiId} item=$itemId discarded=${if (discarded) 1 else 0}")
-    return discarded
+    PopopxLiveCarrierCleanup.enqueue(rhId, chatInfo, itemId)
+    return true
   }
 }

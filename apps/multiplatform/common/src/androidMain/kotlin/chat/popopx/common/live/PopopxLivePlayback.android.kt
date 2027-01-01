@@ -242,6 +242,7 @@ private class Pxl1Player {
   private var playbackPtsUs = 0L
   private var hasPlaybackPts = false
   private var lastRenderedPtsUs = -1L
+  private var lastDisplayedPtsUs = -1L
   private var renderEnabled = true
   private var needsPrefill = true
   private var prefillReachedAtMs = 0L
@@ -273,6 +274,11 @@ private class Pxl1Player {
   private var audioChunks = 0
   private var skipCount = 0
   private var lastLoggedLagMs = 0L
+  @Volatile private var softwareDecode = false
+  private var decodeLatencyEmaMs = -1L
+  private var awaitSoftwareIdr = false
+  private var awaitSoftwareIdrAfterPtsUs = 0L
+  private var lastSoftwareIdrSkipAtMs = 0L
 
   private val videoThread = Thread({ videoLoop() }, "popopx-live-video").apply { isDaemon = true; start() }
   private val audioThread = Thread({ audioLoop() }, "popopx-live-audio").apply { isDaemon = true; start() }
@@ -300,6 +306,8 @@ private class Pxl1Player {
       // stale queued media from the abandoned timeline.
       val discontinuity = lastFedEndUs > 0L && firstPts > lastFedEndUs + 250_000L
       if (discontinuity) {
+        awaitSoftwareIdr = false
+        awaitSoftwareIdrAfterPtsUs = 0L
         requestSkipLocked(firstPts, arrivalMs, reason = "discontinuity")
       }
       val oldTarget = jitter.targetSegments
@@ -327,8 +335,23 @@ private class Pxl1Player {
             hasMedia = true
             videoPacketsSeen = true
             if (p.ptsUs > latestLivePtsUs) latestLivePtsUs = p.ptsUs
-            if ((p.flags and PXL_FLAG_KEY_FRAME) != 0 && p.ptsUs > keyPts) keyPts = p.ptsUs
-            if (dropVideoBeforePtsUs > 0L && p.ptsUs < dropVideoBeforePtsUs) {
+            val isKeyFrame = (p.flags and PXL_FLAG_KEY_FRAME) != 0
+            if (isKeyFrame && p.ptsUs > keyPts) keyPts = p.ptsUs
+            if (awaitSoftwareIdr) {
+              if (isKeyFrame && p.ptsUs >= awaitSoftwareIdrAfterPtsUs) {
+                awaitSoftwareIdr = false
+                awaitSoftwareIdrAfterPtsUs = 0L
+                requestSkipLocked(p.ptsUs, arrivalMs, reason = "software_idr")
+                Log.i(LOG_TAG, "software_idr_resume pts_us=${p.ptsUs} mode=single")
+                videoQueue.addLast(p)
+                while (videoQueue.size > MAX_VIDEO_PACKETS) {
+                  videoQueue.removeFirst()
+                  framesDropped += 1
+                }
+              } else {
+                framesDropped += 1
+              }
+            } else if (dropVideoBeforePtsUs > 0L && p.ptsUs < dropVideoBeforePtsUs) {
               framesDropped += 1
             } else {
               videoQueue.addLast(p)
@@ -428,6 +451,36 @@ private class Pxl1Player {
     return ""
   }
 
+  private fun detectQemuTraits(): Pair<Boolean, Boolean> {
+    val hardware = (Build.HARDWARE ?: "").lowercase()
+    val product = (Build.PRODUCT ?: "").lowercase()
+    val model = (Build.MODEL ?: "").lowercase()
+    val sysQemu = runCatching {
+      val properties = Class.forName("android.os.SystemProperties")
+      val get = properties.getMethod("get", String::class.java)
+      val kernelQemu = get.invoke(null, "ro.kernel.qemu") as? String
+      val bootQemu = get.invoke(null, "ro.boot.qemu") as? String
+      kernelQemu == "1" || bootQemu == "1"
+    }.getOrDefault(false)
+    val goldfish = hardware.contains("goldfish") ||
+      hardware.contains("ranchu") ||
+      product.contains("sdk_gphone") ||
+      model.contains("sdk_gphone") ||
+      model.contains("emulator")
+    return sysQemu to goldfish
+  }
+
+  private fun isCodecHardwareAccelerated(name: String): Boolean {
+    val infos = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos }.getOrNull()
+    val info = infos?.firstOrNull { it.name == name }
+    if (info != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      return runCatching { info.isHardwareAccelerated }.getOrDefault(false)
+    }
+    val lower = name.lowercase()
+    return !(lower.contains("software") || lower.startsWith("c2.android") || lower.contains(".sw.") ||
+      lower.contains("goldfish") || lower.contains("ranchu") || lower.contains("google"))
+  }
+
   private fun createAndConfigureVideoDecoder(configs: List<ByteArray>, theSurface: Surface): MediaCodec? {
     val mime = MediaFormat.MIMETYPE_VIDEO_AVC
     val format = buildVideoFormat(configs)
@@ -435,6 +488,7 @@ private class Pxl1Player {
     val candidates = ArrayList<String?>()
     if (preferred.isNotBlank()) candidates.add(preferred)
     candidates.add(null)
+    val (qemu, goldfish) = detectQemuTraits()
     for (candidate in candidates) {
       val codec = runCatching {
         if (candidate != null) MediaCodec.createByCodecName(candidate) else MediaCodec.createDecoderByType(mime)
@@ -448,7 +502,24 @@ private class Pxl1Player {
         val name = runCatching { codec.name }.getOrDefault(candidate ?: "unknown")
         val width = runCatching { format.getInteger(MediaFormat.KEY_WIDTH) }.getOrDefault(0)
         val height = runCatching { format.getInteger(MediaFormat.KEY_HEIGHT) }.getOrDefault(0)
-        Log.i(LOG_TAG, "video_decoder_created name=$name size=${width}x$height hardware=${if (candidate != null) 1 else 0}")
+        val hardwareAccelerated = isCodecHardwareAccelerated(name)
+        val software = PopopxLiveSoftwareDecodePolicy.isSoftwareDecodeEnvironment(
+          hardwareAccelerated = hardwareAccelerated,
+          qemu = qemu,
+          goldfish = goldfish,
+        )
+        synchronized(lock) {
+          softwareDecode = software
+          decodeLatencyEmaMs = -1L
+          awaitSoftwareIdr = false
+          awaitSoftwareIdrAfterPtsUs = 0L
+        }
+        Log.i(
+          LOG_TAG,
+          "video_decoder_created name=$name size=${width}x$height " +
+            "hardware=${if (hardwareAccelerated) 1 else 0} qemu=${if (qemu) 1 else 0} " +
+            "goldfish=${if (goldfish) 1 else 0} software_decode=${if (software) 1 else 0}",
+        )
         return codec
       }
       runCatching { codec.release() }
@@ -462,9 +533,15 @@ private class Pxl1Player {
     var attachedSurface: Surface? = null
     var attachedCodec: MediaCodec? = null
     var appliedGeneration = -1
-    var pendingIndex = -1
-    var pendingPtsUs = 0L
+    val pendingOutputs = ArrayDeque<Pair<Int, Long>>()
     var pendingInput: PxlPacket? = null
+    val decodeSubmittedAt = ArrayDeque<Pair<Long, Long>>()
+    fun releasePendingOutputs(target: MediaCodec?) {
+      while (pendingOutputs.isNotEmpty()) {
+        val index = pendingOutputs.removeFirst().first
+        if (target != null) runCatching { target.releaseOutputBuffer(index, false) }
+      }
+    }
     while (!stopped.get()) {
       val nowMs = SystemClock.elapsedRealtime()
       updatePlaybackControl(nowMs)
@@ -494,15 +571,12 @@ private class Pxl1Player {
 
       if (currentSurface == null) {
         if (codec != null) {
-          if (pendingIndex >= 0) {
-            val c = codec!!
-            runCatching { c.releaseOutputBuffer(pendingIndex, false) }
-            pendingIndex = -1
-          }
+          releasePendingOutputs(codec)
           synchronized(lock) { releaseVideoDecoderLocked() }
           attachedCodec = null
           attachedSurface = null
           appliedGeneration = -1
+          decodeSubmittedAt.clear()
         }
         if (pendingInput != null && dropBefore > 0L && pendingInput!!.ptsUs < dropBefore) pendingInput = null
         hasWallBase = false
@@ -539,32 +613,25 @@ private class Pxl1Player {
         attachedCodec = created
         attachedSurface = currentSurface
         appliedGeneration = configGeneration
-        pendingIndex = -1
+        releasePendingOutputs(codec)
         pendingInput = null
         hasWallBase = false
         waitingAudioSinceNs = 0L
       } else {
         if (attachedCodec !== codec || attachedSurface !== currentSurface) {
-          if (pendingIndex >= 0) {
-            val c = codec
-            runCatching { c.releaseOutputBuffer(pendingIndex, false) }
-            pendingIndex = -1
-          }
+          releasePendingOutputs(codec)
           synchronized(lock) { releaseVideoDecoderLocked() }
           attachedCodec = null
           attachedSurface = null
           appliedGeneration = -1
           hasWallBase = false
           waitingAudioSinceNs = 0L
+          decodeSubmittedAt.clear()
           waitLock(5L)
           continue
         }
         if (configGeneration != appliedGeneration && configSnapshot.isNotEmpty()) {
-          if (pendingIndex >= 0) {
-            val c = codec
-            runCatching { c.releaseOutputBuffer(pendingIndex, false) }
-            pendingIndex = -1
-          }
+          releasePendingOutputs(codec)
           val ok = runCatching {
             codec.stop()
             codec.configure(buildVideoFormat(configSnapshot), currentSurface, null, 0)
@@ -577,6 +644,7 @@ private class Pxl1Player {
             attachedCodec = codec
             pendingInput = null
             hasWallBase = false
+            decodeSubmittedAt.clear()
             Log.i(LOG_TAG, "video_decoder_reconfigured generation=$configGeneration")
           } else {
             synchronized(lock) { releaseVideoDecoderLocked() }
@@ -592,10 +660,7 @@ private class Pxl1Player {
 
       val activeCodec = codec ?: continue
       if (flushRequested) {
-        if (pendingIndex >= 0) {
-          runCatching { activeCodec.releaseOutputBuffer(pendingIndex, false) }
-          pendingIndex = -1
-        }
+        releasePendingOutputs(activeCodec)
         val flushed = runCatching {
           activeCodec.flush()
           activeCodec.start()
@@ -604,6 +669,7 @@ private class Pxl1Player {
         if (flushed) {
           hasWallBase = false
           waitingAudioSinceNs = 0L
+          decodeSubmittedAt.clear()
           Log.i(LOG_TAG, "video_decoder_flushed")
         } else {
           synchronized(lock) { releaseVideoDecoderLocked() }
@@ -628,12 +694,16 @@ private class Pxl1Player {
         synchronized(lock) { framesDropped += 1 }
       }
 
-      // Render or hold the pending decoder output.
-      if (pendingIndex >= 0) {
+      // Render or hold the oldest decoded output; decoder outputs are drained immediately so timing samples
+      // measure codec latency rather than render-clock pacing.
+      var firstRenderedPts = -1L
+      pendingOutputs.firstOrNull()?.let { head ->
+        val pendingIndex = head.first
+        val pendingPtsUs = head.second
         if (dropBefore > 0L && pendingPtsUs < dropBefore) {
           runCatching { activeCodec.releaseOutputBuffer(pendingIndex, false) }
           synchronized(lock) { framesDropped += 1 }
-          pendingIndex = -1
+          pendingOutputs.removeFirst()
           didWork = true
         } else {
           when (decideVideoRender(pendingPtsUs, audioStream)) {
@@ -641,24 +711,30 @@ private class Pxl1Player {
               val released = runCatching { activeCodec.releaseOutputBuffer(pendingIndex, true); true }.getOrDefault(false)
               if (released) {
                 synchronized(lock) {
+                  if (framesRendered == 0) firstRenderedPts = pendingPtsUs
                   framesRendered += 1
                   lastRenderedPtsUs = pendingPtsUs
+                  lastDisplayedPtsUs = pendingPtsUs
                   playbackPtsUs = maxOf(playbackPtsUs, pendingPtsUs)
                   hasPlaybackPts = true
                 }
               }
-              pendingIndex = -1
+              pendingOutputs.removeFirst()
               didWork = true
             }
             RENDER_DROP_LATE -> {
               runCatching { activeCodec.releaseOutputBuffer(pendingIndex, false) }
               synchronized(lock) { framesDropped += 1 }
-              pendingIndex = -1
+              pendingOutputs.removeFirst()
               didWork = true
             }
             else -> Unit
           }
         }
+      }
+      if (firstRenderedPts > 0L) {
+        val e2eMs = (System.currentTimeMillis() - firstRenderedPts / 1_000L).coerceAtLeast(0L)
+        Log.i(LOG_TAG, "playback_first_frame pts_us=$firstRenderedPts e2e_ms=$e2eMs audio_stream=${if (audioStream) 1 else 0}")
       }
 
       // Feed one video packet (unless gated or waiting for output space).
@@ -679,6 +755,8 @@ private class Pxl1Player {
             }.getOrDefault(false)
             if (queued) {
               pendingInput = null
+              decodeSubmittedAt.addLast(packetForInput.ptsUs to SystemClock.elapsedRealtime())
+              while (decodeSubmittedAt.size > 64) decodeSubmittedAt.removeFirst()
             } else {
               runCatching { activeCodec.queueInputBuffer(inputIndex, 0, 0, packetForInput.ptsUs, 0) }
               pendingInput = null
@@ -693,35 +771,46 @@ private class Pxl1Player {
         }
       }
 
-      if (pendingIndex < 0) {
+      var drained = 0
+      while (drained < 8) {
         var outIndex = runCatching { activeCodec.dequeueOutputBuffer(info, 0L) }
           .getOrDefault(MediaCodec.INFO_TRY_AGAIN_LATER)
         if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
           outIndex = runCatching { activeCodec.dequeueOutputBuffer(info, 0L) }
             .getOrDefault(MediaCodec.INFO_TRY_AGAIN_LATER)
         }
-        if (outIndex >= 0) {
-          val pts = info.presentationTimeUs
-          if (dropBefore > 0L && pts < dropBefore) {
-            runCatching { activeCodec.releaseOutputBuffer(outIndex, false) }
-            synchronized(lock) { framesDropped += 1 }
-          } else if (info.size <= 0 && (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-            runCatching { activeCodec.releaseOutputBuffer(outIndex, false) }
-          } else {
-            pendingIndex = outIndex
-            pendingPtsUs = pts
-          }
-          didWork = true
+        if (outIndex < 0) break
+        drained += 1
+        val pts = info.presentationTimeUs
+        val sampleAtMs = SystemClock.elapsedRealtime()
+        while (decodeSubmittedAt.isNotEmpty() && decodeSubmittedAt.first().first < pts) {
+          decodeSubmittedAt.removeFirst()
         }
+        if (decodeSubmittedAt.isNotEmpty() && decodeSubmittedAt.first().first == pts) {
+          val submitAtMs = decodeSubmittedAt.removeFirst().second
+          val sampleMs = (sampleAtMs - submitAtMs).coerceAtLeast(0L)
+          decodeLatencyEmaMs = PopopxLiveSoftwareDecodePolicy.nextLatencyEmaMs(
+            previousMs = decodeLatencyEmaMs.coerceAtLeast(0L),
+            sampleMs = sampleMs,
+            hasPrevious = decodeLatencyEmaMs >= 0L,
+          )
+        }
+        if (dropBefore > 0L && pts < dropBefore) {
+          runCatching { activeCodec.releaseOutputBuffer(outIndex, false) }
+          synchronized(lock) { framesDropped += 1 }
+        } else if (info.size <= 0 && (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+          runCatching { activeCodec.releaseOutputBuffer(outIndex, false) }
+        } else {
+          pendingOutputs.addLast(outIndex to pts)
+        }
+        didWork = true
       }
 
       if (!didWork) waitLock(3L)
     }
-    if (pendingIndex >= 0) {
+    if (pendingOutputs.isNotEmpty()) {
       val tailCodec = synchronized(lock) { videoDecoder }
-      if (tailCodec != null) {
-        runCatching { tailCodec.releaseOutputBuffer(pendingIndex, false) }
-      }
+      releasePendingOutputs(tailCodec)
     }
   }
 
@@ -848,8 +937,51 @@ private class Pxl1Player {
       ) {
         requestSkipLocked(lastKeyFramePtsUs, nowMs, reason = "stale")
       }
+      val nowWallMs = System.currentTimeMillis()
+      val wallEdgeUs = if (lastDisplayedPtsUs > 0L) lastDisplayedPtsUs else playback
+      val e2eLagMs = if (wallEdgeUs > 0L) {
+        (nowWallMs - wallEdgeUs / 1_000L).coerceAtLeast(0L)
+      } else {
+        0L
+      }
+      if (!awaitSoftwareIdr && nowMs - lastSoftwareIdrSkipAtMs >= 500L &&
+        PopopxLiveSoftwareDecodePolicy.shouldFastForwardToIdr(
+          softwareDecode = softwareDecode,
+          decodeLatencyMs = decodeLatencyEmaMs,
+          lagMs = lagMs,
+          queuedVideoPackets = videoQueue.size,
+          e2eLagMs = e2eLagMs,
+        )
+      ) {
+        val queuedKey = videoQueue.lastOrNull { packet ->
+          (packet.flags and PXL_FLAG_KEY_FRAME) != 0 && packet.ptsUs > playback + 50_000L
+        }
+        if (queuedKey != null && queuedKey.ptsUs > handledSkipCutoffPtsUs) {
+          lastSoftwareIdrSkipAtMs = nowMs
+          requestSkipLocked(queuedKey.ptsUs, nowMs, reason = "software_idr")
+          Log.i(
+            LOG_TAG,
+            "software_idr_skip mode=queued target_pts_us=${queuedKey.ptsUs} latency_ms=$decodeLatencyEmaMs " +
+              "queue=${videoQueue.size} lag_ms=$lagMs e2e_lag_ms=$e2eLagMs",
+          )
+        } else if (lagMs >= PopopxLiveSoftwareDecodePolicy.IDR_LAG_THRESHOLD_MS ||
+          videoQueue.size >= PopopxLiveSoftwareDecodePolicy.IDR_BACKLOG_PACKETS
+        ) {
+          lastSoftwareIdrSkipAtMs = nowMs
+          val cutoff = maxOf(latestLivePtsUs, lastFedEndUs, playbackPtsUs) + 1_000L
+          awaitSoftwareIdr = true
+          awaitSoftwareIdrAfterPtsUs = cutoff
+          requestSkipLocked(cutoff, nowMs, reason = "software_idr")
+          Log.i(
+            LOG_TAG,
+            "software_idr_skip mode=await target_pts_us=$cutoff latency_ms=$decodeLatencyEmaMs " +
+              "queue=${videoQueue.size} lag_ms=$lagMs e2e_lag_ms=$e2eLagMs",
+          )
+        }
+      }
       val buffered = bufferedSegmentCountLocked(playback)
-      val target = jitter.targetSegments
+      val constrainedDecode = PopopxLiveSoftwareDecodePolicy.isConstrained(softwareDecode, decodeLatencyEmaMs)
+      val target = if (constrainedDecode) 1 else jitter.targetSegments
       if (needsPrefill) {
         if (buffered >= target && !stopped.get()) {
           if (prefillReachedAtMs == 0L) prefillReachedAtMs = nowMs
@@ -884,12 +1016,20 @@ private class Pxl1Player {
       }
       if (nowMs - lastStatsAtMs >= 5_000L) {
         lastStatsAtMs = nowMs
+        val e2eMs = if (lastDisplayedPtsUs > 0L) {
+          (System.currentTimeMillis() - lastDisplayedPtsUs / 1_000L).coerceAtLeast(0L)
+        } else {
+          -1L
+        }
         Log.i(
           LOG_TAG,
           "playback_stats decoder=$videoDecoderName frames=$framesRendered dropped=$framesDropped " +
-            "audio_chunks=$audioChunks skip=$skipCount lag_ms=$lastLoggedLagMs " +
-            "speed=$speedRequested jitter_segments=${jitter.targetSegments} gate=${if (renderEnabled) 1 else 0} " +
-            "video_q=${videoQueue.size} audio_q=${audioQueue.size} segments=$segmentsFed",
+            "audio_chunks=$audioChunks skip=$skipCount lag_ms=$lastLoggedLagMs stale_frame_lag_ms=$lastLoggedLagMs " +
+            "e2e_ms=$e2eMs speed=$speedRequested jitter_segments=${jitter.targetSegments} " +
+            "gate=${if (renderEnabled) 1 else 0} " +
+            "video_q=${videoQueue.size} audio_q=${audioQueue.size} segments=$segmentsFed " +
+            "latency_ms=$decodeLatencyEmaMs software_decode=${if (softwareDecode) 1 else 0} " +
+            "await_idr=${if (awaitSoftwareIdr) 1 else 0}",
         )
       }
     }
@@ -897,7 +1037,7 @@ private class Pxl1Player {
 
   private fun requestSkipLocked(cutoffPtsUs: Long, nowMs: Long, reason: String) {
     if (cutoffPtsUs <= 0L) return
-    if (reason == "stale" && cutoffPtsUs <= handledSkipCutoffPtsUs) return
+    if (cutoffPtsUs <= handledSkipCutoffPtsUs) return
     handledSkipCutoffPtsUs = maxOf(handledSkipCutoffPtsUs, cutoffPtsUs)
     dropVideoBeforePtsUs = maxOf(dropVideoBeforePtsUs, cutoffPtsUs)
     dropAudioBeforePtsUs = maxOf(dropAudioBeforePtsUs, cutoffPtsUs)
@@ -920,7 +1060,8 @@ private class Pxl1Player {
     Log.i(
       LOG_TAG,
       "playback_skip reason=$reason cutoff_pts_us=$cutoffPtsUs lag_ms=$lastLoggedLagMs " +
-        "video_q=${videoQueue.size} audio_q=${audioQueue.size} now_ms=$nowMs",
+        "stale_frame_lag_ms=$lastLoggedLagMs video_q=${videoQueue.size} audio_q=${audioQueue.size} now_ms=$nowMs " +
+        "latency_ms=$decodeLatencyEmaMs software_decode=${if (softwareDecode) 1 else 0}",
     )
   }
 

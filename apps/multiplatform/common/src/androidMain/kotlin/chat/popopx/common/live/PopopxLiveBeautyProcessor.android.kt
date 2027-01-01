@@ -12,9 +12,11 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.GLES30
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Process
 import android.os.SystemClock
 import android.view.Surface
 import androidx.camera.core.CameraEffect
@@ -31,7 +33,9 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
@@ -49,7 +53,11 @@ internal class LiveBeautyProcessor(
   private val assembler: PopopxLiveSegmentAssembler,
   private val captureWallOffsetUs: Long,
 ) : SurfaceProcessor {
-  private val handlerThread = HandlerThread("PopopxBeautyGL").apply { start() }
+  private val handlerThread = object : HandlerThread("PopopxBeautyGL") {
+    override fun onLooperPrepared() {
+      runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY) }
+    }
+  }.apply { start() }
   private val handler = Handler(handlerThread.looper)
   val executor: Executor = Executor { command -> handler.post(command) }
 
@@ -89,11 +97,21 @@ internal class LiveBeautyProcessor(
   private var c2TextureLoc = -1
   private var c2TexMatrixLoc = -1
 
-  private var beautyFboId = 0
+  private val fboIds = IntArray(FBO_SLOTS)
+  private val fboTextures = IntArray(FBO_SLOTS)
   private var beautyFboTexture = 0
   private var fboWidth = 0
   private var fboHeight = 0
   private var fboEnabled = false
+  private var fenceSupported = false
+  private var encodeWorker: BeautyEncodeWorker? = null
+  private var encoderBusySlot = -1
+  private var activeEncodeJobId = 0L
+  private var nextEncodeJobId = 0L
+  private var encodeGeneration = 0L
+  private var encodeWorkerUnavailable = false
+  private var loggedWorkerUnavailable = false
+  private var currentEglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
   private val identityMatrix = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
 
   private val positionBuffer: FloatBuffer = ByteBuffer.allocateDirect(QUAD_POSITIONS.size * 4)
@@ -114,6 +132,8 @@ internal class LiveBeautyProcessor(
   private val updatedTexMatrix = FloatArray(16)
 
   private val minFrameIntervalNs: Long = 1_000_000_000L / frameRate.coerceIn(1, BEAUTY_MAX_FRAME_RATE)
+  private val swapIntervalApplied: MutableSet<EGLSurface> =
+    java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
   private val segmentDurationUs: Long = LIVE_SEGMENT_DURATION_MS * 1_000L
   private var nextSyncAtUs = Long.MIN_VALUE
   private var lastEncodedNs = 0L
@@ -141,6 +161,11 @@ internal class LiveBeautyProcessor(
   private var windowEncoderCount = 0L
   private var windowFboNs = 0L
   private var windowFboCount = 0L
+  private var windowBackpressureSkips = 0L
+  private var pendingEncodedFrames = 0
+  private var lastEncodedSubmitNs = 0L
+  private var lastEncoderSwapElapsedNs = 0L
+  private var skipNextEncodeForBackpressure = false
   private var smoothedInputIntervalNs = minFrameIntervalNs
   private var lastFrameArrivalNs = 0L
 
@@ -304,13 +329,7 @@ internal class LiveBeautyProcessor(
       return false
     }
     eglConfig = config
-    val context = EGL14.eglCreateContext(
-      display,
-      config,
-      EGL14.EGL_NO_CONTEXT,
-      intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE),
-      0,
-    )
+    val context = createEglContext(display, config, EGL14.EGL_NO_CONTEXT)
     if (context == null || context == EGL14.EGL_NO_CONTEXT) {
       Log.w("POPOPX_LIVE", "beauty_egl_context_failed error=${EGL14.eglGetError()}")
       teardownEglOnly()
@@ -338,21 +357,73 @@ internal class LiveBeautyProcessor(
       teardownEglOnly()
       return false
     }
+    val glVersion = runCatching { GLES20.glGetString(GLES20.GL_VERSION) }.getOrNull().orEmpty()
+    fenceSupported = glVersion.startsWith("OpenGL ES 3") && probeFenceSupport()
     glReady = true
     Log.w(
       "POPOPX_LIVE",
-      "beauty_processor_ready gl_renderer=${GLES20.glGetString(GLES20.GL_RENDERER)} thread=${Thread.currentThread().name} " +
+      "beauty_processor_ready gl_renderer=${GLES20.glGetString(GLES20.GL_RENDERER)} " +
+        "gl_version=$glVersion fence=${if (fenceSupported) 1 else 0} thread=${Thread.currentThread().name} " +
         "frame_rate=${frameRate.coerceIn(1, BEAUTY_MAX_FRAME_RATE)} short_edge=${shortEdge}",
     )
     return true
   }
 
+  private fun createEglContext(display: EGLDisplay, config: EGLConfig, shareContext: EGLContext): EGLContext? {
+    for (version in intArrayOf(3, 2)) {
+      val context = EGL14.eglCreateContext(
+        display,
+        config,
+        shareContext,
+        intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, version, EGL14.EGL_NONE),
+        0,
+      )
+      if (context != null && context != EGL14.EGL_NO_CONTEXT) return context
+    }
+    return null
+  }
+
+  private fun probeFenceSupport(): Boolean {
+    val fence = runCatching { GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0) }.getOrDefault(0L)
+    if (fence == 0L) return false
+    return runCatching {
+      GLES30.glDeleteSync(fence)
+      true
+    }.getOrDefault(false)
+  }
+
+  private fun createGpuFence(): Long {
+    if (!fenceSupported) return 0L
+    return runCatching { GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0) }.getOrDefault(0L)
+  }
+
+  private fun deleteGpuFence(fence: Long) {
+    if (fence == 0L) return
+    runCatching { GLES30.glDeleteSync(fence) }
+  }
+
   private fun makeCurrent(surface: EGLSurface): Boolean {
+    if (surface == currentEglSurface) return true
     if (!EGL14.eglMakeCurrent(eglDisplay, surface, surface, eglContext)) return false
-    // Two window surfaces (preview + encoder input) are swapped per frame; block-on-vsync would serialize them
-    // and cap the pipeline near half the display refresh rate, so swaps must never wait for vsync.
-    runCatching { EGL14.eglSwapInterval(eglDisplay, 0) }
+    currentEglSurface = surface
+    // Block-on-vsync would serialize preview against the display refresh rate; swaps must never wait for vsync.
+    if (swapIntervalApplied.add(surface)) {
+      runCatching { EGL14.eglSwapInterval(eglDisplay, 0) }
+    }
     return true
+  }
+
+  private fun forceMakeCurrent(surface: EGLSurface): Boolean {
+    val ok = runCatching { EGL14.eglMakeCurrent(eglDisplay, surface, surface, eglContext) }.getOrDefault(false)
+    if (ok) {
+      currentEglSurface = surface
+      if (swapIntervalApplied.add(surface)) {
+        runCatching { EGL14.eglSwapInterval(eglDisplay, 0) }
+      }
+    } else {
+      currentEglSurface = EGL14.EGL_NO_SURFACE
+    }
+    return ok
   }
 
   private fun chooseEglConfig(display: EGLDisplay): EGLConfig? {
@@ -531,11 +602,21 @@ internal class LiveBeautyProcessor(
       val beautyWidth = beautySize.first
       val beautyHeight = beautySize.second
       val fboActive: Boolean
+      var fboSlot = -1
+      var frameFence = 0L
       var fboNs = 0L
-      if (fboEnabled && beautyWidth >= 16 && beautyHeight >= 16 && ensureFboTargets(beautyWidth, beautyHeight)) {
+      if (fboEnabled && beautyWidth >= 16 && beautyHeight >= 16 &&
+        ensureFboTargets(beautyWidth, beautyHeight)
+      ) {
+        fboSlot = if (encoderBusySlot == 0) 1 else 0
+        val renderedTexture = fboTextures[fboSlot]
+        beautyFboTexture = renderedTexture
         val fboStartNs = SystemClock.elapsedRealtimeNanos()
-        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, beautyFboId)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fboIds[fboSlot])
         drawBeauty(input, uniforms, updatedTexMatrix, fboWidth, fboHeight, fboWidth, fboHeight)
+        // Non-blocking flush: the encoder worker waits on this frame's GPU fence before sampling the shared texture.
+        frameFence = createGpuFence()
+        GLES20.glFlush()
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         fboNs = SystemClock.elapsedRealtimeNanos() - fboStartNs
         windowFboNs += fboNs
@@ -573,8 +654,9 @@ internal class LiveBeautyProcessor(
 
       val nowNs = SystemClock.elapsedRealtimeNanos()
       val arrivals = lastFrameArrivalNs
+      val frameIntervalNs = if (arrivals != 0L) nowNs - arrivals else minFrameIntervalNs
       if (arrivals != 0L) {
-        val interval = (nowNs - arrivals).coerceIn(1_000_000L, 200_000_000L)
+        val interval = frameIntervalNs.coerceIn(1_000_000L, 200_000_000L)
         smoothedInputIntervalNs = (smoothedInputIntervalNs * 7 + interval) / 8
       }
       lastFrameArrivalNs = nowNs
@@ -583,45 +665,110 @@ internal class LiveBeautyProcessor(
       if (encodeDue) {
         val activeEncoder = ensureEncoder()
         if (activeEncoder != null) {
-          val ptsUs = max(captureWallOffsetUs + nowNs / 1_000L, lastEncodedPtsUs + 1L)
-          requestSyncFrameIfNeeded(activeEncoder, ptsUs)
-          val encDrawStartNs = SystemClock.elapsedRealtimeNanos()
-          var swapped = false
-          if (makeCurrent(activeEncoder.eglSurface)) {
-            if (fboActive) {
-              drawCopy2d(beautyFboTexture, activeEncoder.width, activeEncoder.height)
-            } else {
-              drawBeauty(input, uniforms, updatedTexMatrix, activeEncoder.width, activeEncoder.height)
+          drainCodecOutput(activeEncoder.codec, assembler, TAG_VIDEO, TAG_VIDEO_CONFIG) {
+            onEncoderFrameReleased()
+          }
+          val worker = if (fenceSupported && fboActive && fboSlot >= 0) ensureEncodeWorker() else null
+          val workerBusyNow = worker != null && encoderBusySlot >= 0
+          val pendingUnreleased = workerBusyNow || pendingEncodedFrames > 0
+          val pendingAgeNs = if (pendingUnreleased && lastEncodedSubmitNs > 0L) nowNs - lastEncodedSubmitNs else 0L
+          val skipForBackpressure = workerBusyNow || PopopxLiveBeautyBackpressurePolicy.shouldSkipEncode(
+            previousEncodeUnreleased = pendingUnreleased,
+            frameIntervalNs = frameIntervalNs,
+            pendingAgeNs = pendingAgeNs,
+            pendingFrames = pendingEncodedFrames + if (workerBusyNow) 1 else 0,
+            swapStalled = skipNextEncodeForBackpressure,
+          )
+          if (skipForBackpressure) {
+            skipNextEncodeForBackpressure = false
+            windowBackpressureSkips += 1
+            deleteGpuFence(frameFence)
+            frameFence = 0L
+            drainCodecOutput(activeEncoder.codec, assembler, TAG_VIDEO, TAG_VIDEO_CONFIG) {
+              onEncoderFrameReleased()
             }
-            val encDrawEndNs = SystemClock.elapsedRealtimeNanos()
-            val encDrawNs = encDrawEndNs - encDrawStartNs
-            windowEncoderDrawNs += encDrawNs
-            windowEncoderCount++
-            gpuDrawNs += encDrawNs
-            EGLExt.eglPresentationTimeANDROID(eglDisplay, activeEncoder.eglSurface, ptsUs * 1_000L)
-            swapped = EGL14.eglSwapBuffers(eglDisplay, activeEncoder.eglSurface)
-            val encEndNs = SystemClock.elapsedRealtimeNanos()
-            windowEncoderSwapNs += encEndNs - encDrawEndNs
-            pipelineNs += encEndNs - encDrawStartNs
           } else {
-            if (!loggedEncoderSwapFailure) {
-              loggedEncoderSwapFailure = true
-              Log.w("POPOPX_LIVE", "beauty_encoder_make_current_failed error=${EGL14.eglGetError()}")
+            val ptsUs = max(captureWallOffsetUs + nowNs / 1_000L, lastEncodedPtsUs + 1L)
+            requestSyncFrameIfNeeded(activeEncoder, ptsUs)
+            if (worker != null) {
+              val fence = frameFence
+              frameFence = 0L
+              val jobId = nextEncodeJobId + 1L
+              nextEncodeJobId = jobId
+              activeEncodeJobId = jobId
+              encoderBusySlot = fboSlot
+              lastEncodedNs = nowNs
+              lastEncodedPtsUs = ptsUs
+              lastEncodedSubmitNs = nowNs
+              val job = BeautyEncodeJob(
+                jobId = jobId,
+                generation = encodeGeneration,
+                slot = fboSlot,
+                texture = fboTextures[fboSlot],
+                width = activeEncoder.width,
+                height = activeEncoder.height,
+                ptsUs = ptsUs,
+                fence = fence,
+                eglSurface = activeEncoder.eglSurface,
+              )
+              if (!worker.submit(job)) {
+                deleteGpuFence(fence)
+                if (activeEncodeJobId == jobId) {
+                  activeEncodeJobId = 0L
+                  if (encoderBusySlot == fboSlot) encoderBusySlot = -1
+                }
+              }
+            } else {
+              deleteGpuFence(frameFence)
+              frameFence = 0L
+              val encDrawStartNs = SystemClock.elapsedRealtimeNanos()
+              var swapped = false
+              if (makeCurrent(activeEncoder.eglSurface)) {
+                EGLExt.eglPresentationTimeANDROID(eglDisplay, activeEncoder.eglSurface, ptsUs * 1_000L)
+                if (fboActive) {
+                  drawCopy2d(beautyFboTexture, activeEncoder.width, activeEncoder.height)
+                } else {
+                  drawBeauty(input, uniforms, updatedTexMatrix, activeEncoder.width, activeEncoder.height)
+                }
+                val encDrawEndNs = SystemClock.elapsedRealtimeNanos()
+                val encDrawNs = encDrawEndNs - encDrawStartNs
+                windowEncoderDrawNs += encDrawNs
+                windowEncoderCount++
+                gpuDrawNs += encDrawNs
+                swapped = EGL14.eglSwapBuffers(eglDisplay, activeEncoder.eglSurface)
+                val encEndNs = SystemClock.elapsedRealtimeNanos()
+                lastEncoderSwapElapsedNs = encEndNs - encDrawEndNs
+                windowEncoderSwapNs += lastEncoderSwapElapsedNs
+                pipelineNs += encEndNs - encDrawStartNs
+              } else {
+                if (!loggedEncoderSwapFailure) {
+                  loggedEncoderSwapFailure = true
+                  Log.w("POPOPX_LIVE", "beauty_encoder_make_current_failed error=${EGL14.eglGetError()}")
+                }
+                pipelineNs += SystemClock.elapsedRealtimeNanos() - encDrawStartNs
+              }
+              if (swapped) {
+                lastEncodedNs = nowNs
+                lastEncodedPtsUs = ptsUs
+                lastEncodedSubmitNs = SystemClock.elapsedRealtimeNanos()
+                encodedFramesTotal++
+                pendingEncodedFrames += 1
+                if (lastEncoderSwapElapsedNs >= ENCODER_SWAP_STALL_NS) {
+                  skipNextEncodeForBackpressure = true
+                }
+              } else if (!loggedEncoderSwapFailure) {
+                loggedEncoderSwapFailure = true
+                Log.w("POPOPX_LIVE", "beauty_encoder_swap_failed error=${EGL14.eglGetError()}")
+              }
+              assembler.recordVideoFrame(swapped)
+              drainCodecOutput(activeEncoder.codec, assembler, TAG_VIDEO, TAG_VIDEO_CONFIG) {
+                onEncoderFrameReleased()
+              }
             }
-            pipelineNs += SystemClock.elapsedRealtimeNanos() - encDrawStartNs
           }
-          if (swapped) {
-            lastEncodedNs = nowNs
-            lastEncodedPtsUs = ptsUs
-            encodedFramesTotal++
-          } else if (!loggedEncoderSwapFailure) {
-            loggedEncoderSwapFailure = true
-            Log.w("POPOPX_LIVE", "beauty_encoder_swap_failed error=${EGL14.eglGetError()}")
-          }
-          assembler.recordVideoFrame(swapped)
-          drainCodecOutput(activeEncoder.codec, assembler, TAG_VIDEO, TAG_VIDEO_CONFIG)
         }
       }
+      deleteGpuFence(frameFence)
     }
     framesTotal++
     windowFrames++
@@ -653,9 +800,10 @@ internal class LiveBeautyProcessor(
           "gpu_draw_ms_avg=${fmt(gpuAvgMs)} gpu_draw_ms_max=${fmt(windowGpuMaxMs)} over4ms=$windowOver4Ms " +
           "pipeline_ms_avg=${fmt(pipelineAvgMs)} pipeline_ms_max=${fmt(windowPipelineMaxMs)} " +
           "fbo_ms=${fmt(fboMs)} pv_draw_ms=${fmt(pvDrawMs)} pv_swap_ms=${fmt(pvSwapMs)} " +
-          "enc_draw_ms=${fmt(encDrawMs)} enc_swap_ms=${fmt(encSwapMs)} " +
-          "smooth=${fmt(uniforms.uSmooth)} whiten=${fmt(uniforms.uWhiten)} rosy=${fmt(uniforms.uRosy)} " +
-          "preview=${sink != null} encode=${encoder != null} frame_ms=${fmt((nowNsDelta(frameStartNs)) / 1_000_000.0)}",
+          "enc_draw_ms=${fmt(encDrawMs)} enc_swap_ms=${fmt(encSwapMs)} bp_skips=$windowBackpressureSkips " +
+          "pending_enc=$pendingEncodedFrames smooth=${fmt(uniforms.uSmooth)} whiten=${fmt(uniforms.uWhiten)} " +
+          "rosy=${fmt(uniforms.uRosy)} preview=${sink != null} encode=${encoder != null} " +
+          "frame_ms=${fmt((nowNsDelta(frameStartNs)) / 1_000_000.0)}",
       )
       windowFrames = 0
       windowRenderSamples = 0
@@ -672,78 +820,99 @@ internal class LiveBeautyProcessor(
       windowEncoderCount = 0L
       windowFboNs = 0L
       windowFboCount = 0L
+      windowBackpressureSkips = 0L
       windowStartedAtMs = nowMs
     }
   }
 
   private fun nowNsDelta(startNs: Long): Long = max(0L, SystemClock.elapsedRealtimeNanos() - startNs)
 
+  private fun onEncoderFrameReleased() {
+    if (pendingEncodedFrames > 0) pendingEncodedFrames -= 1
+  }
+
   private fun ensureFboTargets(width: Int, height: Int): Boolean {
     if (!fboEnabled) return false
-    if (beautyFboId != 0 && fboWidth == width && fboHeight == height) return true
+    if (fboWidth == width && fboHeight == height && fboIds[0] != 0 && fboTextures[0] != 0) return true
     deleteFboTargets()
-    val textures = IntArray(1)
-    GLES20.glGenTextures(1, textures, 0)
-    if (textures[0] == 0) {
+    val textures = IntArray(FBO_SLOTS)
+    GLES20.glGenTextures(FBO_SLOTS, textures, 0)
+    if (textures.any { it == 0 }) {
+      runCatching { GLES20.glDeleteTextures(FBO_SLOTS, textures, 0) }
       Log.w("POPOPX_LIVE", "beauty_fbo_texture_failed error=${GLES20.glGetError()}")
       return false
     }
-    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[0])
-    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-    GLES20.glTexImage2D(
-      GLES20.GL_TEXTURE_2D,
-      0,
-      GLES20.GL_RGBA,
-      width,
-      height,
-      0,
-      GLES20.GL_RGBA,
-      GLES20.GL_UNSIGNED_BYTE,
-      null,
-    )
+    for (texture in textures) {
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+      GLES20.glTexImage2D(
+        GLES20.GL_TEXTURE_2D,
+        0,
+        GLES20.GL_RGBA,
+        width,
+        height,
+        0,
+        GLES20.GL_RGBA,
+        GLES20.GL_UNSIGNED_BYTE,
+        null,
+      )
+    }
     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
-    val fbos = IntArray(1)
-    GLES20.glGenFramebuffers(1, fbos, 0)
-    if (fbos[0] == 0) {
-      runCatching { GLES20.glDeleteTextures(1, textures, 0) }
+    val fbos = IntArray(FBO_SLOTS)
+    GLES20.glGenFramebuffers(FBO_SLOTS, fbos, 0)
+    if (fbos.any { it == 0 }) {
+      runCatching { GLES20.glDeleteFramebuffers(FBO_SLOTS, fbos, 0) }
+      runCatching { GLES20.glDeleteTextures(FBO_SLOTS, textures, 0) }
       Log.w("POPOPX_LIVE", "beauty_fbo_create_failed error=${GLES20.glGetError()}")
       return false
     }
-    GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbos[0])
-    GLES20.glFramebufferTexture2D(
-      GLES20.GL_FRAMEBUFFER,
-      GLES20.GL_COLOR_ATTACHMENT0,
-      GLES20.GL_TEXTURE_2D,
-      textures[0],
-      0,
-    )
-    val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
-    GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-    if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
-      runCatching { GLES20.glDeleteFramebuffers(1, fbos, 0) }
-      runCatching { GLES20.glDeleteTextures(1, textures, 0) }
-      Log.w("POPOPX_LIVE", "beauty_fbo_incomplete status=$status")
+    var complete = true
+    for (slot in 0 until FBO_SLOTS) {
+      GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbos[slot])
+      GLES20.glFramebufferTexture2D(
+        GLES20.GL_FRAMEBUFFER,
+        GLES20.GL_COLOR_ATTACHMENT0,
+        GLES20.GL_TEXTURE_2D,
+        textures[slot],
+        0,
+      )
+      val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
+      GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+      if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
+        complete = false
+        Log.w("POPOPX_LIVE", "beauty_fbo_incomplete slot=$slot status=$status")
+        break
+      }
+    }
+    if (!complete) {
+      runCatching { GLES20.glDeleteFramebuffers(FBO_SLOTS, fbos, 0) }
+      runCatching { GLES20.glDeleteTextures(FBO_SLOTS, textures, 0) }
       return false
     }
+    for (slot in 0 until FBO_SLOTS) {
+      fboIds[slot] = fbos[slot]
+      fboTextures[slot] = textures[slot]
+    }
     beautyFboTexture = textures[0]
-    beautyFboId = fbos[0]
     fboWidth = width
     fboHeight = height
-    Log.w("POPOPX_LIVE", "beauty_fbo_ready size=${width}x$height")
+    Log.w("POPOPX_LIVE", "beauty_fbo_ready slots=$FBO_SLOTS size=${width}x$height")
     return true
   }
 
   private fun deleteFboTargets() {
-    if (beautyFboId != 0) {
-      runCatching { GLES20.glDeleteFramebuffers(1, intArrayOf(beautyFboId), 0) }
+    invalidateEncodeWorkerJobs()
+    if (fboIds.any { it != 0 }) {
+      runCatching { GLES20.glDeleteFramebuffers(FBO_SLOTS, fboIds, 0) }
     }
-    if (beautyFboTexture != 0) {
-      runCatching { GLES20.glDeleteTextures(1, intArrayOf(beautyFboTexture), 0) }
+    if (fboTextures.any { it != 0 }) {
+      runCatching { GLES20.glDeleteTextures(FBO_SLOTS, fboTextures, 0) }
     }
-    beautyFboId = 0
+    fboIds.fill(0)
+    fboTextures.fill(0)
     beautyFboTexture = 0
     fboWidth = 0
     fboHeight = 0
@@ -757,16 +926,12 @@ internal class LiveBeautyProcessor(
   ) {
     GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, targetFbo)
     GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
-    GLES20.glDisable(GLES20.GL_BLEND)
-    GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-    GLES20.glDisable(GLES20.GL_CULL_FACE)
     GLES20.glUseProgram(copy2dProgram)
     GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sourceTexture)
     GLES20.glUniform1i(c2TextureLoc, 0)
     GLES20.glUniformMatrix4fv(c2TexMatrixLoc, 1, false, identityMatrix, 0)
     drawFullScreenQuad(c2PositionHandle, c2TexCoordHandle)
-    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
   }
 
   private fun drawFullScreenQuad(positionHandle: Int, texCoordHandle: Int) {
@@ -791,9 +956,6 @@ internal class LiveBeautyProcessor(
     texelHeight: Int = input.height,
   ) {
     GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
-    GLES20.glDisable(GLES20.GL_BLEND)
-    GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-    GLES20.glDisable(GLES20.GL_CULL_FACE)
     GLES20.glUseProgram(glProgram)
     GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
     GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, input.textureId)
@@ -812,7 +974,6 @@ internal class LiveBeautyProcessor(
     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     GLES20.glDisableVertexAttribArray(positionHandle)
     GLES20.glDisableVertexAttribArray(texCoordHandle)
-    GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, 0)
   }
 
   private fun requestSyncFrameIfNeeded(activeEncoder: BeautyVideoEncoder, ptsUs: Long) {
@@ -861,20 +1022,105 @@ internal class LiveBeautyProcessor(
       return null
     }
     encoder = created
+    encodeGeneration += 1L
+    encodeWorker?.allowedGeneration = encodeGeneration
+    encoderBusySlot = -1
+    activeEncodeJobId = 0L
     lastEncodedNs = 0L
+    pendingEncodedFrames = 0
+    lastEncodedSubmitNs = 0L
+    lastEncoderSwapElapsedNs = 0L
+    skipNextEncodeForBackpressure = false
     nextSyncAtUs = Long.MIN_VALUE
     Log.w("POPOPX_LIVE", "beauty_encoder_ready size=${created.width}x${created.height} mime=${created.mime}")
     return created
   }
 
+  private fun ensureEncodeWorker(): BeautyEncodeWorker? {
+    if (encodeWorkerUnavailable) return null
+    encodeWorker?.let { return if (it.isReady) it else null }
+    val worker = runCatching {
+      BeautyEncodeWorker(
+        display = eglDisplay,
+        config = eglConfig ?: return@runCatching null,
+        sharedContext = eglContext,
+        mainHandler = handler,
+        initialGeneration = encodeGeneration,
+        onResult = { jobId, generation, slot, swapped, drawNs, swapNs ->
+          onEncodeJobDone(jobId, generation, slot, swapped, drawNs, swapNs)
+        },
+      )
+    }.getOrNull()
+    if (worker == null || !worker.isReady) {
+      worker?.shutdownBlocking()
+      encodeWorkerUnavailable = true
+      if (!loggedWorkerUnavailable) {
+        loggedWorkerUnavailable = true
+        Log.w("POPOPX_LIVE", "beauty_encode_worker_unavailable fallback=sync")
+      }
+      return null
+    }
+    encodeWorker = worker
+    Log.w("POPOPX_LIVE", "beauty_encode_worker_started generation=$encodeGeneration")
+    return worker
+  }
+
+  private fun invalidateEncodeWorkerJobs() {
+    val worker = encodeWorker
+    encodeGeneration += 1L
+    if (worker != null) worker.allowedGeneration = encodeGeneration
+    val hadActive = encoderBusySlot >= 0 || activeEncodeJobId != 0L
+    if (hadActive && worker != null) worker.barrierBlocking()
+    encoderBusySlot = -1
+    activeEncodeJobId = 0L
+  }
+
+  private fun onEncodeJobDone(
+    jobId: Long,
+    generation: Long,
+    slot: Int,
+    swapped: Boolean,
+    drawNs: Long,
+    swapNs: Long,
+  ) {
+    if (cleanedUp) return
+    if (generation != encodeGeneration || jobId != activeEncodeJobId) return
+    if (encoderBusySlot == slot) encoderBusySlot = -1
+    activeEncodeJobId = 0L
+    val activeEncoder = encoder
+    if (activeEncoder == null) return
+    if (swapped) {
+      windowEncoderDrawNs += drawNs
+      windowEncoderSwapNs += swapNs
+      windowEncoderCount++
+      lastEncoderSwapElapsedNs = swapNs
+      encodedFramesTotal++
+      pendingEncodedFrames += 1
+      if (swapNs >= ENCODER_SWAP_STALL_NS) skipNextEncodeForBackpressure = true
+    } else if (!loggedEncoderSwapFailure) {
+      loggedEncoderSwapFailure = true
+      Log.w("POPOPX_LIVE", "beauty_encode_worker_swap_failed error=${EGL14.eglGetError()}")
+    }
+    assembler.recordVideoFrame(swapped)
+    drainCodecOutput(activeEncoder.codec, assembler, TAG_VIDEO, TAG_VIDEO_CONFIG) {
+      onEncoderFrameReleased()
+    }
+  }
+
   private fun finishEncoder(active: BeautyVideoEncoder) {
     if (encoder === active) encoder = null
+    invalidateEncodeWorkerJobs()
+    encodeWorker?.releaseCurrentBlocking()
     if (glReady) {
       runCatching {
-        EGL14.eglMakeCurrent(eglDisplay, pbufferSurface, pbufferSurface, eglContext)
+        forceMakeCurrent(pbufferSurface)
         if (active.eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, active.eglSurface)
       }
+      swapIntervalApplied.remove(active.eglSurface)
     }
+    encoderBusySlot = -1
+    activeEncodeJobId = 0L
+    pendingEncodedFrames = 0
     val signaled = runCatching {
       active.codec.signalEndOfInputStream()
       true
@@ -882,7 +1128,7 @@ internal class LiveBeautyProcessor(
     if (signaled) {
       val deadline = SystemClock.elapsedRealtime() + 800L
       while (SystemClock.elapsedRealtime() < deadline) {
-        if (drainCodecOutput(active.codec, assembler, TAG_VIDEO, TAG_VIDEO_CONFIG)) break
+        if (drainCodecOutput(active.codec, assembler, TAG_VIDEO, TAG_VIDEO_CONFIG) { onEncoderFrameReleased() }) break
         runCatching { Thread.sleep(2L) }
       }
     }
@@ -905,9 +1151,11 @@ internal class LiveBeautyProcessor(
     if (previewSink === sink) previewSink = null
     if (glReady) {
       runCatching {
-        EGL14.eglMakeCurrent(eglDisplay, pbufferSurface, pbufferSurface, eglContext)
+        forceMakeCurrent(pbufferSurface)
         if (sink.eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, sink.eglSurface)
       }
+      swapIntervalApplied.remove(sink.eglSurface)
+      if (currentEglSurface == sink.eglSurface) currentEglSurface = EGL14.EGL_NO_SURFACE
     }
     if (!sink.outputClosed) {
       sink.outputClosed = true
@@ -948,7 +1196,7 @@ internal class LiveBeautyProcessor(
     if (cleanedUp) return
     cleanedUp = true
     if (glReady) {
-      runCatching { EGL14.eglMakeCurrent(eglDisplay, pbufferSurface, pbufferSurface, eglContext) }
+      runCatching { forceMakeCurrent(pbufferSurface) }
     }
     currentInput = null
     pendingInputs.toList().forEach { input ->
@@ -960,9 +1208,11 @@ internal class LiveBeautyProcessor(
     previewSink?.let { closePreviewSink(it) }
     encoder?.let { finishEncoder(it) }
     if (glReady) {
-      runCatching { EGL14.eglMakeCurrent(eglDisplay, pbufferSurface, pbufferSurface, eglContext) }
+      runCatching { forceMakeCurrent(pbufferSurface) }
       deleteFboTargets()
     }
+    encodeWorker?.shutdownBlocking()
+    encodeWorker = null
     if (copy2dProgram != 0) {
       runCatching { GLES20.glDeleteProgram(copy2dProgram) }
       copy2dProgram = 0
@@ -977,6 +1227,8 @@ internal class LiveBeautyProcessor(
   }
 
   private fun teardownEglOnly() {
+    encodeWorker?.shutdownBlocking()
+    encodeWorker = null
     val display = eglDisplay
     if (display != EGL14.EGL_NO_DISPLAY) {
       runCatching { EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT) }
@@ -992,8 +1244,18 @@ internal class LiveBeautyProcessor(
     eglContext = EGL14.EGL_NO_CONTEXT
     eglConfig = null
     pbufferSurface = EGL14.EGL_NO_SURFACE
+    currentEglSurface = EGL14.EGL_NO_SURFACE
+    swapIntervalApplied.clear()
+    fboIds.fill(0)
+    fboTextures.fill(0)
+    beautyFboTexture = 0
+    fboWidth = 0
+    fboHeight = 0
+    encoderBusySlot = -1
+    activeEncodeJobId = 0L
     glReady = false
     fboEnabled = false
+    fenceSupported = false
   }
 
   private class BeautyInput(
@@ -1022,7 +1284,9 @@ internal class LiveBeautyProcessor(
     const val EGL_OPENGL_ES2_BIT = 4
     const val ATTRIB_POSITION_INDEX = 0
     const val ATTRIB_TEX_COORD_INDEX = 1
+    const val FBO_SLOTS = 2
     const val RENDER_BUDGET_NS = 4_000_000L
+    const val ENCODER_SWAP_STALL_NS = 4_000_000L
     const val STATS_WINDOW_MS = 2_000L
     val QUAD_POSITIONS = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
     val QUAD_TEX_COORDS = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
@@ -1032,6 +1296,331 @@ internal class LiveBeautyProcessor(
 private const val BEAUTY_MIN_BITRATE_BPS = 200_000
 private const val BEAUTY_MAX_BITRATE_BPS = 12_000_000
 private const val BEAUTY_MAX_FRAME_RATE = 30
+
+private data class BeautyEncodeJob(
+  val jobId: Long,
+  val generation: Long,
+  val slot: Int,
+  val texture: Int,
+  val width: Int,
+  val height: Int,
+  val ptsUs: Long,
+  val fence: Long,
+  val eglSurface: EGLSurface,
+)
+
+private class BeautyEncodeWorker(
+  private val display: EGLDisplay,
+  private val config: EGLConfig,
+  private val sharedContext: EGLContext,
+  private val mainHandler: Handler,
+  initialGeneration: Long,
+  private val onResult: (Long, Long, Int, Boolean, Long, Long) -> Unit,
+) {
+  @Volatile var allowedGeneration: Long = initialGeneration
+  @Volatile private var ready = false
+  @Volatile private var stopping = false
+  private var workerContext: EGLContext = EGL14.EGL_NO_CONTEXT
+  private var workerPbuffer: EGLSurface = EGL14.EGL_NO_SURFACE
+  private var currentSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+  private var program = 0
+  private var positionHandle = -1
+  private var texCoordHandle = -1
+  private var textureLoc = -1
+  private var texMatrixLoc = -1
+  private var loggedFailure = false
+  private val swapIntervalApplied: MutableSet<EGLSurface> =
+    java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+  private val positionBuffer: FloatBuffer = ByteBuffer.allocateDirect(8 * 4)
+    .order(ByteOrder.nativeOrder())
+    .asFloatBuffer()
+    .apply {
+      put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+      position(0)
+    }
+  private val texCoordBuffer: FloatBuffer = ByteBuffer.allocateDirect(8 * 4)
+    .order(ByteOrder.nativeOrder())
+    .asFloatBuffer()
+    .apply {
+      put(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
+      position(0)
+    }
+  private val identityMatrix = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+  private val thread = object : HandlerThread("PopopxBeautyEncode") {
+    override fun onLooperPrepared() {
+      runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY) }
+    }
+  }
+  private val handler: Handler
+  private val initLatch = CountDownLatch(1)
+
+  val isReady: Boolean get() = ready
+
+  init {
+    thread.start()
+    handler = Handler(thread.looper)
+    val ok = runCatching {
+      val posted = handler.post {
+        try {
+          initOnWorker()
+        } finally {
+          initLatch.countDown()
+        }
+      }
+      posted && initLatch.await(2_000L, TimeUnit.MILLISECONDS) && ready
+    }.getOrDefault(false)
+    if (!ok) {
+      stopping = true
+      ready = false
+      runCatching { handler.post { teardownWorkerGl() } }
+      runCatching { thread.quitSafely() }
+    }
+  }
+
+  fun submit(job: BeautyEncodeJob): Boolean {
+    if (!ready || stopping) return false
+    return runCatching { handler.post { handleJob(job) } }.getOrDefault(false)
+  }
+
+  fun barrierBlocking(timeoutMs: Long = 2_000L) {
+    if (!ready || stopping) return
+    if (Thread.currentThread() === thread) return
+    val latch = CountDownLatch(1)
+    val posted = runCatching { handler.post { latch.countDown() } }.getOrDefault(false)
+    if (!posted) return
+    if (!runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)) {
+      Log.w("POPOPX_LIVE", "beauty_encode_worker_barrier_timeout")
+    }
+  }
+
+  fun releaseCurrentBlocking(timeoutMs: Long = 1_500L) {
+    if (!ready || stopping) return
+    if (Thread.currentThread() === thread) {
+      releaseCurrentOnWorker()
+      return
+    }
+    val latch = CountDownLatch(1)
+    val posted = runCatching {
+      handler.post {
+        releaseCurrentOnWorker()
+        latch.countDown()
+      }
+    }.getOrDefault(false)
+    if (posted) runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }
+  }
+
+  fun shutdownBlocking(timeoutMs: Long = 1_500L) {
+    if (stopping && !thread.isAlive) return
+    val wasReady = ready
+    stopping = true
+    ready = false
+    if (wasReady && Thread.currentThread() !== thread) {
+      val latch = CountDownLatch(1)
+      val posted = runCatching {
+        handler.post {
+          teardownWorkerGl()
+          latch.countDown()
+        }
+      }.getOrDefault(false)
+      if (posted) runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }
+    }
+    runCatching { thread.quitSafely() }
+    if (Thread.currentThread() !== thread) runCatching { thread.join(500L) }
+  }
+
+  private fun initOnWorker() {
+    try {
+      val context = createWorkerContext() ?: throw IllegalStateException("context")
+      workerContext = context
+      val pbuffer = EGL14.eglCreatePbufferSurface(
+        display,
+        config,
+        intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE),
+        0,
+      )
+      if (pbuffer == null || pbuffer == EGL14.EGL_NO_SURFACE) throw IllegalStateException("pbuffer")
+      workerPbuffer = pbuffer
+      if (!EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)) throw IllegalStateException("make_current")
+      currentSurface = pbuffer
+      if (!initCopyProgram()) throw IllegalStateException("program")
+      ready = true
+      Log.w("POPOPX_LIVE", "beauty_encode_worker_ready thread=${Thread.currentThread().name}")
+    } catch (t: Throwable) {
+      Log.w("POPOPX_LIVE", "beauty_encode_worker_init_failed error=${t::class.simpleName} message=${t.message}")
+      teardownWorkerGl()
+      ready = false
+    }
+  }
+
+  private fun createWorkerContext(): EGLContext? {
+    for (version in intArrayOf(3, 2)) {
+      val context = EGL14.eglCreateContext(
+        display,
+        config,
+        sharedContext,
+        intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, version, EGL14.EGL_NONE),
+        0,
+      )
+      if (context != null && context != EGL14.EGL_NO_CONTEXT) return context
+    }
+    return null
+  }
+
+  private fun initCopyProgram(): Boolean {
+    val vertex = compileShader(GLES20.GL_VERTEX_SHADER, PopopxLiveBeautyShader.VERTEX_SOURCE)
+    if (vertex == 0) return false
+    val fragment = compileShader(GLES20.GL_FRAGMENT_SHADER, PopopxLiveBeautyShader.COPY_FRAGMENT_SOURCE)
+    if (fragment == 0) {
+      runCatching { GLES20.glDeleteShader(vertex) }
+      return false
+    }
+    val linked = GLES20.glCreateProgram()
+    if (linked == 0) {
+      runCatching { GLES20.glDeleteShader(vertex) }
+      runCatching { GLES20.glDeleteShader(fragment) }
+      return false
+    }
+    GLES20.glAttachShader(linked, vertex)
+    GLES20.glAttachShader(linked, fragment)
+    GLES20.glBindAttribLocation(linked, 0, PopopxLiveBeautyShader.ATTRIB_POSITION)
+    GLES20.glBindAttribLocation(linked, 1, PopopxLiveBeautyShader.ATTRIB_TEX_COORD)
+    GLES20.glLinkProgram(linked)
+    val status = IntArray(1)
+    GLES20.glGetProgramiv(linked, GLES20.GL_LINK_STATUS, status, 0)
+    runCatching { GLES20.glDeleteShader(vertex) }
+    runCatching { GLES20.glDeleteShader(fragment) }
+    if (status[0] == 0) {
+      Log.w("POPOPX_LIVE", "beauty_encode_worker_link_failed log=${GLES20.glGetProgramInfoLog(linked)}")
+      runCatching { GLES20.glDeleteProgram(linked) }
+      return false
+    }
+    program = linked
+    positionHandle = GLES20.glGetAttribLocation(linked, PopopxLiveBeautyShader.ATTRIB_POSITION)
+    texCoordHandle = GLES20.glGetAttribLocation(linked, PopopxLiveBeautyShader.ATTRIB_TEX_COORD)
+    textureLoc = GLES20.glGetUniformLocation(linked, PopopxLiveBeautyShader.UNIFORM_TEXTURE)
+    texMatrixLoc = GLES20.glGetUniformLocation(linked, PopopxLiveBeautyShader.UNIFORM_TEX_MATRIX)
+    return positionHandle >= 0 && texCoordHandle >= 0 && textureLoc >= 0 && texMatrixLoc >= 0
+  }
+
+  private fun compileShader(type: Int, source: String): Int {
+    val shader = GLES20.glCreateShader(type)
+    if (shader == 0) return 0
+    GLES20.glShaderSource(shader, source)
+    GLES20.glCompileShader(shader)
+    val status = IntArray(1)
+    GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
+    if (status[0] == 0) {
+      Log.w("POPOPX_LIVE", "beauty_encode_worker_shader_failed log=${GLES20.glGetShaderInfoLog(shader)}")
+      runCatching { GLES20.glDeleteShader(shader) }
+      return 0
+    }
+    return shader
+  }
+
+  private fun handleJob(job: BeautyEncodeJob) {
+    var fence = job.fence
+    if (stopping || job.generation != allowedGeneration) {
+      releaseFence(fence)
+      return
+    }
+    var swapped = false
+    var drawNs = 0L
+    var swapNs = 0L
+    try {
+      if (!EGL14.eglMakeCurrent(display, job.eglSurface, job.eglSurface, workerContext)) {
+        if (!loggedFailure) {
+          loggedFailure = true
+          Log.w("POPOPX_LIVE", "beauty_encode_worker_make_current_failed error=${EGL14.eglGetError()}")
+        }
+      } else {
+        currentSurface = job.eglSurface
+        if (swapIntervalApplied.add(job.eglSurface)) {
+          runCatching { EGL14.eglSwapInterval(display, 0) }
+        }
+        if (fence != 0L) {
+          runCatching { GLES30.glWaitSync(fence, 0, GLES30.GL_TIMEOUT_IGNORED) }
+          runCatching { GLES30.glDeleteSync(fence) }
+          fence = 0L
+        }
+        if (stopping || job.generation != allowedGeneration) return
+        EGLExt.eglPresentationTimeANDROID(display, job.eglSurface, job.ptsUs * 1_000L)
+        val drawStartNs = SystemClock.elapsedRealtimeNanos()
+        drawCopy(job.texture, job.width, job.height)
+        val drawEndNs = SystemClock.elapsedRealtimeNanos()
+        drawNs = drawEndNs - drawStartNs
+        swapped = EGL14.eglSwapBuffers(display, job.eglSurface)
+        val swapEndNs = SystemClock.elapsedRealtimeNanos()
+        swapNs = swapEndNs - drawEndNs
+        if (!swapped && !loggedFailure) {
+          loggedFailure = true
+          Log.w("POPOPX_LIVE", "beauty_encode_worker_swap_failed_on_worker error=${EGL14.eglGetError()}")
+        }
+      }
+    } catch (t: Throwable) {
+      if (!loggedFailure) {
+        loggedFailure = true
+        Log.w("POPOPX_LIVE", "beauty_encode_worker_error error=${t::class.simpleName}")
+      }
+    } finally {
+      releaseFence(fence)
+    }
+    if (!stopping && job.generation == allowedGeneration) {
+      mainHandler.post { onResult(job.jobId, job.generation, job.slot, swapped, drawNs, swapNs) }
+    }
+  }
+
+  private fun releaseFence(fence: Long) {
+    if (fence == 0L) return
+    runCatching { GLES30.glDeleteSync(fence) }
+  }
+
+  private fun drawCopy(texture: Int, width: Int, height: Int) {
+    GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+    GLES20.glViewport(0, 0, width, height)
+    GLES20.glUseProgram(program)
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+    GLES20.glUniform1i(textureLoc, 0)
+    GLES20.glUniformMatrix4fv(texMatrixLoc, 1, false, identityMatrix, 0)
+    positionBuffer.position(0)
+    GLES20.glVertexAttribPointer(positionHandle, 2, GLES20.GL_FLOAT, false, 0, positionBuffer)
+    GLES20.glEnableVertexAttribArray(positionHandle)
+    texCoordBuffer.position(0)
+    GLES20.glVertexAttribPointer(texCoordHandle, 2, GLES20.GL_FLOAT, false, 0, texCoordBuffer)
+    GLES20.glEnableVertexAttribArray(texCoordHandle)
+    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    GLES20.glDisableVertexAttribArray(positionHandle)
+    GLES20.glDisableVertexAttribArray(texCoordHandle)
+  }
+
+  private fun releaseCurrentOnWorker() {
+    if (workerContext == EGL14.EGL_NO_CONTEXT || workerPbuffer == EGL14.EGL_NO_SURFACE) return
+    runCatching { EGL14.eglMakeCurrent(display, workerPbuffer, workerPbuffer, workerContext) }
+    currentSurface = workerPbuffer
+  }
+
+  private fun teardownWorkerGl() {
+    if (workerContext != EGL14.EGL_NO_CONTEXT && workerPbuffer != EGL14.EGL_NO_SURFACE) {
+      runCatching { EGL14.eglMakeCurrent(display, workerPbuffer, workerPbuffer, workerContext) }
+    }
+    if (program != 0) {
+      runCatching { GLES20.glDeleteProgram(program) }
+      program = 0
+    }
+    if (workerContext != EGL14.EGL_NO_CONTEXT) {
+      runCatching { EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT) }
+      if (workerPbuffer != EGL14.EGL_NO_SURFACE) {
+        runCatching { EGL14.eglDestroySurface(display, workerPbuffer) }
+      }
+      runCatching { EGL14.eglDestroyContext(display, workerContext) }
+    } else if (workerPbuffer != EGL14.EGL_NO_SURFACE) {
+      runCatching { EGL14.eglDestroySurface(display, workerPbuffer) }
+    }
+    workerPbuffer = EGL14.EGL_NO_SURFACE
+    workerContext = EGL14.EGL_NO_CONTEXT
+    currentSurface = EGL14.EGL_NO_SURFACE
+  }
+}
 
 internal class BeautyVideoEncoder(
   val codec: MediaCodec,

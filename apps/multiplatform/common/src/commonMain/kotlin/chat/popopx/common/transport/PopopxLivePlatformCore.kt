@@ -4,6 +4,9 @@ import chat.popopx.common.crypto.base64UrlDecode
 import chat.popopx.common.crypto.base64UrlEncode
 import chat.popopx.common.live.PopopxDeterministicSegmentTransport
 import chat.popopx.common.live.PopopxLiveLocalIdentity
+import chat.popopx.common.live.PopopxLiveFrameOrdering
+import chat.popopx.common.live.PopopxLiveSendPriority
+import chat.popopx.common.live.PopopxLiveSendPriorityPolicy
 import chat.popopx.common.live.PopopxLiveP2PFetch
 import chat.popopx.common.live.PopopxLivePeerTransport
 import chat.popopx.common.live.PopopxLiveRoomHub
@@ -16,8 +19,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -97,6 +102,9 @@ class PopopxLivePlatformTransportCore(
     PopopxLiveRoomHub.shared.onTransportFrame(frame)
   },
   private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+  private val highPriorityScope: CoroutineScope = scope,
+  // Minimum gap between sends per conflatable slot; while waiting, newer frames replace the pending one.
+  private val conflatedGapMs: (String) -> Long = { 0L },
 ) : PopopxLiveTransport, PopopxDeterministicSegmentTransport, PopopxLivePeerTransport, chat.popopx.common.live.PopopxDeterministicLocatorSink {
   private val json = Json {
     ignoreUnknownKeys = true
@@ -111,6 +119,25 @@ class PopopxLivePlatformTransportCore(
   private var activeP2pResponses = 0
   private val inFlightP2pResponseKeys = HashSet<String>()
   private val lastP2pResponseDoneAt = HashMap<String, Long>()
+  private val stateLock = Any()
+  private val stateSlots = HashMap<String, StateSlot>()
+
+  private class StateSlot {
+    var latest: PendingStateFrame? = null
+    var workerRunning: Boolean = false
+    var nextAllowedAtMs: Long = 0L
+    var gapMs: Long = 0L
+  }
+
+  private val monoOrigin = TimeSource.Monotonic.markNow()
+
+  private fun monoMs(): Long = monoOrigin.elapsedNow().inWholeMilliseconds
+
+  private class PendingStateFrame(
+    val frame: PopopxLiveTransportFrame,
+    val targetKind: String,
+    val targetId: String,
+  )
 
   private class PendingRequest(val deferred: CompletableDeferred<ByteArray?>) {
     val chunks = HashMap<Int, ByteArray>()
@@ -130,8 +157,11 @@ class PopopxLivePlatformTransportCore(
 
   private fun recordRoute(sessionId: String, targetKind: String, targetId: String) {
     if (sessionId.isBlank()) return
+    if (targetKind.isBlank() && targetId.isBlank()) return
     synchronized(routes) {
-      if (targetKind.isNotBlank() || targetId.isNotBlank()) {
+      val existing = routes[sessionId]
+      val newScoped = targetKind == "group" || targetKind == "channel"
+      if (existing == null || newScoped) {
         routes[sessionId] = targetKind to targetId
       }
     }
@@ -139,15 +169,109 @@ class PopopxLivePlatformTransportCore(
 
   fun routeFor(sessionId: String): Pair<String, String>? = synchronized(routes) { routes[sessionId] }
 
+  private fun routeForPeer(sessionId: String, peerId: String): Pair<String, String> {
+    val existing = routeFor(sessionId)
+    if (existing != null && (existing.first == "group" || existing.first == "channel")) return existing
+    val peer = peerId.trim()
+    if (peer.isNotBlank()) return "direct" to peer
+    return existing ?: ("" to "")
+  }
+
+  private fun stateSlotKey(sessionId: String, op: String, targetKind: String, targetId: String): String {
+    val bucket = if (op == "hint") "hint" else "state"
+    return "$sessionId|$bucket|$targetKind|$targetId"
+  }
+
   override fun sendFrame(frame: PopopxLiveTransportFrame, targetKind: String, targetId: String) {
     recordRoute(frame.sessionId, targetKind, targetId)
-    scope.launch { sendFrameNow(frame, targetKind, targetId, registerRoute = false) }
+    if (PopopxLiveFrameOrdering.isConflatable(frame.op)) {
+      enqueueConflatedState(frame, targetKind, targetId)
+      return
+    }
+    when (PopopxLiveSendPriorityPolicy.priorityFor(frame.op)) {
+      PopopxLiveSendPriority.HIGH -> highPriorityScope.launch {
+        sendFrameNow(frame, targetKind, targetId, registerRoute = false)
+      }
+      PopopxLiveSendPriority.NORMAL -> scope.launch {
+        sendFrameNow(frame, targetKind, targetId, registerRoute = false)
+      }
+    }
+  }
+
+  private fun enqueueConflatedState(
+    frame: PopopxLiveTransportFrame,
+    targetKind: String,
+    targetId: String,
+  ) {
+    val slotKey = stateSlotKey(frame.sessionId, frame.op, targetKind, targetId)
+    var startWorker = false
+    synchronized(stateLock) {
+      val slot = stateSlots.getOrPut(slotKey) { StateSlot() }
+      val existing = slot.latest
+      if (existing != null) {
+        val comparison = PopopxLiveFrameOrdering.compareFreshness(frame, existing.frame)
+        if (comparison <= 0) {
+          chat.popopx.common.platform.Log.i(
+            "POPOPX_LIVE",
+            "live_state_conflated_tx op=${frame.op} session=${frame.sessionId} kept_seq=${existing.frame.seq} " +
+              "dropped_seq=${frame.seq} kept_ts=${PopopxLiveFrameOrdering.timestampOf(existing.frame)} " +
+              "dropped_ts=${PopopxLiveFrameOrdering.timestampOf(frame)}",
+          )
+          return@synchronized
+        }
+        chat.popopx.common.platform.Log.i(
+          "POPOPX_LIVE",
+          "live_state_conflated_tx op=${frame.op} session=${frame.sessionId} kept_seq=${frame.seq} " +
+            "dropped_seq=${existing.frame.seq} kept_ts=${PopopxLiveFrameOrdering.timestampOf(frame)} " +
+            "dropped_ts=${PopopxLiveFrameOrdering.timestampOf(existing.frame)}",
+        )
+      }
+      slot.latest = PendingStateFrame(frame, targetKind, targetId)
+      if (!slot.workerRunning) {
+        slot.workerRunning = true
+        startWorker = true
+      }
+    }
+    if (startWorker) {
+      scope.launch { drainStateSlot(slotKey) }
+    }
+  }
+
+  private suspend fun drainStateSlot(slotKey: String) {
+    while (true) {
+      var next: PendingStateFrame? = null
+      var waitMs = 0L
+      synchronized(stateLock) {
+        val slot = stateSlots[slotKey] ?: return
+        val now = monoMs()
+        val remaining = slot.nextAllowedAtMs - now
+        if (remaining > 0L) {
+          waitMs = remaining
+        } else {
+          val pending = slot.latest
+          if (pending == null) {
+            slot.workerRunning = false
+            stateSlots.remove(slotKey)
+            return
+          }
+          slot.latest = null
+          slot.gapMs = conflatedGapMs(pending.frame.op).coerceAtLeast(0L)
+          slot.nextAllowedAtMs = now + slot.gapMs
+          next = pending
+        }
+      }
+      if (next != null) {
+        sendFrameNow(next.frame, next.targetKind, next.targetId, registerRoute = false)
+        continue
+      }
+      if (waitMs > 0L) delay(waitMs)
+    }
   }
 
   private fun normalizeOutgoing(frame: PopopxLiveTransportFrame): PopopxLiveTransportFrame =
     frame.copy(
       origin = localPeerId().ifBlank { frame.origin },
-      frameId = frame.frameId.ifBlank { "f.${System.currentTimeMillis()}" },
+      frameId = frame.frameId.ifBlank { chat.popopx.common.live.popopxLiveNewId("f") },
     )
 
   private suspend fun sendFrameNow(
@@ -175,7 +299,9 @@ class PopopxLivePlatformTransportCore(
         } else {
           chat.popopx.common.platform.Log.i(
             "POPOPX_LIVE",
-            "live_frame_sent op=${frame.op} session=${frame.sessionId} bytes=${text.length} frame=${outgoing.frameId}",
+            "live_frame_sent op=${frame.op} session=${frame.sessionId} bytes=${text.length} frame=${outgoing.frameId} " +
+              "prio=${PopopxLiveSendPriorityPolicy.priorityFor(frame.op).wire} " +
+              "lane=${PopopxLiveSendPriorityPolicy.laneFor(frame.op)} seq=${outgoing.seq}",
           )
         }
       } else {
@@ -284,7 +410,7 @@ class PopopxLivePlatformTransportCore(
       address = address,
       sentAtMs = System.currentTimeMillis(),
     )
-    val route = routeFor(sessionId)
+    val route = routeForPeer(sessionId, peerId)
     sendFrame(
       PopopxLiveTransportFrame(
         op = "p2p_req",
@@ -293,8 +419,8 @@ class PopopxLivePlatformTransportCore(
         frameId = requestId,
         sentAtMs = request.sentAtMs,
       ),
-      route?.first.orEmpty(),
-      route?.second.orEmpty(),
+      route.first,
+      route.second,
     )
     val startedAtMs = System.currentTimeMillis()
     var result: ByteArray? = null
@@ -425,7 +551,7 @@ class PopopxLivePlatformTransportCore(
     } catch (_: Throwable) {
       null
     }
-    val route = routeFor(request.sessionId)
+    val route = routeForPeer(request.sessionId, request.requesterPeerId)
     if (bytes == null || bytes.isEmpty()) {
       val responseKey = "${request.sessionId}|${request.requesterPeerId}|${request.speakerId}|${request.seq}|${request.address}"
       val now = System.currentTimeMillis()
